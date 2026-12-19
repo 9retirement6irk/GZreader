@@ -940,11 +940,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             person = self.hub.db.user(int(match.group(1)))
             if not person or not (user["is_admin"] or person["id"] == user["id"]):
                 return self.reply(404, pages.message(config, "Not found", "There's no such person.", user, session["csrf"]))
-            kept = P.kept(person["id"])
-            # (the feeds their Kindle sent; before it has: the ticks the hub has for them, without their own feeds)
-            feeds = kept.get("feeds") or P.defaults_of(self.paper_of(person["id"])[0])
-            ask = dict(kept.get("ask") or {}, ai=True)
-            edition, why, making = P.preview("person:%d" % person["id"], feeds, ask, restart=self.query.get("again") == "1")
+            feeds = P.defaults_of(self.paper_of(person["id"])[0])
+            edition, why, making = P.preview("person:%d" % person["id"], feeds, {"ai": True},
+                                             restart=self.query.get("again") == "1", user_id=person["id"])
             mine = person["id"] == user["id"]
             title = "Your paper" if mine else "%s's paper" % pages.person_name(person)
             return self.reply(200, pages.paper_preview_page(config, user, session["csrf"], title, "%s/users/%d?s=paper" % (config.prefix, person["id"]),
@@ -1088,10 +1086,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif has_key and sent.get("key") is True and feeds_rev and sent.get("feeds_rev") != feeds_rev:
                 answer["feeds"] = sealed
             answer["feeds_rev"] = feeds_rev
-            # (the person's feeds, addresses and all, for the paper the hub makes: kept in a file of its own)
-            if isinstance(sent.get("list"), list):
-                self.hub.paper.take_feeds(dev["user_id"], sent["list"])
-            answer["list"] = self.hub.paper.kept(dev["user_id"]).get("digest")
+            # Ignore readable lists in older Kindles' check-ins; sealed sync above still works.
             answer["edition"] = self.hub.paper.settings()["on"]
             return answer
 
@@ -1627,6 +1622,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.api_pictures("ornaments", path)
             if path.startswith("/api/v1/dictionary/"):
                 return self.api_dictionary(path)
+            if path == "/api/v1/paper/status":
+                return self.json(200, {"on": self.hub.paper.settings()["on"]})
             if path.startswith("/api/v1/paper/pictures/"):
                 data, kind = self.hub.paper.picture_file(path.rsplit("/", 1)[1])
                 if not data:

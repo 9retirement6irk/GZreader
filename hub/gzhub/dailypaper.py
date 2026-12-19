@@ -3,10 +3,11 @@ fetching articles and ai cost could decrease by just summarizing and laying out 
 remove articles based on what news sources the user has selected", then "make kindles send a persons feeds to the hub
 automatically").
 
-A Kindle sends its person's feeds (GZreader's own that are ticked, and their own, addresses and all) at check-in when
-they change, and again with each request for an edition. The hub keeps them in a file of its own for each person
+A Kindle sends its person's feeds (GZreader's own that are ticked, and their own, addresses and all) only with a request
+for an edition, once GET /api/v1/paper/status says the hub makes papers (never at check-in). The hub keeps them in a file of its own for each person
 (<data>/paper/feeds/<id>.json, mode 600; not in the database, so the nightly database copies don't carry them: some
-addresses carry a key). An address is never logged: its site only.
+addresses carry a key), and deletes them when Make the paper on the hub is turned off. An address is never logged: its
+site only.
 
     POST /api/v1/paper/edition  { day, tz, feeds: [ {url, name, topic} ], full, pictures, ai, ai_order, good, screen: {w, h, colour} }
         → 200 the edition, in the shape gzreader_daily.lua keeps (sections of stories, `failed`, `full`, `summaries`,
@@ -635,10 +636,6 @@ def clean_feeds(raw):
     return out
 
 
-def digest(feeds):
-    return hashlib.sha256(json.dumps(clean_feeds(feeds), sort_keys=True).encode("utf-8")).hexdigest()[:32]
-
-
 def clean_settings(raw):
     """The household's settings for the paper made on the hub (Customization → Daily paper)."""
     raw = raw if isinstance(raw, dict) else {}
@@ -664,6 +661,7 @@ class Paper:
         self.fetch = fetch                                   # (for tests)
         self.clock = time.time
         self.lock = threading.Lock()
+        self.generation = 0  # invalidates private paper work when disabled
         self.feeds, self.pages, self.orders = {}, {}, {}     # url → (at, parsed, why); link → (at, text, lead); key → order
         self.pics = {}                                       # url → (at, id, kind) or (at, None, why)
         self.jobs = {}                                       # device id → { done, edition, started, ask }
@@ -673,6 +671,8 @@ class Paper:
         for d in (self.dir, os.path.join(self.dir, "feeds"), os.path.join(self.dir, "pictures")):
             os.makedirs(d, mode=0o700, exist_ok=True)
         self.db.run("CREATE TABLE IF NOT EXISTS paper_summaries (key TEXT PRIMARY KEY, summary TEXT NOT NULL, at INTEGER NOT NULL)")
+        if not self.settings()["on"]:
+            self._discard_personal_feeds()
 
     # ------------------------------------------------------------ the household's settings
     def settings(self):
@@ -683,8 +683,26 @@ class Paper:
             return clean_settings({})
 
     def save(self, s):
-        self.db.run("INSERT INTO hub_settings (key, value) VALUES ('paper_hub', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    (json.dumps(clean_settings(s)),))
+        s = clean_settings(s)
+        with self.lock:
+            self.db.run("INSERT INTO hub_settings (key, value) VALUES ('paper_hub', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        (json.dumps(s),))
+            if not s["on"]:
+                self._discard_personal_feeds()
+
+    def _discard_personal_feeds(self):
+        """Under the paper lock (or at startup). Do not touch sealed settings in the DB."""
+        self.generation += 1
+        self.jobs.clear()
+        self.previews.clear()
+        self.feeds.clear()
+        folder = os.path.join(self.dir, "feeds")
+        for name in os.listdir(folder):
+            if re.fullmatch(r"\d+\.json(?:\.tmp)?", name):
+                try:
+                    os.remove(os.path.join(folder, name))
+                except FileNotFoundError:
+                    pass
 
     def with_household(self, feeds, s=None):
         """A person's feeds and the household's own (each address once)."""
@@ -703,7 +721,7 @@ class Paper:
         return os.path.join(self.dir, "feeds", "%d.json" % int(user_id))
 
     def kept(self, user_id):
-        """What the hub keeps of a person: { feeds, digest, ask (the last edition's options), read (when), warmed (day) }."""
+        """What the hub keeps of a person: { feeds, ask (the last edition's options), read (when), warmed (day) }."""
         try:
             with open(self._path(user_id)) as f:
                 data = json.load(f)
@@ -718,14 +736,6 @@ class Paper:
             json.dump(data, f)
         os.replace(path + ".tmp", path)
 
-    def take_feeds(self, user_id, feeds):
-        """A Kindle's list of its person's feeds: kept. Returns its digest."""
-        with self.lock:
-            data = self.kept(user_id)
-            data["feeds"], data["digest"] = clean_feeds(feeds), digest(feeds)
-            self._keep(user_id, data)
-            return data["digest"]
-
     def forget(self, user_id):
         try:
             os.remove(self._path(user_id))
@@ -733,37 +743,42 @@ class Paper:
             pass
 
     # ------------------------------------------------------------ fetching, once for the household
-    def _once(self, cache, url, make, keep):
+    def _once(self, cache, url, make, keep, generation=None):
         """cache[url]: made by `make()` once, kept `keep` seconds; two asking at once wait for one fetch."""
         while True:
             with self.lock:
+                if generation is not None and generation != self.generation:
+                    return self.clock(), None, "off"
                 got = cache.get(url)
                 if got and self.clock() - got[0] < keep:
                     return got
-                ev = self.busy.get((id(cache), url))
+                key = (id(cache), url, generation)
+                ev = self.busy.get(key)
                 if not ev:
-                    ev = self.busy[(id(cache), url)] = threading.Event()
+                    ev = self.busy[key] = threading.Event()
                     break
             ev.wait(120)
         try:
             got = (self.clock(),) + tuple(make())
             with self.lock:
+                if generation is not None and generation != self.generation:
+                    return self.clock(), None, "off"
                 cache[url] = got
             return got
         finally:
             with self.lock:
-                self.busy.pop((id(cache), url), None)
+                self.busy.pop(key, None)
             ev.set()
 
-    def feed(self, url):
+    def feed(self, url, generation=None):
         def make():
             raw, why = self.fetch(url, "application/rss+xml, application/atom+xml, application/xml, text/xml, */*", MAX_BYTES, 45)
             if raw is None:
                 return None, why
             parsed = parse(raw)
             return (parsed, None) if parsed else (None, "not a feed")
-        _at, parsed, why = self._once(self.feeds, url, make, FEED_KEEP)
-        if parsed is None:
+        _at, parsed, why = self._once(self.feeds, url, make, FEED_KEEP, generation)
+        if parsed is None and why != "off":
             self.log("paper: %s failed: %s" % (site(url), why))
         return parsed, why
 
@@ -826,7 +841,7 @@ class Paper:
                 self.orders.clear()
 
     # ------------------------------------------------------------ an edition
-    def build(self, feeds, ask, day, now=None, who=None):
+    def build(self, feeds, ask, day, now=None, who=None, generation=None):
         """A person's edition. `ask`: { full, pictures, ai, ai_order, good, screen: {w} }; `who`: { user_id, device_id }
         the AI's use is counted under. Returns the edition, or (None, why)."""
         now = now if now is not None else self.clock()
@@ -835,7 +850,10 @@ class Paper:
         if not feeds:
             return None, "no feeds"
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
-            parsed = list(pool.map(lambda f: self.feed(f["url"]), feeds))
+            parsed = list(pool.map(lambda f: self.feed(f["url"], generation), feeds))
+        with self.lock:
+            if generation is not None and generation != self.generation:
+                return None, "off"
         by_topic, order, failed, seen = {t: [] for t in TOPICS}, list(TOPICS), [], set()
         got_any = False
         for f, (p, _why) in zip(feeds, parsed):
@@ -1011,38 +1029,36 @@ class Paper:
     def request(self, dev, data):
         """POST /api/v1/paper/edition: (status, answer). Starts the edition (or finds the one being made) and waits
         WAIT seconds for it."""
-        s = self.settings()
-        if not s["on"]:
-            return 409, {"error": "off"}
         feeds = clean_feeds(data.get("feeds"))
         day = data.get("day") if isinstance(data.get("day"), str) and re.fullmatch(r"\d{4}-\d\d-\d\d", data.get("day") or "") else None
-        if not feeds or not day:
-            return 400, {"error": "bad_request"}
         screen = data.get("screen") if isinstance(data.get("screen"), dict) else {}
         ask = {k: data.get(k) is not False for k in ("full", "pictures", "ai_order", "good")}
         ask["ai"] = data.get("ai") is True
         ask["screen"] = {"w": screen.get("w") if isinstance(screen.get("w"), int) else None}
-        ask["full"] = ask["full"] and s["full"]
-        ask.update(per_feed=s["per_feed"], per_section=s["per_section"])
         tz = data.get("tz") if isinstance(data.get("tz"), int) and abs(data.get("tz")) <= 14 * 3600 else 0
-        sig = _id(json.dumps([feeds, day, ask], sort_keys=True))
         with self.lock:
+            s = self.settings()
+            if not s["on"]:
+                return 409, {"error": "off"}
+            if not feeds or not day:
+                return 400, {"error": "bad_request"}
+            generation = self.generation
+            ask["full"] = ask["full"] and s["full"]
+            ask.update(per_feed=s["per_feed"], per_section=s["per_section"])
+            sig = _id(json.dumps([feeds, day, ask], sort_keys=True))
             job = self.jobs.get(dev["id"])
-            if not job or job["sig"] != sig or (job["done"] and self.clock() - job["started"] > EDITION_KEEP):
-                job = self.jobs[dev["id"]] = {"sig": sig, "done": threading.Event(), "edition": None, "why": None, "started": self.clock()}
-                start = True
-            else:
-                start = False
-        if start:
-            self.take_feeds(dev["user_id"], feeds)
-            with self.lock:
+            start = not job or job["sig"] != sig or (job["done"].is_set() and self.clock() - job["started"] > EDITION_KEEP)
+            if start:
                 kept = self.kept(dev["user_id"])
-                kept.update(ask=ask, tz=tz, read=int(self.clock()))
+                kept.pop("digest", None)
+                kept.update(feeds=feeds, ask=ask, tz=tz, read=int(self.clock()))
                 self._keep(dev["user_id"], kept)
-
+                job = self.jobs[dev["id"]] = {"sig": sig, "done": threading.Event(), "edition": None, "why": None, "started": self.clock()}
+        if start:
             def run():
                 try:
-                    got = self.build(self.with_household(feeds, s), ask, day, who={"user_id": dev["user_id"], "device_id": dev["id"]})
+                    got = self.build(self.with_household(feeds, s), ask, day, who={"user_id": dev["user_id"], "device_id": dev["id"]},
+                                     generation=generation)
                     if isinstance(got, tuple):
                         job["why"] = got[1]
                     else:
@@ -1053,22 +1069,31 @@ class Paper:
                 finally:
                     job["done"].set()
             threading.Thread(target=run, daemon=True).start()
-        if not job["done"].wait(WAIT):
+        done = job["done"].wait(WAIT)
+        with self.lock:
+            if generation != self.generation:
+                return 409, {"error": "off"}
+        if not done:
             return 202, {"wait": 10}
         if job["edition"] is None:
             return 502, {"error": job["why"] or "error"}
         return 200, job["edition"]
 
     # ------------------------------------------------------------ a preview (the hub's pages)
-    def preview(self, key, feeds, ask, restart=False):
+    def preview(self, key, feeds, ask, restart=False, user_id=None):
         """A paper to look at on the hub's pages (`key`: "person:<id>" or "household"): (edition or None, why or None,
         making). Made in the background (a page asks again); nothing asked of the AI (summaries already written only)."""
-        s = self.settings()
-        feeds = self.with_household(clean_feeds(feeds), s)
-        ask = dict(ask, per_feed=s["per_feed"], per_section=s["per_section"], full=ask.get("full", True) and s["full"],
-                   screen={"w": 1200})
-        sig = _id(json.dumps([feeds, ask], sort_keys=True))
         with self.lock:
+            s = self.settings()
+            generation = self.generation
+            if user_id is not None and s["on"]:
+                kept = self.kept(user_id)
+                feeds = kept.get("feeds") or feeds
+                ask = dict(kept.get("ask") or {}, **ask)
+            feeds = self.with_household(clean_feeds(feeds), s)
+            ask = dict(ask, per_feed=s["per_feed"], per_section=s["per_section"], full=ask.get("full", True) and s["full"],
+                       screen={"w": 1200})
+            sig = _id(json.dumps([feeds, ask], sort_keys=True))
             job = self.previews.get(key)
             fresh = job and job["sig"] == sig and (not job["done"].is_set() or self.clock() - job["started"] < FEED_KEEP) and not restart
             if not fresh:
@@ -1077,7 +1102,7 @@ class Paper:
 
                 def run():
                     try:
-                        got = self.build(feeds, ask, day)
+                        got = self.build(feeds, ask, day, generation=generation)
                         if isinstance(got, tuple):
                             job["why"] = got[1]
                         else:
@@ -1089,7 +1114,10 @@ class Paper:
                         job["done"].set()
                 threading.Thread(target=run, daemon=True).start()
         job["done"].wait(WAIT)
-        return job["edition"], job["why"], not job["done"].is_set()
+        with self.lock:
+            if generation != self.generation:
+                return None, None, True
+            return job["edition"], job["why"], not job["done"].is_set()
 
     # ------------------------------------------------------------ made ahead
     def warm(self, now=None):
@@ -1097,7 +1125,8 @@ class Paper:
         ahead, once a day. Returns how many papers were warmed."""
         now = now if now is not None else self.clock()
         warmed = 0
-        s = self.settings()
+        with self.lock:
+            s, generation = self.settings(), self.generation
         if not (s["on"] and s["ahead"]):
             self.tidy_up()
             return 0
@@ -1113,9 +1142,14 @@ class Paper:
             if local.tm_hour != s["hour"] or kept.get("warmed") == day:
                 continue
             ask = dict(kept["ask"], per_feed=s["per_feed"], per_section=s["per_section"], full=kept["ask"].get("full", True) and s["full"])
-            got = self.build(self.with_household(kept["feeds"], s), ask, day, now, who={"user_id": uid, "device_id": None})
+            got = self.build(self.with_household(kept["feeds"], s), ask, day, now, who={"user_id": uid, "device_id": None},
+                             generation=generation)
             with self.lock:
+                if generation != self.generation:
+                    break
                 kept = self.kept(uid)
+                if not kept.get("feeds"):
+                    continue
                 kept["warmed"] = day
                 self._keep(uid, kept)
             if not isinstance(got, tuple):

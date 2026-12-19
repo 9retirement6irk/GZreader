@@ -2095,14 +2095,18 @@ end)()
             { title = "Bridge opens", text = "x", pic = { id = "0123456789abcdef", kind = "jpg" } },
             { title = "Rain", text = "y", pic = { id = "../../etc" } } } } } } },
     }
+    -- (the hub's paper switch, asked before each ask: on)
+    local function on(method, path) if method == "GET" and path == Dz.HUB_STATUS_PATH then return 200, { on = true } end end
     local function request(method, path, body)
         calls[#calls + 1] = { method, path, body }
+        if on(method, path) then return on(method, path) end
         local a = table.remove(answers, 1)
         return a[1], a[2]
     end
     local ed, why = Dz.fromHub(ask, request, function(s) slept[#slept + 1] = s end)
-    check(ed and #calls == 2 and slept[1] == 5 and calls[1][1] == "POST" and calls[1][2] == "/api/v1/paper/edition" and calls[1][3] == ask,
-        "the hub says it's still making it: asked again after its wait, then the edition (" .. tostring(why) .. ")")
+    check(ed and #calls == 4 and slept[1] == 5 and calls[1][1] == "GET" and calls[1][3] == nil and calls[2][1] == "POST"
+        and calls[2][2] == "/api/v1/paper/edition" and calls[2][3] == ask and calls[3][1] == "GET",
+        "the hub's switch checked (no feeds sent) before each ask; still making it: asked again after its wait, then the edition (" .. tostring(why) .. ")")
     local items = ed and ed.sections[1].items or {}
     check(ed and ed.day == ask.day and ed.made_by == "hub" and items[1].image == "hub:0123456789abcdef" and items[1].pic == nil
         and items[2].image == nil and type(ed.failed) == "table",
@@ -2110,16 +2114,16 @@ end)()
     local fetchPic = Dz.hubPictures(function(method, path) calls[#calls + 1] = { method, path }; return 200, {}, "\255\216\255 a picture" end)
     check(fetchPic("hub:0123456789abcdef") == "\255\216\255 a picture" and calls[#calls][1] == "GET" and calls[#calls][2] == "/api/v1/paper/pictures/0123456789abcdef",
         "its picture is fetched from the hub")
-    ed, why = Dz.fromHub(ask, function() return 502, { error = "unreachable" } end, function() end)
+    ed, why = Dz.fromHub(ask, function(m, p) if on(m, p) then return on(m, p) end return 502, { error = "unreachable" } end, function() end)
     check(ed == nil and why == "the hub answered 502: unreachable", "an edition the hub couldn't make: none, and why (" .. tostring(why) .. ")")
     ed, why = Dz.fromHub(ask, function() return nil, "unreachable" end, function() end)
-    check(ed == nil and why == "unreachable", "the hub out of reach: none")
+    check(ed == nil and why == "hub paper not enabled", "the hub out of reach: none, and no feeds sent")
     local n = 0
-    ed, why = Dz.fromHub(ask, function() n = n + 1; return 202, { wait = 1 } end, function() end)
+    ed, why = Dz.fromHub(ask, function(m, p) if on(m, p) then return on(m, p) end n = n + 1; return 202, { wait = 1 } end, function() end)
     check(ed == nil and n == Dz.HUB_TRIES and why == "the hub took too long", "never ready: given up after " .. Dz.HUB_TRIES .. " tries")
-    check(Dz.hubCfg({ store = { hub = { server = "https://hub.example.com", id = 3, token = "t" } } }) == nil
-        and Dz.hubCfg({ store = { hub = { server = "https://hub.example.com", id = 3, token = "t", paper_edition = true } } }).id == 3,
-        "made on the hub only when this Kindle's hub said it makes it")
+    check(Dz.hubCfg({ store = { hub = { server = "https://hub.example.com", id = 3 } } }) == nil
+        and Dz.hubCfg({ store = { hub = { server = "https://hub.example.com", id = 3, token = "t" } } }).id == 3,
+        "asked of the hub when this Kindle is joined to one (whether it makes the paper is asked each time)")
     local rsrc = read(PLUGIN .. "/gzreader_daily.lua")
     check(rsrc:find("if not edition then edition, err = Daily.build(feeds, now, Daily.fetch) end", 1, true)
         and rsrc:find("if full and not from_hub then", 1, true) and rsrc:find('if ai and not (from_hub and edition.ai == "hub") then', 1, true),

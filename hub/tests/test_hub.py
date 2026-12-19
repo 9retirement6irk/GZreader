@@ -1550,8 +1550,8 @@ class DailyPaper(HubCase):
         answer = Client(self.port).api("/api/v1/checkin", body, token)[1]
         # (the paper made on the hub: tested in DailyPaperOnHub)
         if isinstance(answer.get("paper"), dict):
-            answer["paper"].pop("list", None)
-            self.assertIs(answer["paper"].pop("edition", None), True)
+            self.assertNotIn("list", answer["paper"])
+            self.assertIs(answer["paper"].pop("edition", None), self.hub.paper.settings()["on"])
         return answer
 
     def form(self, path, client=None, **fields):
@@ -1626,6 +1626,7 @@ class DailyPaper(HubCase):
             self.assertEqual(self.form(base + gone, feeds="https://example.com/a", n="1", count="1")[0], 404)
 
     def test_their_own_feeds_are_only_ever_sealed(self):
+        self.hub.paper.save({"on": False})  # disabling editions does not disable sealed sync
         # from the Credentials page: a sealed blob and how many, nothing else
         self.assertEqual(self.call("/credentials/paper", {"person": self.me, "sealed": self.FEEDS, "count": 2})[0], 409)  # (no vault yet)
         self.call("/credentials/start", {"salt": "0a" * 16, "iterations": 600000, "proof": "5e" * 39})
@@ -2951,26 +2952,87 @@ class DailyPaperOnHub(HubCase):
             time.sleep(0.2)
         return status, got
 
-    def test_the_kindles_feeds_kept_by_the_hub(self):
+    def test_readable_feeds_only_kept_for_an_edition(self):
         will = self.ids["will"]
-        status, got = self.call("will", "/api/v1/checkin", {"paper": {"rev": 0, "list": self.FEEDS}})
+        path = self.hub.paper._path(will)
+        endpoint = "/api/v1/paper/status"
+        self.assertEqual(Client(self.port).get(endpoint)[0], 401)
+        self.assertEqual(self.call("will", endpoint), (200, {"on": True}))
+        legacy = {"paper": {"rev": 0, "list": self.FEEDS}}
+        status, got = self.call("will", "/api/v1/checkin", legacy)
         self.assertEqual(status, 200)
         self.assertTrue(got["paper"]["edition"])
-        from gzhub import dailypaper
-        self.assertEqual(got["paper"]["list"], dailypaper.digest(self.FEEDS))
-        path = os.path.join(self.hub.config.data_dir, "paper", "feeds", "%d.json" % will)
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.ask("will")[0], 200)
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         with open(path) as kept:
             self.assertIn("secret-in-address", kept.read())
-        # (not in the database: its nightly copies don't carry them)
+        # The Hub's database holds only sealed personal feed sync, not the readable copy.
+        sealed = "ab" * 80
+        self.hub.db.set_paper_feeds(will, sealed, 1)
+        before = self.hub.db.paper_feeds(will)
         self.assertFalse([1 for t in self.hub.db.all("SELECT name FROM sqlite_master WHERE type = 'table'")
-                          for r in self.hub.db.all("SELECT * FROM %s" % t["name"]) if "secret-in-address" in json.dumps([str(v) for v in tuple(r)])])
-        # (a check-in without a list leaves it)
-        self.assertEqual(self.call("will", "/api/v1/checkin", {"paper": {"rev": 0}})[1]["paper"]["list"], got["paper"]["list"])
-        # removing the person takes them away
-        self.web.post("/people/%d/remove" % self.ids["maya"], {"csrf": self.web.csrf()})
-        self.call("maya", "/api/v1/checkin", {"paper": {"rev": 0, "list": self.FEEDS}})
-        self.assertFalse(os.path.exists(os.path.join(self.hub.config.data_dir, "paper", "feeds", "%d.json" % self.ids["maya"])))
+                          for r in self.hub.db.all("SELECT * FROM %s" % t["name"])
+                          if "secret-in-address" in json.dumps([str(v) for v in tuple(r)])])
+
+        preview = "/paper/%d/preview" % will
+        self.assertIn("My own post", self.preview(preview)[1])
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf()})
+        self.assertEqual(self.call("will", endpoint), (200, {"on": False}))
+        self.assertFalse(os.path.exists(path))
+        self.assertFalse(self.hub.paper.jobs)
+        self.assertFalse(self.hub.paper.previews)
+        self.assertFalse(self.hub.paper.feeds)
+        self.assertEqual(self.hub.db.paper_feeds(will), before)
+        self.assertFalse(self.call("will", "/api/v1/checkin", legacy)[1]["paper"]["edition"])
+        self.assertEqual(self.ask("will"), (409, {"error": "off"}))
+        self.assertFalse(os.path.exists(path))
+        self.fetched.clear()
+        self.assertNotIn("My own post", self.preview(preview)[1])
+        self.assertNotIn(self.FEEDS[1]["url"], self.fetched)
+
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "on": "1"})
+        self.assertEqual(self.call("will", endpoint), (200, {"on": True}))
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.ask("will")[0], 200)
+        self.assertTrue(os.path.exists(path))
+
+    def test_startup_cleans_readable_feeds_for_a_hub_already_off(self):
+        from gzhub.dailypaper import Paper
+        self.hub.paper.save({"on": False})
+        path = self.hub.paper._path(self.ids["will"])
+        for name in (path, path + ".tmp"):
+            with open(name, "w") as f:
+                json.dump({"feeds": self.FEEDS}, f)
+        paper_after_upgrade = Paper(self.hub.db, self.hub.config)
+        self.assertFalse(paper_after_upgrade.settings()["on"])
+        self.assertFalse(os.path.exists(path))
+        self.assertFalse(os.path.exists(path + ".tmp"))
+
+    def test_disabling_drops_an_in_flight_edition(self):
+        started, resume = threading.Event(), threading.Event()
+        fetch = self.hub.paper.fetch
+        secret_url = self.FEEDS[1]["url"]
+
+        def pause(url, *args):
+            if url == secret_url:
+                started.set()
+                resume.wait(10)
+            return fetch(url, *args)
+
+        self.hub.paper.fetch = pause
+        result = []
+        worker = threading.Thread(target=lambda: result.append(self.ask("will")))
+        worker.start()
+        try:
+            self.assertTrue(started.wait(5))
+            self.web.post("/dailypaper/settings", {"csrf": self.web.csrf()})
+        finally:
+            resume.set()
+            worker.join(10)
+        self.assertEqual(result, [(409, {"error": "off"})])
+        self.assertFalse(self.hub.paper.kept(self.ids["will"]))
+        self.assertNotIn(secret_url, self.hub.paper.feeds)
 
     def test_an_edition_made_on_the_hub(self):
         status, ed = self.ask("will")
