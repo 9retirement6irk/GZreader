@@ -13,6 +13,8 @@ GZreader checks for a new release once a day. When there is one, the quick panel
 
 **Settings → General → Software update → Install updates automatically** (off unless you turn it on) installs updates without asking and restarts GZreader. It only does so while Home or Downloads is on screen with nothing open: never in a book, while something downloads or plays, or on low battery.
 
+Automatic installation waits below 15% unless the device is charging. If the battery reading is missing or invalid, it waits and tries again. On Kindle, GZreader checks the battery gauge when the power service can’t give a reading. If both fail, the last percentage stays on screen until a fresh reading comes in.
+
 ## Test builds
 
 **Settings → General → Software update → Test builds** gets new changes before they're released, over Wi‑Fi like a release. Their version looks like `2026.11.29-beta.d6819bd`. Turn it off to go back to releases.

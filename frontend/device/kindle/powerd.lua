@@ -175,31 +175,40 @@ function KindlePowerD:setWarmthHW(warmth)
     end
 end
 
+-- GZreader: powerd can fail a single property read even with a live handle.
+-- Prefer its answer (including zero), then the gauge configured for this model.
+local function batteryValue(self, property, file, limit)
+    local function valid(value)
+        return type(value) == "number" and value >= 0 and value <= limit and value % 1 == 0
+    end
+    local h = self.lipc_handle
+    if h then
+        local ok, value = pcall(h.get_int_property, h, "com.lab126.powerd", property)
+        if ok and valid(value) then return value end
+    end
+    if file then
+        local value = self:unchecked_read_int_file(file)
+        if valid(value) then return value end
+    end
+end
+
 function KindlePowerD:getCapacityHW()
-    if self.lipc_handle ~= nil then
-        return self.lipc_handle:get_int_property("com.lab126.powerd", "battLevel")
-    elseif self.batt_capacity_file then
-        return self:read_int_file(self.batt_capacity_file)
-    else
+    local level = batteryValue(self, "battLevel", self.batt_capacity_file, 100)
+    if not level and not self.batt_capacity_file then
         local std_out = io.popen("gasgauge-info -c 2>/dev/null", "r")
         if std_out then
             local result = std_out:read("*number")
             std_out:close()
-            return result or 0
-        else
-            return 0
+            if result and result >= 0 and result <= 100 then level = result end
         end
     end
+    -- Keep the last percentage for display, but don't use stale data to install updates.
+    self.batt_capacity_unavailable = level == nil
+    return level or self.batt_capacity
 end
 
 function KindlePowerD:isChargingHW()
-    local is_charging
-    if self.lipc_handle ~= nil then
-        is_charging = self.lipc_handle:get_int_property("com.lab126.powerd", "isCharging")
-    else
-        is_charging = self:read_int_file(self.is_charging_file)
-    end
-    return is_charging == 1
+    return batteryValue(self, "isCharging", self.is_charging_file, 1) == 1
 end
 
 function KindlePowerD:isChargedHW()
