@@ -136,13 +136,13 @@ function Sketch.noteRange(range, pressure, tx, ty)
     end
     local t = math.max(math.abs(tonumber(tx) or 0), math.abs(tonumber(ty) or 0))
     if t > (range.t_seen or 0) then range.t_seen = t end
+    local tilt, deg = Sketch.tilt(range, tx, ty)
     -- (how far it leans while it's on the glass, in degrees: for the log, to tune where "laid over" starts)
-    if type(pressure) == "number" and pressure > 0 and (tx ~= nil or ty ~= nil) then
-        local x, y = tonumber(tx) or 0, tonumber(ty) or 0
-        local deg = math.sqrt(x * x + y * y) / (Sketch.tiltTop(range) / Sketch.TILT_DEGREES)
+    if deg and type(pressure) == "number" and pressure > 0 then
         range.lean_sum, range.lean_n = (range.lean_sum or 0) + deg, (range.lean_n or 0) + 1
         range.lean_max = math.max(range.lean_max or 0, deg)
     end
+    return tilt
 end
 
 --- The pressure that counts as full.
@@ -172,14 +172,24 @@ end
 --- the digitizer gives them: degrees from upright, or hundredths of one).
 --- A pen held to write leans 30 to 40 degrees already, so that counts as
 --- upright: 0 up to TILT_FROM degrees, 1 from TILT_DEGREES on (the side of
---- the tip on the glass). nil when the pen tells no tilt.
+--- the tip on the glass). nil when the pen tells no tilt. The second
+--- result is the lean in degrees for the drawing log.
 Sketch.TILT_FROM = 40
 function Sketch.tilt(range, tx, ty)
     if tx == nil and ty == nil then return nil end
     tx, ty = tonumber(tx) or 0, tonumber(ty) or 0
     local unit = Sketch.tiltTop(range) / Sketch.TILT_DEGREES -- (1, or 100 for hundredths)
-    local deg = math.sqrt(tx * tx + ty * ty) / unit
-    return math.max(0, math.min(1, (deg - Sketch.TILT_FROM) / (Sketch.TILT_DEGREES - Sketch.TILT_FROM)))
+    -- X and Y are projected angles. Combine the two slopes so a pencil
+    -- laid over diagonally gives the same shading as one leaning sideways.
+    local x, y = math.abs(tx) / unit, math.abs(ty) / unit
+    local deg = math.max(x, y)
+    if deg >= 90 then
+        deg = 90
+    elseif x > 0 and y > 0 then
+        local a, b = math.tan(math.rad(x)), math.tan(math.rad(y))
+        deg = math.deg(math.atan(math.sqrt(a * a + b * b)))
+    end
+    return math.max(0, math.min(1, (deg - Sketch.TILT_FROM) / (Sketch.TILT_DEGREES - Sketch.TILT_FROM))), deg
 end
 
 --- The ink's radius for a weight: from 0.4 of the chosen thickness's to 1.6 of it.
@@ -1038,7 +1048,7 @@ local function pinchPartner(self, s, now)
     end
 end
 
-local function startContact(self, s, now, out)
+local function startContact(self, s, now, out, tilt)
     local pen = isPen(self, s)
     local inside = self:inCanvas(s.x, s.y)
     local c = { x0 = s.x, y0 = s.y, moved = 0, pen = pen, t0 = now, inside = inside, x = s.x, y = s.y }
@@ -1149,7 +1159,7 @@ local function startContact(self, s, now, out)
         end
         -- …and its tilt, for a tool that does something with it (the pencil, the marker)
         if self.pressure_on ~= false and pen and style.tilt then
-            c.tilt = Sketch.tilt(Sketch.range, s.tilt_x, s.tilt_y)
+            c.tilt = tilt
             c.tilted = c.tilt ~= nil
         end
         addPoint(self, c, s.x, s.y, out)
@@ -1422,7 +1432,10 @@ function Sketch:frame(slots, now)
                 self.pen.near = false
             end
         end
-        if s.pressure ~= nil or s.tilt_x ~= nil then Sketch.noteRange(Sketch.range, s.pressure, s.tilt_x, s.tilt_y) end
+        local tilt
+        if s.pressure ~= nil or s.tilt_x ~= nil or s.tilt_y ~= nil then
+            tilt = Sketch.noteRange(Sketch.range, s.pressure, s.tilt_x, s.tilt_y)
+        end
         local c = self.contacts[s.slot]
         local down = s.id ~= nil and s.id ~= -1 and s.x ~= nil and s.y ~= nil
         if down then
@@ -1431,7 +1444,7 @@ function Sketch:frame(slots, now)
                     self.contacts[s.slot] = { kind = "ignore", x0 = s.x, y0 = s.y, moved = 0, palm = true }
                     self.stats.palm = self.stats.palm + 1
                 else
-                    startContact(self, s, now, out)
+                    startContact(self, s, now, out, tilt)
                 end
             else
                 c.moved = math.max(c.moved, math.abs(s.x - c.x0), math.abs(s.y - c.y0))
@@ -1440,10 +1453,9 @@ function Sketch:frame(slots, now)
                     local w = Sketch.weight(Sketch.range, s.pressure)
                     if w then c.weight = 0.5 * c.weight + 0.5 * w end
                 end
-                if c.kind == "draw" and c.tilted then
+                if c.kind == "draw" and c.tilted and tilt then
                     -- (eased more: the angle of a hand changes slowly, the numbers jitter)
-                    local t = Sketch.tilt(Sketch.range, s.tilt_x, s.tilt_y)
-                    if t then c.tilt = 0.7 * c.tilt + 0.3 * t end
+                    c.tilt = 0.7 * c.tilt + 0.3 * tilt
                 end
                 c.x, c.y = s.x, s.y
                 -- (a stroke's last moments, to tell a hold at its end: gzreader_shapesnap.lua)
