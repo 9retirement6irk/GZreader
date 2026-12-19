@@ -231,7 +231,6 @@
     head.appendChild(el("span", "gbtitle", "Game board"));
     head.appendChild(el("span", "gbdate", gb.date));
     b.appendChild(head);
-    if (!gb.synced) b.appendChild(el("p", "gbsync", "Your Kindles take what you play here at their next check-in (the Game board on, joined to this hub)."));
     // Keep playing: the games that are going, each a tap from its game
     var going = gb.going.map(cardOf);
     if (going.length) {
@@ -323,6 +322,7 @@
     });
     b.appendChild(cards);
     b.appendChild(foot());
+    if (!gb.synced) b.appendChild(el("p", "gbsync", "Joined Kindles with Game board enabled sync at their next check-in."));
     root.appendChild(b);
   }
   function showTab(id, focus) {
@@ -694,7 +694,7 @@
   function draw() {
     clear(root);
     var head = el("div", "userhead");
-    var back = el("a", "iconbtn", "‹");
+    var back = el("a", "iconbtn", "×");
     back.href = prefix + "/play";
     back.setAttribute("aria-label", "Back to Games");
     head.appendChild(back);
@@ -1168,7 +1168,7 @@
   function soloDraw() {
     clear(root);
     var head = el("div", "userhead");
-    var back = el("a", "iconbtn", "‹");
+    var back = el("a", "iconbtn", "×");
     back.href = prefix + "/play";
     back.setAttribute("aria-label", "Back to the games");
     head.appendChild(back);
@@ -1239,7 +1239,10 @@
       var word = input.value;
       soloSend(act, { word: word }, after);
     });
-    setTimeout(function () { try { input.focus(); } catch (e) { /* (not shown) */ } }, 0);
+    // Leave the board visible until a touch player asks for the system keyboard.
+    if (!window.matchMedia("(pointer: coarse)").matches) {
+      setTimeout(function () { input.focus({ preventScroll: true }); }, 0);
+    }
     return form;
   }
   var SOLO = {};
@@ -1256,11 +1259,33 @@
       grid.appendChild(row);
     }
     board.appendChild(grid);
-    if (!g.over) board.appendChild(wordForm("Your guess", "guess"));
+    var input;
+    if (!g.over) {
+      var form = wordForm("Your guess", "guess");
+      input = form.querySelector("input");
+      input.maxLength = 5;
+      input.enterKeyHint = "go";
+      input.autocapitalize = "characters";
+      board.appendChild(form);
+    }
     var keys = el("div", "flkeys");
-    "QWERTYUIOPASDFGHJKLZXCVBNM".split("").forEach(function (l) {
-      var m = g.letters[l];
-      keys.appendChild(el("span", "flkey" + (m === "g" ? " g" : m === "y" ? " y" : m === "." ? " n" : ""), l));
+    ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"].forEach(function (letters, i) {
+      var line = el("div", "flkeysrow");
+      letters.split("").forEach(function (l) {
+        var m = g.letters[l];
+        var key = el(input ? "button" : "span", "flkey" + (m === "g" ? " g" : m === "y" ? " y" : m === "." ? " n" : ""), l);
+        if (input) key.addEventListener("click", function () {
+          if (input.value.length < 5) input.value += l;
+        });
+        line.appendChild(key);
+      });
+      if (input && i === 2) {
+        var del = el("button", "flkey erase", "⌫");
+        del.setAttribute("aria-label", "Delete last letter");
+        del.addEventListener("click", function () { input.value = input.value.slice(0, -1); });
+        line.appendChild(del);
+      }
+      keys.appendChild(line);
     });
     board.appendChild(keys);
   };
@@ -1310,7 +1335,7 @@
     var order = [1, 2, 3, 0, 4, 5, 6];
     order.forEach(function (i) {
       var c = el("button", "cell" + (i === 0 ? " mid" : ""), g.letters.charAt(i).toUpperCase());
-      c.addEventListener("click", function () { var inp = root.querySelector(".wordform input"); if (inp) { inp.value += g.letters.charAt(i); inp.focus(); } });
+      c.addEventListener("click", function () { var inp = root.querySelector(".wordform input"); if (inp) { inp.value += g.letters.charAt(i); if (!window.matchMedia("(pointer: coarse)").matches) inp.focus(); } });
       hive.appendChild(c);
     });
     board.appendChild(hive);
