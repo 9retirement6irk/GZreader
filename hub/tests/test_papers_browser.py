@@ -373,6 +373,31 @@ def main():
               and picture[:3] == b"\xff\xd8\xff" and hashlib.sha256(picture).hexdigest()[:16] == mine["items"][0]["id"] and "tile" in mine["items"][0],
               "a photo uploaded there: a device is served a JPEG the size of a screen (1072 x 1448, %d kB), with a tile" % (len(picture) // 1024))
         shot("4-wallpapers")
+        # a pack made a member's own (Whose pack): only her Kindles get it; her page shows it, and none of the household's
+        web.post("/people/add", {"csrf": web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        maya = Client(port)
+        maya.post("/login", {"username": "maya", "password": "another long one"})
+        page.reload()
+        page.wait_for_selector("#pictures .cell")
+        page.click("#pictures .tabx:has-text('Holidays')")
+        page.wait_for_selector("#whose")
+        page.select_option("#whose", label="Maya's own")
+        says("is Maya's own now")
+        _s, text, _h = Client(port).request("GET", "/api/v1/wallpapers/index.json", headers=auth)
+        check([pack["name"] for pack in json.loads(text)["packs"]] == ["Desk", "Paper and cloth"] and page.inner_text("#pictures .tabx.on .whose") == "Maya's",
+              "a wallpaper pack made Maya's own: the kitchen's Kindle no longer gets it; its tab is marked hers")
+        theirs = browser.new_context(viewport={"width": 900, "height": 800})
+        theirs.add_cookies([{"name": "gzhub_session", "value": maya.cookie, "url": base}])
+        mpage = theirs.new_page()
+        mpage.on("pageerror", lambda err: problems.append(str(err)))
+        mpage.goto(base + "/wallpapers")
+        mpage.wait_for_selector("#pictures .cell img")
+        check(mpage.eval_on_selector_all("#pictures .tabx", "els => els.map(e => e.textContent)") == ["Holidays", "+ New pack"]
+              and mpage.locator("#whose").count() == 0 and mpage.locator("#pictures .files").count() == 0 and "Your own wallpaper packs" in mpage.inner_text("main"),
+              "her Wallpapers page: her own pack only, no Whose pack, no files")
+        if SHOTS:
+            mpage.screenshot(path=os.path.join(SHOTS, "4b-member-wallpapers.png"), full_page=True)
+        theirs.close()
         # the Ornaments page (Customization's last sub-tab): GZreader's five packs; a coloured thing on a clear ground uploaded
         page.click('.subtab >> text="Ornaments"')
         page.wait_for_selector("#pictures .cell")

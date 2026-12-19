@@ -72,7 +72,7 @@ If sign-in fails, the page gives the provider's reason. Usually the client secre
 
 ## The hub's page
 
-Four tabs at the top, **Users**, **Devices**, **Games** and **Activity** (and **Customization** for managers), then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
+Tabs at the top: **Users**, **Devices**, **Games**, **AI**, **Activity** and **Customization**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
 
 - **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
@@ -270,7 +270,7 @@ A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open E
 
 ## Stickers: the packs Kindles download
 
-Managers have a **Customization** tab at the top, with four sub-tabs: **Stickers**, **Paper**, **Wallpapers** and **Ornaments**. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
+Everyone has a **Customization** tab at the top, with the sub-tabs **Stickers**, **Paper**, **Wallpapers** and **Ornaments** (and **Daily paper** for managers). A member's show only their own packs (see [Your own packs](#your-own-packs) below); a manager's show every pack. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
 
 - **GZreader's own packs** (Whimsy, Neon dream, Planner) are put in when the hub first starts. After that they're packs like any other: change them or remove them. If you remove one, **Put GZreader's packs back** adds it again as it comes.
 - **+ New pack** makes a pack: type its name in the box that opens there and press Enter. **Rename pack** (or a double-click on the open pack's tab) and **Remove pack** are on its sheet. Names are always typed where they are: Enter or clicking away saves, Esc leaves it as it was. Removing asks on the page, with **Remove** or **Keep**.
@@ -288,6 +288,16 @@ Managers have a **Customization** tab at the top, with four sub-tabs: **Stickers
 - **Kid Pix** has a tab that can't be changed. Those stickers aren't on the hub: a Kindle gets them from its Memos server, and only when that Memos has them (the Memos fork).
 
 A hub keeps up to 40 packs of up to 1,000 stickers each (512 MB of stickers in all). On a Kindle the packs show in colour on colour screens; SVGs are drawn by KOReader's SVG reader, which knows shapes, paths and gradients but not text or filters, so a fancy SVG may look different there (a PNG always looks the same).
+
+### Your own packs
+
+A pack of stickers, paper, wallpapers or ornaments is everyone's (every Kindle of the hub can download it) or one person's own: then only that person's Kindles can download it.
+
+- **A member's pages** under Customization show only their own packs. **+ New pack** makes one of their own; they upload, rename, sort and remove there as described above. The household's packs and Kid Pix aren't on their pages, and neither are Put GZreader's packs back and the packs file row.
+- **A manager's pages** show every pack. A person's own has their name on its tab (“Maya's”, or “Yours”). **Whose pack**, beside Rename pack, makes the pack shown someone's own (yours too) or **Everyone's** again. A pack a manager makes with + New pack is everyone's until you choose otherwise.
+- A Kindle that had downloaded a pack it may no longer have takes it off at its next check-in. A Kindle that may now have one finds it in + Packs, as with any new pack.
+- A person can have up to 10 packs of their own of each kind. Their own stickers can be 64 MB together, and their own papers, wallpapers or ornaments a quarter of what the hub keeps of each kind. Everyone's packs count towards the hub's 40 a kind; a person's own don't.
+- When a person is removed from the hub, their own packs go too. A packs file doesn't say whose a pack is: imported packs are everyone's, except that one put in the place of a person's own pack stays theirs.
 
 ### Packs as a file: export and import
 

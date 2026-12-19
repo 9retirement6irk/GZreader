@@ -1207,12 +1207,38 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(200, {})
         return self.json(404, {"error": "not_found"})
 
-    # ------------------------------------------------------------ stickers (managers, from the Stickers page's script)
+    # ------------------------------------------------------------ whose packs (the Customization tab's pages)
+    @staticmethod
+    def pack_scope(user):
+        """Whose packs `user`'s Customization pages show and change (stickers.scope_where): a manager's every pack, a
+        member's own."""
+        return None if user["is_admin"] else (user["id"], False)
+
+    def pack_state(self, library, user, **more):
+        """A library as `user`'s page shows it; a manager's with the people a pack can be made the own of."""
+        out = library.state(self.pack_scope(user))
+        out["me"] = {"id": user["id"], "manager": bool(user["is_admin"])}
+        if user["is_admin"]:
+            out["people"] = [{"id": one["id"], "name": pages.person_name(one)} for one in self.hub.db.people()]
+        out.update(more)
+        return out
+
+    def pack_owner(self, user, value):
+        """Whom a manager makes a pack the own of: a person of the household's id, or None (the household's). Raises Refused."""
+        if not user["is_admin"]:
+            raise stickers.Refused("Only a manager can say whose a pack is.")
+        if value is None:
+            return None
+        person = self.hub.db.user(value) if type(value) is int else None
+        if not person or self.hub.db.is_guest(person["id"]):
+            raise stickers.Refused("There's no such person.")
+        return person["id"]
+
+    # ------------------------------------------------------------ stickers (from the Stickers page's script: a manager's every pack, a member's own)
     def stickers_portal(self, path, get, user, session):
         """The Stickers page and what its script asks for (gzhub/stickers.py). Every change answers with the library as it is now."""
         config, library = self.hub.config, self.hub.stickers
-        if not user["is_admin"]:
-            return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        scope = self.pack_scope(user)
         if get:
             if path == "/stickers":
                 return self.reply(200, pages.stickers_page(config, user, session["csrf"]), scripted=True, pictures=True)
@@ -1220,9 +1246,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", path.rsplit("/", 1)[1]), "rb") as handle:
                     return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
             if path == "/stickers/data":
-                return self.json(200, library.state())
+                return self.json(200, self.pack_state(library, user))
             match = re.fullmatch(r"/stickers/file/([0-9a-f]{16}\.(?:svg|png))", path)
-            found = library.file(match.group(1)) if match else None
+            # (a member: their own, and the household's their Kindles have anyway)
+            found = library.file(match.group(1), None if scope is None else (user["id"], True)) if match else None
             if found:
                 # (named by what's in it: it never changes. The reply's policy lets nothing inside an SVG run or load.)
                 return self.reply(200, found[0], found[1], cache="private, max-age=31536000, immutable")
@@ -1254,49 +1281,61 @@ class RequestHandler(BaseHTTPRequestHandler):
         def number(value):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else None)
 
+        def theirs(pack_id):
+            # (a pack this page may change, for what's done to its sub-packs)
+            if not library.pack(pack_id, scope):
+                raise stickers.Refused("That pack is gone.")
+            return pack_id
+
         try:
             if upload:
                 name = stickers.clean(self.query.get("name")) or stickers.name_from_file(self.query.get("file"))
-                library.add_sticker(number(self.query.get("pack")), name, data)
+                library.add_sticker(number(self.query.get("pack")), name, data, scope)
                 self.hub.log("stickers: a sticker was added")
             elif path == "/stickers/pack/add":
-                made = library.add_pack(data.get("name"))
-                self.hub.log("stickers: a pack was made")
-                return self.json(200, dict(library.state(), made=made))
+                made = library.add_pack(data.get("name"), owner=None if scope is None else user["id"])
+                self.hub.log("stickers: a pack was made" + ("" if scope is None else " (a person's own)"))
+                return self.json(200, self.pack_state(library, user, made=made))
             elif path == "/stickers/pack/rename":
-                library.rename_pack(number(data.get("pack")), data.get("name"))
+                library.rename_pack(number(data.get("pack")), data.get("name"), scope)
             elif path == "/stickers/pack/remove":
-                library.remove_pack(number(data.get("pack")))
+                library.remove_pack(number(data.get("pack")), scope)
                 self.hub.log("stickers: a pack was removed")
+            elif path == "/stickers/pack/owner":
+                library.set_owner(number(data.get("pack")), self.pack_owner(user, data.get("owner")))
+                self.hub.log("stickers: a pack was made %s" % ("the household's" if data.get("owner") is None else "a person's own"))
             elif path == "/stickers/pack/order":
-                library.order_packs(data.get("packs"))
+                library.order_packs(data.get("packs"), scope)
             elif path == "/stickers/order":
-                library.order_stickers(number(data.get("pack")), data.get("stickers"))
+                library.order_stickers(number(data.get("pack")), data.get("stickers"), scope)
             elif path == "/stickers/rename":
-                library.rename_sticker(number(data.get("sticker")), data.get("name"))
+                library.rename_sticker(number(data.get("sticker")), data.get("name"), scope)
             elif path == "/stickers/remove":
-                library.remove_sticker(number(data.get("sticker")))
+                library.remove_sticker(number(data.get("sticker")), scope)
                 self.hub.log("stickers: a sticker was removed")
             elif path == "/stickers/move":
-                library.move_sticker(number(data.get("sticker")), number(data.get("pack")), number(data.get("group")), number(data.get("before")))
+                library.move_sticker(number(data.get("sticker")), number(data.get("pack")), number(data.get("group")), number(data.get("before")), scope)
             elif path == "/stickers/group/add":
-                made = library.groups.add(number(data.get("pack")), data.get("name"), number(data.get("parent")))
-                return self.json(200, dict(library.state(), made_group=made))
+                made = library.groups.add(theirs(number(data.get("pack"))), data.get("name"), number(data.get("parent")))
+                return self.json(200, self.pack_state(library, user, made_group=made))
             elif path == "/stickers/group/rename":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.rename(number(data.get("group")), data.get("name"))
             elif path == "/stickers/group/remove":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.remove(number(data.get("group")))
             elif path == "/stickers/group/order":
-                library.groups.order(number(data.get("pack")), data.get("groups"))
+                library.groups.order(theirs(number(data.get("pack"))), data.get("groups"))
             elif path == "/stickers/group/move":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.move(number(data.get("group")), number(data.get("parent")), number(data.get("before")))
-            elif path == "/stickers/restore":
+            elif path == "/stickers/restore" and scope is None:
                 self.hub.log("stickers: GZreader's packs put back (%d)" % library.restore())
             else:
                 return self.json(404, {"error": "not_found"})
         except stickers.Refused as err:
             return self.json(400, {"error": "refused", "why": str(err.args[0]) if err.args else "That can't be done."})
-        return self.json(200, library.state())
+        return self.json(200, self.pack_state(library, user))
 
     # ------------------------------------------------------------ paper packs (managers, from the Papers page's script)
     # ------------------------------------------------------------ packs as a file (managers)
@@ -1378,8 +1417,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         """The Papers page and what its script asks for (gzhub/pictures.py). Every change answers with the library as it is now."""
         config, library = self.hub.config, getattr(self.hub, kind)
         base = "/" + kind
-        if not user["is_admin"]:
-            return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        scope = self.pack_scope(user)
         if get:
             if path == base:
                 return self.reply(200, pages.pictures_page(config, user, session["csrf"], kind), scripted=True, pictures=True)
@@ -1387,9 +1425,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "pictures.js"), "rb") as handle:
                     return self.reply(200, handle.read(), "text/javascript; charset=utf-8")
             if path == base + "/data":
-                return self.json(200, library.state())
+                return self.json(200, self.pack_state(library, user))
             match = re.fullmatch(re.escape(base) + r"/file/([0-9a-f]{16}\.(?:png|jpg))", path)
-            found = library.file(match.group(1)) if match else None
+            # (a member: their own, and the household's their Kindles have anyway)
+            found = library.file(match.group(1), None if scope is None else (user["id"], True)) if match else None
             if found:
                 return self.reply(200, found[0], found[1], cache="private, max-age=31536000, immutable")
             return self.json(404, {"error": "not_found"})
@@ -1419,62 +1458,75 @@ class RequestHandler(BaseHTTPRequestHandler):
         def number(value):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else None)
 
+        def theirs(pack_id):
+            # (a pack this page may change, for what's done to its sub-packs)
+            if not library.pack(pack_id, scope):
+                raise pictures.Refused("That pack is gone.")
+            return pack_id
+
         try:
             if path == base + "/upload":
                 name = pictures.clean(self.query.get("name")) or pictures.name_from_file(self.query.get("file"))
-                made = library.add_picture(number(self.query.get("pack")), name, data)
+                made = library.add_picture(number(self.query.get("pack")), name, data, scope=scope)
                 self.hub.log("%s: a picture was added" % kind)
-                return self.json(200, dict(library.state(), made=made))
+                return self.json(200, self.pack_state(library, user, made=made))
             elif path == base + "/tile":
-                library.set_tile(number(self.query.get("picture")), data)
+                library.set_tile(number(self.query.get("picture")), data, scope=scope)
             elif path == base + "/pack/add":
-                made = library.add_pack(data.get("name"))
-                self.hub.log("%s: a pack was made" % kind)
-                return self.json(200, dict(library.state(), made=made))
+                made = library.add_pack(data.get("name"), owner=None if scope is None else user["id"])
+                self.hub.log("%s: a pack was made%s" % (kind, "" if scope is None else " (a person's own)"))
+                return self.json(200, self.pack_state(library, user, made=made))
             elif path == base + "/pack/rename":
-                library.rename_pack(number(data.get("pack")), data.get("name"))
+                library.rename_pack(number(data.get("pack")), data.get("name"), scope)
             elif path == base + "/pack/remove":
-                library.remove_pack(number(data.get("pack")))
+                library.remove_pack(number(data.get("pack")), scope)
                 self.hub.log("%s: a pack was removed" % kind)
+            elif path == base + "/pack/owner":
+                library.set_owner(number(data.get("pack")), self.pack_owner(user, data.get("owner")))
+                self.hub.log("%s: a pack was made %s" % (kind, "the household's" if data.get("owner") is None else "a person's own"))
             elif path == base + "/pack/order":
-                library.order_packs(data.get("packs"))
+                library.order_packs(data.get("packs"), scope)
             elif path == base + "/order":
-                library.order_pictures(number(data.get("pack")), data.get("pictures"))
+                library.order_pictures(number(data.get("pack")), data.get("pictures"), scope)
             elif path == base + "/rename":
-                library.rename_picture(number(data.get("picture")), data.get("name"))
+                library.rename_picture(number(data.get("picture")), data.get("name"), scope)
             elif path == base + "/remove":
-                library.remove_picture(number(data.get("picture")))
+                library.remove_picture(number(data.get("picture")), scope)
                 self.hub.log("%s: a picture was removed" % kind)
             elif path == base + "/move":
-                library.move_picture(number(data.get("picture")), number(data.get("pack")), number(data.get("group")), number(data.get("before")))
+                library.move_picture(number(data.get("picture")), number(data.get("pack")), number(data.get("group")), number(data.get("before")), scope)
             elif path == base + "/group/add":
-                made = library.groups.add(number(data.get("pack")), data.get("name"), number(data.get("parent")))
-                return self.json(200, dict(library.state(), made_group=made))
+                made = library.groups.add(theirs(number(data.get("pack"))), data.get("name"), number(data.get("parent")))
+                return self.json(200, self.pack_state(library, user, made_group=made))
             elif path == base + "/group/rename":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.rename(number(data.get("group")), data.get("name"))
             elif path == base + "/group/remove":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.remove(number(data.get("group")))
             elif path == base + "/group/order":
-                library.groups.order(number(data.get("pack")), data.get("groups"))
+                library.groups.order(theirs(number(data.get("pack"))), data.get("groups"))
             elif path == base + "/group/move":
+                library.check_group(number(data.get("group")), scope)
                 library.groups.move(number(data.get("group")), number(data.get("parent")), number(data.get("before")))
             elif path == base + "/put-back":
-                library.put_back(number(data.get("pack")), data.get("ref"))
-            elif path == base + "/restore":
+                library.put_back(number(data.get("pack")), data.get("ref"), scope)
+            elif path == base + "/restore" and scope is None:
                 self.hub.log("%s: GZreader's packs put back (%d)" % (kind, library.restore()))
             else:
                 return self.json(404, {"error": "not_found"})
         except pictures.Refused as err:
             return self.json(400, {"error": "refused", "why": str(err.args[0]) if err.args else "That can't be done."})
-        return self.json(200, library.state())
+        return self.json(200, self.pack_state(library, user))
 
-    def api_pictures(self, kind, path):
-        """A device reads the hub's packs of `kind`, shaped as GZreader's site serves its own (gzhub/pictures.py)."""
-        library = getattr(self.hub, kind)
+    def api_pictures(self, kind, path, dev):
+        """A device reads the hub's packs of `kind`, shaped as GZreader's site serves its own (gzhub/pictures.py): the
+        household's and its person's own."""
+        library, scope = getattr(self.hub, kind), (dev["user_id"], True)
         if path == "/api/v1/%s/index.json" % kind:
-            return self.json(200, library.index())
+            return self.json(200, library.index(scope))
         match = re.fullmatch(r"/api/v1/%s/files/([0-9a-f]{16}\.(?:png|jpg))" % kind, path)
-        found = library.file(match.group(1)) if match else None
+        found = library.file(match.group(1), scope) if match else None
         if not found:
             return self.json(404, {"error": "not_found"})
         return self.reply(200, found[0], found[1])
@@ -1491,13 +1543,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.reply(200, body, "application/zip")
         return self.json(404, {"error": "not_found"})
 
-    def api_stickers(self, path):
-        """A device reads the hub's sticker packs, shaped as GZreader's site serves its own (gzhub/stickers.py)."""
-        library = self.hub.stickers
+    def api_stickers(self, path, dev):
+        """A device reads the hub's sticker packs, shaped as GZreader's site serves its own (gzhub/stickers.py): the
+        household's and its person's own."""
+        library, scope = self.hub.stickers, (dev["user_id"], True)
         if path == "/api/v1/stickers/index.json":
-            return self.json(200, library.index())
+            return self.json(200, library.index(scope))
         match = re.fullmatch(r"/api/v1/stickers/files/([0-9a-f]{16}\.(?:svg|png))", path)
-        found = library.file(match.group(1)) if match else None
+        found = library.file(match.group(1), scope) if match else None
         if not found:
             return self.json(404, {"error": "not_found"})
         return self.reply(200, found[0], found[1])
@@ -1567,13 +1620,13 @@ class RequestHandler(BaseHTTPRequestHandler):
             if not dev:
                 return self.json(401, {"error": "unknown_device"})
             if path.startswith("/api/v1/stickers/"):
-                return self.api_stickers(path)
+                return self.api_stickers(path, dev)
             if path.startswith("/api/v1/papers/"):
-                return self.api_pictures("papers", path)
+                return self.api_pictures("papers", path, dev)
             if path.startswith("/api/v1/wallpapers/"):
-                return self.api_pictures("wallpapers", path)
+                return self.api_pictures("wallpapers", path, dev)
             if path.startswith("/api/v1/ornaments/"):
-                return self.api_pictures("ornaments", path)
+                return self.api_pictures("ornaments", path, dev)
             if path.startswith("/api/v1/dictionary/"):
                 return self.api_dictionary(path)
             if path == "/api/v1/paper/status":
