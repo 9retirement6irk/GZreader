@@ -5,6 +5,7 @@ session cookies, device tokens and enrolment codes are kept as SHA-256
 hashes of the random values handed out.
 """
 import hashlib
+import json
 import os
 import secrets
 import sqlite3
@@ -366,6 +367,9 @@ CREATE TABLE IF NOT EXISTS picture_groups (
 COLUMNS = [
     ("devices", "health", "TEXT NOT NULL DEFAULT '{}'"),  # (SCHEMA 11: gzhub/server.py's clean_health)
     ("devices", "backup_every", "TEXT NOT NULL DEFAULT 'off'"),  # (SCHEMA 13: gzhub/backups.py: off, day, week)
+    # (a "connect" action's sign-in, sealed for that one Kindle by its person's browser: {service, epk, sealed}; only
+    # {service} once it's done)
+    ("device_actions", "payload", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -741,13 +745,38 @@ class Database:
     def actions(self, device_id, limit=5):
         return self.all("SELECT * FROM device_actions WHERE device_id = ? ORDER BY id DESC LIMIT ?", (device_id, limit))
 
-    def send_actions(self, device_id):
-        """The waiting ones, for a check-in's answer: marked sent."""
+    def ask_connect(self, device_id, payload, by_user):
+        """A sign-in for the device to connect with (`payload`: {service, epk, sealed}, sealed for it in its person's
+        browser). One of the same service still waiting is replaced. Returns its id."""
         with self.lock:
-            rows = self.all("SELECT id, action FROM device_actions WHERE device_id = ? AND state = 'waiting' ORDER BY id", (device_id,))
+            for row in self.all("SELECT id, payload FROM device_actions WHERE device_id = ? AND action = 'connect' AND state = 'waiting'", (device_id,)):
+                try:
+                    if json.loads(row["payload"] or "{}").get("service") == payload["service"]:
+                        self.run("DELETE FROM device_actions WHERE id = ?", (row["id"],))
+                except ValueError:
+                    pass
+            new_id = self.run("INSERT INTO device_actions (device_id, action, by_user, at, payload) VALUES (?, 'connect', ?, ?, ?)",
+                              (device_id, by_user, int(time.time()), json.dumps(payload, sort_keys=True))).lastrowid
+            self.run("DELETE FROM device_actions WHERE device_id = ? AND id NOT IN (SELECT id FROM device_actions WHERE device_id = ? ORDER BY id DESC LIMIT ?)",
+                     (device_id, device_id, self.ACTIONS_KEPT))
+            return new_id
+
+    def send_actions(self, device_id):
+        """The waiting ones, for a check-in's answer: marked sent. A connect action carries its sealed sign-in."""
+        with self.lock:
+            rows = self.all("SELECT id, action, payload FROM device_actions WHERE device_id = ? AND state = 'waiting' ORDER BY id", (device_id,))
             if rows:
                 self.run("UPDATE device_actions SET state = 'sent', sent_at = ? WHERE device_id = ? AND state = 'waiting'", (int(time.time()), device_id))
-            return [{"id": row["id"], "action": row["action"]} for row in rows]
+            out = []
+            for row in rows:
+                one = {"id": row["id"], "action": row["action"]}
+                if row["action"] == "connect":
+                    try:
+                        one.update(json.loads(row["payload"] or "{}"))
+                    except ValueError:
+                        pass
+                out.append(one)
+            return out
 
     def finish_action(self, device_id, action_id, ok, note):
         """How it went, as the device says; only for one of its own that was sent. The row, or None."""
@@ -756,6 +785,13 @@ class Database:
             if not row:
                 return None
             self.run("UPDATE device_actions SET state = ?, done_at = ?, note = ? WHERE id = ?", ("done" if ok else "failed", int(time.time()), note, action_id))
+            if row["action"] == "connect":
+                # (the sealed sign-in isn't kept once the Kindle has it: which service it was is)
+                try:
+                    service = json.loads(row["payload"] or "{}").get("service")
+                except ValueError:
+                    service = None
+                self.run("UPDATE device_actions SET payload = ? WHERE id = ?", (json.dumps({"service": service}), action_id))
             return row
 
     # ------------------------------------------------------------ the activity log
