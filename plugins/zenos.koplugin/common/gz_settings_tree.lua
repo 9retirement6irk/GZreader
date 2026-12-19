@@ -230,6 +230,7 @@ function M.build(p)
     local schedules = M.take(general, _("Schedules"))
     local sleep = M.take(general, _("Sleep"))
     local screen = M.take(general, _("Screen"))
+    local color = M.take(general, _("Color"))
     local storage = M.take(general, _("Storage"))
     local battery = M.take(general, _("Battery"))
     local advanced = M.take(general, _("Advanced"))
@@ -344,7 +345,7 @@ function M.build(p)
 
     ---------------------------------------------------------------- Display and light
     if schedules then schedules.text = _("Brightness and warmth") end
-    local display = compact({ screen, schedules, dark_item }, 3)
+    local display = compact({ screen, schedules, dark_item, color }, 4)
     endGroup(display)
     local font = M.take(interface, _("Font"))
     if font then display[#display + 1] = font end
