@@ -39,6 +39,7 @@ return {
             { short = "Scribe keeps running when a second touch has only one coordinate", text = "A finger can keep moving while the screen is still reporting the other touch. GZreader waits for both coordinates before pairing the touches." },
             { short = "Daily Paper: Off keeps personal feed URLs on your Kindle", text = "Kindles no longer share readable feed URLs at check-in. Turning off Make the paper on the hub deletes its readable personal feed lists, while encrypted sync between Kindles still works." },
             { short = "Daily paper made on the hub: faster, pictures sized for your Kindle, summaries written once for the household", text = "With a device hub, the hub makes the daily paper and your Kindle downloads it. It fetches each feed, story and picture once for everyone at home, gets the paper ready between 4 and 5 in the morning, picks each picture's size for your screen, and with the hub's AI on writes each story's summary once and puts the paper in order (opening with a story with a picture). When a Kindle requests a Hub edition, it sends the feeds the paper is made from, your own included. If the hub can't make it, the Kindle makes the paper itself. Needs the hub updated." },
+            { short = "Diagnostics distinguish slow gestures from keypresses and show where book opening spent time", text = "Slow input warnings can identify the handler that took the most time. When a scheduled task stalls as a book opens, its warning includes available loading and layout times." },
         },
     },
     {
