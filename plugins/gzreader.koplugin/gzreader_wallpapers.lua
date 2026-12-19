@@ -143,7 +143,13 @@ function M.fromHub(plugin) return Packs.fromHub(plugin) end
 
 --- The downloaded packs brought up to date with the hub's, in the background (a check-in said they changed).
 --- A wallpaper in use that the hub took away: no wallpaper (ZenOS turns a missing picture off itself, and says so).
-function M.syncHub(plugin, on_done) return M.store:syncHub(plugin, on_done) end
+--- Then the hub's sleep pictures and a picture of the hub's waited for (gzreader_wallsync.lua), as the packs are now.
+function M.syncHub(plugin, on_done)
+    return M.store:syncHub(plugin, function(ok, err)
+        if ok then pcall(function() require("gzreader_wallsync").tick(plugin, true) end) end
+        if on_done then on_done(ok, err) end
+    end)
+end
 
 --- The window: Settings → Sleep and wallpaper → Home background → Choose a wallpaper. on_done(): after one was chosen.
 function M.show(plugin, on_done)

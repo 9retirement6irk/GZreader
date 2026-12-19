@@ -253,6 +253,21 @@ CREATE TABLE IF NOT EXISTS backups (
     size INTEGER NOT NULL,
     what TEXT NOT NULL DEFAULT '[]'
 );
+-- The hub as an AI gateway (gzhub/aigateway.py): each request a Kindle sent through it, never what was asked
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    user_id INTEGER,
+    device_id INTEGER,
+    what TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0,
+    cost REAL NOT NULL DEFAULT 0,
+    ms INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ai_usage_at ON ai_usage (at);
 -- The hub's own settings, set on its pages (gzhub/games.py's household: "games" → which games are played online, …)
 CREATE TABLE IF NOT EXISTS hub_settings (
     key TEXT PRIMARY KEY,
@@ -278,7 +293,8 @@ CREATE TABLE IF NOT EXISTS sticker_packs (
     tint TEXT NOT NULL,
     edge TEXT NOT NULL,
     pos INTEGER NOT NULL,
-    origin TEXT NOT NULL DEFAULT ''
+    origin TEXT NOT NULL DEFAULT '',
+    owner INTEGER REFERENCES users(id) ON DELETE CASCADE  -- (a person's own pack; NULL: the household's)
 );
 CREATE TABLE IF NOT EXISTS stickers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -310,6 +326,7 @@ CREATE TABLE IF NOT EXISTS picture_packs (
     edge TEXT NOT NULL,
     pos INTEGER NOT NULL,
     origin TEXT NOT NULL DEFAULT '',
+    owner INTEGER REFERENCES users(id) ON DELETE CASCADE,  -- (a person's own pack; NULL: the household's)
     UNIQUE (kind, slug)
 );
 CREATE TABLE IF NOT EXISTS pictures (
@@ -339,6 +356,9 @@ CREATE TABLE IF NOT EXISTS picture_groups (
 
 # Columns added after their table was first made: (table, column, its definition), each added when missing.
 COLUMNS = [
+    # (whose a pack is: a person's own, gone with them; NULL, the household's, as every pack was before: gzhub/stickers.py)
+    ("sticker_packs", "owner", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
+    ("picture_packs", "owner", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
     ("devices", "health", "TEXT NOT NULL DEFAULT '{}'"),  # (SCHEMA 11: gzhub/server.py's clean_health)
     ("devices", "backup_every", "TEXT NOT NULL DEFAULT 'off'"),  # (SCHEMA 13: gzhub/backups.py: off, day, week)
 ]

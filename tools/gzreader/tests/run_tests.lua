@@ -2814,16 +2814,84 @@ print("The AI connection (gzreader_ai.lua): one key, asked the same way by every
         local asrc = io.open(PLUGIN .. "/gzreader_ai.lua", "rb"):read("*a")
         check(asrc:find("local again = tries < 2 and AI.retryBody(snap.provider, code, rbody, body)", 1, true) ~= nil, "asked from the screen (AI.ask): the same, twice at most")
     end
+    -- the hub's AI (hub/gzhub/aigateway.py): one key on the hub; the Kindle asks through it, signed, never holding the key
+    ;(function()
+        local P = { store = { hub = { server = "https://hub.example.com", id = 7, token = "device-token" } }, save = function() end }
+        check(AI.settings(P).hub.server == nil and not AI.ready(P, "hub") and AI.provider(P) == nil, "a hub with no AI: not offered")
+        local Hub = require("gzreader_hub")
+        Hub.applyAi(P, { on = true, name = "Claude", model = "claude-haiku-5-5" })
+        check(AI.ready(P, "hub") and AI.provider(P) == "hub" and P.store.ai.provider == "hub" and AI.name("hub") == "Your hub's AI",
+            "the hub's AI turned on at the hub: it's the one used")
+        local Ps = AI.settings(P)
+        Ps.claude.key = "sk-ant-example"
+        check(AI.provider(P) == "hub", "…before a key of the Kindle's own")
+        AI.setProvider(P, "claude")
+        Hub.applyAi(P, { on = true, name = "Claude", model = "claude-haiku-5-5" })
+        check(AI.provider(P) == "claude", "Claude chosen on the Kindle afterwards stays chosen while nothing changes at the hub")
+        Hub.applyAi(P, { on = false })
+        check(P.store.hub.ai == nil and AI.provider(P) == "claude", "turned off at the hub: the Kindle's own key")
+        AI.setProvider(P, "hub")
+        check(AI.provider(P) == "claude", "…and the hub can't be chosen while its AI is off")
+        Hub.applyAi(P, { on = true, name = "an online service", model = "gpt-example" })
+        check(AI.provider(P) == "hub", "turned on again: the hub's again")
+        local snap = AI.snapshot(P)
+        check(snap.provider == "hub" and snap.cfg.server == "https://hub.example.com" and snap.cfg.token == "device-token" and snap.cfg.key == nil,
+            "a job's copy: the hub's address and this device's own hub sign-in, no AI key")
+        -- the request: GZreader's own shape, to the hub, with what it's for
+        local url, headers, body = AI.request("hub", snap.cfg, { system = "Be brief.", text = "What is a sonnet?", png = "aGk=",
+            history = { { role = "user", text = "Hi" }, { role = "assistant", text = "Hello" }, { role = "tool", text = "no" } }, max_tokens = 300, what = "explain" })
+        local q = Json.decode(body)
+        check(url == "https://hub.example.com/api/v1/ai/ask" and headers._hub.token == "device-token" and headers["x-api-key"] == nil and q.text == "What is a sonnet?" and q.system == "Be brief."
+            and q.max_tokens == 300 and q.what == "explain" and q.pngs[1] == "aGk=" and #q.history == 2 and q.history[2].role == "assistant",
+            "to the hub: the question, the pictures, the conversation so far, and what it's for")
+        -- sent as the hub's own requests are: signed with the device's sign-in, the certificate checked (Hub.request)
+        local was = Hub.request
+        local asked
+        Hub.request = function(method, server, path, b, who, timeout)
+            asked = { method = method, server = server, path = path, body = b, who = who, timeout = timeout }
+            return 200, { text = "A poem of fourteen lines." }, '{"text":"A poem of fourteen lines.","model":"claude-haiku-5-5"}'
+        end
+        local text = AI.complete(snap, { text = "What is a sonnet?", what = "explain" })
+        check(text == "A poem of fourteen lines." and asked.method == "POST" and asked.path == "/api/v1/ai/ask" and asked.who.token == "device-token"
+            and asked.who.id == 7 and asked.body.text == "What is a sonnet?" and asked.body._hub == nil and asked.timeout >= AI.TIMEOUT,
+            "asked through the hub (signed: the sign-in isn't in what's sent); the answer's text")
+        Hub.request = function() return 402, { error = "limit" }, '{"error":"limit","whose":"person","limit":5}' end
+        local none, why = AI.complete(snap, { text = "More" })
+        check(none == nil and why == "your AI limit for this month is reached", "over the person's limit at the hub: said so (" .. tostring(why) .. ")")
+        Hub.request = function() return 402, { error = "limit" }, '{"error":"limit","whose":"household","limit":20}' end
+        none, why = AI.complete(snap, { text = "More" })
+        check(none == nil and why == "the household's AI limit for this month is reached", "over the household's limit: said so (" .. tostring(why) .. ")")
+        Hub.request = function() return nil, "unreachable" end
+        none, why = AI.complete(snap, { text = "More" })
+        check(none == nil and why == "no answer (the hub couldn't be reached)", "the hub out of reach: said so (" .. tostring(why) .. ")")
+        Hub.request = was
+        check(select(2, AI.answerText("hub", 409, '{"error":"no_gateway"}')) == "your hub's AI is off"
+            and select(2, AI.answerText("hub", 502, '{"error":"service","why":"invalid x-api-key (401)"}')) == "invalid x-api-key (401)"
+            and select(2, AI.answerText("hub", 200, '{"text":"  "}')) == "the answer had no text"
+            and AI.answerText("hub", 200, '{"text":"```\nfenced\n```"}') == "fenced" and AI.retryBody("hub", 200, "{}", "{}") == nil,
+            "the hub's answers in words; tidied like the others; the hub asks again itself")
+        -- handwriting through the hub
+        local hsrc = io.open(PLUGIN .. "/gzreader_handwriting.lua", "rb"):read("*a")
+        local asrc = io.open(PLUGIN .. "/gzreader_ai.lua", "rb"):read("*a")
+        check(hsrc:find('AI().request("hub", cfg, { text = Hw.PROMPT, png = Hw.base64(png), max_tokens = 1024, what = "handwriting" })', 1, true)
+            and asrc:find("if type(headers) == \"table\" and headers._hub then return AI.postHub(headers._hub, body, timeout) end", 1, true),
+            "handwriting reads through the hub too (AI.post sends a hub request to the hub)")
+        -- the menu offers it, named
+        local hrows = AI.settingsItems(P)
+        check(hrows[2].text_func() == "Your hub's AI (online service)" and hrows[2].enabled_func() == true and hrows[2].checked_func() == true,
+            "Settings → AI: Your hub's AI, ticked (" .. tostring(hrows[2].text_func()) .. ")")
+    end)()
     -- the settings page
     plugin.store.handwriting.engine = "ai"
     local rows = AI.settingsItems(plugin)
     local names = {}
     for _i, r in ipairs(rows) do names[#names + 1] = r.text or r.text_func() end
     local list = table.concat(names, "|")
-    check(list:find("Set up from your browser (QR code)|Claude|Online service (OpenAI-style)|Claude key: set|", 1, true) and list:find("|Try it|Used for: Explain and Translate (the question mark and Translate when you select text in a book), Dictionary (when you select a word in a book), Handwriting to text|Dictionary with AI|Remove the keys", 1, true),
+    check(list:find("Set up from your browser (QR code)|Your hub's AI|Claude|Online service (OpenAI-style)|Claude key: set|", 1, true) and list:find("|Try it|Used for: Explain and Translate (the question mark and Translate when you select text in a book), Dictionary (when you select a word in a book), Handwriting to text|Dictionary with AI|Remove the keys", 1, true),
         "Settings → Accounts and services → AI: " .. list)
     check(not list:find("sk-ant-example", 1, true), "the key is never shown")
-    check(rows[2].checked_func() == true and rows[3].enabled_func() == false, "Claude is ticked; the service can't be chosen until it's set up")
+    check(rows[3].checked_func() == true and rows[4].enabled_func() == false and rows[2].enabled_func() == false,
+        "Claude is ticked; the service, and the hub's AI (no hub), can't be chosen until they're set up")
     AI.clear(plugin)
     check(AI.provider(plugin) == nil and plugin.store.handwriting.claude.key == nil and require("gzreader_handwriting").engine(plugin) == "kindle" and #AI.uses(plugin) == 0,
         "keys removed: nothing uses AI; handwriting is read on the Kindle")
@@ -27198,9 +27266,36 @@ print("The device hub: joining with a code, checking in, the name and the update
             and rep.paper.state.defaults.ars == false and rep.paper.state.defaults["bbc-world"] == true and rep.paper.state.defaults.hn == false
             and rep.paper.state.feeds == nil and rep.paper.feeds == nil and rep.paper.key == false,
             "the paper changed here: the next check-in carries on/off and the ticks, marked as changed")
-        check(not wire:find("FEED-KEY-1", 1, true) and not wire:find("news.example.com", 1, true) and not wire:find("Town Crier", 1, true),
-            "…and nothing of the person's own feeds: not an address, a site or a name (this device hasn't been handed their key)")
+        check(rep.paper.list == nil and wire:find(FEED, 1, true) == nil,
+            "check-in leaves readable personal feed addresses on the device")
         checkIn()
+        ;(function()
+            local calls = {}
+            local ask = Daily.hubAsk(Daily.feeds(plugin), os.time(), {})
+            local function request(method, path, body)
+                calls[#calls + 1] = {method, path, body}
+                if method == "GET" then return 200, {on = false} end
+                error("must not send personal feeds if the hub is off")
+            end
+            check(Daily.fromHub(ask, request, function() end) == nil and #calls == 1
+                and calls[1][2] == Daily.HUB_STATUS_PATH and calls[1][3] == nil,
+                "hub paper off: check live without a feed URL, then fall back to the Kindle")
+            calls = {}
+            check(Daily.fromHub(ask, function(method, path, body)
+                calls[#calls + 1] = {method, path, body}
+                return 404, {}
+            end, function() end) == nil and #calls == 1 and calls[1][1] == "GET",
+                "old hub: fall back instead of sharing personal feed URLs")
+            calls = {}
+            check(Daily.fromHub(ask, function(method, path, body)
+                calls[#calls + 1] = {method, path, body}
+                if #calls == 1 then return 200, {on = true} end
+                if #calls == 2 then return 202, {wait = 2} end
+                return 200, {on = false}
+            end, function() end) == nil and #calls == 3 and calls[2][1] == "POST" and calls[2][3] == ask
+                and calls[3][1] == "GET" and calls[3][3] == nil,
+                "hub paper switched off while waiting: recheck before retrying the feed upload")
+        end)()
         pp = paperPage()
         check(hs.paper_rev == 2 and hs.feeds_rev == nil and pp:find('name="enabled" value="1" checked', 1, true) and pp:find('name="d_ars" value="1">', 1, true)
             and pp:find('name="d_bbc-world" value="1" checked', 1, true) and pp:find("None of their own feeds here.", 1, true)
@@ -27581,7 +27676,8 @@ print("The device hub: joining with a code, checking in, the name and the update
             local wire = json.encode(rep)
             check(type(rep.paper.feeds) == "string" and rep.paper.feeds:match("^%x+$") and rep.paper.count == 1 and rep.paper.key == true
                 and has(rep.changed, "paper_feeds") and not wire:find("FEED-KEY-2", 1, true) and not wire:find("news.example.com", 1, true)
-                and not wire:find("Town Crier", 1, true), "its own feeds go in the check-in sealed: no address, site or name can be read in what's sent")
+                and not wire:find("Town Crier", 1, true) and rep.paper.list == nil,
+                "its own feeds go in the check-in sealed: no address, site or name can be read in what's sent")
             checkIn()
             local blob, list = keptAtHub()
             check(hs.feeds_rev == f0 + 1 and blob and not blob:find("FEED", 1, true) and list and #list == 1 and list[1].url == FEED and list[1].name == "Town Crier"
@@ -32072,6 +32168,132 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
         os.execute("rm -rf '" .. store:dir() .. "' '" .. Wall.OWN_DIR .. "'")
         store:forget()
         Wall.OWN_DIR = nil
+        package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"] = kept_bg, kept_ui
+    end)()
+    -- the wallpaper and the sleep screen, the same on a person's Kindles through their hub, and set on its page (gzreader_wallsync.lua)
+    ;(function()
+        local Wall = require("gzreader_wallpapers")
+        local WS = require("gzreader_wallsync")
+        local Sync = require("gzreader_hubsync")
+        local SleepMode = require("gzsleepmode")
+        local Packs = require("gzreader_packs")
+        local Async = require("gzreader_async")
+        local Update = require("gzreader_update")
+        local Bg = dofile(PLUGIN .. "/../zenos.koplugin/common/gz_immich_wallpaper.lua")
+        local kept_bg, kept_ui = package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"]
+        package.loaded["common/gz_immich_wallpaper"] = Bg
+        package.loaded["common/ui/background"] = { validateImage = function() return true end, clearCache = function() end }
+        Bg.plugin = { config = {}, saveConfig = function() end }
+        Bg.FILE = WORK .. "/immich-wallpaper-3.png"
+        local keep = { run = Async.run, idle = Update.idlePlace, fromHub = Packs.fromHub, sleep = {} }
+        for _i, k in ipairs({ "gzreader_sleep_auto", "screensaver_type", "gzreader_sleep_source", "gzreader_sleep_hub_pack" }) do keep.sleep[k] = gsettings[k]; gsettings[k] = nil end
+        local store = Wall.store
+        Wall.OWN_DIR = WORK .. "/own-wallpapers-2"
+        SleepMode.HUB_DIR = WORK .. "/hub-sleep"
+        os.execute("rm -rf '" .. store:dir() .. "' '" .. Wall.OWN_DIR .. "' '" .. SleepMode.HUB_DIR .. "'")
+        store:forget()
+        local fetched = 0
+        local function fromDisk(rel, max)
+            fetched = fetched + 1
+            local fh = io.open(REPO .. "/docs/wallpapers/" .. rel, "rb")
+            if not fh then return 404, "", false end
+            local bytes = fh:read("*a")
+            fh:close()
+            return 200, bytes, #bytes > max
+        end
+        local later = {}
+        Async.run = function(api, fn, done) done(fn(api)) end
+        Packs.fromHub = function() return true end
+        store.hubFetcher = function() return fromDisk end
+        local place = "home"
+        Update.idlePlace = function() return place end
+        local plugin = { store = { hub = { token = "t" } }, saveSoon = function() end }
+        local list = store:fetchList(fromDisk)
+        local oak, linen = list.packs[1].items[1], list.packs[2].items[2]
+
+        local now = WS.get(plugin)
+        check(now.home.pic == "none" and now.home.opacity == 100 and now.home.invert == true and now.sleep.mode == "auto" and now.sleep.source == "folder",
+            "wallpaper sync: nothing chosen: no wallpaper, opacity 100, inverted with dark mode; GZreader's own sleep screen, from the folder")
+        check(Sync.ORDER[3] == "wallpaper" and Sync.SECTIONS.wallpaper.get(plugin).home.pic == "none" and Sync.SECTIONS.wallpaper.merge(plugin, now, { x = 1 }, true).x == 1,
+            "…one of the check-in's documents, after the game board; a Kindle new to the hub takes the hub's")
+        -- the hub's: a picture of a pack this Kindle hasn't, faded, not inverted; Book cover. Taken on Home, the pack downloaded first
+        local doc = { v = 1, home = { pic = "pack", pack = "desk", id = oak.id, opacity = 70, invert = false }, sleep = { mode = "cover", source = "folder" } }
+        place = nil
+        check(WS.apply(plugin, doc) == false and Bg.picture() == nil, "the hub's isn't taken while a book (or anything over Home) is open: the next check-in brings it again")
+        place = "home"
+        check(WS.apply(plugin, doc) == true, "…taken on Home")
+        local path = select(3, WS.installed("desk", oak.id))
+        local opacity, invert = Bg.look()
+        check(path ~= nil and Bg.picture() == path and opacity == 70 and invert == false and SleepMode.current(G_reader_settings) == "cover"
+            and plugin.store.hub.wallpaper.waiting == nil and #Wall.groups() == 1,
+            "…its pack downloaded, its picture the wallpaper at 70% opacity, not inverted with dark mode; the sleep screen Book cover")
+        check(Sync.digest(WS.get(plugin)) == Sync.digest(doc), "…what this Kindle says back is the hub's own document")
+        -- Immich, with no album here: this Kindle keeps its wallpaper, and doesn't send that back as a change
+        local immich = { v = 1, home = { pic = "immich", opacity = 70, invert = false }, sleep = doc.sleep }
+        check(WS.apply(plugin, immich) == true and Bg.picture() == path and not Bg.isOn() and Sync.digest(WS.get(plugin)) == Sync.digest(immich),
+            "the hub's says Immich: a Kindle without an album keeps its wallpaper, and says the hub's back (no change sent)")
+        -- changed here by hand: what it has is what it says
+        Wall.use(Wall.NONE)
+        local mine = WS.get(plugin)
+        check(mine.home.pic == "none" and mine.home.opacity == 70 and Sync.digest(mine) ~= Sync.digest(immich), "…changed on the Kindle: it says what it has now (sent at its next check-in)")
+        -- a picture waited for: used once its pack is here and Home is idle; one changed here meanwhile stands
+        Async.run = function(api, fn, done) later[#later + 1] = function() done(fn(api)) end end
+        local wait = { v = 1, home = { pic = "pack", pack = "paper-cloth", id = linen.id, opacity = 100, invert = true }, sleep = doc.sleep }
+        check(WS.apply(plugin, wait) == true and plugin.store.hub.wallpaper.waiting.id == linen.id and Bg.picture() == nil and #later == 1,
+            "the hub's picture of a pack this Kindle hasn't: its pack is downloaded in the background")
+        place = nil
+        later[1]()
+        check(Bg.picture() == nil and plugin.store.hub.wallpaper.waiting ~= nil and select(3, WS.installed("paper-cloth", linen.id)) ~= nil,
+            "…downloaded while a book is open: used later, not drawn over the book")
+        place = "home"
+        WS.tick(plugin)
+        check(Bg.picture() == select(3, WS.installed("paper-cloth", linen.id)) and plugin.store.hub.wallpaper.waiting == nil
+            and Sync.digest(WS.get(plugin)) == Sync.digest(wait), "…the next check-in on Home: it's the wallpaper, and what the Kindle says is the hub's")
+        later = {}
+        local wait2 = { v = 1, home = { pic = "pack", pack = "nope", id = oak.id, opacity = 100, invert = true }, sleep = doc.sleep }
+        WS.apply(plugin, wait2)
+        Wall.use(Wall.NONE)
+        WS.tick(plugin)
+        check(plugin.store.hub.wallpaper.waiting == nil and Bg.picture() == nil, "…a wallpaper chosen here while one was waited for: that stands")
+        for _i, job in ipairs(later) do job() end
+        Async.run = function(api, fn, done) done(fn(api)) end
+        -- a picture of the Kindle's own, by its name; one chosen on another Kindle: kept as it is here
+        lfs.mkdir(Wall.OWN_DIR)
+        local of = io.open(Wall.OWN_DIR .. "/Lake.jpg", "wb"); of:write("x"); of:close()
+        check(WS.apply(plugin, { v = 1, home = { pic = "file", name = "Lake.jpg", opacity = 100, invert = true }, sleep = doc.sleep })
+            and Bg.picture() == Wall.OWN_DIR .. "/Lake.jpg" and WS.actual(plugin).home.name == "Lake.jpg", "a picture of the Kindle's own, by its name")
+        check(WS.apply(plugin, { v = 1, home = { pic = "other", opacity = 100, invert = true }, sleep = doc.sleep })
+            and Bg.picture() == Wall.OWN_DIR .. "/Lake.jpg", "one chosen on another Kindle: this one keeps its own")
+        -- the sleep screen's pictures from a pack of the hub's
+        local sl = { v = 1, home = { pic = "none", opacity = 100, invert = true }, sleep = { mode = "random_image", source = "hub", pack = "paper-cloth" } }
+        check(WS.apply(plugin, sl) == true and SleepMode.current(G_reader_settings) == "hub" and gsettings.gzreader_sleep_hub_pack == "paper-cloth"
+            and SleepMode.pictureDirs(G_reader_settings, "", false)[1] == SleepMode.HUB_DIR, "the sleep screen: a picture of the hub's pack each time")
+        local n = 0
+        for name in lfs.dir(SleepMode.HUB_DIR) do if name:match("%.jpg$") then n = n + 1 elseif name ~= "." and name ~= ".." then n = n + 100 end end
+        check(n == 5 and plugin.store.hub.sleep_pics == "paper-cloth", "…its five pictures kept for it, and nothing else (no tiles): " .. n)
+        local seen = fetched
+        WS.tick(plugin)
+        check(fetched == seen and WS.sleepNow().pack == "paper-cloth" and Sync.digest(WS.get(plugin)) == Sync.digest(sl),
+            "…not fetched again at each check-in; and what the Kindle says")
+        check(WS.apply(plugin, { v = 1, home = sl.home, sleep = { mode = "auto", source = "hub", pack = "paper-cloth" } }) and SleepMode.current(G_reader_settings) == "hub_auto",
+            "…GZreader's own with the hub's pictures")
+        WS.apply(plugin, { v = 1, home = sl.home, sleep = { mode = "auto", source = "folder" } })
+        local left = 0
+        for name in lfs.dir(SleepMode.HUB_DIR) do if name ~= "." and name ~= ".." then left = left + 1 end end
+        check(SleepMode.current(G_reader_settings) == "auto" and left == 0 and gsettings.gzreader_sleep_hub_pack == nil and gsettings.gzreader_sleep_source == nil,
+            "…back to the folder: the hub's pictures go")
+        check(WS.sleepId({ mode = "random_image", source = "hub" }) == "random_image" and WS.sleepId({ mode = "rm -rf", source = "x" }) == "auto",
+            "a sleep screen the hub's document can't mean: from the folder, or GZreader's own")
+        local lf = io.open(WORK .. "/gzreader.log", "rb")
+        local lt = lf and lf:read("*a") or ""
+        if lf then lf:close() end
+        check(not lt:find("Lake", 1, true), "the names of a Kindle's own pictures aren't logged")
+        os.execute("rm -rf '" .. store:dir() .. "' '" .. Wall.OWN_DIR .. "' '" .. SleepMode.HUB_DIR .. "'")
+        store:forget()
+        store.hubFetcher = nil
+        Wall.OWN_DIR, SleepMode.HUB_DIR = nil, nil
+        Async.run, Update.idlePlace, Packs.fromHub = keep.run, keep.idle, keep.fromHub
+        for k, v in pairs(keep.sleep) do gsettings[k] = v end
         package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"] = kept_bg, kept_ui
     end)()
     local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")

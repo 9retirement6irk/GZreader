@@ -18,7 +18,7 @@ import tempfile
 import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -1438,7 +1438,12 @@ class DailyPaper(HubCase):
         self.me = self.hub.db.user_by_name("will")["id"]
 
     def checkin(self, token, **body):
-        return Client(self.port).api("/api/v1/checkin", body, token)[1]
+        answer = Client(self.port).api("/api/v1/checkin", body, token)[1]
+        # (the paper made on the hub: tested in DailyPaperOnHub)
+        if isinstance(answer.get("paper"), dict):
+            self.assertNotIn("list", answer["paper"])
+            self.assertIs(answer["paper"].pop("edition", None), self.hub.paper.settings()["on"])
+        return answer
 
     def form(self, path, client=None, **fields):
         client = client or self.web
@@ -1512,6 +1517,7 @@ class DailyPaper(HubCase):
             self.assertEqual(self.form(base + gone, feeds="https://example.com/a", n="1", count="1")[0], 404)
 
     def test_their_own_feeds_are_only_ever_sealed(self):
+        self.hub.paper.save({"on": False})  # disabling editions does not disable sealed sync
         # from the Credentials page: a sealed blob and how many, nothing else
         self.assertEqual(self.call("/credentials/paper", {"person": self.me, "sealed": self.FEEDS, "count": 2})[0], 409)  # (no vault yet)
         self.call("/credentials/start", {"salt": "0a" * 16, "iterations": 600000, "proof": "5e" * 39})
@@ -1985,8 +1991,9 @@ class GameServer(HubCase):
         self.assertEqual(by_name["Sam"], {"id": self.ids["sam"], "name": "Sam", "stats": {}, "together": 0, "wins": 0, "losses": 0})
         self.assertEqual(Client(self.port).request("GET", "/api/v1/people")[0], 401)
         text = self.web.get("/games")[1]
-        self.assertIn('<a class="tab" href="/games" title="Games">', self.web.get("/")[1])
-        self.assertIn('<a class="tab on" href="/games" title="Games">', text)
+        self.assertIn('<a class="tab" href="/play" title="Games">', self.web.get("/")[1])
+        self.assertIn('<a class="tab on" href="/play" title="Games">', text)
+        self.assertRegex(text, r'<a class="subtab on" href="/games" aria-current="page">.*Rooms and scores</a>')
         # (the Games page's leaderboard: all time, Mancala's top three)
         self.assertIn("Leaderboard</h2>", text)
         self.assertIn("<h4>Mancala</h4>", text)
@@ -2493,6 +2500,608 @@ class GameServer(HubCase):
         self.assertEqual(self.call("will", "/api/v1/messages")[1]["messages"], [])
         self.assertEqual(sorted(p["name"] for p in self.call("will", "/api/v1/people")[1]["people"]), ["Sam", "will"])
         self.assertNotIn("Maya", [p["name"] for p in self.hub.games.people()])
+
+
+class AiService:
+    """A stand-in AI service: Claude's Messages API and OpenAI's Chat Completions, answering what it's told to."""
+
+    def __init__(self):
+        self.seen, self.next = [], []
+        service = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                service.seen.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body})
+                status, answer = service.next.pop(0) if service.next else (200, service.reply(self.path, body))
+                raw = json.dumps(answer).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @staticmethod
+    def reply(path, body):
+        if path.endswith("/messages"):
+            return {"model": body["model"] + "-20261007", "content": [{"type": "text", "text": "An answer."}], "stop_reason": "end_turn",
+                    "usage": {"input_tokens": 1000, "output_tokens": 200}}
+        return {"model": body["model"], "choices": [{"message": {"content": "Another answer."}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 3000, "completion_tokens": 500}}
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class AiGateway(HubCase):
+    """The hub as the household's AI gateway (gzhub/aigateway.py): one key, Kindles ask through it, what each used."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long password"})
+        self.ids = {name: self.hub.db.user_by_name(name)["id"] for name in ("will", "maya")}
+        self.tokens = {name: self.device_of(name) for name in ("will", "maya")}
+        self.service = AiService()
+        self.addCleanup(self.service.stop)
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+
+    def device_of(self, name):
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.ids[name])})
+        return self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1))[1]["token"]
+
+    def call(self, who, path, data=None):
+        headers = {"Authorization": "Bearer " + self.tokens[who], "Content-Type": "application/json"}
+        status, text, _h = Client(self.port).request("GET" if data is None else "POST", path, body=data, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def settings(self, **fields):
+        form = {"csrf": self.web.csrf(), "service": "claude", "model": "", "url": "", "limit": ""}
+        form.update(fields)
+        return self.web.post("/ai/settings", form)
+
+    def test_one_key_kindles_ask_through_the_hub(self):
+        will, maya = self.ids["will"], self.ids["maya"]
+        # off: nothing at check-in, and asking says so
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": False})
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Hello"}), (409, {"error": "no_gateway"}))
+        # on without a key: saved, but it says it isn't working
+        status, text, _h = self.settings(on="1")
+        self.assertEqual(status, 200)
+        self.assertIn("isn&#x27;t working yet", text)
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": False})
+        # the key: kept in a file of its own (the hub alone can read it), never in the database or the page
+        self.settings(on="1", key="sk-secret-for-tests")
+        path = os.path.join(self.hub.config.data_dir, "ai_key")
+        with open(path) as kept:
+            self.assertEqual(kept.read(), "sk-secret-for-tests")
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        self.assertFalse([r for r in self.hub.db.all("SELECT value FROM hub_settings") if "sk-secret" in r["value"]])
+        page = self.web.get("/ai/settings")[1]
+        self.assertNotIn("sk-secret", page)
+        self.assertIn("Kept on the hub", page)
+        self.assertIn("On · Claude Haiku 5.5 through the hub", html.unescape(self.web.get("/ai")[1]))
+        self.assertEqual(self.call("maya", "/api/v1/checkin", {})[1]["ai"], {"on": True, "name": "Claude", "model": "claude-haiku-5-5"})
+        # Maya's Kindle asks: the hub asks Claude with the key, in Claude's shape, and answers with the text alone
+        status, got = self.call("maya", "/api/v1/ai/ask", {"text": "What is a sonnet?", "system": "Be brief.", "what": "explain",
+                                                          "history": [{"role": "user", "text": "Hi"}, {"role": "assistant", "text": "Hello"}],
+                                                          "pngs": ["aGVsbG8="], "max_tokens": 300})
+        self.assertEqual((status, got), (200, {"text": "An answer.", "model": "claude-haiku-5-5-20261007"}))
+        sent = self.service.seen[-1]
+        self.assertEqual(sent["headers"].get("x-api-key"), "sk-secret-for-tests")
+        self.assertEqual(sent["body"]["model"], "claude-haiku-5-5")
+        self.assertEqual(sent["body"]["system"], "Be brief.")
+        self.assertEqual(sent["body"]["max_tokens"], 300)
+        self.assertEqual([m["role"] for m in sent["body"]["messages"]], ["user", "assistant", "user"])
+        self.assertEqual(sent["body"]["messages"][-1]["content"][0]["source"]["data"], "aGVsbG8=")
+        # written down: who, which Kindle, what for, tokens, cost (Haiku 5.5: $0.10 in, $0.50 out a million); never the question
+        row = dict(self.hub.db.one("SELECT * FROM ai_usage ORDER BY id DESC LIMIT 1"))
+        self.assertEqual((row["user_id"], row["what"], row["tokens_in"], row["tokens_out"], row["status"]), (maya, "explain", 1000, 200, "ok"))
+        self.assertAlmostEqual(row["cost"], (1000 * 0.10 + 200 * 0.50) / 1e6)
+        self.assertFalse([r for r in self.hub.db.all("SELECT * FROM ai_usage") if "sonnet" in json.dumps(dict(r)).lower()])
+        # an OpenAI-style service, at its address with its model
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test")
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": True, "name": "an online service", "model": "gpt-test"})
+        status, got = self.call("will", "/api/v1/ai/ask", {"text": "Read this", "what": "handwriting", "png": "aGk="})
+        self.assertEqual((status, got["text"]), (200, "Another answer."))
+        sent = self.service.seen[-1]
+        self.assertEqual((sent["path"], sent["headers"].get("authorization"), sent["body"]["model"]), ("/v1/chat/completions", "Bearer sk-secret-for-tests", "gpt-test"))
+        self.assertEqual(sent["body"]["messages"][-1]["content"][1]["image_url"]["url"], "data:image/png;base64,aGk=")
+        # a model with no price: tokens counted, $0, and the page says to add one
+        self.assertEqual(self.hub.db.one("SELECT cost FROM ai_usage ORDER BY id DESC LIMIT 1")["cost"], 0)
+        self.assertIn("No price is set for gpt-test", html.unescape(self.web.get("/ai")[1]))
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test", price_model="gpt-test", price_in="1", price_out="4")
+        self.call("will", "/api/v1/ai/ask", {"text": "Again", "what": "handwriting"})
+        self.assertAlmostEqual(self.hub.db.one("SELECT cost FROM ai_usage ORDER BY id DESC LIMIT 1")["cost"], (3000 * 1 + 500 * 4) / 1e6)
+        # a model that wants max_completion_tokens: asked once more, changed
+        self.service.next = [(400, {"error": {"message": "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead."}})]
+        status, got = self.call("will", "/api/v1/ai/ask", {"text": "Once more", "what": "explain"})
+        self.assertEqual(status, 200)
+        self.assertIn("max_completion_tokens", self.service.seen[-1]["body"])
+        # the service refuses: the Kindle is told why (not the key), and it's written down as not working
+        self.service.next = [(401, {"error": {"message": "invalid x-api-key"}})]
+        status, got = self.call("will", "/api/v1/ai/ask", {"text": "Bad", "what": "explain"})
+        self.assertEqual((status, got["error"], got["status"]), (502, "service", 401))
+        self.assertNotIn("sk-secret", json.dumps(got))
+        self.assertEqual(self.hub.db.one("SELECT status FROM ai_usage ORDER BY id DESC LIMIT 1")["status"], "401")
+        # nonsense isn't sent on
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": ""}), (400, {"error": "bad_request"}))
+        # the AI tab: what each person and Kindle used, and the latest requests, never a question
+        text = html.unescape(self.web.get("/ai")[1])
+        for part in ("Spent in", "Requests", "How it went", "the key was refused", "Spending by day", "People and their Kindles", "What it was for",
+                     "Explain and Translate", "Handwriting", "Maya", 'id="ai-latest"', "Usually answers in"):
+            self.assertIn(part, text)
+        self.assertNotIn("What is a sonnet", text)
+        for period in ("30", "all"):
+            self.assertIn("Explain and Translate", html.unescape(self.web.get("/ai?period=" + period)[1]))
+        # only those that didn't work
+        failed = html.unescape(self.web.get("/ai?failed=1")[1])
+        latest = failed[failed.index('id="ai-latest"'):]
+        self.assertIn("the key was refused", latest)
+        self.assertNotIn('class="st ok"', latest)
+        # Settings: the key is kept (who set it shows, never the key), the models with their prices
+        sett = html.unescape(self.web.get("/ai/settings")[1])
+        for part in ('id="ai-settings"', "Kept on the hub", "set by", "claude-haiku-5-5", "Monthly limits", "Household", "Try it"):
+            self.assertIn(part, sett)
+        self.assertNotIn("sk-secret", sett)
+        # Try it: one word with the saved key and model
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        self.service.next = [(200, {"content": [{"type": "text", "text": "ready"}], "model": "claude-haiku-5-5", "stop_reason": "end_turn",
+                                    "usage": {"input_tokens": 12, "output_tokens": 2}})]
+        tried = html.unescape(self.web.post("/ai/test", {"csrf": self.web.csrf()})[1])
+        self.assertIn("It works", tried)
+        self.assertIn("Last tried", tried)
+        self.assertEqual(self.hub.db.one("SELECT what, device_id FROM ai_usage ORDER BY id DESC LIMIT 1")["what"], "test")
+        # Maya sees her own use only, and no settings
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        mine = html.unescape(member.get("/ai")[1])
+        self.assertIn("Your AI use", mine)
+        self.assertIn("Explain and Translate", mine)
+        self.assertNotIn("Handwriting", mine)
+        self.assertNotIn('id="ai-settings"', mine)
+        self.assertNotEqual(member.get("/ai/settings")[0], 200)
+        self.assertNotEqual(member.post("/ai/settings", {"csrf": member.csrf(), "on": "1"})[0], 200)
+        self.assertNotEqual(member.post("/ai/test", {"csrf": member.csrf()})[0], 200)
+        # limits: each person's own, and the household's (everyone together)
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test",
+                      alert="1", **{"limit_%d" % maya: "0.01", "limit_%d" % will: "5"})
+        self.assertEqual(self.hub.ai.limit_of(maya), 0.01)
+        self.assertEqual(self.hub.ai.limit_of(will), 5)
+        self.hub.db.run("UPDATE ai_usage SET cost = 0.02 WHERE user_id = ?", (maya,))
+        self.assertEqual(self.call("maya", "/api/v1/ai/ask", {"text": "More"}), (402, {"error": "limit", "whose": "person", "limit": 0.01}))
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "More"})[0], 200)
+        self.hub.db.run("UPDATE ai_usage SET cost = 0 WHERE user_id = ?", (maya,))
+        self.hub.db.run("UPDATE ai_usage SET cost = 4.5 WHERE id = (SELECT MAX(id) FROM ai_usage)")
+        # past 80% of his own limit: the activity log says so, once a month
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Still more"})[0], 200)
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "And more"})[0], 200)
+        notes = [r["text"] for r in self.hub.db.all("SELECT text FROM activity WHERE kind = 'ai_limit'")]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("80%", notes[0])
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test", limit="1")
+        self.assertEqual(self.call("maya", "/api/v1/ai/ask", {"text": "More"}), (402, {"error": "limit", "whose": "household", "limit": 1}))
+        self.assertIsNone(self.hub.ai.limit_of(maya))
+        # forgetting the key turns it off for the Kindles; the activity log says the key was set and taken, never the key
+        self.settings(on="1", forget_key="1")
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": False})
+        log = " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity"))
+        self.assertIn("set the hub's AI key", log)
+        self.assertIn("took the hub's AI key away", log)
+        self.assertNotIn("sk-secret", log)
+
+    def test_a_key_in_the_environment(self):
+        from gzhub import aigateway
+        g = aigateway.Gateway(self.hub.db, self.hub.config, env={"HUB_AI_KEY": "sk-from-env"})
+        self.assertEqual((g.key(), g.key_from_env()), ("sk-from-env", True))
+        self.hub.ai = g
+        g.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        self.settings(on="1", key="typed-one")
+        self.assertFalse(os.path.exists(os.path.join(self.hub.config.data_dir, "ai_key")))
+        self.assertIn("HUB_AI_KEY", self.web.get("/ai/settings")[1])
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Hi"})[0], 200)
+        self.assertEqual(self.service.seen[-1]["headers"].get("x-api-key"), "sk-from-env")
+
+    def test_units(self):
+        from gzhub import aigateway as A
+        self.assertEqual(A.use_name("drawing: pen pal"), "Pen pal")
+        self.assertEqual(A.use_name("explain translate"), "Explain and Translate")
+        self.assertEqual(A.use_name("explain define"), "Dictionary")
+        self.assertEqual(A.use_name("game board theme"), "Games")
+        self.assertEqual(A.use_name("something new"), "Something new")
+        self.assertEqual(A.use_name(""), "Other")
+        self.assertEqual(A.month_start(1797595200), 1796083200)  # 2026-12-18 noon → 2026-12-01 (UTC)
+        g = self.hub.ai
+        self.assertAlmostEqual(g.cost("claude-opus-5-5", 1_000_000, 1_000_000), 24.0)
+        self.assertAlmostEqual(g.cost("claude-sonnet-5-5-20260928", 1_000_000, 0), 2.0)
+        self.assertIsNone(g.cost("something-else", 10, 10))
+        q, _ = A.Gateway.clean({"text": "x", "max_tokens": 999999, "pngs": ["a"] * 20, "history": [{"role": "system", "text": "no"}]})
+        self.assertEqual((q["max_tokens"], len(q["pngs"]), q["history"]), (A.MAX_TOKENS, A.MAX_PICTURES, []))
+
+
+class DailyPaperOnHub(HubCase):
+    """The daily paper made on the hub (gzhub/dailypaper.py): the Kindles send their person's feeds, the hub fetches
+    once for the household, lays it out for the Kindle, and summarises through the hub's AI once."""
+
+    RSS = ("<?xml version=\"1.0\"?><rss><channel><title>World Desk</title>"
+           "<item><title>Bridge opens</title><link>https://news.example.com/bridge</link><pubDate>{d}</pubDate>"
+           "<description>A short line.</description>"
+           "<media:content url=\"https://img.example.com/b-240.jpg\" width=\"240\" medium=\"image\"/>"
+           "<media:content url=\"https://img.example.com/b-1200.jpg\" width=\"1200\" medium=\"image\"/></item>"
+           "<item><title>Rain &amp; wind</title><link>https://news.example.com/rain</link><pubDate>{d}</pubDate>"
+           "<description><![CDATA[<p>{long}</p>]]></description></item>"
+           "</channel></rss>")
+    ATOM = ("<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>My blog</title><entry><title>My own post</title>"
+            "<link href=\"https://blog.example.com/post\"/><updated>{d}</updated><content type=\"html\">&lt;p&gt;Hello there.&lt;/p&gt;</content></entry></feed>")
+    PAGE = "<html><head><meta property=\"og:image\" content=\"https://img.example.com/lead.png\"></head><body><nav>Menu</nav><article>%s</article></body></html>" % (
+        "".join("<p>Paragraph %d of the story about the bridge, which opened today after years of work by the town.</p>" % n for n in range(12)))
+    JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64
+    PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long password"})
+        self.ids = {name: self.hub.db.user_by_name(name)["id"] for name in ("will", "maya")}
+        self.tokens = {"will": self.device_of("will"), "will2": self.device_of("will"), "maya": self.device_of("maya")}
+        self.service = AiService()
+        self.addCleanup(self.service.stop)
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        self.fetched = []
+        stamp = time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())
+
+        def fetch(url, accept, limit, timeout=30):
+            self.fetched.append(url)
+            if url == "https://feeds.example.com/world.xml":
+                return self.RSS.format(d=stamp, long="Long text. " * 400).encode(), "application/rss+xml"
+            if url == "https://blog.example.com/feed?key=secret-in-address":
+                return self.ATOM.format(d=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())).encode(), "application/atom+xml"
+            if url == "https://local.example.com/rss":
+                return ("<rss><channel><title>Town News</title><item><title>Fair on Saturday</title><link>https://local.example.com/fair</link>"
+                        "<description>The fair opens at noon.</description></item></channel></rss>").encode(), "application/rss+xml"
+            if url == "https://news.example.com/bridge":
+                return self.PAGE.encode(), "text/html; charset=utf-8"
+            if url.endswith(".jpg"):
+                return self.JPEG, "image/jpeg"
+            if url.endswith(".png"):
+                return self.PNG, "image/png"
+            return None, "http_404"
+        self.hub.paper.fetch = fetch
+
+    device_of = AiGateway.device_of
+    call = AiGateway.call
+
+    FEEDS = [{"url": "https://feeds.example.com/world.xml", "name": "World Desk", "topic": "World"},
+             {"url": "https://blog.example.com/feed?key=secret-in-address", "name": "My blog", "topic": None},
+             {"url": "https://gone.example.com/rss", "name": "Gone", "topic": "Science"}]
+
+    def ask(self, who, **more):
+        body = {"day": time.strftime("%Y-%m-%d"), "tz": -5 * 3600, "feeds": self.FEEDS, "screen": {"w": 1986, "h": 2648, "colour": True}}
+        body.update(more)
+        for _try in range(30):
+            status, got = self.call(who, "/api/v1/paper/edition", body)
+            if status != 202:
+                return status, got
+            time.sleep(0.2)
+        return status, got
+
+    def test_readable_feeds_only_kept_for_an_edition(self):
+        will = self.ids["will"]
+        path = self.hub.paper._path(will)
+        endpoint = "/api/v1/paper/status"
+        self.assertEqual(Client(self.port).get(endpoint)[0], 401)
+        self.assertEqual(self.call("will", endpoint), (200, {"on": True}))
+        legacy = {"paper": {"rev": 0, "list": self.FEEDS}}
+        status, got = self.call("will", "/api/v1/checkin", legacy)
+        self.assertEqual(status, 200)
+        self.assertTrue(got["paper"]["edition"])
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.ask("will")[0], 200)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        with open(path) as kept:
+            self.assertIn("secret-in-address", kept.read())
+        # The Hub's database holds only sealed personal feed sync, not the readable copy.
+        sealed = "ab" * 80
+        self.hub.db.set_paper_feeds(will, sealed, 1)
+        before = self.hub.db.paper_feeds(will)
+        self.assertFalse([1 for t in self.hub.db.all("SELECT name FROM sqlite_master WHERE type = 'table'")
+                          for r in self.hub.db.all("SELECT * FROM %s" % t["name"])
+                          if "secret-in-address" in json.dumps([str(v) for v in tuple(r)])])
+
+        preview = "/paper/%d/preview" % will
+        self.assertIn("My own post", self.preview(preview)[1])
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf()})
+        self.assertEqual(self.call("will", endpoint), (200, {"on": False}))
+        self.assertFalse(os.path.exists(path))
+        self.assertFalse(self.hub.paper.jobs)
+        self.assertFalse(self.hub.paper.previews)
+        self.assertFalse(self.hub.paper.feeds)
+        self.assertEqual(self.hub.db.paper_feeds(will), before)
+        self.assertFalse(self.call("will", "/api/v1/checkin", legacy)[1]["paper"]["edition"])
+        self.assertEqual(self.ask("will"), (409, {"error": "off"}))
+        self.assertFalse(os.path.exists(path))
+        self.fetched.clear()
+        self.assertNotIn("My own post", self.preview(preview)[1])
+        self.assertNotIn(self.FEEDS[1]["url"], self.fetched)
+
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "on": "1"})
+        self.assertEqual(self.call("will", endpoint), (200, {"on": True}))
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.ask("will")[0], 200)
+        self.assertTrue(os.path.exists(path))
+
+    def test_startup_cleans_readable_feeds_for_a_hub_already_off(self):
+        from gzhub.dailypaper import Paper
+        self.hub.paper.save({"on": False})
+        path = self.hub.paper._path(self.ids["will"])
+        for name in (path, path + ".tmp"):
+            with open(name, "w") as f:
+                json.dump({"feeds": self.FEEDS}, f)
+        paper_after_upgrade = Paper(self.hub.db, self.hub.config)
+        self.assertFalse(paper_after_upgrade.settings()["on"])
+        self.assertFalse(os.path.exists(path))
+        self.assertFalse(os.path.exists(path + ".tmp"))
+
+    def test_disabling_drops_an_in_flight_edition(self):
+        started, resume = threading.Event(), threading.Event()
+        fetch = self.hub.paper.fetch
+        secret_url = self.FEEDS[1]["url"]
+
+        def pause(url, *args):
+            if url == secret_url:
+                started.set()
+                resume.wait(10)
+            return fetch(url, *args)
+
+        self.hub.paper.fetch = pause
+        result = []
+        worker = threading.Thread(target=lambda: result.append(self.ask("will")))
+        worker.start()
+        try:
+            self.assertTrue(started.wait(5))
+            self.web.post("/dailypaper/settings", {"csrf": self.web.csrf()})
+        finally:
+            resume.set()
+            worker.join(10)
+        self.assertEqual(result, [(409, {"error": "off"})])
+        self.assertFalse(self.hub.paper.kept(self.ids["will"]))
+        self.assertNotIn(secret_url, self.hub.paper.feeds)
+
+    def test_an_edition_made_on_the_hub(self):
+        status, ed = self.ask("will")
+        self.assertEqual(status, 200, ed)
+        self.assertEqual(ed["made_by"], "hub")
+        topics = [s["topic"] for s in ed["sections"]]
+        self.assertEqual(topics, ["World", "Your feeds"])
+        self.assertEqual(ed["failed"], ["Gone"])
+        world = ed["sections"][0]["items"]
+        self.assertEqual([i["title"] for i in world], ["Bridge opens", "Rain & wind"])
+        self.assertEqual(world[0]["source"], "World Desk")
+        # the short story's own page, its article only
+        self.assertTrue(world[0]["full"])
+        self.assertIn("Paragraph 11 of the story", world[0]["text"])
+        self.assertNotIn("Menu", world[0]["text"])
+        self.assertEqual(ed["full"], 1)
+        # its picture: of the sizes offered, the one for the Scribe's width, fetched by the hub and served by it
+        self.assertIn("https://img.example.com/b-1200.jpg", self.fetched)
+        self.assertNotIn("https://img.example.com/b-240.jpg", self.fetched)
+        pic = world[0]["pic"]
+        self.assertEqual(pic["kind"], "jpg")
+        self.assertNotIn("pictures", world[0])
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port)
+        conn.request("GET", "/api/v1/paper/pictures/" + pic["id"], headers={"Authorization": "Bearer " + self.tokens["will"]})
+        got = conn.getresponse()
+        self.assertEqual((got.status, got.getheader("Content-Type"), got.read()), (200, "image/jpeg", self.JPEG))
+        conn.close()
+        # (no AI asked: the hub's is off)
+        self.assertNotIn("summaries", ed)
+        self.assertEqual(self.service.seen, [])
+        # a second Kindle of the household: nothing fetched again
+        before = len(self.fetched)
+        status, ed2 = self.ask("maya", screen={"w": 300})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.fetched) - before, 1)   # (the smaller picture, for the small screen: that's all)
+        self.assertIn("https://img.example.com/b-240.jpg", self.fetched[before:])
+        # an address never logged
+        self.assertNotIn("secret-in-address", "\n".join(self.log))
+        # nonsense
+        self.assertEqual(self.call("will", "/api/v1/paper/edition", {"day": "today", "feeds": []})[0], 400)
+        self.assertEqual(self.call("will", "/api/v1/paper/pictures/zz")[0], 404)
+
+    def test_summaries_once_through_the_hubs_ai(self):
+        self.hub.ai.set_key("sk-test")
+        s = self.hub.ai.settings()
+        s.update(on=True)
+        self.hub.ai.save(s)
+        self.service.next = [(200, {"model": "claude-haiku-5-5", "content": [{"type": "text", "text": '{"order":[3,1,2]}'}], "stop_reason": "end_turn",
+                                    "usage": {"input_tokens": 500, "output_tokens": 20}})]
+        summary = "A bridge opened today after years of work by the town, and the first people walked across it."
+        self.service.reply = lambda path, body: {"model": body["model"], "content": [{"type": "text", "text": summary}], "stop_reason": "end_turn",
+                                                 "usage": {"input_tokens": 1500, "output_tokens": 90}}
+        status, ed = self.ask("will", ai=True)
+        self.assertEqual(status, 200, ed)
+        self.assertEqual(ed["ai"], "hub")
+        self.assertEqual(ed["ai_order"][0], {"s": 2, "i": 1})
+        ordering = json.dumps(self.service.seen[0]["body"])
+        self.assertIn("(picture)", ordering)
+        self.assertIn("opens with one of them", ordering)
+        self.assertNotIn("secret-in-address", json.dumps(self.service.seen))
+        summed = [i for s in ed["sections"] for i in s["items"] if i.get("summary")]
+        self.assertEqual(len(summed), 2)   # (the bridge's whole page, and the long rain story; "Hello there." is its own summary)
+        self.assertEqual(summed[0]["summary"], summary)
+        self.assertEqual((ed["summaries"], ed["summaries_asked"]), (2, 2))
+        rows = self.hub.db.all("SELECT what, device_id, user_id FROM ai_usage")
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({r["what"] for r in rows}, {"paper"})
+        self.assertEqual({r["user_id"] for r in rows}, {self.ids["will"]})
+        # Maya's Kindle: the summaries already made aren't asked for again (her own order is)
+        asked = len(self.service.seen)
+        status, ed2 = self.ask("maya", ai=True, good=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.service.seen) - asked, 1)
+        self.assertEqual(ed2["summaries"], 2)
+        self.assertIn("mix the sections", json.dumps(self.service.seen[-1]["body"]))
+        # without the AI edition ticked, none
+        status, ed3 = self.ask("will2")
+        self.assertNotIn("summaries", ed3)
+        # past the person's limit: the paper still comes, without new summaries
+        self.hub.db.run("DELETE FROM paper_summaries")
+        s = self.hub.ai.settings()
+        s["limits"] = {str(self.ids["will"]): 0.000001}
+        self.hub.ai.save(s)
+        status, ed4 = self.ask("will", ai=True, full=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(ed4["summaries"], 0)
+
+    def test_made_ahead_in_the_morning(self):
+        from gzhub import dailypaper
+        self.assertEqual(self.ask("will")[0], 200)
+        now = time.time()
+        tz = (4 * 3600 + 1800 - int(now) % 86400) % 86400
+        tz = tz - 86400 if tz > 43200 else tz
+        kept = self.hub.paper.kept(self.ids["will"])
+        kept["tz"] = tz
+        self.hub.paper._keep(self.ids["will"], kept)
+        self.hub.paper.feeds.clear()
+        self.hub.paper.pages.clear()
+        before = len(self.fetched)
+        self.assertEqual(self.hub.paper.warm(now), 1)
+        self.assertIn("https://feeds.example.com/world.xml", self.fetched[before:])
+        self.assertEqual(self.hub.paper.warm(now), 0)      # (once a day)
+        self.assertEqual(self.hub.paper.warm(now + 3 * 3600), 0)  # (outside the hours)
+        # someone who hasn't read one here in a week: not made
+        kept = self.hub.paper.kept(self.ids["will"])
+        kept.update(read=int(now) - dailypaper.WARM_READERS - 60, warmed=None)
+        self.hub.paper._keep(self.ids["will"], kept)
+        self.assertEqual(self.hub.paper.warm(now), 0)
+
+    def preview(self, path, client=None):
+        client = client or self.web
+        for _try in range(40):
+            status, text, headers = client.get(path)
+            if "Making it" not in text:
+                return status, html.unescape(text), headers
+            time.sleep(0.2)
+        return status, html.unescape(text), headers
+
+    def test_household_settings_and_previews(self):
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        for part in ("Make the paper on the hub", "Make it ahead each morning", "Whole stories", "The household's own feeds", "Preview the household's paper",
+                     'href="/dailypaper"'):
+            self.assertIn(part, page)
+        self.assertEqual(member.get("/dailypaper")[0], 404)
+        # the household's own feed, fewer stories a feed
+        form = {"csrf": self.web.csrf(), "on": "1", "ahead": "1", "hour": "5", "full": "1", "per_feed": "1", "per_section": "8",
+                "f_name_0": "Town News", "f_topic_0": "", "f_url_0": "local.example.com/rss", "f_url_1": "not an address"}
+        status, text, _h = self.web.post("/dailypaper/settings", form)
+        self.assertIn("Saved.", html.unescape(text))
+        self.assertIn("1 address wasn't one", html.unescape(text))
+        st = self.hub.paper.settings()
+        self.assertEqual((st["hour"], st["per_feed"], st["feeds"]), (5, 1, [{"url": "https://local.example.com/rss", "name": "Town News", "topic": "Around here"}]))
+        status, ed = self.ask("will")
+        self.assertEqual(status, 200)
+        self.assertEqual([s["topic"] for s in ed["sections"]], ["World", "Your feeds", "Around here"])
+        self.assertEqual(len(ed["sections"][0]["items"]), 1)
+        # a person's preview: their paper as a newspaper page, its pictures from the hub
+        status, text, headers = self.preview("/paper/%d/preview" % self.ids["will"])
+        self.assertEqual(status, 200)
+        for part in ("The Daily Paper", "Made on the hub", "Bridge opens", "Fair on Saturday", "Read it at World Desk", "Couldn't be reached: Gone."):
+            self.assertIn(part, text)
+        pic = re.search(r'<img src="/paper/pictures/([0-9a-f]{16})"', text)
+        self.assertTrue(pic)
+        self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+        conn = http.client.HTTPConnection("127.0.0.1", self.port)
+        conn.request("GET", "/paper/pictures/" + pic.group(1), headers={"Cookie": "gzhub_session=" + self.web.cookie})
+        got = conn.getresponse()
+        self.assertEqual((got.status, got.getheader("Content-Type"), got.read()), (200, "image/jpeg", self.JPEG))
+        conn.close()
+        self.assertIn("Preview will's paper", html.unescape(self.web.get("/users/%d?s=paper" % self.ids["will"])[1]))
+        # a member: their own, not someone else's
+        self.assertEqual(member.get("/paper/%d/preview" % self.ids["will"])[0], 404)
+        self.assertIn("Preview your paper", html.unescape(member.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        status, text, _h = self.preview("/paper/%d/preview" % self.ids["maya"], member)
+        self.assertEqual(status, 200)
+        self.assertIn("Your paper", text)
+        # the household's: GZreader's own feeds (out of reach here) and the household's
+        status, text, _h = self.preview("/dailypaper/preview")
+        self.assertIn("Fair on Saturday", text)
+        self.assertIn("Couldn't be reached: BBC News", text)
+        # turned off: Kindles make their own
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "hour": "4", "per_feed": "5", "per_section": "8"})
+        self.assertEqual(self.call("will", "/api/v1/paper/edition", {"day": time.strftime("%Y-%m-%d"), "feeds": self.FEEDS}), (409, {"error": "off"}))
+        self.assertFalse(self.call("will", "/api/v1/checkin", {"paper": {"rev": 0}})[1]["paper"]["edition"])
+        self.assertIn("changed the household's daily paper", " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
+
+    def test_the_papers_ai_setting(self):
+        self.hub.ai.set_key("sk-test")
+        s = self.hub.ai.settings()
+        s.update(on=True, paper_model="claude-haiku-5-5-cheap")
+        self.hub.ai.save(s)
+        summary = "A bridge opened today after years of work by the town, and the first people walked across it."
+        self.service.reply = lambda path, body: {"model": body["model"], "content": [{"type": "text", "text": summary}], "stop_reason": "end_turn",
+                                                 "usage": {"input_tokens": 1500, "output_tokens": 90}}
+        status, ed = self.ask("will", ai=True, ai_order=False)
+        self.assertEqual(ed["summaries"], 2)
+        self.assertEqual({x["body"]["model"] for x in self.service.seen}, {"claude-haiku-5-5-cheap"})
+        self.assertIn('id="ai-paper"', self.web.get("/ai/settings")[1])
+        self.assertIn("Daily paper summaries", self.web.get("/ai/settings")[1])
+        # a preview asks for nothing: the summaries already written only
+        asked = len(self.service.seen)
+        status, text, _h = self.preview("/paper/%d/preview" % self.ids["will"])
+        self.assertIn(summary, text)
+        self.assertEqual(len(self.service.seen), asked)
+        # off: no summaries for the paper through the hub's AI, even a Kindle's own ask
+        form = {"csrf": self.web.csrf(), "on": "1", "service": "claude", "model": "", "url": "", "limit": "", "paper_model": ""}
+        self.web.post("/ai/settings", form)
+        self.assertFalse(self.hub.ai.settings()["paper_on"])
+        self.hub.db.run("DELETE FROM paper_summaries")
+        status, ed = self.ask("will", ai=True, full=False)
+        self.assertNotIn("summaries", ed)
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Sum it up", "what": "paper"}), (403, {"error": "paper_off"}))
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Explain", "what": "explain"})[0], 200)
+
+    def test_units(self):
+        from gzhub import dailypaper as P
+        self.assertEqual(P.date("Tue, 17 Nov 2026 07:05:00 GMT"), 1794899100)
+        self.assertEqual(P.date("2026-11-17T08:05:00+01:00"), 1794899100)
+        self.assertEqual(P.date("Tue, 17 Nov 26 02:05:00 EST"), 1794899100)
+        self.assertIsNone(P.date("yesterday"))
+        self.assertEqual(P.cut("one two three", 100), "one two three")
+        self.assertEqual(P.cut("one two three four", 15), "one two three\u2026")
+        self.assertEqual(P.cut("one two three four", 12), "one two thre\u2026")
+        self.assertEqual(P.text("<p>A &amp; B</p><ul><li>one</li></ul><script>x()</script>"), "A & B\n\n\u2022 one")
+        feed = P.parse(b"<rss><channel><title>T</title><item><title>A</title><guid>https://x.example.com/a</guid>"
+                       b"<description>The text. The post A appeared first on T.</description></item></channel></rss>")
+        self.assertEqual(feed["items"][0]["link"], "https://x.example.com/a")
+        self.assertEqual(feed["items"][0]["text"], "The text.")
+        self.assertIsNone(P.parse(b"<html><body>no</body></html>"))
+        self.assertIsNone(P.extract("<html><body><p>Too short.</p></body></html>"))
+        self.assertEqual(P.choose_picture([("a", 240), ("b", 800), ("c", 1600)], 1000), "b")
+        self.assertEqual(P.choose_picture([("a", 240), ("b", 400)], 1986), "b")
+        self.assertEqual(P.choose_picture([("a", 0)], 600), "a")
+        lst = [(1, 1, "W", {}), (1, 2, "W", {}), (2, 1, "S", {})]
+        self.assertEqual(P.order_from('Sure: {"order": [3, 1]}', lst), [{"s": 2, "i": 1}, {"s": 1, "i": 1}, {"s": 1, "i": 2}])
+        self.assertIsNone(P.order_from("no", lst))
+        self.assertEqual(P.picture_kind(b"RIFF0000WEBP00000000"), "webp")
+        # GZreader's own feeds: the same numbers as the Kindle's
+        with open(os.path.join(os.path.dirname(__file__), "..", "..", "plugins", "gzreader.koplugin", "gzreader_daily.lua")) as f:
+            lua = f.read()
+        for name in ("PER_FEED", "PER_SECTION", "MAX_TEXT", "FULL_ENOUGH", "MAX_FULL", "AI_MAX", "AI_TEXT", "AI_MIN", "AI_SUMMARY", "MAX_PICTURES"):
+            self.assertRegex(lua, r"%s = %s\b" % (name, getattr(P, name) if name not in ("MAX_TEXT",) else 16000))
+        self.assertIn(P.SUMMARY_SYSTEM[:60], lua.replace('"\n    .. "', ""))
+        for fid, url in P.DEFAULT_URLS.items():
+            self.assertRegex(lua, r'id = "%s",[^}]*url = "%s"' % (re.escape(fid), re.escape(url)))
 
 
 class SharedState(HubCase):
@@ -3269,7 +3878,7 @@ class Papers(HubCase):
         self.assertIn('id="pictures"', text)
         self.assertIn('data-kind="papers"', text)
         # (one Notes tab at the top for stickers and paper; Paper is its sub-tab here)
-        self.assertIn('<a class="tab on" href="/stickers" title="Notes">', text)
+        self.assertIn('<a class="tab on" href="/sleep-and-wallpaper" title="Customization">', text)
         self.assertNotIn('class="tab" href="/papers"', text)
         self.assertRegex(text, r'<a class="subtab on" href="/papers" aria-current="page">.*Paper</a>')
         self.assertIn('<a class="subtab" href="/stickers">', text)
@@ -3292,14 +3901,20 @@ class Papers(HubCase):
         self.assertEqual(self.fetch("/papers/file/" + name)[0], 303)  # (signed out: to the sign-in page)
         # the old address of a person's daily paper still goes where it went
         self.assertEqual(self.web.get("/paper")[0], 303)
-        # someone who isn't a manager: no page, no tab, no data, no changes
+        # someone who isn't a manager: the page of their own packs (none yet), not the household's (PersonalPacks has more)
         self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
         maya = Client(self.port)
         maya.post("/login", {"username": "maya", "password": "another long one"})
-        self.assertEqual(maya.get("/papers")[0], 404)
-        self.assertNotIn('href="/papers"', maya.get("/games")[1])
-        self.assertEqual(maya.get("/papers/data")[0], 404)
-        self.assertEqual(self.call("/papers/pack/add", {"name": "Mine"}, client=maya)[0], 404)
+        status, text, _h = maya.get("/papers")
+        self.assertEqual(status, 200)
+        self.assertIn('data-manager=""', text)
+        self.assertIn("Your own paper packs", text)
+        self.assertNotIn('href="/dailypaper"', text)
+        self.assertIn('class="tab" href="/sleep-and-wallpaper" title="Customization"', maya.get("/games")[1])
+        mine = maya.get("/papers/data")[1]
+        self.assertEqual((json.loads(mine)["packs"], json.loads(mine)["missing"]), ([], []))
+        self.assertEqual(self.call("/papers/pack/rename", {"pack": state["packs"][0]["id"], "name": "Mine"}, client=maya)[0], 400)
+        self.assertEqual(self.call("/papers/restore", {}, client=maya)[0], 404)
         # a change needs the page's token
         self.assertEqual(self.call("/papers/pack/add", {"name": "Mine"}, csrf="wrong")[0], 403)
 
@@ -3486,7 +4101,8 @@ class Wallpapers(Papers):
         self.assertIn('data-kind="wallpapers"', text)
         self.assertIn('data-format="jpeg"', text)
         self.assertIn('data-fit="1072x1448"', text)
-        self.assertIn('href="/wallpapers" title="Wallpapers"', text)
+        self.assertIn('<a class="tab on" href="/sleep-and-wallpaper" title="Customization">', text)  # (a sub-tab of Customization)
+        self.assertRegex(text, r'<a class="subtab on" href="/wallpapers" aria-current="page">.*Wallpapers</a>')
         self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
         state = self.call("/wallpapers/data")[1]
         self.assertEqual([(pack["name"], len(pack["items"])) for pack in state["packs"]], [("Desk", 5), ("Paper and cloth", 5)])
@@ -3494,8 +4110,8 @@ class Wallpapers(Papers):
         self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
         maya = Client(self.port)
         maya.post("/login", {"username": "maya", "password": "another long one"})
-        self.assertEqual(maya.get("/wallpapers")[0], 404)
-        self.assertEqual(maya.get("/wallpapers/data")[0], 404)
+        self.assertIn("Your own wallpaper packs", maya.get("/wallpapers")[1])  # (a member's: their own packs only)
+        self.assertEqual(json.loads(maya.get("/wallpapers/data")[1])["packs"], [])
 
     def test_a_pack_of_your_own_backgrounds(self):
         pack = self.call("/wallpapers/pack/add", {"name": "Holidays"})[1]["made"]
@@ -3833,7 +4449,7 @@ class Stickers(HubCase):
         self.assertEqual(status, 200)
         self.assertIn('<script src="/static/stickers.js">', text)
         self.assertIn('id="stickers"', text)
-        self.assertIn('<a class="tab on" href="/stickers" title="Notes">', text)
+        self.assertIn('<a class="tab on" href="/sleep-and-wallpaper" title="Customization">', text)
         self.assertRegex(text, r'<a class="subtab on" href="/stickers" aria-current="page">.*Stickers</a>')
         self.assertIn('<a class="subtab" href="/papers">', text)
         self.assertEqual(self.web.get("/notes")[0], 303)  # (the Notes tab's own address: to Stickers)
@@ -3854,14 +4470,20 @@ class Stickers(HubCase):
         self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
         self.assertNotIn("script-src", headers["Content-Security-Policy"])
         self.assertEqual(self.fetch("/stickers/file/" + name)[0], 303)  # (signed out: to the sign-in page)
-        # someone who isn't a manager: no page, no tab, no data, no changes
+        # someone who isn't a manager: the page of their own packs (none yet), not the household's (PersonalPacks has more)
         self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
         maya = Client(self.port)
         maya.post("/login", {"username": "maya", "password": "another long one"})
-        self.assertEqual(maya.get("/stickers")[0], 404)
-        self.assertNotIn('href="/stickers"', maya.get("/games")[1])
-        self.assertEqual(maya.get("/stickers/data")[0], 404)
-        self.assertEqual(self.call("/stickers/pack/add", {"name": "Mine"}, client=maya)[0], 404)
+        status, text, _h = maya.get("/stickers")
+        self.assertEqual(status, 200)
+        self.assertIn('data-manager=""', text)
+        self.assertIn("Your own sticker packs", text)
+        self.assertIn('class="tab" href="/sleep-and-wallpaper" title="Customization"', maya.get("/games")[1])
+        mine = json.loads(maya.get("/stickers/data")[1])
+        self.assertEqual((mine["packs"], mine["missing"], "people" in mine), ([], [], False))
+        self.assertEqual(self.call("/stickers/pack/remove", {"pack": state["packs"][0]["id"]}, client=maya)[0], 400)
+        self.assertEqual(self.call("/stickers/restore", {}, client=maya)[0], 404)
+        self.assertEqual(len(self.call("/stickers/data")[1]["packs"]), 3)
         # a change needs the page's token
         self.assertEqual(self.call("/stickers/pack/add", {"name": "X"}, csrf="wrong")[0], 403)
         self.assertEqual(self.call("/stickers/upload?pack=1&file=a.svg", raw=self.SVG, csrf="wrong", ctype="application/octet-stream")[0], 403)
@@ -4019,6 +4641,278 @@ class Stickers(HubCase):
             self.assertEqual(a.read(), b.read())
         self.assertEqual(sorted(os.listdir(os.path.join(mine, "files"))), sorted(os.listdir(os.path.join(site, "files"))))
         self.assertEqual(os.path.realpath(stickers.default_dir()), os.path.realpath(mine))
+
+
+class PersonalPacks(HubCase):
+    """A person's own packs (gzhub/stickers.py `scope`, `set_owner`): a member's Customization pages show and change only
+    theirs, only their Kindles get them; a manager sees every pack, makes one a person's own and the household's again."""
+
+    SVG = Stickers.SVG
+    JPEG = Wallpapers.JPEG
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.will = self.hub.db.user_by_name("will")["id"]
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        self.maya = self.hub.db.user_by_name("maya")["id"]
+        self.maya_web = Client(self.port)
+        self.maya_web.post("/login", {"username": "maya", "password": "another long one"})
+        self.mine = self.enrol(name="Will's Kindle")[1]["token"]
+        _s, text, _h = self.maya_web.post("/devices/add", {"csrf": self.maya_web.csrf()})
+        self.hers = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle")[1]["token"]
+
+    call = Stickers.call
+
+    def device(self, path, token):
+        status, data, _h = Stickers.fetch(self, path, headers={"Authorization": "Bearer " + token})
+        return status, (json.loads(data) if data[:1] == b"{" else data)
+
+    def slugs(self, kind, token):
+        return [pack["slug"] for pack in self.device("/api/v1/%s/index.json" % kind, token)[1]["packs"]]
+
+    def test_a_members_own_sticker_packs(self):
+        household = [pack["slug"] for pack in self.call("/stickers/data")[1]["packs"]]
+        made = self.call("/stickers/pack/add", {"name": "Maya's doodles"}, client=self.maya_web)[1]
+        self.assertEqual([(pack["name"], pack["owner"]) for pack in made["packs"]], [("Maya's doodles", self.maya)])
+        self.assertEqual(made["me"], {"id": self.maya, "manager": False})
+        self.assertNotIn("people", made)
+        pack = made["made"]
+        status, state = self.call("/stickers/upload?pack=%d&file=leaf.svg" % pack, raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")
+        self.assertEqual((status, state["packs"][0]["items"][0]["name"]), (200, "Leaf"))
+        file = state["packs"][0]["items"][0]["file"]
+        # her Kindle: the household's packs and hers; everyone else's: the household's only, and not her stickers' files
+        self.assertEqual(self.slugs("stickers", self.hers), household + ["maya-s-doodles"])
+        self.assertEqual(self.slugs("stickers", self.mine), household)
+        self.assertEqual(self.device("/api/v1/stickers/files/" + file, self.hers)[0], 200)
+        self.assertEqual(self.device("/api/v1/stickers/files/" + file, self.mine)[0], 404)
+        # a manager's page: every pack, hers marked as hers, and who can be given one
+        state = self.call("/stickers/data")[1]
+        self.assertEqual([(p["slug"], p["owner"]) for p in state["packs"]][-1], ("maya-s-doodles", self.maya))
+        self.assertEqual([one["name"] for one in state["people"]], ["will", "Maya"])
+        self.assertEqual(state["me"], {"id": self.will, "manager": True})
+        # the household's packs aren't hers to change, nor anything in them; hers are
+        whimsy = state["packs"][0]
+        sticker = whimsy["items"][0]["id"]
+        group = self.call("/stickers/group/add", {"pack": whimsy["id"], "name": "Kept"})[1]["made_group"]
+        for path, body in (("/stickers/pack/rename", {"pack": whimsy["id"], "name": "Mine"}), ("/stickers/pack/remove", {"pack": whimsy["id"]}),
+                           ("/stickers/rename", {"sticker": sticker, "name": "Mine"}), ("/stickers/remove", {"sticker": sticker}),
+                           ("/stickers/move", {"sticker": sticker, "pack": pack}), ("/stickers/order", {"pack": whimsy["id"], "stickers": [sticker]}),
+                           ("/stickers/group/add", {"pack": whimsy["id"], "name": "Mine"}), ("/stickers/group/rename", {"group": group, "name": "Mine"}),
+                           ("/stickers/group/remove", {"group": group}), ("/stickers/pack/owner", {"pack": pack, "owner": None})):
+            self.assertEqual(self.call(path, body, client=self.maya_web)[0], 400, path)
+        self.assertEqual(self.call("/stickers/upload?pack=%d&file=x.svg" % whimsy["id"], raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")[0], 400)
+        self.assertEqual(self.call("/stickers/data")[1]["packs"][0]["items"][0]["name"], whimsy["items"][0]["name"])
+        self.assertEqual(self.call("/stickers/group/rename", {"group": group, "name": "Still kept"})[0], 200)
+        # her packs, in her order; the household's keep their places
+        second = self.call("/stickers/pack/add", {"name": "Second"}, client=self.maya_web)[1]["made"]
+        self.assertEqual(self.call("/stickers/pack/order", {"packs": [second, pack]}, client=self.maya_web)[0], 200)
+        self.assertEqual(self.call("/stickers/pack/order", {"packs": [whimsy["id"], second, pack]}, client=self.maya_web)[0], 400)
+        self.assertEqual(self.slugs("stickers", self.hers), household + ["second", "maya-s-doodles"])
+        self.assertEqual(self.call("/stickers/group/add", {"pack": pack, "name": "Leaves"}, client=self.maya_web)[0], 200)
+        self.assertEqual(self.call("/stickers/move", {"sticker": state["packs"][-1]["items"][0]["id"], "pack": second}, client=self.maya_web)[0], 200)
+        # a manager's own work on her pack, and her file served to her page but not another member's
+        self.assertEqual(self.call("/stickers/pack/rename", {"pack": pack, "name": "Doodles"})[0], 200)
+        self.assertEqual(Stickers.fetch(self, "/stickers/file/" + file, cookie=self.maya_web.cookie)[0], 200)
+
+    def test_a_manager_makes_a_pack_a_persons_own_and_back(self):
+        household = self.call("/stickers/data")[1]["packs"]
+        planner = household[2]
+        status, state = self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": self.maya})
+        self.assertEqual((status, state["packs"][2]["owner"]), (200, self.maya))
+        self.assertIn("stickers: a pack was made a person's own", self.log)
+        self.assertEqual(self.slugs("stickers", self.mine), [household[0]["slug"], household[1]["slug"]])
+        self.assertEqual(self.slugs("stickers", self.hers)[-1], planner["slug"])
+        self.assertEqual([p["name"] for p in self.call("/stickers/data", client=self.maya_web)[1]["packs"]], ["Planner"])
+        # every change tells the Kindles to look again (one number for every Kindle: a Kindle drops what it may no longer have)
+        rev = self.hub.stickers.rev()
+        self.assertEqual(self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": None})[0], 200)
+        self.assertGreater(self.hub.stickers.rev(), rev)
+        self.assertEqual(self.slugs("stickers", self.mine), [p["slug"] for p in household])
+        self.assertEqual(self.call("/stickers/data", client=self.maya_web)[1]["packs"], [])
+        # the manager's own; no one who isn't a person of the household
+        self.assertEqual(self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": self.will})[0], 200)
+        self.assertEqual(self.slugs("stickers", self.mine), [p["slug"] for p in household])
+        self.assertEqual(self.slugs("stickers", self.hers), [household[0]["slug"], household[1]["slug"]])
+        for nobody in (9999, "2", True):
+            self.assertEqual(self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": nobody})[0], 400)
+        # a pack made a member's own on a paper, wallpaper or ornament page, the same way
+        wall = self.call("/wallpapers/data")[1]["packs"][0]
+        self.assertEqual(self.call("/wallpapers/pack/owner", {"pack": wall["id"], "owner": self.maya})[0], 200)
+        self.assertEqual(self.slugs("wallpapers", self.mine), [p["slug"] for p in self.call("/wallpapers/data")[1]["packs"][1:]])
+        self.assertEqual(self.slugs("wallpapers", self.hers), [p["slug"] for p in self.call("/wallpapers/data")[1]["packs"]])  # (in its place)
+        self.assertEqual(self.device("/api/v1/wallpapers/files/%s.jpg" % self.hub.wallpapers.items(wall["id"])[0]["file"], self.mine)[0], 404)
+        self.assertEqual(self.device("/api/v1/wallpapers/files/%s.jpg" % self.hub.wallpapers.items(wall["id"])[0]["file"], self.hers)[0], 200)
+
+    def test_a_members_own_wallpapers_and_limits(self):
+        made = self.call("/wallpapers/pack/add", {"name": "Holidays"}, client=self.maya_web)[1]["made"]
+        status, state = self.call("/wallpapers/upload?pack=%d&file=lake.jpg" % made, raw=self.JPEG, client=self.maya_web, ctype="application/octet-stream")
+        self.assertEqual((status, [p["name"] for p in state["packs"]]), (200, ["Holidays"]))
+        self.assertEqual(self.slugs("wallpapers", self.hers)[-1], "holidays")
+        self.assertNotIn("holidays", self.slugs("wallpapers", self.mine))
+        # her page doesn't put GZreader's packs back, nor take or give packs as a file
+        self.assertEqual(self.call("/wallpapers/restore", {}, client=self.maya_web)[0], 404)
+        self.assertEqual(self.maya_web.get("/packs/export")[0], 404)
+        # as many packs of her own as a person keeps; a person's own pictures, a share of the hub's
+        from gzhub import stickers
+        was = (stickers.MAX_OWN_PACKS, stickers.MAX_OWN_TOTAL)
+        try:
+            stickers.MAX_OWN_PACKS, stickers.MAX_OWN_TOTAL = 2, len(self.SVG) + 10
+            one = self.call("/stickers/pack/add", {"name": "One"}, client=self.maya_web)[1]["made"]
+            self.call("/stickers/pack/add", {"name": "Two"}, client=self.maya_web)
+            status, refused = self.call("/stickers/pack/add", {"name": "Three"}, client=self.maya_web)
+            self.assertEqual((status, refused["why"]), (400, "That's as many packs of their own as a person keeps (2)."))
+            self.assertEqual(self.call("/stickers/pack/owner", {"pack": self.call("/stickers/data")[1]["packs"][0]["id"], "owner": self.maya})[1]["why"],
+                             "They have as many packs of their own as a person keeps (2).")
+            self.assertEqual(self.call("/stickers/upload?pack=%d&file=a.svg" % one, raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")[0], 200)
+            status, refused = self.call("/stickers/upload?pack=%d&file=b.svg" % one, raw=self.SVG.replace(b"123456", b"654321"), client=self.maya_web,
+                                        ctype="application/octet-stream")
+            self.assertEqual((status, refused["why"]), (400, "A person's own stickers can be 0 MB together at most. Remove some first."))
+        finally:
+            stickers.MAX_OWN_PACKS, stickers.MAX_OWN_TOTAL = was
+        # a manager's packs are the household's (as before), and the household's limit is the household's packs alone
+        self.assertEqual(self.call("/stickers/pack/add", {"name": "Ours"})[1]["packs"][-1]["owner"], None)
+
+    def test_a_persons_packs_go_with_them(self):
+        made = self.call("/stickers/pack/add", {"name": "Hers"}, client=self.maya_web)[1]["made"]
+        self.call("/stickers/upload?pack=%d&file=leaf.svg" % made, raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")
+        wall = self.call("/wallpapers/pack/add", {"name": "Hers"}, client=self.maya_web)[1]["made"]
+        self.hub.db.remove_user(self.maya)
+        self.assertIsNone(self.hub.stickers.pack(made))
+        self.assertIsNone(self.hub.wallpapers.pack(wall))
+        self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM stickers WHERE pack_id = ?", (made,))["n"], 0)
+
+
+class SleepAndWallpaper(HubCase):
+    """Customization → Sleep and wallpaper (gzhub/sleepwall.py): a person's Home background and sleep screen, kept in the
+    "wallpaper" document their Kindles share at check-in, read and changed on the page."""
+
+    JPEG = Wallpapers.JPEG
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.will = self.hub.db.user_by_name("will")["id"]
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        self.maya = self.hub.db.user_by_name("maya")["id"]
+        self.maya_web = Client(self.port)
+        self.maya_web.post("/login", {"username": "maya", "password": "another long one"})
+        self.mine = self.enrol(name="Will's Kindle")[1]["token"]
+        _s, text, _h = self.maya_web.post("/devices/add", {"csrf": self.maya_web.csrf()})
+        self.hers = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle")[1]["token"]
+
+    call = Stickers.call
+
+    def sync(self, token, **docs):
+        return Client(self.port).api("/api/v1/checkin", {"state": docs}, token)[1].get("state")
+
+    @staticmethod
+    def packed(doc):
+        from gzhub import solo
+        return {"v": 1, "data": solo.pack(doc)}
+
+    @staticmethod
+    def unpacked(value):
+        from gzhub import solo
+        return solo.unpack(value["data"])
+
+    def test_the_page_and_its_first_settings(self):
+        status, text, headers = self.web.get("/sleep-and-wallpaper")
+        self.assertEqual(status, 200)
+        self.assertIn('<script src="/static/sleepwall.js">', text)
+        self.assertIn('<a class="tab on" href="/sleep-and-wallpaper" title="Customization">', text)
+        self.assertRegex(text, r'<a class="subtab on" href="/sleep-and-wallpaper" aria-current="page">.*Sleep and wallpaper</a>')
+        self.assertIn('<option value="%d">Maya</option>' % self.maya, text)  # (a manager chooses whose)
+        self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+        status, text, headers = self.web.get("/static/sleepwall.js")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertNotIn("innerHTML", text)
+        got = self.call("/sleep-and-wallpaper/data")[1]
+        self.assertEqual((got["rev"], got["known"], got["upload"]), (0, False, None))
+        self.assertEqual(got["settings"], {"home": {"pic": "none", "opacity": 100, "invert": True}, "sleep": {"mode": "auto", "source": "folder"}})
+        self.assertEqual([(p["slug"], p["own"], len(p["items"])) for p in got["packs"]], [("desk", False, 5), ("paper-cloth", False, 5)])
+        self.assertEqual(sorted(got["packs"][0]["items"][0]), ["id", "name", "tile", "type"])
+        self.assertEqual(got["person"], {"id": self.will, "name": "will", "mine": True})
+        # a member: their own page, nobody else's
+        status, text, _h = self.maya_web.get("/sleep-and-wallpaper")
+        self.assertEqual(status, 200)
+        self.assertNotIn('name="person"', text)
+        self.assertNotIn('href="/dailypaper"', text)
+        self.assertEqual(self.maya_web.get("/sleep-and-wallpaper?person=%d" % self.will)[0], 404)
+        self.assertEqual(self.call("/sleep-and-wallpaper/data?person=%d" % self.will, client=self.maya_web)[0], 404)
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"person": self.will, "rev": 0, "home": {"pic": "none"}, "sleep": {}}, client=self.maya_web)[0], 404)
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "none"}, "sleep": {}}, csrf="wrong")[0], 403)
+
+    def test_chosen_here_taken_by_the_kindles_and_back(self):
+        desk = self.call("/sleep-and-wallpaper/data")[1]["packs"][0]
+        oak = desk["items"][0]["id"]
+        status, got = self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "pack", "pack": "desk", "id": oak, "opacity": 70, "invert": False},
+                                                              "sleep": {"mode": "random_image", "source": "hub", "pack": "paper-cloth"}})
+        self.assertEqual((status, got["rev"], got["known"]), (200, 1, True))
+        self.assertEqual(got["settings"]["home"], {"pic": "pack", "pack": "desk", "id": oak, "opacity": 70, "invert": False})
+        self.assertIn("wallpaper: a person's sleep and wallpaper settings were changed at the hub", self.log)
+        self.assertIn("will changed their sleep and wallpaper settings.", [row["text"] for row in self.hub.db.activity()])
+        # his Kindle, which never had the hub's, sends its own and gets the hub's back to take; then they're level
+        here = {"v": 1, "home": {"pic": "none", "opacity": 100, "invert": True}, "sleep": {"mode": "auto", "source": "folder"}}
+        answer = self.sync(self.mine, wallpaper={"rev": 0, "value": self.packed(here)})["wallpaper"]
+        self.assertEqual((answer["rev"], answer["conflict"]), (1, True))
+        taken = self.unpacked(answer["value"])
+        self.assertEqual((taken["home"]["pic"], taken["home"]["id"], taken["home"]["opacity"], taken["sleep"]["pack"]), ("pack", oak, 70, "paper-cloth"))
+        self.assertEqual(self.sync(self.mine, wallpaper={"rev": 1}), {"wallpaper": {"rev": 1}})
+        # changed on the Kindle (a picture of its own, kept as it is): the page shows it, and keeps what it doesn't know
+        own = dict(taken, home={"pic": "file", "name": "Lake at dawn.jpg", "opacity": 70, "invert": False, "later": "kept"})
+        self.assertEqual(self.sync(self.mine, wallpaper={"rev": 1, "value": self.packed(own)}), {"wallpaper": {"rev": 2}})
+        got = self.call("/sleep-and-wallpaper/data")[1]
+        self.assertEqual((got["rev"], got["settings"]["home"]), (2, {"pic": "file", "name": "Lake at dawn.jpg", "opacity": 70, "invert": False}))
+        # a page still showing version 1: told to look again, and given what's there now
+        status, stale = self.call("/sleep-and-wallpaper/save", {"rev": 1, "home": {"pic": "none"}, "sleep": {}})
+        self.assertEqual((status, stale["error"], stale["rev"], stale["settings"]["home"]["pic"]), (409, "changed", 2, "file"))
+        # the Kindle's own picture can be kept (its opacity changed), not chosen anew; a change keeps what the page doesn't know
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 2, "home": {"pic": "file", "name": "Another.jpg"}, "sleep": {}})[0], 400)
+        status, got = self.call("/sleep-and-wallpaper/save", {"rev": 2, "home": dict(got["settings"]["home"], opacity=40), "sleep": got["settings"]["sleep"]})
+        self.assertEqual((status, got["rev"]), (200, 3))
+        kept = self.unpacked(json.loads(self.hub.db.state(self.will, "wallpaper")[0]))
+        self.assertEqual((kept["home"]["later"], kept["home"]["opacity"], kept["home"]["name"]), ("kept", 40, "Lake at dawn.jpg"))
+        # only what his Kindles can have
+        for home, sleep in (({"pic": "pack", "pack": "desk", "id": "0" * 16}, {}), ({"pic": "pack", "pack": "nope", "id": oak}, {}),
+                            ({"pic": "none"}, {"mode": "auto", "source": "hub", "pack": "nope"})):
+            self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 3, "home": home, "sleep": sleep})[0], 400, (home, sleep))
+        # her Kindle: none of his
+        self.assertEqual(self.sync(self.hers, wallpaper={"rev": 0}), {"wallpaper": {"rev": 0}})
+
+    def test_her_own_pictures_and_a_manager_for_her(self):
+        status, made = self.call("/sleep-and-wallpaper/pack", {}, client=self.maya_web)
+        self.assertEqual(status, 200)
+        pack = made["pack"]
+        self.assertEqual(self.call("/sleep-and-wallpaper/pack", {}, client=self.maya_web)[1]["pack"], pack)  # (one, made once)
+        status, up = self.call("/wallpapers/upload?pack=%d&file=lake.jpg" % pack, raw=self.JPEG, client=self.maya_web, ctype="application/octet-stream")
+        self.assertEqual(status, 200)
+        got = self.call("/sleep-and-wallpaper/data", client=self.maya_web)[1]
+        self.assertEqual([(p["name"], p["own"], len(p["items"])) for p in got["packs"]], [("Your pictures", True, 1), ("Desk", False, 5), ("Paper and cloth", False, 5)])
+        self.assertEqual(got["upload"], pack)
+        lake = got["packs"][0]["items"][0]["id"]
+        status, got = self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "pack", "pack": "your-pictures", "id": lake}, "sleep": {"mode": "auto"}},
+                                client=self.maya_web)
+        self.assertEqual((status, got["settings"]["home"]["id"]), (200, lake))
+        # her Kindle can download it; his can't, nor choose it
+        index = json.loads(Client(self.port).request("GET", "/api/v1/wallpapers/index.json", headers={"Authorization": "Bearer " + self.hers})[1])
+        self.assertIn("your-pictures", [p["slug"] for p in index["packs"]])
+        index = json.loads(Client(self.port).request("GET", "/api/v1/wallpapers/index.json", headers={"Authorization": "Bearer " + self.mine})[1])
+        self.assertNotIn("your-pictures", [p["slug"] for p in index["packs"]])
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "pack", "pack": "your-pictures", "id": lake}, "sleep": {}})[0], 400)
+        # a manager: her page, her pictures, and a change for her (in the activity log as such)
+        status, text, _h = self.web.get("/sleep-and-wallpaper?person=%d" % self.maya)
+        self.assertEqual(status, 200)
+        self.assertIn('data-person="%d" data-mine=""' % self.maya, text)
+        self.assertIn('<option value="%d" selected>Maya</option>' % self.maya, text)
+        got = self.call("/sleep-and-wallpaper/data?person=%d" % self.maya)[1]
+        self.assertEqual((got["person"]["mine"], got["upload"], got["settings"]["home"]["id"]), (False, pack, lake))
+        status, got = self.call("/sleep-and-wallpaper/save", {"person": self.maya, "rev": 1, "home": dict(got["settings"]["home"], opacity=55),
+                                                              "sleep": {"mode": "cover"}})
+        self.assertEqual((status, got["settings"]["home"]["opacity"], got["settings"]["sleep"]["mode"]), (200, 55, "cover"))
+        self.assertIn("will changed Maya's sleep and wallpaper settings.", [row["text"] for row in self.hub.db.activity()])
+        self.assertEqual(self.unpacked(self.sync(self.hers, wallpaper={"rev": 0})["wallpaper"]["value"])["sleep"]["mode"], "cover")
+        self.assertEqual(self.call("/sleep-and-wallpaper/data?person=9999")[0], 404)
 
 
 class PackFiles(HubCase):

@@ -71,7 +71,7 @@ and the Nook Simple Touch: which ones have been tried is in
 - 🏠 **House:** your Home Assistant rooms, lights, locks and speakers. 🍳 **Recipes:** your Mealie recipe box.
 - 🎵 **Music and audiobooks** *(Kindles with audio or Bluetooth)*: Plex music in a CD player, audiobooks in a walkman with your place kept, and **read aloud** in the Kindle's own voice.
 - 🌐 **Set up from your phone:** scan one QR code to connect everything and send books. Or copy a set-up device's connections, settings and games to another.
-- 🗂️ **Device hub:** run a small server of your own and every device in the house gets its sign-ins, paper and games from it, locked so the hub can't read them.
+- 🗂️ **Device hub:** run a small server of your own and every device in the house shares its sign-ins, Daily Paper settings and games. Sign-ins and personal feed sync are sealed; the Hub reads feed URLs only when making the paper.
 - 🔌 **No Wi‑Fi?** The Kindle 2 and DX sync through a [web page](https://9retirement6irk.github.io/GZreader/sync/) on your computer.
 - ⚡ **The quick panel** for everything, with your own tiles; Wi‑Fi only when needed; updates by themselves.
 

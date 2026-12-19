@@ -45,6 +45,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 **Beta and merging**
 - The combine settles only the changelog's `next` block, `keeps.txt` and the sync page's `?v=`. Any other clash leaves the PR out, silently for the owner: after labelling, read the combine run's `beta = main + … (left out: …)` line.
 - Two PRs that clash: merge the earlier branch into the later one (an ordinary push) and say "depends on" at the top of the PR.
+- Write each PR body to a file with a new name (`/tmp/pr-<branch>.md`). The Write tool won't replace a file it hasn't read in the session, and `gh api … -F body=@file` then sends whatever was there before (#784 opened with another PR's text).
 - `origin/beta` is force-pushed: `git fetch origin '+refs/heads/beta:refs/remotes/origin/beta'`.
 - Wiki lines: leave an untouched line between yours and another open PR's.
 
@@ -52,6 +53,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - Fit pictures reopens the book: anything scheduled for the next tick from a reader menu row must check that the reader still has its document.
 - INFO log lines are buffered for up to 5 seconds. Around a step that can stop KOReader natively, write with `Log.infoNow(false, …)`.
 - A handle from `PdfMarkup.open` must not be used after `close`: MuPDF is called with empty pointers and KOReader stops; `pcall` doesn't help.
+- A Kindle that takes a hub document it can't fully follow (no Immich album here, a picture only another Kindle has) mustn't send what it has back as a change: `gzreader_wallsync.lua` keeps the document it took and a digest of what it had then, and says the document back until something is changed by hand. The hub changes a person's document only on top of the version the page read (`409` otherwise), as the Play tab does `games`.
 - New tests at the very end of `run_tests.lua` keep a PR out of the test build (every PR adds there). Put them beside the tests of the same feature.
 - A page that should show in every View must not ask which View is chosen (`View.applies` did, and the House board showed only in the Bookshelf view).
 - Notes' board draws columns on touch devices and rows of pages on Kindles with keys; keep both when changing it.
@@ -63,5 +65,6 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - Game word lists and the colour emoji font are downloaded on first need (`gzreader_assets.lua`). If they change, run `tools/gzreader/make_site_assets.py`.
 - Through ZenOS merges keep `common/ui/scale.lua` as GZreader's, keep GZreader's font sizes in clashing hunks, and keep `kindle_hid.lua`'s `GZ_ROOT_READ_ONLY`.
 - A new heading in the hub's `pages.CATEGORIES` needs its icon in `pages.ICONS`, or every hub page fails.
+- Every AI request on the Kindle goes through `gzreader_ai.lua` (`AI.request` to build, `AI.send` to send). A new use passes `what` (a short word for what it's for): the hub's AI page groups costs by it (`hub/gzhub/aigateway.py` `USES`).
 - KOReader newer than October 2026 has the colour Kindles' refresh fix built in; `frontend/device/kindle/gzcolourrefresh.lua` can go after that upstream merge.
 - A Kindle 3 reads storage at about 3 MB/s and KOReader reads a whole book file at every open: keep big audio out of the EPUB.

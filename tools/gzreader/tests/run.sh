@@ -178,6 +178,14 @@ sec "device hub (hub/: the portal, sign-in, devices)"
 python3 -I "$REPO/hub/tests/test_hub.py" 2>&1 | tail -3
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub: the Play tab (the games in a browser, the Kindles' room code following each one)"
+python3 -I "$REPO/hub/tests/test_play.py" 2>&1 | tail -3
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "device hub: the Play tab in a browser (two people playing, desktop and phone)"
+python3 -I "$REPO/hub/tests/test_play_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "device hub: the vault (padlock, Users page) in a browser (the vault's encryption)"
 python3 -I "$REPO/hub/tests/test_vault_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error|test_vault_browser.py\", line|^  AI key not saved|^  notice:|^  form errors|^  padlock open" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
@@ -353,6 +361,10 @@ timeout 60 python3 "$T/perf_check_test.py" 2>&1 | grep -E "FAIL|passed"
 
 sec "device hub: the Stickers page in a browser (packs, uploads, dragging with the mouse)"
 python3 -I "$REPO/hub/tests/test_stickers_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "device hub: Sleep and wallpaper in a browser (each person's, set for all their Kindles; your own pictures)"
+python3 -I "$REPO/hub/tests/test_sleepwall_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "device hub: the Papers and Wallpapers pages in a browser (packs, your own pictures made to fit, dragging with the mouse)"
