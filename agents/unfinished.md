@@ -11,6 +11,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Journal:** the Kindle's settings don't edit causes (read-only from the Memos fork).
 - **Story guide:** merge and split fixes aren't applied; a long book re-reads its text each time the guide opens.
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.
+- **The hub's Play tab (game board):** the table games against the computer (Mancala, Word Tiles, Mosaic, Battleship) and Hangman and Bingo on your own are Kindle-only; challenges aren't made or played on the hub; inviting someone by name is Kindle-only (the hub starts open games).
 - **Colour:** icons outside the quick panel; CD piles and the bay in the Catalog's Bookshelf view; download windows.
 - **Remotes, game pads and keyboards over Bluetooth** are switched off on Kindles (ZenOS's setup changes the root filesystem).
 - **BookOrbit plan** step 8 (the sync page with BookOrbit): not started.
