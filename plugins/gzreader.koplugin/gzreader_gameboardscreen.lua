@@ -697,6 +697,11 @@ function Screen_.gameMenu(plugin, kind, h)
             { group = "new", id = "challenge", label = _("Challenge friends"), note = _("The same puzzle, fastest wins") })
         buttons[#buttons + 1] = row(_("Your challenges"), function() require("gzreader_gamefriends").showGames(plugin, "challenge") end, { group = "hub" })
     end
+    -- (Five Letters: the word the hub sets for the day, the same for everyone on it: gzreader_dailyword.lua)
+    if hub_on and kind == "wordguess" and not HG.guest(plugin) then
+        buttons[#buttons + 1] = row(_("Today's word (everyone on your hub)"), function() require("gzreader_dailyword").open(plugin, h.after_challenge) end,
+            { group = "new", id = "daily", label = _("Today's word"), note = _("The same word for everyone") })
+    end
     if hub_on then buttons[#buttons + 1] = row(_("Leaderboard"), function() require("gzreader_leaderboard").show(plugin, kind) end, { group = "hub" }) end
     local guest = online and HG.guest(plugin) or nil
     if online then
@@ -764,6 +769,8 @@ function Screen_.cardMenu(plugin, kind, page)
         continue = (how == "started" or how == "chosen") and function() page:continue(kind) end or nil,
         pick = Board().WORD_GAMES[kind] and function() page:pickTheme(kind) end or nil,
         alone = function() page:newGame(kind, true) end,
+        -- (a challenge or today's word closed: the board's counts may have moved)
+        after_challenge = function() if not page.closed then page:rebuild(); page:checkNotices() end end,
         room = spec and function(room)
             require(spec.screen).show(plugin, { room = room, on_close = function() if not page.closed then page:rebuild(); page:checkNotices() end end })
         end or nil,

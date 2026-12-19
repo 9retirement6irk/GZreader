@@ -88,6 +88,7 @@ bash tools/gzreader/tests/run.sh "$TREE"
 
 - Word Tiles on the hub: "Will plays nil for nil" and the three checks after it.
 - "the clock set 20 years forward".
+- The game board suite's Spelling Hive checks ("a word played: the game has begun", "a word with all seven letters…"): about 1 run in 25, on `main` too (the hive is dealt from the clock).
 - CPU budgets ("open a book") on a fast runner.
 - A GitHub artifact upload failing ("Failed to FinalizeArtifact").
 

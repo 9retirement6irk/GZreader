@@ -1170,7 +1170,7 @@ def Games_week():
     return Games.week_of(time.time())
 
 
-def games_page(config, user, csrf, people, games, recent=None, household=None, notice=None, error=None, boards=None, players=None):
+def games_page(config, user, csrf, people, games, recent=None, household=None, notice=None, error=None, boards=None, players=None, daily=None):
     """The Games tab: games by what they want (your turn, open rooms, going on, finished), what happened lately, everyone's
     totals, and (a manager) the household's game settings. A manager sees every game; anyone else theirs and open rooms."""
     names = {person["id"]: person["name"] for person in people}
@@ -1209,6 +1209,16 @@ def games_page(config, user, csrf, people, games, recent=None, household=None, n
                     '<input id="pc" type="text" name="pace" inputmode="numeric" value="%s"><p><button>Save</button></p></form>'
                     % (escape(config.prefix), hidden(csrf), ticks, household["bingo_every"] or "", household["pace"] or ""))
     flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
+    # today's word (daily.py): who has played it and in how many guesses. Never the word: someone here may not have played yet.
+    daily_card = ""
+    if daily is not None:
+        rows = "".join('<li data-daily="%d"><b>%s</b><span>%s</span></li>' % (r["id"], escape(r["name"]), escape(("%d of %d" % (r["tries"], daily["tries"])) if r["won"] else "not found"))
+                       for r in daily["results"])
+        daily_card = ('<div class="card pad" id="daily-word" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sToday\'s word</h2>%s'
+                      '<p class="note">One Five Letters word a day, the same for everyone on the hub: Five Letters\' menu on a Kindle, Today\'s word. '
+                      'A new word at the hub\'s midnight.</p></div>'
+                      % (game_icon("wordguess", 20), ('<ul class="feed">%s</ul>' % rows) if rows else '<p class="note">Nobody has played today\'s word yet.</p>'))
+    people_card = daily_card + people_card
     body = ('%s<div class="userhead"><h1>Games</h1></div>'
             '<div class="gamesplit"><div class="gamesmain">%s</div>'
             '<aside class="card pad feed"><h2 style="display:flex;align-items:center;gap:8px">%sActivity</h2>%s</aside></div>'

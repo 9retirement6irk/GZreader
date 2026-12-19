@@ -123,6 +123,8 @@ A five-letter word is hidden. Guess it in six tries; each guess must be a word.
 2. **Each letter is marked.** A black square (green on a colour screen): in the word and in its place. A grey square with a ring in its corner (gold): in the word, somewhere else. Struck through: not in the word.
 3. The keyboard shows what's known of each letter. The top bar counts your wins in a row.
 
+**Today's word.** On a device joined to a hub, Five Letters' menu has **Today's word**: the word your hub sets for the day, the same for everyone on the hub. It's always six guesses, and there's one a day: a new word comes at the hub's midnight. When your game is over the hub is told how many guesses it took (or that you didn't find it), and you see who else has played today and how they did; nobody's guesses leave their Kindle. Open it again the same day to see the finished game and who has played since. Your own game of Five Letters stays where you left it, and **New game** there is still your own. If the hub can't be reached, a game you started today carries on and its result is sent the next time.
+
 The hidden words are GZreader's own list of everyday words. A guess is checked against that list and, when Word Tiles' word list is already on the device, against that too; without it any five letters are taken.
 
 ## Groups of Four
@@ -225,12 +227,13 @@ The board needs Wi‑Fi while it's open. Both devices need a GZreader with the s
 
 ## Challenges
 
-On a device joined to a hub, the menu of the **Crossword**, **Word search**, **Scramble**, **Maze** and **Mahjong** has **Challenge friends…**: you and the friends you tick (up to 7) get exactly the same puzzle. That's the same words and clues for a word game (choose its theme first), the same maze, or the same Mahjong deal. Each of you plays it on your own Kindle, whenever you like.
+On a device joined to a hub, the menu of the **Crossword**, **Word search**, **Scramble**, **Maze**, **Mahjong**, **Five Letters**, **Groups of Four**, **Spelling Hive**, **Letter Square**, **Pattern Tiles** and **Triangles** has **Challenge friends…**: you and the friends you tick (up to 7) get exactly the same puzzle. That's the same words and clues for a word game (choose its theme first), the same maze, or the same Mahjong deal. Each of you plays it on your own Kindle, whenever you like.
 
 - **Your time** starts at your first move and goes to the hub when you finish, with how much help you took (Hint, Check, or Mahjong's Undo and Shuffle). If the Kindle can't reach the hub just then, it sends it later.
 - **Who wins**: once everyone has finished or said no, or after a week, the hub ranks you: finished first, then the fastest. Each help adds 30 seconds. The results say everyone's time; a finished challenge stays in **Your challenges** (in the same menu) for two weeks.
 - **An invite** to a challenge shows with your other invites (Friends on the board): **Play** opens the puzzle, **Not now** says no.
 - A finished challenge counts in your history and achievements like any other puzzle.
+- **The board's own games** (Five Letters, Groups of Four, Spelling Hive, Letter Square, Pattern Tiles, Triangles) are dealt the same on every Kindle and played on the game's usual screen; its top line says **Challenge**. Your own game of that kind stays where you left it, and **New game** there deals nothing. Five Letters out of guesses, Groups of Four out of mistakes, or a Letter Square given up counts as **didn't finish**. A Spelling Hive is finished when you reach Brilliant. Hints in Pattern Tiles and Triangles count as help. Spelling Hive and Letter Square need Word Tiles' word list on each Kindle: open the game once first.
 
 ## As a tab
 
