@@ -139,6 +139,18 @@ Documents are kept readable in the database and never logged. `checkin` also tak
 
 `checkin` answers `games: {unread, your_turn, invites}`. Message texts and events are kept readable in the database and never logged. What a move means is the devices' business: the hub can't tell a legal move from an illegal one.
 
+## The AI gateway
+
+`gzhub/aigateway.py`. One AI key on the hub for the household: Kindles ask through the hub and never hold the key.
+
+- **Setting it up** (managers, **AI** → **Settings**, `/ai/settings`): the service (Claude, or one that speaks OpenAI's Chat Completions API, with its address), the model, and the key. The key is kept in `/data/ai_key` (mode 600), not in the database, so the nightly database copies don't carry it. `HUB_AI_KEY` in the environment is used instead when set, and can't be changed on the page.
+- **Asking**: `POST /api/v1/ai/ask`, signed like a device's other requests, `{text, system, history: [{role, text}], pngs: [base64 PNG], max_tokens, what}` → `{text, model}`. Errors: `409 no_gateway`, `402 limit` with `whose` (`person` or `household`: whose monthly limit is reached), `502 service` with `why`, `400 bad_request`. The hub asks again once, changed, where the Kindle used to (an OpenAI-style model that wants `max_completion_tokens`; an answer cut off before any text). `checkin` answers `ai: {on, name, model}` or `{on: false}`.
+- **Usage**: each request is a row in `ai_usage`: when, person, Kindle, what it was for (`what`, the Kindle's word), model, tokens in and out (the service's own count), cost, time taken, and whether it worked. What was asked and answered is never kept or logged. Rows older than 400 days are deleted.
+- **Cost** is worked out from the prices on the AI tab, in USD per million tokens. Claude's are filled in from Anthropic's list as of December 2026 (Haiku 5.5 $0.10/$0.50, Sonnet 5.5 $2/$10, Opus 5.5 $4/$20). A dated model name is priced as its undated one. A model with no price counts as $0, and the page says so.
+- **Limits**: a month's limit in USD for the household (everyone's spending together) and one per person; months are UTC. With `alert` on, the activity log notes it once a month (`ai_limit`) when a person or the household reaches 80%.
+- **Try it**: `POST /ai/test` (managers) asks for one word with the saved key and model; recorded as a request (`what` "test", no Kindle) and shown as "Last tried" on Settings. Who set the key and when are kept in the settings (never the key).
+- **The page**: `GET /ai?period=month|30|all&failed=1`. Managers see the household, members their own use.
+
 ## The vault
 
 The vault's script on a manager's Users page (`gzhub/static/vault.js`) does all the encryption in the manager's browser; the hub stores what it's given.
