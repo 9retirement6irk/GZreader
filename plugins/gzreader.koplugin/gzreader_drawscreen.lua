@@ -2148,7 +2148,7 @@ end
 --- this way (no pen mode, the place unknown, too big for a few small
 --- updates, under the controls, zoomed in…): the caller does it as before.
 --- `screen`: the device's (stood in for by tests).
-function DrawScreen:eraseShown(area, screen)
+function DrawScreen:eraseShown(area, screen, live_only)
     if not self.pen_fast or not area then return false end
     screen = screen or Screen
     local c = self.canvas
@@ -2169,6 +2169,9 @@ function DrawScreen:eraseShown(area, screen)
     screen.bb:blitFrom(self.canvas_bb, wx + self.ox, wy + self.oy, px, py, pw, ph)
     local fast, live = PenMode.ink(screen, { { x = wx + self.ox, y = wy + self.oy, w = pw, h = ph } }, self:liveInk())
     if live then return true end
+    -- Undo/Redo have no pen lift to finish a monochrome preview. Let
+    -- their caller repaint both the area and the controls normally.
+    if live_only then return false end
     if not fast then
         if PenMode.failed then
             self.pen_fast = false
@@ -2365,6 +2368,8 @@ function DrawScreen:unhook()
         if st then
             if self.live_available then
                 Log.info("drawing: live colour updates", st.colour or 0, "fallback", PenMode.colour_failed == true)
+                Log.info("drawing: toolbar in pen mode: switches", self._live_switches or 0,
+                    "undo/redo", self._live_edits or 0, "at a pause", self._live_bars or 0)
             end
             -- (numbers only, for a report: how the pen mode went)
             Log.info(string.format("drawing: pen mode: on %d times, %d runs of ink in %d updates, %d the ordinary way; waited %.0f ms before and %.0f ms after%s",
@@ -2710,6 +2715,7 @@ end
 --- Pen mode: what the strokes left for a pause in the writing, done now
 --- (these are ordinary updates: gzreader_penmode turns pen mode off for them).
 function DrawScreen:settle()
+    if self._settle and self._settle.bar and not self._settle.x0 and self:liveToolbar() then return end
     if self._settle then require("gzreader_penmode").settled() end -- (when, for the log)
     local w = self._settle
     self._settle = nil
@@ -3335,6 +3341,57 @@ function DrawScreen:showLinks()
     return dialog
 end
 
+-- Only these tools share the same layout and heading. Opening or closing
+-- a panel, changing the hint or clearing a selection needs a normal repaint.
+local plain_tools = { pen = true, eraser = true, highlighter = true, shape = true }
+
+--- Keep an active Scribe Colorsoft pen session going. A normal UI refresh
+--- would wait out the ink's 300 ms, then the next stroke would wait for UI.
+--- Paint only the changed buttons and, for Undo/Redo, the small patch of
+--- paper the eraser can already show in full colour. No change to the waits
+--- when we actually have to switch modes.
+function DrawScreen:liveToolbar(previous, area)
+    local live = self:liveInk()
+    if not live or self._closed or self.pane or self.sticky or self.flyout or not self._shown
+        or not self.frames or not self.frames.toolbar or self.frames.selmenu or self.frames.paste
+        or self._ink_due or self._stroke_area or (self._settle and self._settle.x0)
+        or not plain_tools[self.tool] or (previous and not plain_tools[previous]) then return false end
+    local pm = require("gzreader_penmode")
+    local bubble = package.loaded["gzreader_voicebubble"]
+    if not pm.on or pm.queued or pm.recovering or pm.failed or (bubble and bubble.shown)
+        or next(self.sketch.contacts) or UIManager:getTopmostVisibleWidget() ~= self then return false end
+
+    local undo, redo = self.sketch:canUndo(), self.sketch:canRedo()
+    local changed = { undo = self._shown.undo ~= undo, redo = self._shown.redo ~= redo }
+    if previous then changed[previous], changed[self.tool] = true, true end
+    if area and not self:eraseShown(area, Screen, true) then return false end
+    local rects = {}
+    for _i, b in ipairs(self.buttons) do
+        if b.group == "toolbar" and changed[b.tool.id] then
+            -- paintButton inverts the selected icon on a white background.
+            -- Leave the rounded frame alone, including at the top corner.
+            local r, m = b.rect, S(2)
+            local x, y = self.ox + r.x + m, self.oy + r.y + m
+            local w, h = r.w - 2 * m, r.h - 2 * m
+            Screen.bb:paintRect(x, y, w, h, Blitbuffer.COLOR_WHITE)
+            self:paintButton(Screen.bb, self.ox, self.oy, b)
+            rects[#rects + 1] = { x = x, y = y, w = w, h = h }
+        end
+    end
+    if #rects > 0 then
+        local _, sent = pm.ink(Screen, rects, live)
+        if not sent then return false end
+    end
+    self._shown = { undo = undo, redo = redo }
+    -- A first stroke may already have scheduled the very same buttons.
+    if self._settle_timer then UIManager:unschedule(self._settle_timer); self._settle_timer = nil end
+    self._settle = nil
+    if previous then self._live_switches = (self._live_switches or 0) + 1
+    elseif area then self._live_edits = (self._live_edits or 0) + 1
+    else self._live_bars = (self._live_bars or 0) + 1 end
+    return true
+end
+
 --- The toolbar (and the other controls) drawn again.
 function DrawScreen:refreshBar()
     -- (Undo or Redo woke up or went to sleep: only the tools change, so only they are
@@ -3482,7 +3539,10 @@ function DrawScreen:use(t)
     local sk = self.sketch
     -- a tool: taken in hand; again: its choices
     local function tool(id)
-        if self.tool == id then self:setFlyout(self.flyout ~= id and id or nil) else self:setTool(id); self:setFlyout(nil) end
+        if self.tool == id then return self:setFlyout(self.flyout ~= id and id or nil) end
+        local previous = self.tool
+        self:setTool(id)
+        if not self:liveToolbar(previous) then self:setFlyout(nil) end
     end
     -- (Paste was on offer and something else was tapped: put away)
     if self.paste_at and t.id ~= "paste" then
@@ -3625,6 +3685,7 @@ function DrawScreen:use(t)
         if changed then
             self:touched()
             -- (a stroke taken back or put back: only where it is; and the tools, for Undo and Redo themselves)
+            if area and self:liveToolbar(nil, area) then return end
             if self:repaintArea(area) then self:refreshBar() else self:redrawAll() end
         end
     elseif t.id == "clear" then
