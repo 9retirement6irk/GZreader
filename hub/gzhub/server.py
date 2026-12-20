@@ -638,6 +638,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.reply(404, pages.message(self.hub.config, "Not found", "There's no such person.", user, session["csrf"]))
         devices = db.devices(None if user["is_admin"] else user["id"])
         cats = {service: cat for cat, _name, services, _what in pages.CATEGORIES for service in services}
+        hub_paper = self.hub.paper.settings()["on"]
         entries = []
         for person in people:
             theirs = []
@@ -653,7 +654,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     if item["service"] in cats:
                         kept.setdefault(cats[item["service"]], item["label"])
             entries.append({"person": person, "devices": theirs, "kept": kept, "backups": [dict(row) for row in self.hub.backups.of_person(person["id"])],
-                            "paper": self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], )})
+                            "paper": self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], ), "hub_paper": hub_paper})
         page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error,
                                 hub_backups=self.hub.dbbackups.list() if user["is_admin"] else None)
         return self.reply(status, page, scripted=bool(user["is_admin"]))
@@ -921,8 +922,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             person = self.hub.db.user(int(match.group(1)))
             if not person or not (user["is_admin"] or person["id"] == user["id"]):
                 return self.reply(404, pages.message(config, "Not found", "There's no such person.", user, session["csrf"]))
-            feeds = P.defaults_of(self.paper_of(person["id"])[0])
-            edition, why, making = P.preview("person:%d" % person["id"], feeds, {"ai": True},
+            # (their own feeds as their Kindle last sent them, with the household's sources and feeds: P.with_household)
+            edition, why, making = P.preview("person:%d" % person["id"], [], {"ai": True},
                                              restart=self.query.get("again") == "1", user_id=person["id"])
             mine = person["id"] == user["id"]
             title = "Your paper" if mine else "%s's paper" % pages.person_name(person)
@@ -932,8 +933,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not user["is_admin"]:
             return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
         if path == "/dailypaper/preview" and get:
-            feeds = P.defaults_of(None)
-            edition, why, making = P.preview("household", feeds, {"ai": True}, restart=self.query.get("again") == "1")
+            edition, why, making = P.preview("household", [], {"ai": True}, restart=self.query.get("again") == "1")
             return self.reply(200, pages.paper_preview_page(config, user, session["csrf"], "The household's paper", config.prefix + "/dailypaper",
                                                             "Back to Daily paper", edition, making, why, "dailypaper",
                                                             config.prefix + "/dailypaper/preview?again=1"), pictures=True)
@@ -945,6 +945,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             def num(key):
                 v = (data.get(key) or "").strip()
                 return int(v) if v.isdigit() else None
+            # (a form with the switches: Sources and each feed of the household's own on or off; one from a page before
+            # them leaves the sources as they were and its feeds on)
+            switches = data.get("switches") == "1"
             feeds, bad = [], 0
             for i in range(30):
                 url = (data.get("f_url_%d" % i) or "").strip()
@@ -954,11 +957,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                 one = dailypaper.clean_feeds([{"url": url, "name": (data.get("f_name_%d" % i) or "").strip() or None,
                                                "topic": (data.get("f_topic_%d" % i) or "").strip() or None}])
                 if one:
+                    one[0]["on"] = data.get("f_on_%d" % i) == "1" or not switches
                     feeds += one
                 else:
                     bad += 1
+            sources = {fid: data.get("src_" + fid) == "1" for fid, _t, _n, _s, _o in paper.DEFAULT_FEEDS} if switches else P.settings()["sources"]
             P.save({"on": data.get("on") == "1", "ahead": data.get("ahead") == "1", "hour": num("hour"), "full": data.get("full") == "1",
-                    "per_feed": num("per_feed"), "per_section": num("per_section"), "feeds": feeds,
+                    "per_feed": num("per_feed"), "per_section": num("per_section"), "feeds": feeds, "sources": sources,
                     # (the order and choice of stories, and what the hub's AI is asked: dailypaper.clean_settings keeps them to known shapes)
                     "order": data.get("order"), "lead_words": data.get("lead_words") or "", "lead_household": data.get("lead_household") == "1",
                     "leave_out": data.get("leave_out") or "", "fresh_hours": num("fresh_hours"), "ai_good": data.get("ai_good") == "1",
@@ -966,8 +971,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "editor_notes": data.get("editor_notes") or "", "summary_length": data.get("summary_length"),
                     "summary_style": data.get("summary_style"), "summary_notes": data.get("summary_notes") or ""})
             s = P.settings()
-            self.note("paper_hub", "%s changed the household's daily paper (made on the hub %s, %d feed%s of its own)."
-                      % (self.who(user), "on" if s["on"] else "off", len(s["feeds"]), "" if len(s["feeds"]) == 1 else "s"), user["id"])
+            self.note("paper_hub", "%s changed the household's daily paper (made on the hub %s, %d of GZreader's feeds, %d feed%s of its own)."
+                      % (self.who(user), "on" if s["on"] else "off", sum(1 for on in s["sources"].values() if on), len(s["feeds"]),
+                         "" if len(s["feeds"]) == 1 else "s"), user["id"])
             return self.dailypaper_page(user, session, notice="Saved. Kindles take it with their next paper.",
                                         error="%d address%s wasn't one: left out." % (bad, "" if bad == 1 else "es") if bad else None)
         if path == "/dailypaper" and get:
