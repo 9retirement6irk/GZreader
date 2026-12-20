@@ -278,6 +278,8 @@ local function pageClass()
         local note, loud = Room().take(self.plugin, self.room, data)
         if note then self.note = note end
         UIManager:setDirty(self, loud and "flashui" or "ui")
+        -- (the end: Play again, or another game with the same people: gzreader_gameagain.lua)
+        require("gzreader_gameagain").ended(self, "bingo", self.room.winner ~= nil or self.room.state == "over", data)
     end
 
     function Page:call()
@@ -331,7 +333,11 @@ local function pageClass()
     end
 
     function Page:newGame(asked)
-        if self.room then return self:onBgClose() end -- (Leave: the room stays, to come back to)
+        if self.room then
+            -- (a finished game with people: Play again, or another game with them)
+            if self.again then return require("gzreader_gameagain").ask(self) end
+            return self:onBgClose() -- (Leave: the room stays, to come back to)
+        end
         if not asked then
             -- (on a device joined to a hub: on your own again, or with people on the hub?)
             require("gzreader_gameboardscreen").newGameAsk(self.plugin, "bingo", self, function() self:newGame(true) end)

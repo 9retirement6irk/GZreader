@@ -1522,7 +1522,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             if get:
                 return self.json(200, {"me": me, "games": g.mine(me)})
             game, why = g.create(me, data.get("kind"), data.get("players"), data.get("setup"), data.get("turn"), data.get("open") is True,
-                                 data.get("invite"))
+                                 data.get("invite"), after=data.get("after"))
+            if why == "next_taken":
+                # (playing again: they're asked to the game after that one already; it's that one they answer)
+                return self.json(409, {"error": why, "game": g.next_of(data.get("after"), me)})
             return self.json(200, {"game": game}) if game else refuse(why)
         match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip)?", path)
         if not match:
@@ -1559,9 +1562,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             if wait and game["state"] != "over":
                 g.wait(game_id, after, wait)
                 game = g.game(game_id)
+            elif wait and self.query.get("follow") == "1":
+                g.wait_next(game_id, me, wait)  # (a finished game's table, till a game after it is made: playing again)
             return self.json(200, {"seq": game["seq"], "turn": game["turn"], "state": game["state"], "result": game["result"],
                                    "players": game["players"], "hands": game["hands"], "events": g.events(game_id, after, me),
-                                   "keepers": game["keepers"], "kept": game["kept"]})
+                                   "keepers": game["keepers"], "kept": game["kept"], "next": g.next_of(game_id, me), "follow": True})
         if part == "/draw" and not get:
             after = data.get("after")
             drawn = g.draw(game_id, me, number(data.get("count"), 1) if "count" in data else 1,

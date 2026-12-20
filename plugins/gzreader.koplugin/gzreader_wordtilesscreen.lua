@@ -722,6 +722,8 @@ local function pageClass()
         if mine and self.turn_was_mine == false then loud = true end
         self.turn_was_mine = mine
         UIManager:setDirty(self, loud and "flashui" or "ui")
+        -- (the end, the tiles left counted: Play again, or another game with the same people: gzreader_gameagain.lua)
+        require("gzreader_gameagain").ended(self, "wordtiles", (self.room.final or (self.room.over and self.room.state == "over")) and true or false, data)
     end
 
     function Page:fetch()
@@ -851,6 +853,8 @@ local function pageClass()
     end
 
     function Page:newGame(asked)
+        -- (a finished game with people: Play again, or another game with them)
+        if self.room and self.again and not asked then return require("gzreader_gameagain").ask(self) end
         if not asked then
             -- (on a device joined to a hub: on your own again, or with people on the hub?)
             require("gzreader_gameboardscreen").newGameAsk(self.plugin, "wordtiles", self, function() self:newGame(true) end)

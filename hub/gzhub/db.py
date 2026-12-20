@@ -204,6 +204,13 @@ CREATE TABLE IF NOT EXISTS game_glance (
     by_user INTEGER NOT NULL,
     at INTEGER NOT NULL
 );
+-- playing again (gzhub/games.py's `next`): the game made after a game, by one of its players
+CREATE TABLE IF NOT EXISTS game_next (
+    game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+    next_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    by_user INTEGER,
+    at INTEGER NOT NULL
+);
 -- a person's daily paper (gzhub/paper.py): JSON, and a number that goes up with each change
 CREATE TABLE IF NOT EXISTS papers (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
