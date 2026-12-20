@@ -33,7 +33,6 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 
 **Tests and the emulator**
 - **Colour screenshots from the emulator:** its screen is 8-bit grey. Paint the window stack onto a `TYPE_BBRGB32` canvas and `writePNG` it, after switching colour on everywhere it is asked: `Screen.isColorEnabled`, `Screen.isColorScreen`, `Device.hasColorScreen`, `gzreader_colour.enabled`, `ffi/mupdf.color`, `ffi/pic.color`, `CanvasContext:setColorRenderingEnabled(true)` (without the last four, covers decode grey). `emulator/colour_shots.lua` (#671) does it; the demo library with colour covers is `demo/colour_covers.py`'s.
-- **Playwright's `wait_for_url` with a pattern** is already met when the page is on a matching address (`/play/*` while on `/play/12`): to wait for the next game's page, pass a function that checks the address changed.
 - **The landing page's gallery is the model picker** (`docs/index.html` `MODELS` + `GROUPS`; the `<figure>`s near the top are its no-script fallback). `sync_page_test.py` counts the picker's devices by maker.
 - **CI's "open a book" CPU budget** sits near its +50% limit on fast runners for branches from #667 on (about 20% above #657 on like runners; local runs too noisy to confirm, cause not found). #643 fixes the check on fast runners; until it's merged, merge its branch in or rerun.
 - **Before `git worktree add`, check the path and branch name don't exist**: a failed add leaves the shell in the old directory, and the next commands (merges) run on whatever is checked out there.
@@ -42,6 +41,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - Never run `keeps.py --update` on a branch: add your file's line by hand.
 - A hub port of a Kindle game is checked against the Kindle's own code with luajit (`hub/tests/puzzles_side.lua`, `solo_side.lua`): the same seed must make the same puzzle, and the record played on the hub must be what a Kindle's `Sync` and `Board` make of it.
 - Playwright's `goto` to the same page with another `#…` is a hashchange, not a load: a page that reads the hash at load needs a `hashchange` listener too.
+- **Playwright's `wait_for_url` with a pattern** is already met when the page is on a matching address (`/play/*` while on `/play/12`): to wait for the next game's page, pass a function that checks the address changed.
 - The emulator's pw3 and scribe have no sound (`GZ_PLAYER_ANY=1` in `music_player_tabs.lua`); its Home can still be drawing a few seconds after start and paint over a page shown too early.
 - Flaky: the Word Tiles hub checks ("Will plays nil for nil"); the CPU budgets on a fast runner until #643 is merged (rerun the job).
 
