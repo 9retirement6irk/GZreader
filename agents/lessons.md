@@ -33,6 +33,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 
 **Tests and the emulator**
 - **Colour screenshots from the emulator:** its screen is 8-bit grey. Paint the window stack onto a `TYPE_BBRGB32` canvas and `writePNG` it, after switching colour on everywhere it is asked: `Screen.isColorEnabled`, `Screen.isColorScreen`, `Device.hasColorScreen`, `gzreader_colour.enabled`, `ffi/mupdf.color`, `ffi/pic.color`, `CanvasContext:setColorRenderingEnabled(true)` (without the last four, covers decode grey). `emulator/colour_shots.lua` (#671) does it; the demo library with colour covers is `demo/colour_covers.py`'s.
+- **Playwright's `wait_for_url` with a pattern** is already met when the page is on a matching address (`/play/*` while on `/play/12`): to wait for the next game's page, pass a function that checks the address changed.
 - **The landing page's gallery is the model picker** (`docs/index.html` `MODELS` + `GROUPS`; the `<figure>`s near the top are its no-script fallback). `sync_page_test.py` counts the picker's devices by maker.
 - **CI's "open a book" CPU budget** sits near its +50% limit on fast runners for branches from #667 on (about 20% above #657 on like runners; local runs too noisy to confirm, cause not found). #643 fixes the check on fast runners; until it's merged, merge its branch in or rerun.
 - **Before `git worktree add`, check the path and branch name don't exist**: a failed add leaves the shell in the old directory, and the next commands (merges) run on whatever is checked out there.
@@ -57,6 +58,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - New tests at the very end of `run_tests.lua` keep a PR out of the test build (every PR adds there). Put them beside the tests of the same feature.
 - A page that should show in every View must not ask which View is chosen (`View.applies` did, and the House board showed only in the Bookshelf view).
 - Notes' board draws columns on touch devices and rows of pages on Kindles with keys; keep both when changing it.
+- A secret a web page needs from its link goes after the `#` (the hub's guest page): browsers don't send it, so it's in no server's or proxy's log and no Referer. The page sends it in a header (`X-GZ-Guest-Link`), and the hub keeps only its SHA-256.
 - A game's watcher (`HG.watch`) stops by itself once the hub says the game is over, and Wi-Fi holds are kept by name (`hub game <id>`): two watchers of one game share one hold, and the first to stop drops it. To go on listening after the end (Play again's `follow`, `gzreader_gameagain.lua`), stop the table's watcher and start a new one each round.
 - On a colour Kindle a quick panel tile that is on is a rounded accent box with a pale wash inside; labels pass the wash as `bgcolor`.
 - A bar across the top (printing, downloads) lies over the top row; it lowers only small windows, never a full-screen page.

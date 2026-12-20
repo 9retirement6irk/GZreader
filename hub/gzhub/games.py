@@ -52,6 +52,12 @@ shared and puts it in order:
   that's still on who asks for another one `after` the same game is told
   so (`next_taken`, with that game) instead: two who press Play again at
   once get one game.
+- guests without a Kindle: a player asks a guest of theirs to a game by name
+  (`add_guest`: the same guest as one handed a device, by the same name) and
+  gets a link for them (`make_link`; kept here only as its SHA-256). The link
+  is all the guest needs on the hub's guest page (gzhub/play.py): it opens the
+  games that guest plays in or is asked to (`guest_games`), nothing else of
+  the hub, and keeps them from being forgotten while they play.
 - friends: `people` says, for the person asking, how many games each other
   person has finished with them (`together`), how many of those the one
   asking won and lost against them (`wins`, `losses`: from the game's
@@ -94,6 +100,7 @@ and may ask the hub to hold the request until there is one (`wait`).
 Message texts and game events are kept readable in the database (the hub
 has to hand them out) and never logged.
 """
+import hashlib
 import json
 import re
 import secrets
@@ -907,6 +914,72 @@ class Games:
         finally:
             with self.news:
                 self.waiting -= 1
+
+    # ------------------------------------------------------------ guests without a Kindle
+    GUEST_NAME = 30  # characters of a guest's name
+
+    def add_guest(self, game_id, by_user, name=None, who=None):
+        """A guest without a Kindle asked to a game by one of its players, for a link of their own (`make_link`): a
+        guest of theirs called `name` (made the first time, as gzhub/db.py's guest_for), or `who`, a guest already
+        playing in it or asked to it. Returns (guest id, None) or (None, why)."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or game["kind"] == CHALLENGE or by_user not in game["players"]:
+                return None, "not_found"
+            if game["state"] == "over":
+                return None, "over"
+            if self.db.is_guest(by_user):
+                return None, "not_yours"  # (a guest doesn't ask guests of their own)
+            if who is not None:
+                if not (isinstance(who, int) and not isinstance(who, bool)) or not self.db.is_guest(who) \
+                        or not (who in game["players"] or who in game["invited"]):
+                    return None, "not_found"
+                return who, None
+            name = clean_text(name, self.GUEST_NAME)
+            if not name:
+                return None, "bad_request"
+            guest = self.db.guest_for(by_user, name)
+            if guest is None:
+                return None, "too_many_guests"
+            if guest in game["players"] or guest in game["invited"]:
+                return guest, None
+            if len(game["players"]) + len(game["invited"]) >= game["seats"]:
+                return None, "full"
+            self.db.run("INSERT INTO game_invites (game_id, user_id, invited_by, at) VALUES (?, ?, ?, ?)", (game_id, guest, by_user, int(time.time())))
+            return guest, None
+
+    def make_link(self, guest_id, game_id, by_user):
+        """A new link for a guest (a guest may have several: each opens their games). Returns what the link holds; only
+        its SHA-256 is kept."""
+        token = secrets.token_urlsafe(24)
+        self.db.run("INSERT INTO guest_links (token_hash, guest_id, game_id, by_user, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (hashlib.sha256(token.encode()).hexdigest(), guest_id, game_id, by_user, int(time.time())))
+        return token
+
+    def link_of(self, token):
+        """The link a guest's page holds: {id, guest_id, game_id, by_user, first (never used before)}, or None. Using it
+        keeps its guest from being forgotten."""
+        if not (isinstance(token, str) and 20 <= len(token) <= 64 and re.fullmatch(r"[A-Za-z0-9_-]+", token)):
+            return None
+        row = self.db.one("SELECT * FROM guest_links WHERE token_hash = ?", (hashlib.sha256(token.encode()).hexdigest(),))
+        if not row or not self.db.is_guest(row["guest_id"]):
+            return None
+        now = int(time.time())
+        self.db.run("UPDATE guest_links SET used_at = ? WHERE id = ?", (now, row["id"]))
+        self.db.run("UPDATE guests SET last_used = ? WHERE user_id = ?", (now, row["guest_id"]))
+        return {"id": row["id"], "guest_id": row["guest_id"], "game_id": row["game_id"], "by_user": row["by_user"], "first": not row["used_at"]}
+
+    def guest_games(self, guest_id):
+        """The games a guest plays in, or is asked to and hasn't answered: those going on and those that ended lately,
+        newest first (a guest's page shows these and nothing else)."""
+        since = int(time.time()) - KEEP_OVER
+        rows = self.db.all(
+            "SELECT DISTINCT id FROM games LEFT JOIN game_players p ON p.game_id = id AND p.user_id = ? "
+            "LEFT JOIN game_invites i ON i.game_id = id AND i.user_id = ? "
+            "WHERE (p.user_id IS NOT NULL OR (i.user_id IS NOT NULL AND state != 'over')) AND kind != ? "
+            "AND (state != 'over' OR updated_at >= ?) ORDER BY updated_at DESC, id DESC LIMIT 20",
+            (guest_id, guest_id, CHALLENGE, since))
+        return [self.game(row["id"]) for row in rows]
 
     # ------------------------------------------------------------ challenges
     def results_of(self, game_id):

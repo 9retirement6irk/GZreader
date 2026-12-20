@@ -375,6 +375,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.reply(200, handle.read(), "font/woff2", cache="public, max-age=604800")
         if path.startswith("/api/"):
             return self.api(path)
+        if path == "/play/guest" or path.startswith("/play/guest/") or (path == "/static/play.js" and get):
+            # (a guest without a Kindle, with a link: no account, only their games; gzhub/play.py)
+            from . import play
+            return play.guest(self, path, get)
         if path == "/setup":
             return self.first_run()
         if path == "/login":
@@ -1527,7 +1531,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 # (playing again: they're asked to the game after that one already; it's that one they answer)
                 return self.json(409, {"error": why, "game": g.next_of(data.get("after"), me)})
             return self.json(200, {"game": game}) if game else refuse(why)
-        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip)?", path)
+        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest)?", path)
         if not match:
             return self.json(404, {"error": "not_found"})
         game_id, part = int(match.group(1)), match.group(2)
@@ -1547,6 +1551,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if part == "/glance" and not get:
             ok, why = g.set_glance(game_id, me, data.get("glance"))
             return self.json(200, {"ok": True}) if ok else refuse(why)
+        if part == "/guest" and not get:
+            # a guest without a Kindle asked to the game, and a link for them to play on the hub's page (gzhub/play.py)
+            return self.guest_link(me, game, data.get("name"), data.get("who"))
         if part == "/skip" and not get:
             game, why = g.skip(game_id, me)
             return self.json(200, {"game": game}) if game else refuse(why)
@@ -1592,6 +1599,23 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.json(200, {"seq": seq, "state": settled["state"], "result": settled["result"]})
             return self.json(200, {"seq": seq, "items": drawn} if data.get("draw") else {"seq": seq})
         return self.json(404, {"error": "not_found"})
+
+    def guest_link(self, me, game, name, who):
+        """A guest of `me` (by `name`), or one already asked (`who`), asked to `game` with a new link to play it on the
+        hub's guest page: {guest: {id, name}, path, url}. What the link holds goes back here once and is never kept or
+        logged (only its SHA-256 is kept)."""
+        g = self.hub.games
+        guest, why = g.add_guest(game["id"], me, name=name if who is None else None, who=who)
+        if guest is None:
+            status = 404 if why == "not_found" else 400 if why == "bad_request" else 409
+            return self.json(status, {"error": why})
+        token = g.make_link(guest, game["id"], me)
+        path = "/play/guest#" + token
+        from . import play  # (the games' names)
+        title = play.KIND_RULES[game["kind"]].TITLE if game["kind"] in play.KIND_RULES else game["kind"]
+        self.note("guest_link", "%s asked %s to %s with a link to play on the hub's page." % (self.who(me), self.who(guest), title), me, guest)
+        return self.json(200, {"guest": {"id": guest, "name": self.who(guest)}, "path": path,
+                               "url": self.hub.config.url(path) if self.hub.config.base_url else None})
 
     def bearer_device(self, path=None):
         """The device a request comes from: signed (GZH1, every GZreader from this one on; the token itself isn't sent),

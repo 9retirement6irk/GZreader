@@ -232,12 +232,23 @@ local function screenClass()
                 hit(d.x, d.y, d.w - bw - S(16), h, self.cards[#self.cards].run)
             elseif r.kind == "sent" then
                 local g = r.g
-                d.line = self:text(T(_("You invited %1 to %2 · waiting for them to say yes"), HG().namesOf(g.invited), Board().gameName(g.kind)), mid, d.w - S(196))
+                -- (someone without a Kindle among those asked: their link's QR code again, gzreader_gamefriends.lua)
+                local guest
+                for _j, p in ipairs(self.people or {}) do
+                    for _k, who in ipairs(g.invited) do if p.guest and p.id == who and not guest then guest = who end end
+                end
+                local qw = guest and S(118) or 0
+                d.line = self:text(T(_("You invited %1 to %2 · waiting for them to say yes"), HG().namesOf(g.invited), Board().gameName(g.kind)), mid, d.w - S(196) - qw)
                 d.cancel = { label = self:text(_("Cancel invite"), bold) }
                 local bw = S(164)
                 d.cancel.x, d.cancel.y, d.cancel.w, d.cancel.h = d.x + d.w - bw - S(4), d.y + S(6), bw, h - S(12)
                 local run = function() return self:act("cancel", g) end
                 hit(d.cancel.x, d.cancel.y, bw, d.cancel.h, run)
+                if guest then
+                    d.qr = { label = self:text(_("QR code"), bold) }
+                    d.qr.x, d.qr.y, d.qr.w, d.qr.h = d.cancel.x - qw - S(4), d.cancel.y, qw, d.cancel.h
+                    hit(d.qr.x, d.qr.y, d.qr.w, d.qr.h, function() return self:act("qr", g, guest) end)
+                end
                 self.cards[#self.cards + 1] = { d = d, run = run }
             elseif r.kind == "friend" then
                 local p = r.p
@@ -410,6 +421,7 @@ local function screenClass()
                 elseif d.kind == "sent" then
                     d.line:paintTo(bb, cx + S(10), cyy + math.floor((d.h - d.line:getSize().h) / 2))
                     button(bb, x + d.cancel.x, y + d.cancel.y, d.cancel.w, d.cancel.h, d.cancel, thick)
+                    if d.qr then button(bb, x + d.qr.x, y + d.qr.y, d.qr.w, d.qr.h, d.qr, thick) end
                 elseif d.kind == "game" then
                     -- the mini board: 15 × 15, filled squares dark
                     local bs = d.h - S(16)
@@ -477,7 +489,8 @@ local function screenClass()
         return self:rebuild()
     end
 
-    function Screen:act(what, g)
+    function Screen:act(what, g, who)
+        if what == "qr" then GF().guestLink(self.plugin, g, who); return true end
         if what == "play" then
             GF().note(self.plugin, { invites_played = 1 })
             GF().open(self.plugin, g, true, function() self:reload() end)

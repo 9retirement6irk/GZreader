@@ -156,6 +156,24 @@ def main():
         m.wait_for_selector("text=You gave up. will wins.")
         w.wait_for_selector("text=Maya gave up. You win!", timeout=30000)
         check(hub.games.game(gid)["state"] == "over", "the game is over on the hub")
+        step_is("Play again")
+        # the end of a game with people: each page asks; Will plays again, and Maya's page, following, asks her
+        w.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
+        m.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
+        check(w.locator(".again button").count() == 6 and "With Maya" in w.locator(".again .note").inner_text(),
+              "Will's page asks: Play again, or another game for two")
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-again-desktop.png"), full_page=True)
+        w.click(".again button[data-again=mancala]")
+        w.wait_for_url(lambda url: url.rsplit("/", 1)[1] != str(gid))
+        again_id = int(w.url.rsplit("/", 1)[1])
+        m.wait_for_selector("text=will wants to play again", timeout=40000)
+        if SHOTS:
+            m.screenshot(path=os.path.join(SHOTS, "play-again-asked-phone.png"), full_page=True)
+        m.click(".again button:text-is('Play')")
+        m.wait_for_url(base + "/play/%d" % again_id)
+        check(again_id != gid and hub.games.game(again_id)["players"] == [hub.games.game(gid)["players"][0], hub.games.game(gid)["players"][1]]
+              and hub.games.next_of(gid, hub.games.game(gid)["players"][0])["id"] == again_id, "Maya says yes: the new game, the one after the last")
         w.goto(base + "/play")
         w.wait_for_selector(".gbcard")
 
@@ -170,6 +188,52 @@ def main():
         def join(gid):
             m.goto(base + "/play/%d" % gid)
             m.click("button:has-text('Join this game')")
+
+        step_is("A guest without a Kindle")
+        # Will makes a link on his game's page; Grandma opens it on her phone with no account, and plays
+        gid = start("mancala")
+        w.wait_for_selector(".guestinvite input[type=text]")
+        w.fill(".guestinvite input[type=text]", "Grandma")
+        w.click(".guestinvite button:has-text('Make a link')")
+        w.wait_for_selector(".guestinvite input[readonly]")
+        link = w.locator(".guestinvite input[readonly]").input_value()
+        check(link.startswith(base + "/play/guest#") and "Grandma (will's guest) (asked)" in w.locator("ul.rooms").inner_text(),
+              "a link for Grandma, and she's asked: " + w.locator("ul.rooms").inner_text().replace("\n", " | "))
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-guest-link-desktop.png"), full_page=True)
+        gctx = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
+        gp = gctx.new_page()
+        gp.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
+        gp.on("pageerror", lambda err: problems.append(str(err)))
+        gp.goto(link)
+        gp.wait_for_selector("text=will asks you to play Mancala.")
+        check("Hello Grandma" in gp.locator(".guesthead").inner_text() and gp.locator("a.iconbtn").count() == 0, "her page: whose guest she is, and no way into the rest of the hub")
+        if SHOTS:
+            gp.screenshot(path=os.path.join(SHOTS, "play-guest-asked-phone.png"), full_page=True)
+        gp.click("button:text-is('Play')")
+        gp.wait_for_selector("text=Waiting for will.")
+        w.wait_for_selector("text=Your turn:", timeout=30000)
+        w.click("button[data-pit='2']")
+        gp.wait_for_selector("text=Your turn:", timeout=30000)
+        gp.click("button.pit:not([disabled]) >> nth=0")
+        gp.wait_for_function("() => !document.querySelector('.status').textContent.startsWith('Your turn')", timeout=30000)
+        check([e["kind"] for e in hub.games.events(gid, 0)].count("move") >= 2, "Grandma's move on the game's list")
+        width = gp.locator("html").evaluate("e => e.scrollWidth")
+        check(width <= 391, "her page fits her phone: %d" % width)
+        gp.once("dialog", lambda d: d.accept())
+        gp.click("button:has-text('Give up')")
+        gp.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
+        check(gp.locator(".again button").count() == 1, "the end, for a guest: Play again, the same game")
+        w.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
+        w.click(".again button[data-again=mancala]")
+        w.wait_for_url(lambda url: url.rsplit("/", 1)[1] != str(gid))
+        gp.wait_for_selector("text=will wants to play again", timeout=40000)
+        gp.click(".again button:text-is('Play')")
+        gp.wait_for_selector("text=Waiting for will.", timeout=30000)
+        check(gp.url == link and gctx.cookies() == [], "still her link's page, and nothing kept in her browser but the page")
+        if SHOTS:
+            gp.screenshot(path=os.path.join(SHOTS, "play-guest-again-phone.png"), full_page=True)
+        gctx.close()
 
         step_is("Hangman")
         # Hangman: Will types the word; Maya guesses on her phone

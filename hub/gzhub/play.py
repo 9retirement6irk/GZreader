@@ -6,7 +6,13 @@ every Kindle plays them again with its own rules (gzreader_<game>room.lua). The 
 Python, kept the same as the Kindle's (hub/tests/test_play.py plays games here and has GZreader's own room code,
 run with luajit, follow them). The page itself only draws what it's told and sends what was tapped (static/play.js).
 
-Signed-in people only: each plays as themselves (their account on the hub, the one their Kindles use).
+Signed-in people play as themselves (their account on the hub, the one their Kindles use). A guest without a Kindle
+plays with a link instead (`guest`: /play/guest#<what the link holds>; gzhub/games.py's guest links): no account, and
+nothing of the hub but the games they play in or are asked to. The link's secret is after the #, so it never reaches
+a server's log; the page sends it with each request (X-GZ-Guest-Link).
+
+At a game's end the page asks, as a Kindle's table does (gzreader_gameagain.lua): Play again, or another game with
+the same people (a guest: the same game), or an invite to the game someone made after it (`again`; games.py `next`).
 """
 import re
 
@@ -1670,6 +1676,7 @@ BONUS_SQUARES.update(_boards.BONUS)
 
 # ---------------------------------------------------------------- the pages and what their script asks for
 ROOM_PATH = re.compile(r"/play/api/(\d+)(?:/([a-z]+))?")
+GUEST_PATH = re.compile(r"/play/guest/api/(\d+)(?:/([a-z]+))?")
 PAGE_PATH = re.compile(r"/play/(\d+)")
 SOLO_PAGE = re.compile(r"/play/solo/([a-z]+)")
 SOLO_PATH = re.compile(r"/play/api/solo/([a-z]+)(?:/([a-z]+))?")
@@ -1684,6 +1691,11 @@ WHY = {
     "tiles_gap": "Your tiles must make one line, with no gaps.", "tiles_start": "The first word must cover the star in the middle.",
     "tiles_alone": "Your word must join the tiles on the board.", "tiles_short": "A word is two letters or more.",
     "tiles_nolist": "The hub couldn't get GZreader's word list to check words. Try again later.", "not_in_hand": "The hub doesn't have those tiles on your rack.", "not_a_line": "That isn't a line of called numbers yet.", "empty": "Every ball has been called.", "kept_already": "That's done already.", "out_of_date": "This page is out of date. Load it again.",
+    "no_link": "This link has ended, or it isn't for this hub. Ask whoever invited you for a new one.",
+    "no_games": "There's no game for you here now. Ask whoever invited you to start one.",
+    "not_again": "That can't be played again here.", "next_taken": "Someone asked first: have a look.",
+    "too_many_guests": "You have the most guests the hub keeps. A guest not played with for a month is forgotten; or use a name you've used before.",
+    "bad_request": "That didn't work.",
 }
 FILES = {"/static/play.js": ("play.js", "text/javascript; charset=utf-8")}
 
@@ -1756,15 +1768,47 @@ def glance(hub, game_id, me):
         g.set_glance(game_id, me, kind.glance(game, all_events(g, game_id, game["seq"], me), **extra(hub, kind)))
 
 
-def room_state(hub, game, me):
+# (the games offered again at the end, in a Kindle's order: gzreader_gameagain.lua's KINDS)
+AGAIN_ORDER = ("wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo")
+
+
+def again_state(hub, game, me, names, guest=False):
+    """At the end of a game with people, what its page offers, as a Kindle's table asks (gzreader_gameagain.lua):
+    `kinds`, the games the same people can play again (a guest: this one only); `next`, the game made after it
+    that the one looking may see (an invite to answer, or one they're in). None for a game that doesn't ask (still
+    going, nobody joined, closed on the hub's Games page)."""
+    if game["state"] != "over" or me not in game["players"] or len(game["players"]) < 2:
+        return None
+    if (game.get("result") or {}).get("closed"):
+        return None
+    g = hub.games
+    off = g.household()["off"]
+    count = len(game["players"])
+    kinds = [k for k in AGAIN_ORDER if k in KIND_RULES and k not in off and KIND_RULES[k].SEATS >= count and (k == game["kind"] or not guest)]
+    kinds.sort(key=lambda k: k != game["kind"])  # (Play again first, then the others in their order)
+    out = {"kinds": [{"kind": k, "title": KIND_RULES[k].TITLE} for k in kinds],
+           "with": [name_of(names, p) for p in game["players"] if p != me]}
+    nxt = g.next_of(game["id"], me)
+    if nxt and nxt["kind"] in KIND_RULES:
+        out["next"] = {"id": nxt["id"], "kind": nxt["kind"], "title": KIND_RULES[nxt["kind"]].TITLE, "by": name_of(names, nxt["by"]),
+                       "mine": nxt["by"] == me, "asked": me in nxt["invited"], "playing": me in nxt["players"], "over": nxt["state"] == "over"}
+    return out
+
+
+def room_state(hub, game, me, guest=False):
     g = hub.games
     names = {p["id"]: p["name"] for p in g.people()}
     events = all_events(g, game["id"], game["seq"], me)
     kind = KIND_RULES[game["kind"]]
     view = kind.view(dict(game, my_keep=g.keep_of(game["id"], me)), events, me, names, **extra(hub, kind))
+    going = game["state"] != "over"
     return dict(view, id=game["id"], kind=game["kind"], title=kind.TITLE, seq=game["seq"], state=game["state"], me=me,
                 players=[{"id": p, "name": name_of(names, p), "me": p == me} for p in game["players"]],
-                can_join=me not in game["players"] and game["state"] != "over" and len(game["players"]) < game["seats"])
+                can_join=me not in game["players"] and going and len(game["players"]) < game["seats"],
+                by=name_of(names, game["by"]), asked=me in game["invited"], invited=[{"name": name_of(names, p), "me": p == me} for p in game["invited"]],
+                again=again_state(hub, game, me, names, guest),
+                # (a guest without a Kindle asked here, with a link: a player, while there's a seat; not a guest themselves)
+                can_invite_guest=not guest and me in game["players"] and going and len(game["players"]) + len(game["invited"]) < game["seats"])
 
 
 def solo_view(p, games, lists):
@@ -1791,6 +1835,151 @@ def page_html(pages, config, user, csrf, game_id=None, solo=None):
     return pages.page(config, "Play" if game_id or solo else "Games", body, user, csrf, "play")
 
 
+def guest_page_html(pages, config):
+    """The page a guest's link opens (/play/guest#…), drawn by the same script. The script reads the link's secret
+    from after the #, which a browser never sends: it isn't in any address the hub or a proxy sees."""
+    prefix = pages.escape(config.prefix)
+    body = ('<style>%s</style>'
+            '<div id="play" class="play guestplay" data-prefix="%s" data-guest="1"><p class="note">Loading…</p>'
+            '<noscript><p class="note">Playing here needs JavaScript.</p></noscript></div>'
+            '<script src="%s/static/play.js"></script>' % (style().replace("</", ""), prefix, prefix))
+    return pages.page(config, "Play", body)
+
+
+def refusal(handler, why, status=None):
+    """Why something a page asked for wasn't done, said for the page."""
+    said = WHY.get(why, "That didn't work.")
+    if why.startswith("not_a_word:"):
+        why, said = "not_a_word", "%s isn't in the word list." % why.split(":", 1)[1]
+    return handler.json(status or (404 if why in ("not_found", "no_link", "no_games") else
+                                   409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "kind_off", "next_taken", "too_many_guests", "not_yours") else 400),
+                        {"error": why, "why": said})
+
+
+def play_again(hub, game, me, data, guest=False):
+    """A game after this one with the same people, made by `me` (`data.kind`: this game, or another again_state
+    offers): (game, None) or (None, why); `next_taken` when `me` is asked to the one made after it already."""
+    g = hub.games
+    names = {p["id"]: p["name"] for p in g.people()}
+    again = again_state(hub, game, me, names, guest)
+    want = data.get("kind") or game["kind"]
+    if not again or want not in [k["kind"] for k in again["kinds"]]:
+        return None, "not_again"
+    kind = KIND_RULES[want]
+    setup = kind.setup(len(game["players"])) if getattr(kind, "SEAT_CHOICES", None) else kind.setup()
+    if want == game["kind"] and "pace" in game["setup"]:
+        setup = dict(setup, pace=game["setup"]["pace"])  # (the same turn limit, as a Kindle's Play again)
+    return g.create(me, kind.KIND, None, setup, me if kind.TURNS else None, False, [p for p in game["players"] if p != me], after=game["id"])
+
+
+def room(handler, game, part, get, me, data, guest=False):
+    """One game's part of the page's API, for someone signed in or (`guest`) a guest with a link: the game (and, held,
+    its news; at its end, held till a game after it is made: `follow`), join, decline, a move, Play again, and (not a
+    guest) a guest without a Kindle asked with a link."""
+    hub = handler.hub
+    g = hub.games
+    game_id = game["id"]
+    kind = KIND_RULES[game["kind"]]
+    if part is None and get:
+        if game["state"] != "over" and game["setup"].get("every"):
+            g.auto(game_id)  # (a ball the hub owes, before what's asked)
+        follow(g, game_id, me)
+        game = g.game(game_id)
+        after, wait = str(handler.query.get("after") or ""), str(handler.query.get("wait") or "")
+        if after.isdigit() and wait.isdigit() and game["state"] != "over":
+            g.wait(game_id, int(after), int(wait))
+            game = g.game(game_id)
+        elif wait.isdigit() and handler.query.get("follow") == "1" and game["state"] == "over":
+            g.wait_next(game_id, me, int(wait))  # (a finished game's page, till a game after it is made)
+        return handler.json(200, room_state(hub, game, me, guest))
+    if part == "join" and not get:
+        joined, why = g.join(game_id, me)
+        if not joined:
+            return refusal(handler, why)
+        follow(g, game_id, me)
+        return handler.json(200, room_state(hub, g.game(game_id), me, guest))
+    if part == "decline" and not get:
+        declined, why = g.decline(game_id, me)
+        return handler.json(200, {"ok": True}) if declined else refusal(handler, why)
+    if part == "again" and not get:
+        made, why = play_again(hub, game, me, data, guest)
+        if not made:
+            return refusal(handler, why)
+        hub.log("play: game %d followed by game %d (%s) on the hub's page" % (game_id, made["id"], made["kind"]))
+        return handler.json(200, room_state(hub, made, me, guest))
+    if part == "guest" and not get:
+        if guest:
+            return refusal(handler, "not_found")
+        return handler.guest_link(me, game, data.get("name"), None)
+    if part and not get:
+        events = all_events(g, game_id, game["seq"], me)
+        after = number(data.get("after"))
+        # (a move on the board the page showed: what came since may only be what changes nothing on it, such as
+        # Hangman's first turn given by the chooser's Kindle a moment before)
+        if after is None or after > game["seq"] or any(not getattr(kind, "quiet", lambda e: False)(e) for e in events if e["seq"] > after):
+            return refusal(handler, "stale")
+        game = dict(game, my_keep=g.keep_of(game_id, me))
+        event, why = kind.act(part, game, events, me, data, **extra(hub, kind))
+        if not event:
+            return refusal(handler, why)
+        why = post(g, game, me, event)
+        if why:
+            return refusal(handler, why)
+        follow(g, game_id, me)
+        glance(hub, game_id, me)
+        return handler.json(200, room_state(hub, g.game(game_id), me, guest))
+    return refusal(handler, "not_found")
+
+
+def guest(handler, path, get):
+    """A guest without a Kindle, with a link from a player (games.py's guest links): their page, its script, and what
+    the script asks for. No account and no cookie: the link's secret comes with each request (X-GZ-Guest-Link), and
+    it opens only the games the guest plays in or is asked to."""
+    import os
+    from . import pages
+    hub, config = handler.hub, handler.hub.config
+    g = hub.games
+    if path in FILES and get:
+        name, ctype = FILES[path]
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", name), "rb") as handle_:
+            return handler.reply(200, handle_.read(), ctype)
+    if path == "/play/guest" and get:
+        return handler.reply(200, guest_page_html(pages, config), scripted=True)
+    if not path.startswith("/play/guest/api/"):
+        return handler.reply(404, pages.message(config, "Not found", "There's nothing at this address."))
+    link = g.link_of((handler.headers.get("X-GZ-Guest-Link") or "").strip())
+    if not link:
+        return refusal(handler, "no_link")
+    me = link["guest_id"]
+    if link["first"]:
+        handler.note("guest_link_opened", "%s opened their link to play on the hub's page." % handler.who(me), me, me)
+    data = {}
+    if not get:
+        data = handler.body_json()
+        if not isinstance(data, dict):
+            return refusal(handler, "bad_request")
+    if path == "/play/guest/api/games" and get:
+        names = {p["id"]: p["name"] for p in g.people()}
+        games = [x for x in g.guest_games(me) if x["kind"] in KIND_RULES]
+        if not games:
+            return refusal(handler, "no_games")
+        waiting = [x for x in games if x["state"] != "over" and (me in x["invited"] or x["turn"] == me)]
+        going = [x for x in games if x["state"] != "over"]
+        row = hub.db.one("SELECT name, host FROM guests WHERE user_id = ?", (me,))
+        return handler.json(200, {"me": me, "name": row["name"] if row else name_of(names, me), "host": name_of(names, row["host"]) if row else "",
+                                  "current": (waiting or going or games)[0]["id"],
+                                  "games": [{"id": x["id"], "title": KIND_RULES[x["kind"]].TITLE, "state": x["state"],
+                                             "with": [name_of(names, p) for p in x["players"] + x["invited"] if p != me],
+                                             "asked": me in x["invited"], "my_turn": x["turn"] == me and x["state"] != "over"} for x in games]})
+    match = GUEST_PATH.fullmatch(path)
+    if not match:
+        return refusal(handler, "not_found")
+    game = g.game(int(match.group(1)))
+    if not game or game["kind"] not in KIND_RULES or not (me in game["players"] or me in game["invited"]):
+        return refusal(handler, "not_found")
+    return room(handler, game, match.group(2), get, me, data, guest=True)
+
+
 def handle(handler, path, get, user, session):
     """/play, /play/<id> and /play/api/...: a page, its script, or what the script asks for (JSON)."""
     import os
@@ -1814,11 +2003,7 @@ def handle(handler, path, get, user, session):
         return handler.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
 
     def refuse(why, status=None):
-        said = WHY.get(why, "That didn't work.")
-        if why.startswith("not_a_word:"):
-            why, said = "not_a_word", "%s isn't in the word list." % why.split(":", 1)[1]
-        return handler.json(status or (404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "kind_off") else 400),
-                            {"error": why, "why": said})
+        return refusal(handler, why, status)
 
     data = {}
     if not get:
@@ -1890,42 +2075,7 @@ def handle(handler, path, get, user, session):
     match = ROOM_PATH.fullmatch(path)
     if not match:
         return refuse("not_found")
-    game_id, part = int(match.group(1)), match.group(2)
-    game = g.game(game_id)
+    game = g.game(int(match.group(1)))
     if not g.may_see(game, me) or game["kind"] not in KIND_RULES:
         return refuse("not_found")
-    kind = KIND_RULES[game["kind"]]
-    if part is None and get:
-        if game["state"] != "over" and game["setup"].get("every"):
-            g.auto(game_id)  # (a ball the hub owes, before what's asked)
-        follow(g, game_id, me)
-        game = g.game(game_id)
-        after, wait = str(handler.query.get("after") or ""), str(handler.query.get("wait") or "")
-        if after.isdigit() and wait.isdigit() and game["state"] != "over":
-            g.wait(game_id, int(after), int(wait))
-            game = g.game(game_id)
-        return handler.json(200, room_state(hub, game, me))
-    if part == "join" and not get:
-        joined, why = g.join(game_id, me)
-        if not joined:
-            return refuse(why)
-        follow(g, game_id, me)
-        return handler.json(200, room_state(hub, g.game(game_id), me))
-    if part and not get:
-        events = all_events(g, game_id, game["seq"], me)
-        after = number(data.get("after"))
-        # (a move on the board the page showed: what came since may only be what changes nothing on it, such as
-        # Hangman's first turn given by the chooser's Kindle a moment before)
-        if after is None or after > game["seq"] or any(not getattr(kind, "quiet", lambda e: False)(e) for e in events if e["seq"] > after):
-            return refuse("stale")
-        game = dict(game, my_keep=g.keep_of(game_id, me))
-        event, why = kind.act(part, game, events, me, data, **extra(hub, kind))
-        if not event:
-            return refuse(why)
-        why = post(g, game, me, event)
-        if why:
-            return refuse(why)
-        follow(g, game_id, me)
-        glance(hub, game_id, me)
-        return handler.json(200, room_state(hub, g.game(game_id), me))
-    return refuse("not_found")
+    return room(handler, game, match.group(2), get, me, data)

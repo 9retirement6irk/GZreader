@@ -407,3 +407,14 @@ body:has(.gbback) { overflow: hidden; }
   .play > .card { padding: 10px 6px; }
   .play .status, .play .note, .play > .card:not(.playcard) { padding-inline: 10px; }
 }
+
+/* the end of a game with people: Play again, another game, an invite to the one made after it (play.js drawAgain) */
+.play .again h2 { margin: 0 0 10px; }
+.play .again .note { margin: 0 0 6px; }
+/* someone without a Kindle: a link of their own (play.js drawGuestInvite) */
+.play .guestinvite input[type=text] { width: 100%; max-width: 560px; }
+.play .guestinvite form input[type=text] { flex: 1 1 200px; width: auto; }
+/* a guest's page: whose guest, and their games when there's more than one */
+.play .guesthead { margin: -6px 0 14px; }
+.play .guesthead .note { margin: 0 0 8px; }
+.play ul.rooms li.asked { color: var(--soft); font-style: italic; }

@@ -9,10 +9,11 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Players:** the wheel is two tap zones; no "end of chapter" sleep timer; no streaming of podcasts; no subscribing or queue changes on the Kindle; Music Assistant is one speaker at a time.
 - **Stickers:** the Stickers window draws every sticker of a pack when its tab opens; a pack of several hundred will be slow. Not measured.
 - **Journal:** the Kindle's settings don't edit causes (read-only from the Memos fork).
-- **Play again (gzreader_gameagain.lua):** the hub's Play page in a browser doesn't ask at a game's end (its rematch invite shows as any invite); a challenge's end doesn't ask; a Kindle with an older GZreader gets the invite with its others, not at the finished game.
+- **Play again (gzreader_gameagain.lua, and the hub's Play page):** a challenge's end doesn't ask; a Kindle with an older GZreader gets the invite with its others, not at the finished game; the hub's page asks only while it's open.
+- **Guests without a Kindle (a link to the hub's guest page):** the hub's page gives the link to copy or share, not a QR code (the Kindle shows one); a guest can join, play and Play again the same game, but not start another kind or an open game; a guest hears of a new invite only on their open page; a link can't be taken back on its own (Cancel invite takes their game away; the links end when the guest is forgotten, 30 days unplayed). Not tried on a real phone on the owner's network.
 - **Story guide:** merge and split fixes aren't applied; a long book re-reads its text each time the guide opens.
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.
-- **The hub's Play tab (game board):** the table games against the computer (Mancala, Word Tiles, Mosaic, Battleship) and Hangman and Bingo on your own are Kindle-only; challenges aren't made or played on the hub; inviting someone by name is Kindle-only (the hub starts open games).
+- **The hub's Play tab (game board):** the table games against the computer (Mancala, Word Tiles, Mosaic, Battleship) and Hangman and Bingo on your own are Kindle-only; challenges aren't made or played on the hub; inviting someone on the hub by name is Kindle-only (the hub starts open games, and asks someone without a Kindle by a link).
 - **Colour:** icons outside the quick panel; CD piles and the bay in the Catalog's Bookshelf view; download windows.
 - **Remotes, game pads and keyboards over Bluetooth** are switched off on Kindles (ZenOS's setup changes the root filesystem).
 - **BookOrbit plan** step 8 (the sync page with BookOrbit): not started.
