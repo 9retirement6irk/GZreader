@@ -125,6 +125,8 @@ a.devline .flags { display: flex; flex-wrap: wrap; gap: 6px; }
 .usercard:not(.wide) .devrow { flex-wrap: wrap; border-bottom: 0; }
 .panel [data-vault] .card { background: transparent; box-shadow: none; padding: 0; }
 .panel [data-vault] .card h3 { display: none; }
+ul.have { list-style: none; margin: 8px 0 16px; padding: 0; } ul.have li { display: flex; align-items: center; gap: 8px; padding: 4px 0; } .connects .connect { margin: 12px 0; } .connects details.connect summary { cursor: pointer; color: var(--terra); font-weight: 600; }
+.connects .connect input { width: 100%; max-width: 560px; display: block; } .connects .connect label { margin-top: 10px; } .connects [data-status]:empty { display: none; }
 .usercard.wide .side form { margin-top: 14px; }
 .tiles { flex: 3 1 520px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 22px; align-content: start; padding: 26px 22px;
   border: 14px solid var(--frame); border-radius: 14px; background-color: var(--cork);
@@ -141,7 +143,10 @@ a.devline .flags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tile .mark { position: absolute; top: 10px; right: 10px; transform: rotate(-8deg); padding: 0 7px; border: 2px solid #a8957f; border-radius: 6px; color: #a8957f;
   font-family: var(--hand); font-weight: 400; font-size: 15px; line-height: 1.4; }
 .tile .mark::after { content: "+ add"; }
-.tile.on .mark { border-color: #2f7a4a; color: #2f7a4a; } .tile.on .mark::after { content: "kept"; }
+.tile.on .mark { border-color: #2f7a4a; color: #2f7a4a; } .tile.on .mark::after { content: "kept"; } .tile.on.hub .mark::after { content: "hub"; }
+.hubai { display: flex; align-items: flex-start; gap: 12px; margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: #e3efe0; color: #1f5c36; }
+.hubai.wait { background: #f6ead2; color: #7a5410; } .hubai .dot { margin-top: 6px; } .hubai p { margin: 4px 0 0; color: inherit; } .hubai a { color: inherit; font-weight: 700; }
+@media (prefers-color-scheme: dark) { .hubai { background: #24382b; color: #cfe8d6; } .hubai.wait { background: #3d3220; color: #f1d9a8; } }
 .dots { display: inline-flex; gap: 5px; margin-top: 8px; } .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); } .dots i.on { background: var(--good); }
 #add-person { background-image: none; padding: 18px; border: 2px dashed var(--edge); background: transparent; box-shadow: none; }
 #add-person h3 { color: var(--terra); }
@@ -344,6 +349,52 @@ CATEGORIES = [
     ("podcasts", "Podcasts", ("pinepods",), "PinePods, for the Podcasts tab."),
     ("ai", "AI", ("ai_claude", "ai_openai"), "Claude, or a service that speaks OpenAI's API."),
 ]
+# What a Kindle says it's connected to (its check-in's `accounts`), by the category on a person's page.
+ACCOUNT_CATEGORIES = {"books": "books", "notes": "notes", "photos": "photos", "recipes": "recipes", "house": "house", "calendar": "calendar", "music": "music"}
+
+# What a person can connect themselves, from their own page (static/connect.js seals it for their Kindles): the
+# service's name and its fields (name, label, secret, may be empty). The same fields as the vault's SERVICES
+# (static/vault.js; a test keeps them in step): the Kindle connects with exactly these names.
+CONNECT_FIELDS = {
+    "bookorbit": ("BookOrbit", [("server", "Address", False, False), ("api_key", "API key", True, False)]),
+    "grimmory": ("Grimmory", [("server", "Address", False, False), ("username", "User name", False, False), ("password", "Password", True, False)]),
+    "memos": ("Memos", [("server", "Address", False, False), ("token", "Access token", True, False)]),
+    "immich": ("Immich", [("server", "Address", False, False), ("key", "API key", True, False)]),
+    "mealie": ("Mealie", [("server", "Address", False, False), ("token", "API token", True, False)]),
+    "homeassistant": ("Home Assistant", [("server", "Address", False, False), ("token", "Long-lived access token", True, False)]),
+    "musicassistant": ("Music Assistant", [("server", "Address", False, False), ("token", "Long-lived token", True, False)]),
+    "caldav": ("CalDAV", [("server", "Address", False, False), ("username", "User name", False, False), ("password", "Password or app password", True, False)]),
+    "plex": ("Plex", [("token", "Plex token", True, False)]),
+    "pinepods": ("PinePods", [("server", "Address", False, False), ("key", "API key", True, False)]),
+    "ai_claude": ("Claude", [("key", "API key", True, False), ("model", "Model (empty: GZreader's own choice)", False, True)]),
+    "ai_openai": ("an OpenAI-style service", [("server", "Address (https://api.openai.com/v1, or your own)", False, False), ("key", "API key", True, False),
+                                               ("model", "Model", False, False)]),
+}
+# (where to make the key: shown above the form; as the vault's `needs`)
+CONNECT_WHERE = {
+    "bookorbit": "In BookOrbit: Settings → You → API keys → Create API key (read and write, all your libraries; KOReader sync ticked).",
+    "immich": "In Immich: your picture → Account Settings → API Keys → New API Key (album.read, asset.read, asset.view).",
+    "memos": "In Memos: Settings → My account → Access tokens → Create.",
+    "mealie": "In Mealie: your profile → Manage Your API Tokens → Generate.",
+    "homeassistant": "In Home Assistant: your profile → Security → Long-lived access tokens → Create token.",
+    "musicassistant": "In Music Assistant: Settings → your profile → Long-lived access tokens → create one.",
+    "pinepods": "In PinePods: Settings → API keys → create one (it's shown once).",
+    "caldav": "For iCloud, an app-specific password from account.apple.com.",
+    "plex": "Your Plex token (plex.tv): a manager can also sign in to Plex for you from their page.",
+}
+
+
+def action_name(row):
+    """What an action is called on a Kindle's card: a connect action by its service."""
+    if row["action"] == "connect":
+        try:
+            service = json.loads(row["payload"] or "{}").get("service")
+        except (ValueError, IndexError, KeyError):
+            service = None
+        return "Connect " + CONNECT_FIELDS.get(service, (service or "a service",))[0]
+    return ACTION_NAMES.get(row["action"], row["action"])
+
+
 TONES = [("#cfe0ff", "#1d4fa8"), ("#ffe1bf", "#8a4b00"), ("#d9f2e4", "#145c3c"), ("#f7d6e6", "#8a1f52"), ("#e6defd", "#4b2fa3"),
          ("#e2f3c9", "#3d6510"), ("#fbeec2", "#6e5200"), ("#d4eef7", "#0d5a73")]
 
@@ -756,7 +807,8 @@ def actions_html(config, dev, csrf):
             take_back = ('<form method="post" action="%s/cancel">%s<input type="hidden" name="id" value="%d"><button class="link">Take back</button></form>'
                          % (escape(base), hidden(csrf), row["id"]))
         rows.append('<li class="%s" data-action="%s"><b>%s</b> · %s%s%s%s</li>'
-                    % (escape(row["state"]), escape(row["action"]), escape(names.get(row["action"], row["action"])), escape(ACTION_STATES.get(row["state"], row["state"])),
+                    % (escape(row["state"]), escape(row["action"]), escape(action_name(row) if "payload" in row.keys() else names.get(row["action"], row["action"])),
+                       escape(ACTION_STATES.get(row["state"], row["state"])),
                        (": " + escape(row["note"])) if row["note"] else "", " · " + escape(ago(when)), take_back))
     return ('<div class="actions"><div class="tools"><span class="note">Ask it to</span>%s</div>%s</div>'
             % (buttons, ('<ul class="asked">%s</ul>' % "".join(rows)) if rows else ""))
@@ -976,15 +1028,105 @@ def link(config, person_id, section, inner, cls="", extra=""):
 
 
 def sections_of(manager):
+    """A person's page's sections: the same for a manager and a member (a member's services: what's connected, and
+    connecting one themselves)."""
     out = [("kindles", "Kindles", "kindle")]
-    if manager:
-        out += [(cat, name, cat) for cat, name, _services, _what in CATEGORIES]
+    out += [(cat, name, cat) for cat, name, _services, _what in CATEGORIES]
     return out + [("paper", "Daily paper", "paper"), ("account", "Account", "account")]
+
+
+def connect_form(service, shown):
+    """One service's form on a member's own page. No <form>: without the page's script nothing is sent (never the
+    typed key, in the clear)."""
+    name, fields = CONNECT_FIELDS[service]
+    inputs = "".join('<label for="c-%s-%s">%s</label><input id="c-%s-%s" type="%s" data-field="%s"%s%s autocomplete="off" spellcheck="false">'
+                     % (service, f, escape(label), service, f, "password" if secret else "text", f, "" if optional else " required",
+                        ' placeholder="https://…"' if f == "server" else "") for f, label, secret, optional in fields)
+    where = ('<p class="note">%s</p>' % escape(CONNECT_WHERE[service])) if service in CONNECT_WHERE else ""
+    body = ('%s%s<div class="tools"><button type="button" data-send>Send to my Kindles</button></div><p class="note" data-status role="status"></p>'
+            % (where, inputs))
+    if shown:
+        return '<div class="connect card" data-connect="%s" data-name="%s"><h3>Connect %s</h3>%s</div>' % (service, escape(name), escape(name), body)
+    return '<details class="connect card" data-connect="%s" data-name="%s"><summary>Or %s</summary>%s</details>' % (service, escape(name), escape(name), body)
+
+
+def hub_ai_state(entry):
+    """How the hub's AI stands for a person (their dot's class): "good" (their Kindles ask through it), "wait" (it's
+    on, but this month's limit is reached), or "" (the hub's AI is off)."""
+    hub = entry.get("hub_ai")
+    if not hub:
+        return ""
+    return "wait" if hub.get("over") else "good"
+
+
+def hub_ai_html(config, entry, theirs):
+    """The AI section's first part while the hub's AI is on (gzhub/aigateway.py): connected through it. `theirs`:
+    said of someone else (a manager on another person's page), else to the person themselves."""
+    hub = entry.get("hub_ai")
+    if not hub:
+        return ""
+    their = "their" if theirs else "your"
+    what = _model_name(hub.get("model")) if hub.get("service") == "claude" else "%s, an online service" % (hub.get("model") or "")
+    if hub.get("over"):
+        whose = "the household's" if hub["over"] == "household" else their
+        said = ("Connected through the hub's AI (%s), but %s limit for this month ($%.2f) is reached: %s Kindles can't ask until the month changes."
+                % (what, whose, hub.get("limit_reached") or 0, their))
+    else:
+        said = "Connected through the hub's AI (%s)." % what
+    month = ""
+    if hub.get("limit"):
+        month = " This month: $%.2f of %s $%.2f limit." % (hub.get("spent") or 0, their, hub["limit"])
+    elif hub.get("spent"):
+        month = " This month: $%.2f." % hub["spent"]
+    if hub.get("over"):
+        note = month
+    elif "ai" in entry["kept"]:
+        # (a key of their own kept too: a Kindle that took it may use it instead: gzreader_hub.lua, the AI sign-in changed last)
+        note = "%s Kindles can ask through the hub, with its key; one set to %s own key (kept below) uses that instead.%s" % (their.capitalize(), their, month)
+    else:
+        note = "%s Kindles ask through the hub, with its key: nothing to set up on them.%s" % (their.capitalize(), month)
+    state = hub_ai_state(entry)
+    return ('<div class="hubai %s" data-hub-ai><span class="dot %s"></span><div><b>%s</b><p class="note">%s <a href="%s/ai">AI tab ›</a></p></div></div>'
+            % (state, state, escape(said), escape(note.strip()), escape(config.prefix) if config else ""))
+
+
+def member_services(entry, cat, name, services, what, config=None):
+    """A member's own page, one category: what their Kindles are connected to and what the hub keeps, and the forms
+    to connect one themselves."""
+    have = []
+    for dev_name, acc in entry.get("linked", {}).get(cat, []):
+        detail = " · ".join(str(x) for x in (acc.get("server"), acc.get("user"), acc.get("host")) if x)
+        have.append('<li><span class="dot good"></span><b>%s</b>: %s</li>' % (escape(dev_name), escape(detail or "connected")))
+    if cat in entry["kept"]:
+        have.append('<li><span class="dot good"></span>Kept at the hub%s: your Kindles take it from there.</li>'
+                    % ((" (" + escape(entry["kept"][cat]) + ")") if entry["kept"][cat] else ""))
+    hub = cat == "ai" and entry.get("hub_ai")
+    status = ('<ul class="have">%s</ul>' % "".join(have)) if have else "" if hub else '<p class="note"><span class="dot"></span> Not connected on any of your Kindles.</p>'
+    able = [s for s in services if s in CONNECT_FIELDS]
+    ready = [k for k in entry.get("kindles", []) if k["pub"]]
+    if not entry.get("kindles"):
+        forms = '<p class="note">Add a Kindle first (Kindles): what you connect here goes to your Kindles.</p>'
+    elif not ready:
+        forms = '<p class="note">Your Kindles haven\'t checked in with this hub since joining: they can\'t take a sign-in yet. Turn on their Wi-Fi.</p>'
+    else:
+        forms = "".join(connect_form(s, i == 0 and not hub) for i, s in enumerate(able))
+        if "calendar_links" in services:
+            forms += '<p class="note">Calendar links (a calendar\'s secret address): add them on your Kindle\'s setup page, or ask a manager.</p>'
+        forms = ('<p class="note">%s %s</p>%s'
+                 % ("Connecting again replaces what %s has." % ("your Kindle" if len(ready) == 1 else "your Kindles") if have else
+                    "A key of your own instead, if you'd rather (Claude, or a service that speaks OpenAI's API)." if hub else "",
+                    "What you type is locked in this browser for %s alone: the hub can't read it. %s at %s next check-in."
+                    % (" and ".join('"%s"' % k["name"] for k in ready), "It connects" if len(ready) == 1 else "Each connects", "its" if len(ready) == 1 else "their"),
+                    forms))
+    if hub:
+        # (AI while the hub's AI is on: connected through it first; a key of their own after, if they'd rather)
+        return '%s%s<div class="connects">%s</div>' % (hub_ai_html(config, entry, False), status, forms)
+    return '<p class="note">%s</p>%s<div class="connects">%s</div>' % (escape(what), status, forms)
 
 
 def kept_html(manager, entry):
     """A person's dots: one each sign-in category kept at the hub, and the paper."""
-    marks = [cat in entry["kept"] for cat, _n, _s, _w in CATEGORIES] if manager else []
+    marks = [cat in entry["kept"] or (cat == "ai" and bool(entry.get("hub_ai"))) for cat, _n, _s, _w in CATEGORIES] if manager else []
     marks.append(bool(entry["paper"][0]["enabled"]))
     return '<span class="dots" aria-label="%d kept">%s</span>' % (sum(marks), "".join('<i class="on"></i>' if on else "<i></i>" for on in marks))
 
@@ -1006,11 +1148,14 @@ def add_kindle(config, csrf, person):
             '<button class="dashed">%sAdd a Kindle</button></form>' % (escape(config.prefix), hidden(csrf), person["id"], icon("plus", 18, 2)))
 
 
-def tile(config, person, cat, name, on, label="", what=None):
+def tile(config, person, cat, name, on, label="", what=None, hub=""):
+    """A person's tile on their card. `hub`: the hub's AI's state (hub_ai_state) on the AI tile: "through the hub's AI"
+    when nothing of their own is kept (the vault's script keeps to it: data-hub)."""
     return link(config, person["id"], cat, '%s%s<span class="mark"></span>' % (icon(cat, 28, 1.7), escape(name)),
-                "tile on" if on else "tile",
-                ' data-tile="%d:%s" aria-label="%s: %s"%s' % (person["id"], cat, escape(name), what or ("kept at the hub" if on else "not set"),
-                                                             (' title="%s"' % escape(label)) if label else ""))
+                "tile on" if on else "tile on hub" if hub else "tile",
+                ' data-tile="%d:%s" aria-label="%s: %s"%s%s' % (person["id"], cat, escape(name),
+                                                               what or ("kept at the hub" if on else "through the hub's AI" if hub else "not set"),
+                                                               (' title="%s"' % escape(label)) if label else "", (' data-hub="%s"' % hub) if hub else ""))
 
 
 def user_card(config, user, csrf, entry, wide):
@@ -1025,7 +1170,7 @@ def user_card(config, user, csrf, entry, wide):
     tiles = []
     if manager:
         for cat, name, _services, _what in CATEGORIES:
-            tiles.append(tile(config, person, cat, name, cat in entry["kept"], entry["kept"].get(cat, "")))
+            tiles.append(tile(config, person, cat, name, cat in entry["kept"], entry["kept"].get(cat, ""), hub=hub_ai_state(entry) if cat == "ai" else ""))
     tiles.append(tile(config, person, "paper", "Paper", bool(entry["paper"][0]["enabled"]), what="on" if entry["paper"][0]["enabled"] else "off"))
     return ('<div class="usercard wide" id="user-%d"><div class="side">%s%s%s</div><div class="tiles">%s</div></div>'
             % (person["id"], who, device_rows(config, entry), add_kindle(config, csrf, person), "".join(tiles)))
@@ -1127,9 +1272,14 @@ def user_view(config, user, csrf, entry, people, shown, section):
     nav = []
     for key, name, ic in sections_of(manager):
         dot = ""
-        if key in entry["kept"] or (key == "paper" and entry["paper"][0]["enabled"]):
-            dot = '<span class="dot good" data-dot="%d:%s"></span>' % (pid, key)
-        elif manager and key not in ("kindles", "account"):
+        # (AI: connected while the hub's AI is on, whatever's kept of their own; the vault's script keeps to it: data-hub)
+        hub = hub_ai_state(entry) if key == "ai" else ""
+        more = (' data-hub="%s"' % hub) if hub else ""
+        if key in entry["kept"] or key in entry.get("linked", {}) or (key == "paper" and entry["paper"][0]["enabled"]):
+            dot = '<span class="dot good" data-dot="%d:%s"%s></span>' % (pid, key, more)
+        elif hub:
+            dot = '<span class="dot %s" data-dot="%d:%s"%s></span>' % (hub, pid, key, more)
+        elif key not in ("kindles", "account"):
             dot = '<span class="dot" data-dot="%d:%s"></span>' % (pid, key)
         nav.append(link(config, pid, key, '%s<span class="l">%s</span>%s' % (icon(ic, 22, 1.7), escape(name), dot), "on" if key == section else ""))
     pills = "".join('<span class="pill">%s%s<span class="dot %s" data-key-device="%d"></span></span>'
@@ -1137,10 +1287,18 @@ def user_view(config, user, csrf, entry, people, shown, section):
     panels = []
     kindles = "".join(device_card(config, dev, csrf, people if manager else None) for dev in entry["devices"]) or '<p class="note">No Kindle yet.</p>'
     panels.append(panel(pid, "kindles", "Kindles", "kindle", kindles + add_kindle(config, csrf, person) + backups_html(config, csrf, entry), section == "kindles"))
-    if manager:
-        for cat, name, _services, what in CATEGORIES:
-            panels.append(panel(pid, cat, name, cat, '<p class="note">%s</p><div data-vault="%s" data-person="%d">%s</div>'
-                                % (escape(what), cat, pid, locked_html(name)), section == cat))
+    for cat, name, services, what in CATEGORIES:
+        if manager:
+            # (AI while the hub's AI is on: connected through it first; then a key of their own, in the vault)
+            theirs = person["id"] != user["id"]
+            first = hub_ai_html(config, entry, theirs) if cat == "ai" else ""
+            if first:
+                what = ("A key of %s own instead (Claude, or a service that speaks OpenAI's API): kept here, sealed for %s Kindles."
+                        % (("their", "their") if theirs else ("your", "your")))
+            panels.append(panel(pid, cat, name, cat, '%s<p class="note">%s</p><div data-vault="%s" data-person="%d">%s</div>'
+                                % (first, escape(what), cat, pid, locked_html(name)), section == cat))
+        else:
+            panels.append(panel(pid, cat, name, cat, member_services(entry, cat, name, services, what, config), section == cat))
     panels.append(panel(pid, "paper", "Daily paper", "paper", paper_form(config, csrf, entry, manager), section == "paper"))
     panels.append(panel(pid, "account", "Account", "account", account_panel(config, user, csrf, entry), section == "account"))
     return ('<section data-view="%d"%s><div class="userhead">%s%s<h1>%s</h1>%s</div><div class="split"><nav class="side" aria-label="%s">%s</nav>%s</div></section>'
@@ -1195,6 +1353,12 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
     body = '<div id="vault" data-prefix="%s" data-csrf="%s">%s</div>' % (escape(config.prefix), escape(csrf or ""), "".join(parts))
     if manager:
         body += '<script src="%s/static/vault.js"></script>' % escape(config.prefix)
+    else:
+        # (a member's own services: connecting one seals it in this browser for their Kindles' keys)
+        mine = next((e for e in entries if e["person"]["id"] == user["id"]), None)
+        kindles = [{"id": k["id"], "name": k["name"], "pub": k["pub"]} for k in (mine or {}).get("kindles", []) if k["pub"]]
+        body += ('<div id="connect" hidden data-prefix="%s" data-csrf="%s" data-kindles="%s"></div><script src="%s/static/connect.js"></script>'
+                 % (escape(config.prefix), escape(csrf or ""), escape(json.dumps(kindles)), escape(config.prefix)))
     title = "Users" if view is None else person_name(next((p for p in people if p["id"] == view), user))
     return page(config, title, body, user, csrf, "users", lock=manager)
 
