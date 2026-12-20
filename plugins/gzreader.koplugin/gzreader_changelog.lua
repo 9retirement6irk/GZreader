@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Keep the current Wi-Fi connection safe during sharing", text = "If the Kindle cannot identify its current network, GZreader waits before replacing or forgetting saved networks. A password change for the connection in use is tried again after switching networks." },
             { short = "Wi-Fi: add a network from your phone's setup page; every Kindle on your hub shares its networks", text = "The setup page has a Wi-Fi tab: add a network with its password from your phone instead of the Kindle's keyboard, or forget one. With a device hub, every Kindle on it shares the Wi-Fi networks saved on it, whoever's it is: a network saved on one is saved on the others at their next check-in, and a changed password reaches them too. The list is sealed with a household key the hub's page makes when its padlock is next opened, so the hub can't read it; the hub's Users page shows and changes it. Settings → Device hub → Share Wi-Fi networks turns it off on a Kindle." },
         },
     },

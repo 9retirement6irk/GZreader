@@ -33,7 +33,9 @@ With a [Device hub](Device-Hub#wifi-networks-every-kindle-shares), every Kindle 
 
 - A network saved on one Kindle (in its own Wi‑Fi settings, or on the setup page) is saved on all the others at their next check‑in, and a changed password reaches them too.
 - A network forgotten on a Kindle comes off the hub's list: the other Kindles keep theirs, but a new Kindle doesn't get it.
-- The network a Kindle is on right now is never changed from the hub.
+- The setup page and hub leave the current connection alone. A password update from the hub waits until the Kindle is on a different network. If the Kindle cannot identify the current network, try again once the connection is stable.
+- The Kindle needs to return a readable list of saved networks. Profiles with masked passwords stay local. If a password consists entirely of asterisks, it looks masked too.
+- Kindle 2 and DX models use USB sync. Older Wi-Fi models need a working Kindle network service. Each Kindle still needs its first connection before it can reach the hub.
 - Only open and WPA networks whose password the Kindle can read are shared. Some firmware doesn't hand back the password of a network saved with Amazon's own setup: that one stays on its Kindle.
 
 The list is sealed with the household key before it leaves a Kindle: the hub keeps it but can't read it. Sharing starts once a manager has opened the padlock on the hub's page (that's when the household key is made), and each Kindle needs its own key from the hub, as for [sign-ins](Device-Hub#credentials-sign-ins-kept-for-each-persons-devices). **Settings → Device hub → Share Wi‑Fi networks** turns it off on a Kindle.

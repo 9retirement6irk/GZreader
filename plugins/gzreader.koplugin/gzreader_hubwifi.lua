@@ -173,7 +173,10 @@ function HubWifi.plan(here, there, seen, current, k)
             if not vL or vL == vH then
                 -- the same on both sides (or its password can't be read here: both stay as they are)
                 plan.seen[id] = vL or S
-            elseif S == vL and name ~= current then
+            elseif S == vL and (not current or name == current) then
+                -- Retry when the active network changes, even if both lists stay the same.
+                plan.seen[id], plan.deferred = S, true
+            elseif S == vL then
                 -- unchanged here since the last time, changed at the hub: the hub's is saved here
                 plan.replace[#plan.replace + 1] = { name = name, psk = H.psk, open = H.open }
                 plan.seen[id], plan.after[name] = S, vH
@@ -333,13 +336,18 @@ function HubWifi.sync(plugin, opts, on_done)
         local fresh = item ~= nil and opened == nil
         local seen = opened and HubWifi.readSeen(st.wifi_seen) or {}
         if fresh then Log.warn("hub: the shared Wi-Fi networks couldn't be opened with the household key: a new list is started") end
-        local plan = HubWifi.plan(HubWifi.here(list), opened and HubWifi.fromItem(opened) or {}, seen, Profiles().current(), k)
+        local current = Profiles().current()
+        local plan = HubWifi.plan(HubWifi.here(list), opened and HubWifi.fromItem(opened) or {}, seen, current, k)
         local saved, failed = apply(plan, k)
         local result = { saved = saved, failed = failed, sent = false }
         local base = item and tonumber(item.rev) or 0
         -- (kept once the hub has the list: the networks here now, and what both sides agree on)
         local function keep(rev)
-            st.wifi_here = HubWifi.digest(k, HubWifi.here(Profiles().list() or list))
+            local here = HubWifi.digest(k, HubWifi.here(Profiles().list() or list))
+            -- Store only a keyed fingerprint of the active network, and only while waiting.
+            if plan.deferred then here = here .. ":" .. nameMac(k, current or "") end
+            if saved + failed < #plan.add + #plan.replace or failed > 0 then here = nil end
+            st.wifi_here = here
             st.wifi_seen = HubWifi.writeSeen(plan.seen)
             st.wifi_rev, st.wifi_at = rev, os.time()
             plugin:saveSoon()
@@ -404,7 +412,12 @@ function HubWifi.checkin(plugin, v)
     if st.wifi_house and tonumber(v.shared) and tonumber(v.shared) ~= (tonumber(st.wifi_rev) or 0) then return HubWifi.soon(plugin) end
     local list = Profiles().list()
     if not list or #list == 0 then return end
-    if st.wifi_here ~= HubWifi.digest(key(st), HubWifi.here(list)) then HubWifi.soon(plugin) end
+    local k = key(st)
+    local here = HubWifi.digest(k, HubWifi.here(list))
+    if st.wifi_here and st.wifi_here:find(":", 1, true) then
+        here = here .. ":" .. nameMac(k, Profiles().current() or "")
+    end
+    if st.wifi_here ~= here then HubWifi.soon(plugin) end
 end
 
 --- The phone page's Wi-Fi tab: whether networks saved here are shared, in a word: "on", "waiting" (no key

@@ -89,6 +89,7 @@ local function Wifid(profiles, current, scan)
             assert(service == "com.lab126.wifid")
             if prop == "profileData" then
                 if w.unreadable then error("LipcAccessHasharrayProperty failed") end
+                if w.nil_profile then return nil, "no reply", 1 end
                 local rows = {}
                 for i, p in ipairs(w.profiles) do
                     rows[i] = { essid = p.essid, netid = p.netid, psk = not w.hide_psk and p.psk or nil, secured = p.secured }
@@ -115,6 +116,7 @@ local function Wifid(profiles, current, scan)
                     if p.essid == value then table.remove(w.profiles, i); return end
                 end
             elseif prop == "scan" then
+                if w.no_scan then return nil, "unavailable", 1 end
                 w.polls = 0
             end
         end
@@ -127,6 +129,7 @@ local function Wifid(profiles, current, scan)
         end
         function h.get_string_property(_h, _service, prop)
             if prop == "scanState" then
+                if w.no_state then return nil, "unavailable", 1 end
                 w.polls = (w.polls or 0) + 1
                 return w.polls < 3 and "scanning" or "idle"
             end
@@ -200,6 +203,30 @@ wd.down = nil
 wd.unreadable = true
 check(Profiles.list() == nil, "a list wifid won't give: nil, not an empty list")
 wd.unreadable = nil
+wd.nil_profile = true
+check(Profiles.list() == nil and not Profiles.add("Example New", "changed-password"), "missing list cannot authorize a new profile")
+wd.nil_profile = nil
+wd.no_scan = true
+check(not Profiles.scan(), "a refused scan is not a successful scan")
+wd.no_scan, wd.no_state = nil, true
+check(not Profiles.scan() and wd.polls == 0, "a failed poll is not an idle scanner")
+wd.no_state = nil
+check(not Profiles.add("Example Home", "changed-password") and not Profiles.forget("Example Home"), "never remove the connected network")
+check(not Profiles.add("Amazon Saved", "changed-password") and profile(wd, "Amazon Saved"), "preserve a saved profile with an unreadable password")
+wd.current = nil
+check(not Profiles.add("Example New", "changed-again") and not Profiles.forget("Example New"), "no destructive changes when the active network is unknown")
+wd.current = "Example Home"
+do
+    local other = Wifid({ { essid = "Example One", secured = "yes", psk = "********" },
+        { essid = "Example Two", psk = "*" } })
+    use(other)
+    local rows = Profiles.list()
+    check(not rows[1].psk and not rows[1].open and not rows[2].psk and not rows[2].open, "masked profiles stay local and protected")
+    other.profiles[2].essid = nil
+    check(Profiles.list() == nil, "a malformed row invalidates the snapshot")
+    use(wd)
+end
+check(wd.closed == wd.opened, "close service handles even on failures")
 
 ---------------------------------------------------------------- which side changed
 print("== which side changed (the plan)")
@@ -221,6 +248,8 @@ check(p.changed and not p.list["Example Office"] and #p.add == 0, "this Kindle h
 p = HubWifi.plan(base, { ["Example Home"] = { psk = "home-password-1" } }, seen, nil, K)
 check(not p.changed and not p.list["Example Office"] and #p.add == 0 and #p.replace == 0, "taken off the hub's list: kept here, not sent again")
 p = HubWifi.plan(base, { ["Example Home"] = { psk = "new-home-pass" }, ["Example Office"] = { psk = "office-pass-1" } }, seen, nil, K)
+check(p.deferred and #p.replace == 0, "defer a replacement until the current network is known")
+p = HubWifi.plan(base, { ["Example Home"] = { psk = "new-home-pass" }, ["Example Office"] = { psk = "office-pass-1" } }, seen, "Example Office", K)
 check(#p.replace == 1 and p.replace[1].psk == "new-home-pass" and not p.changed, "changed at the hub, not here: the hub's saved here")
 p = HubWifi.plan(base, { ["Example Home"] = { psk = "new-home-pass" }, ["Example Office"] = { psk = "office-pass-1" } }, seen, "Example Home", K)
 check(#p.replace == 0 and not p.changed, "…but not the network the Kindle is on right now: left for later")
@@ -354,7 +383,13 @@ check(got.ok and got.result.sent and hubList()["Example Home"] == "new-home-pass
 B.wifid.current = "Example Home"
 got = sync(B)
 check(got.ok and profile(B.wifid, "Example Home").psk == "home-password-1", "…not saved on a Kindle that's on that network right now")
+scheduled, HubWifi.pending = {}, nil
+HubWifi.checkin(B.plugin, { house = true, shared = hub.rev })
+check(#scheduled == 0, "no repeat hub fetch while the protected network stays active")
 B.wifid.current = "Example Guest"
+HubWifi.checkin(B.plugin, { house = true, shared = hub.rev })
+check(#scheduled == 1, "switching networks retries the deferred password even with the same revision")
+scheduled, HubWifi.pending = {}, nil
 got = sync(B)
 check(got.ok and got.result.saved == 1 and profile(B.wifid, "Example Home").psk == "new-home-pass-2", "…saved there once it's on another")
 
@@ -544,6 +579,7 @@ check(select(2, Phone.wifiAdd(E.plugin, { name = "Example Neighbour", password =
 check(Phone.wifiAdd(E.plugin, { name = "Example Free", password = "" }) and profile(pw, "Example Free").secured == "no", "an open one: no password needed")
 check(not Phone.wifiAdd(E.plugin, { name = "", password = "12345678" }) and not Phone.wifiAdd(E.plugin, { name = "Short Pass", password = "123" }),
     "a missing name or a short password: refused, with why")
+check(not Phone.wifiAdd(E.plugin, { name = "Example Home", password = "changed-password" }), "the phone page cannot replace its own connection")
 local okF, sayF = Phone.wifiForget(E.plugin, { name = "Example Home" })
 check(not okF and sayF:find("on this network now", 1, true) and profile(pw, "Example Home"), "the network it's on: not forgotten from the page")
 okF = Phone.wifiForget(E.plugin, { name = "Example Free" })
