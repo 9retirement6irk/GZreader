@@ -55,6 +55,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - New tests at the very end of `run_tests.lua` keep a PR out of the test build (every PR adds there). Put them beside the tests of the same feature.
 - A page that should show in every View must not ask which View is chosen (`View.applies` did, and the House board showed only in the Bookshelf view).
 - Notes' board draws columns on touch devices and rows of pages on Kindles with keys; keep both when changing it.
+- A game's watcher (`HG.watch`) stops by itself once the hub says the game is over, and Wi-Fi holds are kept by name (`hub game <id>`): two watchers of one game share one hold, and the first to stop drops it. To go on listening after the end (Play again's `follow`, `gzreader_gameagain.lua`), stop the table's watcher and start a new one each round.
 - On a colour Kindle a quick panel tile that is on is a rounded accent box with a pale wash inside; labels pass the wash as `bgcolor`.
 - A bar across the top (printing, downloads) lies over the top row; it lowers only small windows, never a full-screen page.
 
