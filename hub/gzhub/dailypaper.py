@@ -232,6 +232,62 @@ def summary_key(item, how=None):
     return _id((item.get("link") or "") + "|" + item["title"] + ("|" + sig if sig else ""))
 
 
+# Sections the hub's AI writes (owner, 2026-12-19: "I'd like the hub to be able to create sections too with ai, so it
+# could create a horoscope"): a name and what to write, written once a day for the household, at the back of the paper.
+MAX_AI_SECTIONS = 6
+MAX_AI_PROMPT = 600          # characters of what a section's AI is asked to write
+AI_SECTION_ITEMS = 12        # pieces in one section, at most
+AI_SECTION_TOKENS = 1800
+AI_SECTION_RETRY = 15 * 60   # after no answer it could use, not asked again for this long
+AI_SECTION_KEEP = 3 * 86400  # a day's section kept this long
+AI_WRITER = "Written by the hub's AI"
+AI_SECTION_SYSTEM = ("You write one section of a household's small daily newspaper, read on an e-reader. Today is {date}. "
+                     "The section is called \"{name}\"; the household's instructions for it follow. Write it fresh for today, "
+                     "in plain, warm, clear words for every reader of the household, children included. Give no medical, legal or "
+                     "financial advice, and don't present made-up news or facts about the real world as true. "
+                     "Reply with JSON only: {{\"items\":[{{\"title\":\"a short headline\",\"text\":\"the piece\"}}]}}, "
+                     "1 to {most} items, each headline at most 80 characters and each piece at most 1200.")
+
+
+def date_text(day):
+    """"Saturday, December 20, 2026" for "2026-12-20" (the day itself when it isn't one)."""
+    try:
+        t = time.strptime(day, "%Y-%m-%d")
+    except (ValueError, TypeError):
+        return str(day)
+    return time.strftime("%A, %B ", t) + str(t.tm_mday) + time.strftime(", %Y", t)
+
+
+def ai_section_system(name, day):
+    """What the AI is told when it writes one of the household's sections for `day`."""
+    return AI_SECTION_SYSTEM.format(date=date_text(day), name=name, most=AI_SECTION_ITEMS)
+
+
+def ai_items_from(reply, name):
+    """The pieces of a section the AI wrote ([ {title, text} ], AI_SECTION_ITEMS at most; a piece with no headline
+    has the section's name), from its answer, or None."""
+    m = re.search(r"\{.*\}", reply or "", re.S)
+    try:
+        data = json.loads(m.group(0)) if m else None
+    except ValueError:
+        data = None
+    items = data.get("items") if isinstance(data, dict) else None
+    out = []
+    for it in items if isinstance(items, list) else []:
+        if isinstance(it, dict) and isinstance(it.get("text"), str) and it["text"].strip():
+            title = re.sub(r"\s+", " ", it["title"]).strip() if isinstance(it.get("title"), str) else ""
+            out.append({"title": cut(title, 160) or name, "text": cut(it["text"].strip(), 2400)})
+        if len(out) >= AI_SECTION_ITEMS:
+            break
+    return out or None
+
+
+def back_order(edition):
+    """The stories of the sections at the back of the paper (`back`: the AI's), in their order: [ {s, i} ]."""
+    return [{"s": s + 1, "i": i + 1} for s, sec in enumerate(edition.get("sections") or []) if sec.get("back")
+            for i in range(len(sec["items"]))]
+
+
 def words(raw):
     """Words or phrases (the form's "a, b, c", or a list): each once (any case), MAX_WORDS at most, 40 characters each."""
     parts = raw.split(",") if isinstance(raw, str) else (raw if isinstance(raw, list) else [])
@@ -813,12 +869,21 @@ def clean_settings(raw):
     from . import paper as plain
     chosen = raw.get("sources") if isinstance(raw.get("sources"), dict) else {}
     sources = {fid: chosen[fid] if isinstance(chosen.get(fid), bool) else not off for fid, _topic, _name, _site, off in plain.DEFAULT_FEEDS}
+    # (the sections its AI writes: a name of their own, not one of GZreader's sections, and what to write)
+    ai_sections, names = [], {t.casefold() for t in TOPICS + [OWN_TOPIC]}
+    for a in raw.get("ai_sections") if isinstance(raw.get("ai_sections"), list) else []:
+        if not isinstance(a, dict) or not isinstance(a.get("name"), str):
+            continue
+        name, prompt = re.sub(r"\s+", " ", a["name"]).strip()[:40], notes_text(a.get("prompt"), MAX_AI_PROMPT)
+        if name and prompt and name.casefold() not in names and len(ai_sections) < MAX_AI_SECTIONS:
+            names.add(name.casefold())
+            ai_sections.append({"name": name, "prompt": prompt, "on": a.get("on") is not False})
     def pick(key, choices, default):
         v = raw.get(key)
         return v if isinstance(v, (str, int)) and not isinstance(v, bool) and v in choices else default
     return {"on": raw.get("on") is not False, "ahead": raw.get("ahead") is not False, "hour": num("hour", 0, 23, WARM_FROM),
             "per_feed": num("per_feed", 1, 10, PER_FEED), "per_section": num("per_section", 3, 16, PER_SECTION),
-            "full": raw.get("full") is not False, "feeds": feeds[:MAX_HOUSEHOLD], "sources": sources,
+            "full": raw.get("full") is not False, "feeds": feeds[:MAX_HOUSEHOLD], "sources": sources, "ai_sections": ai_sections,
             # (the order and the choice of stories)
             "order": pick("order", ORDERS, "kindle"), "lead_words": words(raw.get("lead_words")),
             "lead_household": raw.get("lead_household") is True, "leave_out": words(raw.get("leave_out")),
@@ -980,7 +1045,10 @@ def reading_order(edition):
             seen.add((s, i))
             out.append((s, i))
     lead = {(o.get("s"), o.get("i")) for o in house.get("lead") or [] if isinstance(o, dict)}
-    return [x for x in out if x in lead] + [x for x in out if x not in lead]
+    out = [x for x in out if x in lead] + [x for x in out if x not in lead]
+    # (the sections at the back, the AI's, last, each in its order: gzreader_daily.lua's Daily.backLast)
+    back = {s + 1 for s, sec in enumerate(secs) if sec.get("back")}
+    return [x for x in out if x[0] not in back] + sorted(x for x in out if x[0] in back)
 
 
 class Paper:
@@ -997,10 +1065,12 @@ class Paper:
         self.jobs = {}                                       # device id → { done, edition, started, ask }
         self.previews = {}                                   # what's previewed ("person:3", "household") → the same
         self.busy = {}                                       # url → Event (one fetch at a time of each)
+        self.written, self.ai_tried = {}, {}                 # an AI section's key → (at, pieces, why); → when its AI last failed
         self.dir = os.path.join(config.data_dir, "paper")
         for d in (self.dir, os.path.join(self.dir, "feeds"), os.path.join(self.dir, "pictures")):
             os.makedirs(d, mode=0o700, exist_ok=True)
         self.db.run("CREATE TABLE IF NOT EXISTS paper_summaries (key TEXT PRIMARY KEY, summary TEXT NOT NULL, at INTEGER NOT NULL)")
+        self.db.run("CREATE TABLE IF NOT EXISTS paper_ai_sections (key TEXT PRIMARY KEY, items TEXT NOT NULL, at INTEGER NOT NULL)")
         if not self.settings()["on"]:
             self._discard_personal_feeds()
 
@@ -1084,7 +1154,82 @@ class Paper:
                 seen[topic] = len(out)
                 out.append([topic, False])
             out[seen[topic]][1] = out[seen[topic]][1] or bool(f["on"])
+        for a in s.get("ai_sections") or []:
+            if a["on"] and a["name"] not in seen:
+                seen[a["name"]] = len(out)
+                out.append([a["name"], True])
         return [tuple(x) for x in out]
+
+    def ai_ready(self):
+        """Is the hub's AI on for the paper?"""
+        return self.ai is not None and self.ai.ready() and self.ai.paper(None)["on"]
+
+    def ai_sections_for(self, s, user_id=None):
+        """The household's AI sections in a person's paper: those on, less any the person turned off on their page;
+        none while the hub's AI is off. [ {name, prompt} ]"""
+        if not s.get("ai_sections") or not self.ai_ready():
+            return []
+        off = self.sections_off(user_id) if user_id is not None else set()
+        return [{"name": a["name"], "prompt": a["prompt"]} for a in s["ai_sections"] if a["on"] and a["name"] not in off]
+
+    def today(self, user_id=None):
+        """Today, "YYYY-MM-DD", in the time zone of the person's Kindle that last asked for a paper made here, else the hub's."""
+        tz = self.kept(user_id).get("tz") if user_id is not None else None
+        now = self.clock()
+        return time.strftime("%Y-%m-%d", time.gmtime(now + tz) if isinstance(tz, int) else time.localtime(now))
+
+    def ai_section(self, sec, day, who=None):
+        """One AI section's pieces for `day` ([ {title, text} ]), written once for the household and kept: asked of the
+        hub's AI under `who` when it isn't written yet (two papers at once: one request); `who` None, a preview, only
+        takes one written already. None when there's none."""
+        key = _id(json.dumps([day, sec["name"], sec["prompt"]]))
+
+        def kept():
+            row = self.db.one("SELECT items FROM paper_ai_sections WHERE key = ?", (key,))
+            try:
+                got = json.loads(row["items"]) if row else None
+            except ValueError:
+                got = None
+            return got if isinstance(got, list) and got else None
+        got = kept()
+        if got or who is None or not self.ai_ready():
+            return got
+
+        def make():
+            have = kept()
+            if have:
+                return have, None
+            with self.lock:
+                tried = self.ai_tried.get(key)
+            if tried and self.clock() - tried < AI_SECTION_RETRY:
+                return None, "tried"
+            reply, status = self._ask_ai(who, {"system": ai_section_system(sec["name"], day), "max_tokens": AI_SECTION_TOKENS,
+                                               "text": "The household's instructions for the section:\n" + sec["prompt"]})
+            pieces = ai_items_from(reply, sec["name"])
+            if not pieces:
+                with self.lock:
+                    self.ai_tried[key] = self.clock()
+                self.log("paper: an AI section wasn't written (%s)" % status)
+                return None, "not written"
+            self.db.run("INSERT OR REPLACE INTO paper_ai_sections (key, items, at) VALUES (?, ?, ?)", (key, json.dumps(pieces), int(self.clock())))
+            return pieces, None
+        return self._once(self.written, key, make, 60)[1]
+
+    def write_now(self, n, who, day):
+        """A manager's "Write it now": the household's AI section `n` written again for `day`, now. (pieces or None, why)."""
+        s = self.settings()
+        if not 0 <= n < len(s["ai_sections"]):
+            return None, "none"
+        if not self.ai_ready():
+            return None, "ai off"
+        sec = s["ai_sections"][n]
+        key = _id(json.dumps([day, sec["name"], sec["prompt"]]))
+        self.db.run("DELETE FROM paper_ai_sections WHERE key = ?", (key,))
+        with self.lock:
+            self.ai_tried.pop(key, None)
+            self.written.pop(key, None)
+        pieces = self.ai_section(sec, day, who)
+        return pieces, None if pieces else "not written"
 
     # ------------------------------------------------------------ a person's feeds
     def _path(self, user_id):
@@ -1201,6 +1346,7 @@ class Paper:
             except OSError:
                 pass
         self.db.run("DELETE FROM paper_summaries WHERE at < ?", (int(now - SUMMARY_KEEP),))
+        self.db.run("DELETE FROM paper_ai_sections WHERE at < ?", (int(now - AI_SECTION_KEEP),))
         with self.lock:
             for cache, keep in ((self.feeds, FEED_KEEP), (self.pages, PAGE_KEEP), (self.pics, PICTURE_KEEP)):
                 for k in [k for k, v in cache.items() if now - v[0] > keep]:
@@ -1279,6 +1425,12 @@ class Paper:
                 sections = edition["sections"]
             else:
                 edition["picked"] = {"by": None}
+        # (the household's AI sections, at the back: written once a day for the household; a preview has those written)
+        for sec in ask.get("ai_sections") or []:
+            pieces = self.ai_section(sec, day, dict(who, device_id=None) if who else None)   # (the household's: "The hub" on the AI tab)
+            if pieces:
+                sections.append({"topic": sec["name"], "back": True, "items": [
+                    {"title": p["title"], "text": p["text"], "source": AI_WRITER, "ai_written": True, "full": True, "at": int(now)} for p in pieces]})
         if left_out:
             edition["left_out"] = left_out
         view = house_view(house, [{"s": s + 1, "i": i + 1} for s, sec in enumerate(sections) for i, it in enumerate(sec["items"])
@@ -1441,7 +1593,8 @@ class Paper:
         """The hub's AI puts the paper in order (edition["ai_order"]: [ {s, i} ], as gzreader_daily.lua's), opening
         with a story with a picture when the Kindle shows them, and following the household's notes for the editor.
         Kept for the day, for this person, these stories and these notes."""
-        lst = [(s + 1, i + 1, sec["topic"], it) for s, sec in enumerate(edition["sections"]) for i, it in enumerate(sec["items"])]
+        lst = [(s + 1, i + 1, sec["topic"], it) for s, sec in enumerate(edition["sections"]) if not sec.get("back")
+               for i, it in enumerate(sec["items"])]
         if len(lst) < 3:
             return False
         key = _id("%s|%s|%s|%s|%s|%s" % (who["user_id"], edition["day"], good, pictures, notes, "|".join(_key(x[3]) for x in lst)))
@@ -1455,7 +1608,7 @@ class Paper:
             if order:
                 self.orders[key] = order
         if order:
-            edition["ai_order"] = order
+            edition["ai_order"] = order + back_order(edition)   # (the AI's sections at the back, as written)
         return bool(order)
 
     def add_summaries(self, front, who, how=None):
@@ -1465,7 +1618,7 @@ class Paper:
         length, style, notes = (list(how) + ["usual", "neutral", ""][len(how):]) if how else ("usual", "neutral", "")
         system = summary_system(length, style, notes)
         max_tokens, keep = LENGTHS.get(length, LENGTHS["usual"])[1:]
-        wanted = [it for it in front if len(it.get("text", "").encode("utf-8")) >= AI_MIN][:AI_MAX]
+        wanted = [it for it in front if len(it.get("text", "").encode("utf-8")) >= AI_MIN and not it.get("ai_written")][:AI_MAX]
         done, asked, misses, started = 0, 0, [0], self.clock()
         todo = []
         for it in wanted:
@@ -1517,7 +1670,7 @@ class Paper:
             ask["full"] = ask["full"] and s["full"]
             ask.update(per_feed=s["per_feed"], per_section=s["per_section"])
             # (made with the household's settings; a change to them makes a new edition. Only the Kindle's ask is kept.)
-            made = self.making(s, ask)
+            made = dict(self.making(s, ask), ai_sections=self.ai_sections_for(s, dev["user_id"]))
             # (the household's sources and feeds in it: a change to them makes a new edition)
             sig = _id(json.dumps([self.with_household(feeds, s, dev["user_id"]), day, made], sort_keys=True))
             job = self.jobs.get(dev["id"])
@@ -1565,7 +1718,7 @@ class Paper:
                 feeds = kept.get("feeds") or feeds
                 ask = dict(kept.get("ask") or {}, **ask)
             feeds = self.with_household(clean_feeds(feeds), s, user_id)
-            ask = dict(self.making(s, ask), screen={"w": 1200})
+            ask = dict(self.making(s, ask), screen={"w": 1200}, ai_sections=self.ai_sections_for(s, user_id))
             sig = _id(json.dumps([feeds, ask], sort_keys=True))
             job = self.previews.get(key)
             fresh = job and job["sig"] == sig and (not job["done"].is_set() or self.clock() - job["started"] < FEED_KEEP) and not restart
@@ -1614,7 +1767,7 @@ class Paper:
             day = time.strftime("%Y-%m-%d", local)
             if local.tm_hour != s["hour"] or kept.get("warmed") == day:
                 continue
-            ask = self.making(s, kept["ask"])
+            ask = dict(self.making(s, kept["ask"]), ai_sections=self.ai_sections_for(s, uid))
             got = self.build(self.with_household(kept["feeds"], s, uid), ask, day, now, who={"user_id": uid, "device_id": None},
                              generation=generation)
             with self.lock:
