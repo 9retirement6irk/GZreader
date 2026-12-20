@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Faster passcode feedback", text = "Tapping a passcode digit updates just the dots and the keys that changed. The rest of the keypad and wallpaper stay in place, both for Notes and for the whole reader." },
             { short = "Passcode: the digit you tap shows, the keypad is over your wallpaper, and the sleep screen shows while asleep", text = "With a passcode on, each key you tap turns black for a moment and its digit shows in the row of dots before it becomes a dot. The keypad shows over your Home wallpaper, and while the reader sleeps its sleep screen shows as usual: the keypad comes up on wake. With the passcode on Notes only, the Notes card stays on Home without its notes, and a tap, Write or Draw asks for the code first." },
             { short = "Lock GZreader or just Notes", text = "In Settings → Sleep and wallpaper → Lock screen, set a six-digit passcode for all of GZreader at startup and wake, or for opening Notes." },
         },
