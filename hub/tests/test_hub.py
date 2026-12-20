@@ -1313,7 +1313,10 @@ class Vault(HubCase):
         self.assertEqual(sam.get("/static/vault.js")[0], 404)
         self.assertEqual(self.call("/credentials/item", ok, client=sam)[0], 404)
         self.assertNotIn("data-vault=", sam.get("/")[1])
-        self.assertNotIn("script-src", sam.get("/")[2]["Content-Security-Policy"])
+        # (their own page runs one script: connecting a service themselves, sealed for their Kindles: MemberConnect)
+        status, text, headers = sam.get("/")
+        self.assertIn('<script src="/static/connect.js">', text)
+        self.assertNotIn("vault.js", text)
         self.assertEqual(Client(self.port).get("/credentials/data")[0], 303)  # (signed out)
 
     def test_devices_keys_and_what_a_device_gets(self):
@@ -1424,6 +1427,111 @@ class Vault(HubCase):
         self.assertIn("vault: a sign-in was saved (immich)", text)
         for hidden in ("aa" * 80, SEALED, "0a" * 16, "photos.example.com"):
             self.assertNotIn(hidden, text)
+
+
+class MemberConnect(HubCase):
+    """A member sees which services their Kindles are connected to, and connects one themselves: sealed in their browser
+    for their own Kindles' keys (static/connect.js), handed to each Kindle as a "connect" action."""
+
+    PUB = "04" + "ab" * 64
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long password"})
+        self.maya = self.hub.db.user_by_name("maya")["id"]
+        self.will = self.hub.db.user_by_name("will")["id"]
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.maya)})
+        got = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle")[1]
+        self.token, self.dev = got["token"], got["device"]["id"]
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.will)})
+        self.wills_dev = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Will's Kindle", pubkey="04" + "cd" * 64)[1]["device"]["id"]
+        self.member = Client(self.port)
+        self.member.post("/login", {"username": "maya", "password": "another long password"})
+
+    def checkin(self, **body):
+        return Client(self.port).api("/api/v1/checkin", body, self.token)[1]
+
+    def send(self, body, csrf=None):
+        headers = {"Content-Type": "application/json", "X-CSRF-Token": self.member.csrf() if csrf is None else csrf}
+        status, text, _h = self.member.request("POST", "/connect", body=body, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def offer(self, **more):
+        one = {"device": self.dev, "pub": self.PUB, "epk": "04" + "ee" * 64, "sealed": "5e" * 60}
+        one.update(more)
+        return one
+
+    def test_what_a_member_sees(self):
+        # no key yet: the Kindle hasn't sent one
+        status, text, headers = self.member.get("/users/%d?s=books" % self.maya)
+        self.assertEqual(status, 200)
+        text = html.unescape(text)
+        for part in ("Books", "Notes", "Photos", "Recipes", "House", "Calendar", "Music", "Podcasts", "AI", "Daily paper", "Account"):
+            self.assertIn('<span class="l">%s</span>' % part, text)
+        self.assertIn("Not connected on any of your Kindles.", text)
+        self.assertIn("can't take a sign-in yet", text)
+        self.assertNotIn("/static/vault.js", text)
+        self.assertNotIn("data-vault=", text)
+        # what the Kindle says it's connected to; its key
+        self.checkin(pubkey=self.PUB, accounts=[{"service": "books", "server": "BookOrbit", "user": "maya", "host": "books.example.com"}])
+        status, text, headers = self.member.get("/users/%d?s=books" % self.maya)
+        text = html.unescape(text)
+        self.assertIn("<b>Maya's Kindle</b>: BookOrbit · maya · books.example.com", text)
+        self.assertIn('data-dot="%d:books"' % self.maya, text)
+        self.assertIn('<span class="dot good" data-dot="%d:books">' % self.maya, text)
+        self.assertIn('data-connect="bookorbit"', text)
+        self.assertIn('<summary>Or Grimmory</summary>', text)
+        self.assertIn("Connecting again replaces", text)
+        self.assertIn('<script src="/static/connect.js">', text)
+        self.assertIn(self.PUB, text)
+        self.assertNotIn("cd" * 64, text)   # (not Will's Kindle's key)
+        self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+        # (no form: without the script nothing is sent)
+        books = text[text.index('data-connect="bookorbit"'):]
+        self.assertNotIn("<form", books[:books.index("</div>")])
+        status, js, headers = self.member.get("/static/connect.js")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertIn("gzhub-vault-offer-v1", js)
+        self.assertNotIn("innerHTML", js)
+        # a manager's own pages: the vault as before
+        self.assertIn('data-vault="notes" data-person="%d"' % self.will, self.web.get("/users/%d?s=notes" % self.will)[1])
+
+    def test_the_fields_are_the_vaults(self):
+        from gzhub import pages
+        with open(os.path.join(os.path.dirname(pages.__file__), "static", "vault.js")) as f:
+            vault = f.read()
+        for service, (_name, fields) in pages.CONNECT_FIELDS.items():
+            line = re.search(r"\n    %s: \{.*?fields: \[(.*?\])\]" % service, vault, re.S)
+            self.assertTrue(line, service)
+            self.assertEqual(re.findall(r'\["(\w+)"', line.group(1)), [f[0] for f in fields], service)
+
+    def test_sent_to_the_kindle_and_connected(self):
+        self.checkin(pubkey=self.PUB)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer()]}, csrf="nope")[0], 403)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(pub="04" + "aa" * 64)]})[0], 400)   # (not the key the hub has)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(device=self.wills_dev, pub="04" + "cd" * 64)]})[0], 400)  # (not hers)
+        self.assertEqual(self.send({"service": "calendar_links", "offers": [self.offer()]})[0], 400)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(sealed="nothex")]})[0], 400)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer()]}), (200, {"sent": ["Maya's Kindle"]}))
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(sealed="6f" * 60)]})[0], 200)  # (again: replaces the waiting one)
+        # the Kindle's next check-in: one connect action, carrying the sealed sign-in
+        actions = self.checkin()["actions"]
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]["action"], "connect")
+        self.assertEqual((actions[0]["service"], actions[0]["epk"], actions[0]["sealed"]), ("bookorbit", "04" + "ee" * 64, "6f" * 60))
+        self.assertFalse(self.checkin().get("actions"))   # (once)
+        # its card says so, by the service's name
+        page = html.unescape(self.member.get("/users/%d?s=kindles" % self.maya)[1])
+        self.assertIn("<b>Connect BookOrbit</b> · sent to it", page)
+        # how it went: the sealed sign-in isn't kept once it's taken
+        self.checkin(actions_done=[{"id": actions[0]["id"], "ok": True, "note": "connected"}])
+        row = self.hub.db.one("SELECT state, payload FROM device_actions WHERE id = ?", (actions[0]["id"],))
+        self.assertEqual((row["state"], json.loads(row["payload"])), ("done", {"service": "bookorbit"}))
+        log = " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity"))
+        self.assertIn("Maya sent a sign-in for BookOrbit to \"Maya's Kindle\".", log)
+        self.assertIn("did as asked: connect BookOrbit (connected)", log)
+        self.assertNotIn("6f" * 10, log)
 
 
 class DailyPaper(HubCase):
@@ -2697,6 +2805,57 @@ class AiGateway(HubCase):
         self.assertIn("set the hub's AI key", log)
         self.assertIn("took the hub's AI key away", log)
         self.assertNotIn("sk-secret", log)
+
+    def test_peoples_pages_say_ai_is_connected(self):
+        """While the hub's AI is on, everyone's AI is connected through it: their page's dot, its AI section, the tile."""
+        will, maya = self.ids["will"], self.ids["maya"]
+        page = self.web.get("/users/%d?s=ai" % maya)[1]
+        self.assertIn('<span class="dot" data-dot="%d:ai"></span>' % maya, page)
+        self.assertNotIn("data-hub-ai", page)
+        # on (a key; Maya with a limit of her own): connected, for everyone
+        self.settings(on="1", key="sk-secret-for-tests", **{"limit_%d" % maya: "5"})
+        page = html.unescape(self.web.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % maya, page)
+        self.assertIn("Connected through the hub's AI (Claude Haiku 5.5).", page)
+        self.assertIn("Their Kindles ask through the hub, with its key: nothing to set up on them. This month: $0.00 of their $5.00 limit.", page)
+        self.assertIn("A key of their own instead", page)  # (the vault's part: a key of their own, still)
+        self.assertNotIn("sk-secret", page)
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % will, page)  # (Will's page, in the same document)
+        page = html.unescape(self.web.get("/users/%d?s=ai" % will)[1])
+        self.assertIn("Your Kindles ask through the hub", page)
+        self.assertRegex(page, r'class="tile on hub" data-tile="%d:ai" aria-label="AI: through the hub\'s AI" data-hub="good"' % will)
+        # a key of Will's own kept too: kept (the vault's), and still connected
+        self.hub.db.run("INSERT INTO vault_items (user_id, service, label, sealed, rev) VALUES (?, 'ai_claude', 'Claude', 'x', 1)", (will,))
+        page = html.unescape(self.web.get("/users/%d?s=ai" % will)[1])
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % will, page)
+        self.assertRegex(page, r'class="tile on" data-tile="%d:ai"' % will)
+        self.assertIn("Your Kindles can ask through the hub, with its key; one set to your own key (kept below) uses that instead.", page)
+        # Maya sees it on her own page (a member's: what's connected, first)
+        mine = Client(self.port, self.hub.config.prefix)
+        mine.post("/login", {"username": "maya", "password": "another long password"})
+        page = html.unescape(mine.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('data-dot="%d:ai" data-hub="good"' % maya, page)
+        self.assertIn("Connected through the hub's AI (Claude Haiku 5.5).", page)
+        self.assertIn("Your Kindles ask through the hub", page)
+        self.assertNotIn("Not connected on any of your Kindles", page.split('data-panel="%d:ai"' % maya)[1].split("</section>")[0])
+        # (her Kindle ready for a sign-in: a key of her own offered after, folded away)
+        self.call("maya", "/api/v1/checkin", {"pubkey": "04" + "11" * 64})
+        panel = html.unescape(mine.get("/users/%d?s=ai" % maya)[1]).split('data-panel="%d:ai"' % maya)[1].split("</section>")[0]
+        self.assertIn("A key of your own instead, if you'd rather (Claude, or a service that speaks OpenAI's API).", panel)
+        self.assertIn('<details class="connect card" data-connect="ai_claude"', panel)
+        self.assertNotIn('<div class="connect card"', panel)
+        self.assertLess(panel.index("Connected through the hub's AI"), panel.index("A key of your own instead"))
+        # her month's limit reached: still connected, but she's told her Kindles can't ask
+        self.hub.db.run("INSERT INTO ai_usage (at, user_id, device_id, what, model, tokens_in, tokens_out, cost, ms, status) VALUES (?, ?, NULL, 'explain', 'claude-haiku-5-5', 1, 1, 6.0, 1, 'ok')",
+                        (int(time.time()), maya))
+        page = html.unescape(mine.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('<span class="dot wait" data-dot="%d:ai" data-hub="wait"></span>' % maya, page)
+        self.assertIn("but your limit for this month ($5.00) is reached: your Kindles can't ask until the month changes.", page)
+        # off again: not connected
+        self.settings(key="")
+        page = self.web.get("/users/%d?s=ai" % maya)[1]
+        self.assertIn('<span class="dot" data-dot="%d:ai"></span>' % maya, page)
+        self.assertNotIn("data-hub-ai", page)
 
     def test_a_key_in_the_environment(self):
         from gzhub import aigateway

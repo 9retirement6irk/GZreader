@@ -175,6 +175,18 @@ A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory
 - **Already signed in on a device?** Settings → Accounts and services → Device hub → **Send sign-ins to the hub** sends them to the hub, locked. (Grimmory passwords can't be sent: type that one on the hub.)
 - A service the hub signed in says **Managed by hub** on the device. Change it at the hub, or turn off **Sign-ins from the hub** on the device.
 
+### Members: their own services
+
+A member (someone who isn't a manager) sees the same sections on their own page: Books, Notes, Photos, Recipes, House, Calendar, Music, Podcasts and AI, each with a dot (green: connected).
+
+- **What's connected**: each section lists what their Kindles say they're connected to (for example "Sean's Kindle: BookOrbit · sean · books.example.com"), and whether a sign-in is kept at the hub for them.
+- **Connecting one themselves**: each section has the service's form (the other kind of Books under **Or Grimmory**). They fill it in and press **Send to my Kindles**.
+  - What they type is locked in their browser for their own Kindles' keys. The hub can't read it, and keeps it only until the Kindle takes it.
+  - Each Kindle connects at its next check-in, once Home is on screen. Its card under **Kindles** shows **Connect BookOrbit**, sent to it, then done or why not, and the Activity log says so too.
+  - A Kindle that has the person's key (handed over by a manager) also keeps it at the hub, locked, so their other Kindles and new ones get it too.
+  - Connecting again replaces what the Kindle had.
+  - A Kindle has to have checked in once since joining (it sends its key then). Calendar links are added on the Kindle's setup page or by a manager.
+
 The page needs HTTPS (passkeys too, and the hub's address must be a name, not a bare IP address). Passkeys belong to that address: if the hub moves to another one, add them again. Each device's key has a short name (like `16C0-6010`) shown on the hub and on the device: if they match, it's the right device.
 
 ## AI: one key for the household
@@ -186,6 +198,8 @@ The hub can hold one AI key for everyone, so no Kindle needs a key of its own. M
 3. Tick **Kindles ask through the hub** and **Save**.
 
 At their next check-in the Kindles on the hub use it for everything that uses AI: handwriting, Explain and Translate, the dictionary, flashcards, pen pals and the daily paper's AI edition. On the Kindle it shows as **Your hub's AI** under Settings → Accounts and services → AI. Someone can still choose their own key there, and turning the hub's AI off goes back to it.
+
+While it's on, everyone's page on the hub shows their AI as connected: a green dot by **AI**, and at the top of its section "Connected through the hub's AI" with the model, and what they've spent this month against their limit. Once their month's limit (or the household's) is reached, the dot turns amber and says their Kindles can't ask until the month changes. A key of their own can still be kept for them below it (a member: "A key of your own instead").
 
 The key stays on the hub (in a file of its own in the data folder, not in the database). Or set `HUB_AI_KEY` in the hub's environment and it's used instead.
 

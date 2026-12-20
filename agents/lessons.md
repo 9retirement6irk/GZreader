@@ -40,7 +40,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - In `run_tests.lua`: `gzreader_drawscreen` can't be `require`d (the stand-in `InputContainer:extend` returns one shared table): cut the function from the source and `load` it. `ffi/blitbuffer` is a stand-in; `ffi/archiver` has no Writer; `InfoMessage` and `FocusManager` stubs are "magic" tables.
 - Never run `keeps.py --update` on a branch: add your file's line by hand.
 - The emulator's pw3 and scribe have no sound (`GZ_PLAYER_ANY=1` in `music_player_tabs.lua`); its Home can still be drawing a few seconds after start and paint over a page shown too early.
-- Flaky: the Word Tiles hub checks ("Will plays nil for nil"); the CPU budgets on a fast runner until #643 is merged (rerun the job).
+- Flaky: the Word Tiles hub checks ("Will plays nil for nil"); the CPU budgets on a fast runner until #643 is merged; `gameboard_test.lua`'s "a word with all seven letters: the All seven trophy; the game has begun", when that second's hive is one its pangram alone finishes (Brilliant: the game is done, not begun). Rerun the job.
 
 **Beta and merging**
 - The combine settles only the changelog's `next` block, `keeps.txt` and the sync page's `?v=`. Any other clash leaves the PR out, silently for the owner: after labelling, read the combine run's `beta = main + … (left out: …)` line.
