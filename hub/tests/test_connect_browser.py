@@ -28,6 +28,8 @@ except ImportError:
 from test_hub import Client, start_hub  # noqa: E402
 
 SECRET = "IMMICH-MAYAS-KEY-0123456789"
+FEED_KEY = "FEED-KEY-MAYA-987"
+FEED = "https://news.example.com/feed.xml?key=" + FEED_KEY
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.join(HERE, "..", "..", "plugins", "gzreader.koplugin")
 SIDE = os.path.join(HERE, "kindle_side.lua")
@@ -89,6 +91,15 @@ def main():
         page.wait_for_function("() => document.querySelector('[data-connect=\"immich\"] [data-status]').textContent.includes('Sent to')")
         check("Sent to \u201cMaya's Kindle\u201d" in block.locator("[data-status]").inner_text() and block.locator('[data-field="key"]').input_value() == "",
               "sent to her Kindle, and the key's box emptied")
+        # a feed for her own daily paper, from her Daily paper panel: locked the same way, for her Kindle alone
+        page.goto(base + "/users/%d?s=paper" % maya)
+        feed = page.locator('[data-panel="%d:paper"] [data-connect="paper_feed"]' % maya)
+        feed.locator('[data-field="url"]').fill(FEED)
+        feed.locator('[data-field="name"]').fill("Town Crier")
+        feed.locator('[data-field="topic"]').fill("Around here")
+        feed.get_by_text("Send to my Kindles").click()
+        page.wait_for_function("() => document.querySelector('[data-connect=\"paper_feed\"] [data-status]').textContent.includes('Sent to')")
+        check("Sent to \u201cMaya's Kindle\u201d" in feed.locator("[data-status]").inner_text(), "a feed for her own paper: sent to her Kindle from her Daily paper panel")
         check(not problems, "no script errors: %r" % problems)
         browser.close()
 
@@ -100,11 +111,21 @@ def main():
             with open(os.path.join(folder, name), "rb") as handle:
                 stored += handle.read()
     check(SECRET.encode() not in stored and SECRET not in "\n".join(log), "the hub has the key in neither its database, its files nor its log")
+    check(FEED_KEY.encode() not in stored and FEED_KEY not in "\n".join(log), "…nor the feed's address (it carries a key)")
 
     # the Kindle's check-in: a connect action; GZreader's own code opens what was typed
     _s, answer = Client(port).api("/api/v1/checkin", {}, kindle["token"])
-    actions = [a for a in answer.get("actions", []) if a["action"] == "connect"]
+    feeds = [a for a in answer.get("actions", []) if a["action"] == "connect" and a["service"] == "paper_feed"]
+    actions = [a for a in answer.get("actions", []) if a["action"] == "connect" and a["service"] != "paper_feed"]
     check(len(actions) == 1 and actions[0]["service"] == "immich", "her Kindle's next check-in carries one connect action, for Immich")
+    check(len(feeds) == 1, "…and one with the feed for her paper")
+    dump_feed = os.path.join(tmp.name, "feed.json")
+    with open(dump_feed, "w") as handle:
+        json.dump(feeds[0] if feeds else {}, handle)
+    out = lua("offer", kpriv, kpub, str(device), dump_feed)
+    opened = json.loads(out.stdout.strip()) if out.stdout.strip().startswith("{") else None
+    check(opened == {"v": 1, "service": "paper_feed", "url": FEED, "name": "Town Crier", "topic": "Around here"},
+          "gzreader_hubvault.lua opens the feed as typed: %s %s" % (out.stdout.strip()[:120], out.stderr.strip()[:200]))
     dump = os.path.join(tmp.name, "offer.json")
     with open(dump, "w") as handle:
         json.dump(actions[0], handle)
