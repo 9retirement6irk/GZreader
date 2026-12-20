@@ -55,12 +55,12 @@ STATE_KEY = re.compile(r"[a-z0-9_.-]{1,40}")
 STATE_LIMIT = 384 * 1024  # bytes of one shared document, as JSON
 STATE_KEYS = 24           # documents a person
 NAME_LIMIT = 60
-VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links", "plex", "musicassistant", "pinepods",
-                  "house")
+VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links", "plex", "musicassistant", "pinepods")
 # Kept for each person like a sign-in, but not one: the household key, made by the vault's page (static/vault.js) and
 # sealed for each person under their own key, which every Kindle of the hub opens what they all share with (SHARED). It
 # isn't under a heading of a person's page, and a device can't send one.
 UNLISTED = ("house",)
+VAULT_SERVICES += UNLISTED
 # What every device of the hub shares (the db's shared_items), sealed with the household key: the Wi-Fi networks
 # (gzreader_hubwifi.lua on the Kindle). The hub keeps it and can't read it.
 SHARED = ("wifi",)

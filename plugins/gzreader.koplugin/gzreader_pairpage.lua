@@ -511,7 +511,8 @@ local function wifiSection(st, base)
         if not n.saved then near[#near + 1] = '<option value="' .. esc(n.name) .. '"></option>' end
     end
     parts[#parts + 1] = form(base .. "/wifi/add",
-        input("w_name", "name", "Network name", "", 'required maxlength="32" list="w_near" placeholder="' .. (#near > 0 and "Pick one in range, or type it" or "Type its name") .. '" ' .. NAME_ATTRS)
+        '<p style="font-size:16px;margin:4px 0 12px"><b>Add a network</b></p>'
+        .. input("w_name", "name", "Network name", "", 'required maxlength="32" list="w_near" placeholder="' .. (#near > 0 and "Pick one in range, or type it" or "Type its name") .. '" ' .. NAME_ATTRS)
         .. '<datalist id="w_near">' .. table.concat(near) .. "</datalist>"
         .. '<label for="w_pass">Password</label><input id="w_pass" name="password" type="password" maxlength="64" autocomplete="new-password" ' .. NAME_ATTRS .. ">"
         .. '<button type="submit">Save on this Kindle</button>'
