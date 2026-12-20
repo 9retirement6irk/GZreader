@@ -8,6 +8,7 @@ tapped and drawn. Desktop and phone widths.
     python3 hub/tests/test_play_browser.py --shots <folder>     also saves pictures of the pages
 """
 import os
+import re
 import sys
 import tempfile
 
@@ -189,30 +190,48 @@ def main():
             m.goto(base + "/play/%d" % gid)
             m.click("button:has-text('Join this game')")
 
-        step_is("A guest without a Kindle")
-        # Will makes a link on his game's page; Grandma opens it on her phone with no account, and plays
+        step_is("People without a Kindle")
+        # Will makes a code on his game's page; Grandma types it, and her name, on her phone's /join page, and plays
         gid = start("mancala")
-        w.wait_for_selector(".guestinvite input[type=text]")
-        w.fill(".guestinvite input[type=text]", "Grandma")
-        w.click(".guestinvite button:has-text('Make a link')")
-        w.wait_for_selector(".guestinvite input[readonly]")
-        link = w.locator(".guestinvite input[readonly]").input_value()
-        check(link.startswith(base + "/play/guest#") and "Grandma (will's guest) (asked)" in w.locator("ul.rooms").inner_text(),
-              "a link for Grandma, and she's asked: " + w.locator("ul.rooms").inner_text().replace("\n", " | "))
+        w.wait_for_selector(".guestinvite button:has-text('Make a code')")
+        w.click(".guestinvite button:has-text('Make a code')")
+        w.wait_for_selector(".guestinvite .joincode")
+        code = w.locator(".guestinvite .joincode").inner_text().replace(" ", "")
+        address = w.locator(".guestinvite .joinaddr").inner_text()
+        check(re.fullmatch(r"[0-9]{6}", code) is not None and address == base.replace("https://", "") + "/join",
+              "a code, and where to type it: %s %s" % (address, code))
         if SHOTS:
-            w.screenshot(path=os.path.join(SHOTS, "play-guest-link-desktop.png"), full_page=True)
+            w.screenshot(path=os.path.join(SHOTS, "play-code-desktop.png"), full_page=True)
         gctx = browser.new_context(has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844})
         gp = gctx.new_page()
-        gp.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" else None)
+        # (a wrong code is answered 404, which the browser reports: that one is expected)
+        wrong_code = [True]
+        gp.on("console", lambda msg: problems.append(msg.text) if msg.type == "error" and not (wrong_code[0] and "status of 404" in msg.text) else None)
         gp.on("pageerror", lambda err: problems.append(str(err)))
-        gp.goto(link)
-        gp.wait_for_selector("text=will asks you to play Mancala.")
-        check("Hello Grandma" in gp.locator(".guesthead").inner_text() and gp.locator("a.iconbtn").count() == 0, "her page: whose guest she is, and no way into the rest of the hub")
+        gp.goto(base + "/join")
+        gp.wait_for_selector("#joincode")
+        gp.fill("#joincode", "999 999" if code != "999999" else "111 111")
+        gp.click("button:text-is('Next')")
+        gp.wait_for_selector("text=That code isn't right")
+        wrong_code[0] = False
+        gp.fill("#joincode", code[:3] + " " + code[3:])
         if SHOTS:
-            gp.screenshot(path=os.path.join(SHOTS, "play-guest-asked-phone.png"), full_page=True)
-        gp.click("button:text-is('Play')")
-        gp.wait_for_selector("text=Waiting for will.")
+            gp.screenshot(path=os.path.join(SHOTS, "join-code-phone.png"), full_page=True)
+        gp.click("button:text-is('Next')")
+        gp.wait_for_selector("#joinname")
+        check("will's Mancala game" in gp.locator(".joincard").inner_text(), "her code is for Will's Mancala: " + gp.locator(".joincard").inner_text().replace("\n", " | "))
+        gp.fill("#joinname", "Grandma")
+        if SHOTS:
+            gp.screenshot(path=os.path.join(SHOTS, "join-name-phone.png"), full_page=True)
+        gp.click("button:text-is('Join')")
+        gp.wait_for_selector("text=Waiting for will.", timeout=30000)
+        link = gp.url
+        check("/play/guest#" in link and "Hello Grandma" in gp.locator(".guesthead").inner_text() and gp.locator("a.iconbtn").count() == 0,
+              "in: her own link's page, whose guest she is, and no way into the rest of the hub")
+        if SHOTS:
+            gp.screenshot(path=os.path.join(SHOTS, "play-guest-joined-phone.png"), full_page=True)
         w.wait_for_selector("text=Your turn:", timeout=30000)
+        check(w.locator(".guestinvite").count() == 0, "the seats are taken: no code on Will's page")
         w.click("button[data-pit='2']")
         gp.wait_for_selector("text=Your turn:", timeout=30000)
         gp.click("button.pit:not([disabled]) >> nth=0")
@@ -230,9 +249,17 @@ def main():
         gp.wait_for_selector("text=will wants to play again", timeout=40000)
         gp.click(".again button:text-is('Play')")
         gp.wait_for_selector("text=Waiting for will.", timeout=30000)
-        check(gp.url == link and gctx.cookies() == [], "still her link's page, and nothing kept in her browser but the page")
+        check(gp.url == link and gctx.cookies() == [], "still her link's page, and no cookie in her browser")
         if SHOTS:
             gp.screenshot(path=os.path.join(SHOTS, "play-guest-again-phone.png"), full_page=True)
+        # the /join page again: her browser knows her, and takes her back to her games
+        gp.goto(base + "/join")
+        gp.wait_for_selector(".joinmine button:has-text('Grandma')")
+        if SHOTS:
+            gp.screenshot(path=os.path.join(SHOTS, "join-again-phone.png"), full_page=True)
+        gp.click(".joinmine button:has-text('Grandma')")
+        gp.wait_for_selector("text=Waiting for will.", timeout=30000)
+        check(gp.url == link, "back to her games from /join: " + gp.url)
         gctx.close()
 
         step_is("Hangman")

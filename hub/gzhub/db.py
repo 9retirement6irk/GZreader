@@ -223,6 +223,14 @@ CREATE TABLE IF NOT EXISTS guest_links (
     created_at INTEGER NOT NULL,
     used_at INTEGER
 );
+-- a code for people without a Kindle to join a game with, on the /join page (gzhub/games.py's make_code): its SHA-256
+CREATE TABLE IF NOT EXISTS game_codes (
+    code_hash TEXT PRIMARY KEY,
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    by_user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires INTEGER NOT NULL
+);
 -- a person's daily paper (gzhub/paper.py): JSON, and a number that goes up with each change
 CREATE TABLE IF NOT EXISTS papers (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

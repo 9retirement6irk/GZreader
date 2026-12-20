@@ -237,19 +237,28 @@ local function screenClass()
                 for _j, p in ipairs(self.people or {}) do
                     for _k, who in ipairs(g.invited) do if p.guest and p.id == who and not guest then guest = who end end
                 end
-                local qw = guest and S(118) or 0
-                d.line = self:text(T(_("You invited %1 to %2 · waiting for them to say yes"), HG().namesOf(g.invited), Board().gameName(g.kind)), mid, d.w - S(196) - qw)
-                d.cancel = { label = self:text(_("Cancel invite"), bold) }
-                local bw = S(164)
-                d.cancel.x, d.cancel.y, d.cancel.w, d.cancel.h = d.x + d.w - bw - S(4), d.y + S(6), bw, h - S(12)
-                local run = function() return self:act("cancel", g) end
-                hit(d.cancel.x, d.cancel.y, bw, d.cancel.h, run)
-                if guest then
-                    d.qr = { label = self:text(_("QR code"), bold) }
-                    d.qr.x, d.qr.y, d.qr.w, d.qr.h = d.cancel.x - qw - S(4), d.cancel.y, qw, d.cancel.h
-                    hit(d.qr.x, d.qr.y, d.qr.w, d.qr.h, function() return self:act("qr", g, guest) end)
+                -- the card's keys, from the right: Cancel invite (yours), Show code (your code for people without a
+                -- Kindle, while it works and a seat is free), QR code (a guest asked)
+                local asked = g.by == me and #g.invited > 0
+                local keys = {}
+                if asked then keys[#keys + 1] = { id = "cancel", text = _("Cancel invite"), w = S(164) } end
+                if g.code then keys[#keys + 1] = { id = "code", text = _("Show code"), w = S(140) } end
+                if guest then keys[#keys + 1] = { id = "qr", text = _("QR code"), w = S(118) } end
+                local keys_w = 0
+                for _j, k in ipairs(keys) do keys_w = keys_w + k.w + S(4) end
+                d.line = self:text(asked and T(_("You invited %1 to %2 · waiting for them to say yes"), HG().namesOf(g.invited), Board().gameName(g.kind))
+                    or T(_("%1 · waiting for people without a Kindle to join"), Board().gameName(g.kind)), mid, d.w - S(32) - keys_w)
+                d.keys = {}
+                local kx = d.x + d.w - S(4)
+                for _j, k in ipairs(keys) do
+                    kx = kx - k.w
+                    local b = { label = self:text(k.text, bold), x = kx, y = d.y + S(6), w = k.w, h = h - S(12), id = k.id }
+                    d.keys[#d.keys + 1] = b
+                    hit(b.x, b.y, b.w, b.h, function() return self:act(b.id, g, guest) end)
+                    kx = kx - S(4)
                 end
-                self.cards[#self.cards + 1] = { d = d, run = run }
+                local first = keys[1] and keys[1].id
+                self.cards[#self.cards + 1] = { d = d, run = function() return first and self:act(first, g, guest) end }
             elseif r.kind == "friend" then
                 local p = r.p
                 d.guest = p.guest
@@ -420,8 +429,7 @@ local function screenClass()
                     if d.invite then button(bb, x + d.invite.x, y + d.invite.y, d.invite.w, d.invite.h, d.invite, thick) end
                 elseif d.kind == "sent" then
                     d.line:paintTo(bb, cx + S(10), cyy + math.floor((d.h - d.line:getSize().h) / 2))
-                    button(bb, x + d.cancel.x, y + d.cancel.y, d.cancel.w, d.cancel.h, d.cancel, thick)
-                    if d.qr then button(bb, x + d.qr.x, y + d.qr.y, d.qr.w, d.qr.h, d.qr, thick) end
+                    for _j, b in ipairs(d.keys) do button(bb, x + b.x, y + b.y, b.w, b.h, b, thick) end
                 elseif d.kind == "game" then
                     -- the mini board: 15 × 15, filled squares dark
                     local bs = d.h - S(16)
@@ -491,6 +499,7 @@ local function screenClass()
 
     function Screen:act(what, g, who)
         if what == "qr" then GF().guestLink(self.plugin, g, who); return true end
+        if what == "code" then GF().makeCode(self.plugin, g); return true end
         if what == "play" then
             GF().note(self.plugin, { invites_played = 1 })
             GF().open(self.plugin, g, true, function() self:reload() end)

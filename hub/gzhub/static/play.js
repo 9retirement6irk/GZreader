@@ -10,7 +10,19 @@
   // A guest without a Kindle (gzhub/play.py's guest page): what their link holds is after the #, which a browser never
   // sends in an address; it goes with each request instead. They see only their own games.
   var guestLink = root.getAttribute("data-guest") ? decodeURIComponent((location.hash || "").replace(/^#/, "")) : null;
-  var guestInfo = null, guestMade = null, followSince = 0;
+  var guestInfo = null, codeMade = null, followSince = 0;
+  // (the guest links this browser was given, kept in it: the /join page, static/join.js, takes them back to their
+  // games, and joins a later code as the same guest)
+  var KEPT = "gzhub guest links " + prefix;
+  function keptLinks() {
+    try {
+      var list = JSON.parse(localStorage.getItem(KEPT) || "[]");
+      return Array.isArray(list) ? list.filter(function (x) { return typeof x === "string" && x; }) : [];
+    } catch (e) { return []; }
+  }
+  function keepLinks(list) {
+    try { localStorage.setItem(KEPT, JSON.stringify(list.slice(0, 8))); } catch (e) { /* (a browser that keeps nothing: the address still works) */ }
+  }
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -674,7 +686,9 @@
       return;
     }
     ask("GET", "/play/api/games").then(function (r) {
+      if (r.data && r.data.error === "no_link") keepLinks(keptLinks().filter(function (x) { return x !== guestLink; }));
       if (!r.ok) { clear(root); root.appendChild(el("p", "flash err", (r.data && r.data.why) || "Couldn't reach the hub.")); return; }
+      keepLinks([guestLink].concat(keptLinks().filter(function (x) { return x !== guestLink; })));
       guestInfo = r.data;
       gameId = String(id || r.data.current);
       load();
@@ -811,59 +825,62 @@
     return end;
   }
 
-  // Someone without a Kindle: a link of their own to play this game in a browser, made here (not by a guest).
+  // People without a Kindle: a code for this game (made here, not by a guest), typed with their own name on the hub's
+  // /join page in any browser. Each is then a guest of yours with a link of their own, until the seats are taken.
+  function spaced(code) { return code.slice(0, 3) + " " + code.slice(3); }
   function drawGuestInvite() {
     var box = el("div", "card pad guestinvite");
-    box.appendChild(el("h2", null, "Someone without a Kindle?"));
-    if (guestMade && guestMade.game === state.id) {
-      box.appendChild(el("p", null, guestMade.name + " can play from this link, on a phone or a computer, without an account. Send it to them:"));
-      var link = el("input");
-      link.type = "text";
-      link.readOnly = true;
-      link.value = guestMade.url;
-      link.setAttribute("aria-label", "Their link");
-      link.addEventListener("focus", function () { link.select(); });
-      box.appendChild(link);
+    box.appendChild(el("h2", null, "People without a Kindle?"));
+    if (codeMade && codeMade.game === state.id) {
+      box.appendChild(el("p", null, "On a phone or a computer, they go to"));
+      box.appendChild(el("p", "joinaddr", codeMade.address.replace(/^https:\/\//, "")));
+      box.appendChild(el("p", null, "and type the code"));
+      box.appendChild(el("p", "joincode", spaced(codeMade.code)));
+      box.appendChild(el("p", null, "then their own name. No account needed."));
       var tools = el("div", "tools");
       var copy = el("button", null, "Copy the link");
       copy.addEventListener("click", function () {
         var done = function () { copy.textContent = "Copied"; };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(guestMade.url).then(done, function () { link.select(); });
-        else { link.select(); try { document.execCommand("copy"); done(); } catch (e) { /* (selected: they can copy it) */ } }
+        var fallback = function () {
+          var t = el("textarea");
+          t.value = codeMade.url;
+          document.body.appendChild(t);
+          t.select();
+          try { document.execCommand("copy"); done(); } catch (e) { /* (they can type the address and code) */ }
+          document.body.removeChild(t);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(codeMade.url).then(done, fallback);
+        else fallback();
       });
       tools.appendChild(copy);
       if (navigator.share) {
         var share = el("button", "plain", "Share…");
-        share.addEventListener("click", function () { navigator.share({ title: state.title, text: "Play " + state.title + " with me", url: guestMade.url }).catch(function () {}); });
+        share.addEventListener("click", function () {
+          navigator.share({ title: state.title, text: "Play " + state.title + " with me: the code is " + spaced(codeMade.code), url: codeMade.url }).catch(function () {});
+        });
         tools.appendChild(share);
       }
       box.appendChild(tools);
-      box.appendChild(el("p", "note", "Their phone or computer must reach this hub. The link opens only their games here."));
+      box.appendChild(el("p", "note", "The link has the code in it. The code works for a day, until the game's seats are taken. Their phone or computer must reach this hub."));
       return box;
     }
-    box.appendChild(el("p", "note", "Make them a link to play this game in a browser, without an account."));
-    var form = el("form", "tools");
-    var name = el("input");
-    name.type = "text";
-    name.maxLength = 30;
-    name.placeholder = "Their name";
-    name.setAttribute("aria-label", "Their name");
-    var make = el("button", null, "Make a link");
-    form.appendChild(name);
-    form.appendChild(make);
-    form.addEventListener("submit", function (ev) {
-      ev.preventDefault();
-      var who = name.value.trim();
-      if (!who || busy) return;
+    box.appendChild(el("p", "note", "Make a code: they type it, and their own name, in a browser to join this game. No account needed."));
+    var make = el("button", null, "Make a code");
+    make.addEventListener("click", function () {
+      if (busy) return;
       busy = true;
-      ask("POST", "/play/api/" + gameId + "/guest", { name: who }).then(function (r) {
+      ask("POST", "/play/api/" + gameId + "/code", {}).then(function (r) {
         busy = false;
         if (!r.ok) { note = (r.data && r.data.why) || "That didn't work."; draw(); return; }
-        guestMade = { game: state.id, name: who, url: r.data.url || (location.origin + prefix + r.data.path) };
-        ask("GET", "/play/api/" + gameId).then(function (s) { if (s.ok) state = s.data; note = ""; draw(); });
+        var address = r.data.address || (location.origin + prefix + "/join");
+        codeMade = { game: state.id, code: r.data.code, address: address, url: r.data.url || (location.origin + prefix + r.data.path) };
+        note = "";
+        draw();
       });
     });
-    box.appendChild(form);
+    var row = el("div", "tools");
+    row.appendChild(make);
+    box.appendChild(row);
     return box;
   }
 
@@ -936,7 +953,7 @@
     root.appendChild(card);
     var end = state.again && drawAgain();
     if (end) root.appendChild(end);
-    if (state.can_invite_guest || (guestMade && guestMade.game === state.id)) root.appendChild(drawGuestInvite());
+    if (state.can_invite_guest) root.appendChild(drawGuestInvite());
     var who = el("div", "card pad");
     who.appendChild(el("h2", null, "Playing"));
     var ul = el("ul", "rooms");

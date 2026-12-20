@@ -11,6 +11,10 @@ plays with a link instead (`guest`: /play/guest#<what the link holds>; gzhub/gam
 nothing of the hub but the games they play in or are asked to. The link's secret is after the #, so it never reaches
 a server's log; the page sends it with each request (X-GZ-Guest-Link).
 
+People without a Kindle get there with a code instead (`join`: /join, static/join.js): six digits a player made for
+the game (on their Kindle, or `code` here), then their own name. Each is then a guest with a link of their own, which
+their browser keeps (so /join takes them back to their games, and a later code as the same guest).
+
 At a game's end the page asks, as a Kindle's table does (gzreader_gameagain.lua): Play again, or another game with
 the same people (a guest: the same game), or an invite to the game someone made after it (`again`; games.py `next`).
 """
@@ -1699,8 +1703,12 @@ WHY = {
     "not_again": "That can't be played again here.", "next_taken": "Someone asked first: have a look.",
     "too_many_guests": "You have the most guests the hub keeps. A guest not played with for a month is forgotten; or use a name you've used before.",
     "bad_request": "That didn't work.",
+    "bad_code": "That code isn't right, or it has ended. Check it with whoever gave it to you.",
+    "name_taken": "Someone already plays here by that name. If that's you, use the phone or the link you played with before; or add a letter to your name.",
+    "too_many_tries": "Too many wrong codes. Wait a few minutes, then try again.",
+    "busy": "The hub couldn't make a code just now. Try again.",
 }
-FILES = {"/static/play.js": ("play.js", "text/javascript; charset=utf-8")}
+FILES = {"/static/play.js": ("play.js", "text/javascript; charset=utf-8"), "/static/join.js": ("join.js", "text/javascript; charset=utf-8")}
 
 
 def style():
@@ -1868,13 +1876,66 @@ def guest_page_html(pages, config):
     return pages.page(config, "Play", body)
 
 
+def join_page_html(pages, config):
+    """The /join page (static/join.js): a game's code, then a name, for people without a Kindle; and the games of the
+    guests this browser already is. A code in the address (from a QR code) comes after the #, which a browser never
+    sends."""
+    prefix = pages.escape(config.prefix)
+    body = ('<style>%s</style>'
+            '<div id="join" class="play joinplay" data-prefix="%s"><p class="note">Loading…</p>'
+            '<noscript><p class="note">Joining a game needs JavaScript.</p></noscript></div>'
+            '<script src="%s/static/join.js"></script>' % (style().replace("</", ""), prefix, prefix))
+    return pages.page(config, "Join a game", body)
+
+
+def join(handler, path, get):
+    """/join: people without a Kindle join a game with the code a player gave them (games.py's join_by_code): the page,
+    its script, and POST /join/api {code, name, known} → {joined, token, game, title, host}, or {need_name, title,
+    host, left} when the code is right and a name is wanted. Open to anyone: wrong codes are counted, from the address
+    they came from and in all, and too many make everyone wait (429 too_many_tries)."""
+    import os
+    from . import pages
+    hub, config = handler.hub, handler.hub.config
+    if path == "/static/join.js" and get:
+        name, ctype = FILES[path]
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", name), "rb") as handle_:
+            return handler.reply(200, handle_.read(), ctype)
+    if path == "/join" and get:
+        return handler.reply(200, join_page_html(pages, config), scripted=True)
+    if path != "/join/api" or get:
+        return handler.reply(404, pages.message(config, "Not found", "There's nothing at this address."))
+    where = handler.origin() or "?"
+    if hub.join_tries.blocked(where) or hub.join_tries_all.blocked("all"):
+        return handler.json(429, {"error": "too_many_tries", "why": WHY["too_many_tries"]})
+    data = handler.body_json()
+    if not isinstance(data, dict):
+        return refusal(handler, "bad_request")
+    name = data.get("name") if isinstance(data.get("name"), str) else None
+    out, why = hub.games.join_by_code(data.get("code"), name, data.get("known"), kinds=KIND_RULES)
+    if why == "bad_code":
+        hub.join_tries.failed(where)
+        hub.join_tries_all.failed("all")
+        return handler.json(404, {"error": "bad_code", "why": WHY["bad_code"]})
+    if why and why != "need_name":
+        return refusal(handler, why)
+    game = out["game"]
+    names = {p["id"]: p["name"] for p in hub.games.people()}
+    title, host = KIND_RULES[game["kind"]].TITLE, name_of(names, out["host"])
+    if why == "need_name":
+        return handler.json(200, {"need_name": True, "title": title, "host": host,
+                                  "left": max(0, game["seats"] - len(game["players"]) - len(game["invited"]))})
+    hub.join_tries.passed(where)
+    handler.note("game_code_used", "%s joined %s's %s game with a code." % (handler.who(out["guest"]), host, title), out["guest"], out["guest"])
+    return handler.json(200, {"joined": True, "token": out["token"], "game": game["id"], "title": title, "host": host})
+
+
 def refusal(handler, why, status=None):
     """Why something a page asked for wasn't done, said for the page."""
     said = WHY.get(why, "That didn't work.")
     if why.startswith("not_a_word:"):
         why, said = "not_a_word", "%s isn't in the word list." % why.split(":", 1)[1]
     return handler.json(status or (404 if why in ("not_found", "no_link", "no_games") else
-                                   409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "kind_off", "next_taken", "too_many_guests", "not_yours") else 400),
+                                   409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "kind_off", "next_taken", "too_many_guests", "not_yours", "name_taken", "busy") else 400),
                         {"error": why, "why": said})
 
 
@@ -1933,6 +1994,11 @@ def room(handler, game, part, get, me, data, guest=False):
         if guest:
             return refusal(handler, "not_found")
         return handler.guest_link(me, game, data.get("name"), None)
+    if part == "code" and not get:
+        # (a code for people without a Kindle to join with on the /join page: a player's, not a guest's)
+        if guest:
+            return refusal(handler, "not_found")
+        return handler.game_code(me, game)
     if part and not get:
         events = all_events(g, game_id, game["seq"], me)
         after = number(data.get("after"))
