@@ -27327,6 +27327,41 @@ print("The device hub: joining with a code, checking in, the name and the update
             "the paper changed here while a check-in was on its way: the hub's isn't put over it, and the change goes with the next one")
         checkIn()
         check(paperPage():find('name="d_' .. Daily.DEFAULT_FEEDS[2].id .. '" value="1" checked', 1, true) and hs.paper_rev == 6, "…and does")
+        -- a section turned off on the hub (the person's page there): the device takes it, never sends it back, and leaves it out of its own paper
+        ;(function()
+            -- (Literary Hub ticked here first, so leaving it out is the section's doing)
+            for _i, f in ipairs(Daily.DEFAULT_FEEDS) do if f.id == "lithub" then Daily.setDefaultOn(plugin, f, true) end end
+            checkIn()
+            local page, fields, books = paperPage(), "--data-urlencode 'sections_form=1' --data-urlencode 'enabled=1'", nil
+            for id in page:gmatch('name="d_([%w%-]+)" value="1" checked') do fields = fields .. " --data-urlencode 'd_" .. id .. "=1'" end
+            for i, n in page:gmatch('name="sec_name_(%d+)" value="([^"]+)"') do
+                fields = fields .. " --data-urlencode 'sec_name_" .. i .. "=" .. n .. "'" .. (n == "Books" and "" or (" --data-urlencode 'sec_on_" .. i .. "=1'"))
+                if n == "Books" then books = i end
+            end
+            atHub(fields)
+            checkIn()
+            local urls = {}
+            for _i, f in ipairs(Daily.feeds(plugin)) do urls[f.url] = true end
+            check(books and Daily.sectionOff(plugin, "Books") and not Daily.sectionOff(plugin, "World") and hs.paper_sections_off.Books == true
+                and not urls["https://lithub.com/feed/"] and urls[Daily.DEFAULT_FEEDS[1].url] and Daily.enabled(plugin) == true,
+                "Books turned off on the hub: the device takes it, and its own paper has no Literary Hub")
+            check(not has(Hub.report(plugin).changed, "paper") and Hub.report(plugin).paper.state == nil
+                and not json.encode(Hub.report(plugin)):find("Books", 1, true), "…which doesn't count as a change made here, and isn't sent back")
+            local lit
+            for _i, item in ipairs(require("gzreader_dailyscreen").feedItems(plugin)) do
+                if type(item.text) == "string" and item.text:find("Literary Hub", 1, true) then lit = item.text end
+            end
+            check(lit and lit:find("section off on the hub", 1, true), "…and Settings → Daily paper → Feeds says so beside Literary Hub")
+            -- changed here: the hub keeps Books off, and the device still has it
+            Daily.setDefaultOn(plugin, Daily.DEFAULT_FEEDS[4], false)
+            checkIn()
+            check(Daily.sectionOff(plugin, "Books") and paperPage():find('name="sec_on_' .. books .. '" value="1"> Books', 1, true),
+                "a change made on the device: Books stays off at the hub and here")
+            -- on again at the hub: on here
+            atHub(fields .. " --data-urlencode 'sec_on_" .. books .. "=1'")
+            checkIn()
+            check(not Daily.sectionOff(plugin, "Books") and hs.paper_sections_off == nil, "turned on again at the hub: on here")
+        end)()
         -- the games waiting on this person and invites to them: kept for the game board's Friends card
         Hub.apply(plugin, { device = {}, games = { unread = 0, your_turn = 2, invites = "x" } }, {})
         check(hs.games and hs.games.your_turn == 2 and hs.games.invites == 0 and require("gzreader_gamefriends").counts(plugin).waiting == 2,

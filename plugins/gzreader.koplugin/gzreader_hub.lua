@@ -421,7 +421,10 @@ function paperReport(plugin, st)
     return body, changed
 end
 
---- Make the daily paper's plain settings here what the hub keeps.
+--- Make the daily paper's plain settings here what the hub keeps. The
+--- sections the person turned off on the hub (`state.sections`, { name =
+--- false }) are kept with the hub's settings here (`paper_sections_off`):
+--- set only on the hub, never sent back, gone when this device leaves it.
 function Hub.applyPaper(plugin, state)
     local Daily = require("gzreader_daily")
     local st = Daily.store(plugin)
@@ -430,6 +433,11 @@ function Hub.applyPaper(plugin, state)
         local on = type(state.defaults) == "table" and state.defaults[f.id]
         if type(on) == "boolean" then Daily.setDefaultOn(plugin, f, on) end
     end
+    local off
+    for name, on in pairs(type(state.sections) == "table" and state.sections or {}) do
+        if type(name) == "string" and on == false then off = off or {}; off[name] = true end
+    end
+    store(plugin).paper_sections_off = off
     Daily.feedsChanged()
 end
 

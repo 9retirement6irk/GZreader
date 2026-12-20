@@ -2022,7 +2022,8 @@ function Paper.feedItems(plugin)
         if last and last ~= f.topic and items[#items] then items[#items].separator = true end
         last = f.topic
         items[#items + 1] = {
-            text = D.topicLabel(f.topic) .. ": " .. f.name,
+            -- (its section turned off on the hub, on the person's page there: left out whatever the tick)
+            text = D.topicLabel(f.topic) .. ": " .. f.name .. (D.sectionOff(plugin, f.topic) and " · " .. _("section off on the hub") or ""),
             checked_func = function() return D.defaultOn(plugin, f) end,
             callback = function()
                 D.setDefaultOn(plugin, f, not D.defaultOn(plugin, f))
@@ -2033,7 +2034,7 @@ function Paper.feedItems(plugin)
     if items[#items] then items[#items].separator = true end
     for i, f in ipairs(st.feeds) do
         items[#items + 1] = {
-            text = feedLabel(f),
+            text = feedLabel(f) .. (D.sectionOff(plugin, f.topic) and " · " .. _("section off on the hub") or ""),
             checked_func = function() return f.enabled ~= false end,
             callback = function()
                 if f.enabled == false then f.enabled = nil else f.enabled = false end

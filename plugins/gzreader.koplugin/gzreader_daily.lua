@@ -190,15 +190,24 @@ function Daily.parseFeedLines(text)
     return out
 end
 
---- The feeds an edition is made from: { { url, name, topic } }.
+--- Is `topic`'s section one the person turned off on their device hub (their
+--- page there → Daily paper → Sections; gzreader_hub.lua's applyPaper)?
+function Daily.sectionOff(plugin, topic)
+    local hub = plugin and type(plugin.store) == "table" and type(plugin.store.hub) == "table" and plugin.store.hub or nil
+    local off = hub and type(hub.paper_sections_off) == "table" and hub.paper_sections_off or nil
+    return off ~= nil and off[topic or Daily.OWN_TOPIC] == true
+end
+
+--- The feeds an edition is made from: { { url, name, topic } } (none in a
+--- section turned off on the hub).
 function Daily.feeds(plugin)
     local st = Daily.store(plugin)
     local out = {}
     for _i, f in ipairs(Daily.DEFAULT_FEEDS) do
-        if Daily.defaultOn(plugin, f) then out[#out + 1] = { url = f.url, name = f.name, topic = f.topic } end
+        if Daily.defaultOn(plugin, f) and not Daily.sectionOff(plugin, f.topic) then out[#out + 1] = { url = f.url, name = f.name, topic = f.topic } end
     end
     for _i, f in ipairs(st.feeds) do
-        if f.enabled ~= false and type(f.url) == "string" then
+        if f.enabled ~= false and type(f.url) == "string" and not Daily.sectionOff(plugin, f.topic) then
             out[#out + 1] = { url = f.url, name = f.name, topic = f.topic or Daily.OWN_TOPIC }
         end
     end
