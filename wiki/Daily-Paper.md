@@ -84,6 +84,7 @@ A feed (RSS or Atom) is a site's list of its newest stories.
 - **From your phone**: Settings → Home and tabs → Daily paper → **Set up from a browser (QR code)**. Tick feeds or paste your own.
 - **On the device**: Settings → Home and tabs → Daily paper → **Feeds**. GZreader comes with BBC News, NPR, Ars Technica, NASA, Literary Hub, Atlas Obscura, Good News Network, Positive News and more. **Add a feed** to type your own.
 - **From a file**: put `feeds.txt` in the GZreader folder, one feed per line (`Name | address`, or `Section | Name | address`).
+- **On the device hub**: your page (Users, then your name) → **Daily paper** → **Add a feed**: its address, and a name and section if you like. It's locked in your browser for your Kindles alone (the hub can't read it); each adds it at its next check-in, and your other Kindles get it too. Change or remove it on your Kindle.
 
 With a [Device hub](Device-Hub), your feeds and paper settings are the same on all your devices.
 

@@ -391,8 +391,36 @@ def action_name(row):
             service = json.loads(row["payload"] or "{}").get("service")
         except (ValueError, IndexError, KeyError):
             service = None
+        if service == PAPER_FEED:
+            return "Add a feed to the daily paper"
         return "Connect " + CONNECT_FIELDS.get(service, (service or "a service",))[0]
     return ACTION_NAMES.get(row["action"], row["action"])
+
+
+# A feed for a person's own daily paper, added on their own page: sealed for each of their Kindles as a sign-in is
+# (static/connect.js, service "paper_feed", { url, name?, topic? }); the Kindle adds it to its own feeds
+# (gzreader_hubactions.lua), which then go sealed to their other Kindles as before.
+PAPER_FEED = "paper_feed"
+
+
+def paper_feed_form(entry):
+    """A member's own page → Daily paper: add a feed to their own paper (no <form>: without the page's script nothing
+    is sent; the address can carry a key)."""
+    ready = [k for k in entry.get("kindles", []) if k["pub"]]
+    if not entry.get("kindles"):
+        return '<p class="note">Add a Kindle first (Kindles): a feed you add here goes to your Kindles.</p>'
+    if not ready:
+        return '<p class="note">Your Kindles haven\'t checked in with this hub since joining: they can\'t take a feed yet. Turn on their Wi-Fi.</p>'
+    fields = (("url", "The feed's address", False), ("name", "Its name (optional)", True), ("topic", "Section (optional: a new name makes a new section)", True))
+    inputs = "".join('<label for="c-paper-%s">%s</label><input id="c-paper-%s" type="text" data-field="%s"%s autocomplete="off" spellcheck="false"%s>'
+                     % (f, escape(label), f, f, "" if optional else " required", ' placeholder="https://example.com/feed.xml"' if f == "url" else "")
+                     for f, label, optional in fields)
+    return ('<div class="connect card" data-connect="%s" data-name="a feed"><h3>Add a feed</h3><p class="note">A site\'s list of its newest stories '
+            '(RSS or Atom), in your paper under its section. The address is locked in this browser for %s alone: the hub can\'t read it. '
+            '%s it at %s next check-in, then your other Kindles get it too.</p>%s'
+            '<div class="tools"><button type="button" data-send>Send to my Kindles</button></div><p class="note" data-status role="status"></p></div>'
+            % (PAPER_FEED, " and ".join('"%s"' % escape(k["name"]) for k in ready), "It adds" if len(ready) == 1 else "Each adds",
+               "its" if len(ready) == 1 else "their", inputs))
 
 
 TONES = [("#cfe0ff", "#1d4fa8"), ("#ffe1bf", "#8a4b00"), ("#d9f2e4", "#145c3c"), ("#f7d6e6", "#8a1f52"), ("#e6defd", "#4b2fa3"),
@@ -1209,9 +1237,9 @@ def paper_form(config, csrf, entry, manager):
                 '%s Kindle makes itself.</p>' % (where, whose)) if entry.get("hub_paper") else \
         '<p class="note">Which of GZreader\'s own feeds %s Kindle\'s paper has.</p>' % whose
     own_part = ('<p class="note">%s</p><div data-vault="paper" data-person="%d">%s</div>' % (count, person["id"], locked_html("their own feeds")) if manager
-                else '<p class="note">%s Add or change them on your Kindle.</p>'
+                else '<p class="note">%s Change or remove them on your Kindle.</p>%s'
                 % ("%d of your own feed%s, kept sealed for your other Kindles (also sent in readable form when your Kindle asks the hub to make an edition)." % (own, "" if own == 1 else "s")
-                   if own else "None of your own feeds here."))
+                   if own else "None of your own feeds here.", paper_feed_form(entry)))
     return ('<p><a class="button plain" href="%s/paper/%d/preview">%sPreview %s paper</a> <span class="note">as the hub would make it today</span></p>'
             % (escape(config.prefix), person["id"], icon("paper", 18), "your" if not manager else escape(person_name(person)) + "'s")) + (
             '<form method="post" action="%s/paper/%d/save" id="paper-%d">%s'

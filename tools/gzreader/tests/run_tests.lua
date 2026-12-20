@@ -27102,6 +27102,26 @@ print("A sign-in typed on the person's own page at the hub: opened with this Kin
         local swapped = Vault.sealOffer(pub, 4, { v = 1, service = "immich", server = "https://x.example.com", key = "K" })
         HA.take(fake, { { id = 25, action = "connect", service = "memos", epk = swapped.epk, sealed = swapped.sealed } })
         check(d[#d].id == 25 and d[#d].ok == false, "a sign-in for another service than the action says: not taken")
+        -- a feed for the person's own daily paper, added on their page at the hub: one of this Kindle's own feeds, nothing signed in
+        local Daily = require("gzreader_daily")
+        local FEED = "https://news.example.com/feed.xml?key=FEED-KEY-9"
+        local feed = Vault.sealOffer(pub, 4, { v = 1, service = "paper_feed", url = FEED, name = "Town Crier", topic = "Around here" })
+        HA.take(fake, { { id = 26, action = "connect", service = "paper_feed", epk = feed.epk, sealed = feed.sealed } })
+        local own = Daily.store(fake).feeds
+        check(d[#d].id == 26 and d[#d].ok == true and d[#d].note == "added to the paper" and #own == 1 and own[1].url == FEED
+            and own[1].name == "Town Crier" and own[1].topic == "Around here" and #signed == 3,
+            "a feed for the daily paper from the person's own page: one of this Kindle's own feeds, under its section; nothing signed in")
+        HA.take(fake, { { id = 27, action = "connect", service = "paper_feed", epk = feed.epk, sealed = feed.sealed } })
+        check(d[#d].id == 27 and d[#d].ok == true and d[#d].note == "already in the paper" and #Daily.store(fake).feeds == 1, "…the same again: already there, said so")
+        local junk = Vault.sealOffer(pub, 4, { v = 1, service = "paper_feed", url = "not an address" })
+        HA.take(fake, { { id = 28, action = "connect", service = "paper_feed", epk = junk.epk, sealed = junk.sealed } })
+        check(d[#d].id == 28 and d[#d].ok == false and d[#d].note == "not a feed's address", "…not an address: said so")
+        require("gzreader_log").flush()
+        local lf = io.open(WORK .. "/gzreader.log", "rb")
+        local lt = lf and lf:read("*a") or ""
+        if lf then lf:close() end
+        check(lt:find("a feed added to the daily paper from the person's own page: news.example.com", 1, true) and not lt:find("FEED-KEY-9", 1, true),
+            "…its site in the log, never its address (it can carry a key)")
     end)
     check(ok, "a sign-in from the person's own page: " .. tostring(err))
     Hub.signIn, Hub.vaultKey, Hub.request, Async.run, Update.idlePlace, Hub.checkin, Hub.announce, UIM.scheduleIn =

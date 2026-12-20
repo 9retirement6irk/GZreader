@@ -1202,7 +1202,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         if data is None or not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
             return self.json(403, {"error": "out_of_date"})
         service, offers = data.get("service"), data.get("offers")
-        if service not in pages.CONNECT_FIELDS or not isinstance(offers, list) or not 0 < len(offers) <= 20:
+        # (a sign-in, or a feed for the person's own daily paper: pages.PAPER_FEED)
+        if (service not in pages.CONNECT_FIELDS and service != pages.PAPER_FEED) or not isinstance(offers, list) or not 0 < len(offers) <= 20:
             return self.json(400, {"error": "bad_request"})
         sent = []
         for offer in offers:
@@ -1215,8 +1216,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             db.ask_connect(dev["id"], {"service": service, "epk": offer["epk"], "sealed": offer["sealed"]}, user["id"])
             sent.append(dev["name"])
         self.hub.log("connect: a sign-in was sealed for a person's devices (%s)" % service)
-        self.note("connect_sent", "%s sent a sign-in for %s to %s." % (self.who(user), pages.CONNECT_FIELDS[service][0], ", ".join('"%s"' % n for n in sent)),
-                  user["id"], user["id"])
+        what = "a feed for their daily paper" if service == pages.PAPER_FEED else "a sign-in for %s" % pages.CONNECT_FIELDS[service][0]
+        self.note("connect_sent", "%s sent %s to %s." % (self.who(user), what, ", ".join('"%s"' % n for n in sent)), user["id"], user["id"])
         return self.json(200, {"sent": sent})
 
     # ------------------------------------------------------------ the vault (managers, from the Users page's script)

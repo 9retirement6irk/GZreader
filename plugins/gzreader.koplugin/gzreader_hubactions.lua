@@ -106,6 +106,7 @@ function DO.connect(plugin, id, a)
     local Vault = require("gzreader_hubvault")
     local data = type(st) == "table" and st.priv and st.pub and Vault.openOffer(st.priv, st.pub, a, st.id) or nil
     if not data then return HA.finish(plugin, id, false, "it wasn't locked for this Kindle's key") end
+    if a.service == "paper_feed" then return HA.addFeed(plugin, id, data) end
     local name = Hub().SERVICE_NAMES and Hub().SERVICE_NAMES[a.service] or a.service
     HA.whenIdle(function()
         local ok, why = Hub().signIn(plugin, data)
@@ -129,6 +130,22 @@ function DO.connect(plugin, id, a)
         end
         Hub().announce({ connected = { tostring(name) }, failed = {} })
     end)
+end
+
+--- A feed for this person's own daily paper, added on their own page at the hub (`data` = { url, name?, topic? },
+--- opened from the offer): one of their own feeds here, which then go sealed to their other Kindles at the next
+--- check-in. Its address is never logged (it can carry a key).
+function HA.addFeed(plugin, id, data)
+    local Daily = require("gzreader_daily")
+    local entry, why = Daily.addFeed(plugin, data.url, data.name, data.topic)
+    if not entry then
+        local notes = { have = "already in the paper", full = "the paper has as many feeds as it takes", bad = "not a feed's address" }
+        return HA.finish(plugin, id, why == "have", notes[why] or "not added")
+    end
+    Daily.feedsChanged()
+    plugin:saveSoon()
+    Log.info("hub: a feed added to the daily paper from the person's own page:", Daily.site(entry.url))
+    HA.finish(plugin, id, true, "added to the paper")
 end
 
 function DO.backup(plugin, id)
