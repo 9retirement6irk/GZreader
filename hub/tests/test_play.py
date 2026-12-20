@@ -270,7 +270,8 @@ class GuestLinks(PlayCase):
         gid = self.will.ask("/play/api/start", {"kind": "wordtiles", "seats": 2})[1]["id"]
         state = self.will.ask("/play/api/%d" % gid)[1]
         self.assertTrue(state["can_invite_guest"])
-        self.assertFalse(self.maya.ask("/play/api/%d" % gid)[1]["can_invite_guest"])  # (not playing in it)
+        theirs = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((theirs["can_invite_guest"], theirs["can_join"]), (False, True))  # (not playing in it; it's open)
         # (the page's token is needed, as for any change)
         bare = Browser(self.port, self.hub.config.prefix, "wrong")
         bare.cookie = self.will.cookie
@@ -279,6 +280,11 @@ class GuestLinks(PlayCase):
         self.assertEqual(status, 200)
         state = self.will.ask("/play/api/%d" % gid)[1]
         self.assertEqual((state["invited"], state["can_invite_guest"]), ([{"name": "Pat (will's guest)", "me": False}], False))
+        # the seat is kept for her: Will's page says whom it waits for, and Maya can't take it
+        self.assertEqual(state["status"], "Waiting for Pat (will's guest) to join.")
+        theirs = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((theirs["can_join"], theirs["status"]), (False, "You're watching this game."))
+        self.assertEqual(self.maya.ask("/play/api/%d/join" % gid, {})[0], 409)
         link = made["path"].split("#", 1)[1]
         self.assertEqual(self.guest(link, "POST", "/play/guest/api/%d/join" % gid, {})[0], 200)
         # a whole Word Tiles game isn't needed: Will gives up; his page offers Play again, or another game for two
@@ -294,6 +300,12 @@ class GuestLinks(PlayCase):
         # No thanks: it's gone from her page
         self.assertEqual(self.guest(link, "POST", "/play/guest/api/%d/decline" % next_game["id"], {})[0], 200)
         self.assertNotIn(next_game["id"], [g["id"] for g in self.guest(link, "GET", "/play/guest/api/games")[1]["games"]])
+        # a game for three with one asked by a link: one seat still anyone's
+        gid = self.will.ask("/play/api/start", {"kind": "wordtiles", "seats": 3})[1]["id"]
+        self.assertEqual(self.will.ask("/play/api/%d/guest" % gid, {"name": "Jo"})[0], 200)
+        self.assertEqual(self.will.ask("/play/api/%d" % gid)[1]["status"],
+                         "Waiting for Jo (will's guest) to join, and 1 more player: anyone on the hub can join from their Kindle or this page.")
+        self.assertTrue(self.maya.ask("/play/api/%d" % gid)[1]["can_join"])
 
     def test_how_many_guests(self):
         gids = [self.will.ask("/play/api/start", {"kind": "bingo"})[1]["id"] for _i in range(2)]

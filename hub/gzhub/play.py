@@ -30,6 +30,9 @@ def number(value):
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+ANYONE = "Anyone on the hub can join from their Kindle or this page."  # (in the table games' "waiting" lines)
+
+
 def name_of(names, who):
     return names.get(who, "Someone")
 
@@ -1718,12 +1721,20 @@ def all_events(games, game_id, upto, viewer):
     return events
 
 
+def may_join(game, me):
+    """Whether `me` can take a seat in `game` (as Games.join decides): an open game's free seats are anyone's, but a
+    seat kept for someone asked (a guest with a link too) is theirs."""
+    asked = me in game["invited"]
+    return me not in game["players"] and game["state"] != "over" and (game["open"] or asked) and \
+        len(game["players"]) + (0 if asked else len(game["invited"])) < game["seats"]
+
+
 def room_summary(game, me, names):
     players = game["players"]
     return {"id": game["id"], "kind": game["kind"], "title": KIND_RULES[game["kind"]].TITLE, "state": game["state"],
             "mine": me in players, "by": name_of(names, game["by"]), "players": [name_of(names, p) for p in players],
             "seats": game["seats"], "my_turn": game["turn"] == me and game["state"] != "over", "updated": game["updated"],
-            "can_join": me not in players and game["state"] != "over" and len(players) < game["seats"] and (game["open"] or me in game["invited"])}
+            "can_join": may_join(game, me)}
 
 
 def post(g, game, me, event):
@@ -1802,9 +1813,20 @@ def room_state(hub, game, me, guest=False):
     kind = KIND_RULES[game["kind"]]
     view = kind.view(dict(game, my_keep=g.keep_of(game["id"], me)), events, me, names, **extra(hub, kind))
     going = game["state"] != "over"
+    status = view.get("status")
+    if going and game["invited"] and isinstance(status, str) and ANYONE in status:
+        # (the games say anyone can join; seats are kept for those asked: say who it waits for)
+        free = game["seats"] - len(game["players"]) - len(game["invited"])
+        asked = [name_of(names, p) for p in game["invited"]]
+        asked = asked[0] if len(asked) == 1 else "%s and %s" % (", ".join(asked[:-1]), asked[-1])
+        view = dict(view, status=("Waiting for %s to join." % asked) if free <= 0 or not game["open"] else
+                    "Waiting for %s to join, and %s: anyone on the hub can join from their Kindle or this page." %
+                    (asked, "1 more player" if free == 1 else "%d more players" % free))
+    elif going and isinstance(status, str) and status == "You can join this game." and not may_join(game, me):
+        view = dict(view, status="You're watching this game.")
     return dict(view, id=game["id"], kind=game["kind"], title=kind.TITLE, seq=game["seq"], state=game["state"], me=me,
                 players=[{"id": p, "name": name_of(names, p), "me": p == me} for p in game["players"]],
-                can_join=me not in game["players"] and going and len(game["players"]) < game["seats"],
+                can_join=may_join(game, me),
                 by=name_of(names, game["by"]), asked=me in game["invited"], invited=[{"name": name_of(names, p), "me": p == me} for p in game["invited"]],
                 again=again_state(hub, game, me, names, guest),
                 # (a guest without a Kindle asked here, with a link: a player, while there's a seat; not a guest themselves)
