@@ -1669,7 +1669,7 @@ class DailyPaper(HubCase):
         status, _t, _h = member.request("POST", "/credentials/paper", body={"person": self.me, "sealed": self.FEEDS2, "count": 1},
                                         headers={"Content-Type": "application/json", "X-CSRF-Token": member.csrf()})
         self.assertEqual(status, 404)
-        self.assertIn("Add or change them on your Kindle.", member.get("/")[1])
+        self.assertIn("Change or remove them on your Kindle.", member.get("/")[1])   # (adding one: Add a feed, below it)
         # devices: only one that holds the key gets the sealed list, or may put one there
         token = self.enrol()[1]["token"]
         got = self.checkin(token, paper={"rev": 0, "feeds_rev": 0, "key": False})["paper"]
