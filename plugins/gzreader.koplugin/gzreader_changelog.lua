@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Games with people: at the end, Play again or another game with the same people, and their invite comes up at once", text = "When a game with people on your hub ends, its table asks: Play again (the same game with the same people, set up as before), another game that takes that many people, or Not now. Someone still at the finished game sees your invite there at once, and two who press Play again together play one game. New game on a finished game asks again. The hub needs this update to pass the invite on at once." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

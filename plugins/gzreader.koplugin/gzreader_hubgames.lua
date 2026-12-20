@@ -14,6 +14,9 @@ device sees ahead.
   waiting never holds up a book's sync. `on_news(data)` gets each answer
   ({ seq, turn, state, result, players, events }). `watcher:stop()`.
 - `HG.people(plugin, cb)`: { [id] = name } for everyone on the hub.
+- After the end, a watcher with `follow` set has the hub hold a finished
+  game's request till a game is made after it (`next`: playing again,
+  gzreader_gameagain.lua).
 - Rooms (a game's room module: KIND, setup(), new(game, me, kept),
   kept(plugin), keep(plugin, room)): `HG.start`, `HG.open`, `HG.choices`,
   `HG.choose` (the rooms going and Start a room), `HG.whyText`.
@@ -278,6 +281,8 @@ function Watcher:tick(wait)
     local server, token, path = self.server, self.token, "/api/v1/games/" .. self.id .. "/events?after=" .. self.after
     wait = wait or HG.WAIT
     if wait > 0 then path = path .. "&wait=" .. wait end
+    -- (`follow`: a finished game's table, held till a game after it is made: gzreader_gameagain.lua)
+    if self.follow then path = path .. "&follow=1" end
     local function got(code, data)
         self.asking = false
         if self.stopped then return end

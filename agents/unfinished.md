@@ -9,6 +9,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Players:** the wheel is two tap zones; no "end of chapter" sleep timer; no streaming of podcasts; no subscribing or queue changes on the Kindle; Music Assistant is one speaker at a time.
 - **Stickers:** the Stickers window draws every sticker of a pack when its tab opens; a pack of several hundred will be slow. Not measured.
 - **Journal:** the Kindle's settings don't edit causes (read-only from the Memos fork).
+- **Play again (gzreader_gameagain.lua):** the hub's Play page in a browser doesn't ask at a game's end (its rematch invite shows as any invite); a challenge's end doesn't ask; a Kindle with an older GZreader gets the invite with its others, not at the finished game.
 - **Story guide:** merge and split fixes aren't applied; a long book re-reads its text each time the guide opens.
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.
 - **Colour:** icons outside the quick panel; CD piles and the bay in the Catalog's Bookshelf view; download windows.
