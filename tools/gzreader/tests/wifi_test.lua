@@ -92,7 +92,7 @@ local function Wifid(profiles, current, scan)
                 if w.nil_profile then return nil, "no reply", 1 end
                 local rows = {}
                 for i, p in ipairs(w.profiles) do
-                    rows[i] = { essid = p.essid, netid = p.netid, psk = not w.hide_psk and p.psk or nil, secured = p.secured }
+                    rows[i] = { essid = p.essid, netid = p.netid, psk = not w.hide_psk and p.psk or nil, secured = p.secured, smethod = p.smethod, key_mgmt = p.key_mgmt }
                 end
                 return hasharray(rows)
             elseif prop == "createProfile" then
@@ -222,6 +222,15 @@ do
     use(other)
     local rows = Profiles.list()
     check(not rows[1].psk and not rows[1].open and not rows[2].psk and not rows[2].open, "masked profiles stay local and protected")
+    other.profiles = {
+        { essid = "Example A", secured = "yes", smethod = "wep", psk = "1234567890" },
+        { essid = "Example B", secured = "yes", key_mgmt = "WPA-EAP", psk = "example-only" },
+        { essid = "Example C", secured = "no", smethod = "owe" },
+    }
+    local excluded = Profiles.list()
+    check(not excluded[1].psk and not excluded[2].psk and not excluded[3].open, "do not convert other security methods into personal or open profiles")
+    other.scan = { { essid = "Example A", secured = "yes" }, { essid = "Example A", signal = 5, signal_max = 5 } }
+    check(Profiles.inRange()[1].secured, "a legacy secured flag survives a stronger duplicate without security information")
     other.profiles[2].essid = nil
     check(Profiles.list() == nil, "a malformed row invalidates the snapshot")
     use(wd)

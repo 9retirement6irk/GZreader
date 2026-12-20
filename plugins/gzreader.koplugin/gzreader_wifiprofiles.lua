@@ -90,6 +90,18 @@ function Profiles.validPsk(psk)
     return #psk >= 8 and #psk <= 63 and not psk:find("%c")
 end
 
+local function yes(value)
+    return value == true or value == 1 or tostring(value):lower() == "yes" or value == "1"
+end
+
+-- The hub item only represents open and personal networks. Other methods
+-- can carry similarly named fields, but need more than a shared password.
+local function unsupported(row)
+    local flags = (tostring(row.smethod or "") .. " " .. tostring(row.key_mgmt or row.flags or "")):upper()
+    return yes(row.enterprise) or flags:find("EAP", 1, true) or flags:find("WEP", 1, true)
+        or flags:find("OWE", 1, true) or flags:find("WAPI", 1, true)
+end
+
 --- The saved networks: { name, psk (when wifid hands it back), open (an
 --- open network), netid }, each name once. nil and why when wifid can't be
 --- asked.
@@ -104,7 +116,7 @@ function Profiles.list()
         if not have[name] then
             have[name] = true
             local psk = text(p.psk)
-            local hidden = psk and (not Profiles.validPsk(psk) or psk:match("^%*+$"))
+            local hidden = unsupported(p) or (psk and (not Profiles.validPsk(psk) or psk:match("^%*+$")))
             if hidden then psk = nil end
             local secured = p.secured
             if type(secured) == "string" then secured = secured:lower() end
@@ -131,13 +143,18 @@ function Profiles.inRange()
     for _i, n in ipairs(rows or {}) do
         local name = type(n) == "table" and text(n.essid) or nil
         if name and Profiles.validName(name) then
-            local flags = tostring(n.key_mgmt or n.flags or "")
+            -- Older scans can have just the secured field, without key_mgmt.
+            local flags = tostring(n.key_mgmt or n.flags or ""):upper()
+            local secured = yes(n.secured) or yes(n.enterprise) or flags:find("WPA", 1, true)
+                or flags:find("SAE", 1, true) or flags:find("PSK", 1, true) or flags:find("WEP", 1, true)
+                or flags:find("EAP", 1, true)
             local signal, top = tonumber(n.signal), tonumber(n.signal_max)
             local quality = signal and top and top > 0 and math.floor(signal * 100 / top) or nil
             local was = best[name]
             if not was or (quality or -1) > (was.signal or -1) then
-                best[name] = { name = name, secured = flags:find("WPA", 1, true) ~= nil or flags:find("SAE", 1, true) ~= nil or flags:find("PSK", 1, true) ~= nil,
-                    signal = quality }
+                best[name] = { name = name, secured = not not (secured or (was and was.secured)), signal = quality }
+            elseif secured then
+                was.secured = true
             end
         end
     end
