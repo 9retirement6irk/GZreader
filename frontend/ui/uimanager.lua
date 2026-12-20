@@ -882,8 +882,9 @@ which itself will take care of propagating an event to its members.
 @param event an @{ui.event.Event|Event} object
 ]]
 function UIManager:sendEvent(event)
-    -- GZreader: intercept input before gestures and active widgets.
-    if self._gz_lock and self._gz_lock.prompt and type(event) == "table" then
+    -- GZreader: intercept input before gestures and active widgets (not while a sleep screen is up: input is the
+    -- sleep screen's, so a tap still closes it, and the keypad comes up after).
+    if self._gz_lock and self._gz_lock.prompt and type(event) == "table" and not self._gz_lock.dormant() then
         self._gz_lock.input(event, Screen)
         return true
     end
@@ -1302,7 +1303,8 @@ function UIManager:_repaint()
         self:_refresh("partial")
     end
 
-    -- GZreader: the opaque keypad must cover even late popups and repaints.
+    -- GZreader: the opaque keypad must cover even late popups and repaints (a sleep screen that is up is drawn over it
+    -- again: gzreader_lock.lua).
     local lock = self._gz_lock
     if lock and lock.private() then lock.checkWindows() end
     if lock and lock.prompt and (dirty or self._refresh_stack[1]) then

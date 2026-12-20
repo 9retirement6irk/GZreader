@@ -19644,6 +19644,18 @@ print("Calendar tab")
             local one = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })[2]
             check(one.foot == "1 note" and #one.actions == 3 and one.actions[2].label == "Draw" and one.actions[1].id == "write" and one.actions[2].id == "draw",
                 "…one note is 1 note; a Kindle that can draw has Draw")
+            -- the passcode on Notes only (gzreader_lock.lua): the card stays, without its notes; a tap or Write asks first
+            local kept_lock = package.loaded.gzreader_lock
+            package.loaded.gzreader_lock = { private = function() return true end, granted = true }
+            local locked = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })[2]
+            package.loaded.gzreader_lock = kept_lock
+            local shown_before, edits_before = shown, #edits
+            locked.open(); locked.actions[1].open()
+            local hbsrc = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+            check(locked.id == "notes" and locked.locked == true and #locked.notes == 0 and locked.foot == nil and #locked.actions == 3
+                and shown == shown_before + 1 and #edits == edits_before + 1
+                and hbsrc:find('if t.locked then\n        words(bb, _("Locked with your passcode. Tap to open Notes."), face(13)', 1, true) ~= nil,
+                "with the passcode on Notes only: the Notes card stays (Write, Draw, Journal), its notes and their number not shown, even after unlocking once")
             NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit, NotesT.showNote, NotesT.journal = kept_client, kept_notes, kept_show, kept_draw, kept_edit, kept_note, kept_journal
         end
         -- the game board's card: what's in play
