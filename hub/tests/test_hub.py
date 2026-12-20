@@ -3384,6 +3384,10 @@ class DailyPaperOnHub(HubCase):
         self.paper_form(switches="1", a_on_0="1", a_name_0="Horoscope", a_prompt_0="Today's horoscope for each of the twelve signs.",
                         a_name_1="Joke", a_prompt_1="A joke for the day.")
         self.assertEqual([(a["name"], a["on"]) for a in self.hub.paper.settings()["ai_sections"]], [("Horoscope", True), ("Joke", False)])
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn('name="a_name_2" value="" maxlength="40" placeholder="Joke of the day"', page)   # (an example not taken yet)
+        self.assertIn("not written: the hub's AI for the paper is off", page)
+        self.assertNotIn("/dailypaper/ai-write", page)
         self.paper_form(f_name_0="Town News")   # (a form from a page before them: they stay)
         self.assertEqual(len(self.hub.paper.settings()["ai_sections"]), 2)
         day = time.strftime("%Y-%m-%d", time.gmtime())
