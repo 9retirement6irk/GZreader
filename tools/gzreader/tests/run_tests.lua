@@ -27120,8 +27120,9 @@ print("A sign-in typed on the person's own page at the hub: opened with this Kin
         local lf = io.open(WORK .. "/gzreader.log", "rb")
         local lt = lf and lf:read("*a") or ""
         if lf then lf:close() end
-        check(lt:find("a feed added to the daily paper from the person's own page: news.example.com", 1, true) and not lt:find("FEED-KEY-9", 1, true),
-            "…its site in the log, never its address (it can carry a key)")
+        check(lt:find("a feed added to the daily paper from the person's own page; 1 feeds now", 1, true) and not lt:find("FEED-KEY-9", 1, true)
+            and not lt:find("news.example.com", 1, true),
+            "…the log says a feed was added, and has neither its address (it can carry a key) nor its site")
     end)
     check(ok, "a sign-in from the person's own page: " .. tostring(err))
     Hub.signIn, Hub.vaultKey, Hub.request, Async.run, Update.idlePlace, Hub.checkin, Hub.announce, UIM.scheduleIn =

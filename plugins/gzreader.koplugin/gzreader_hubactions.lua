@@ -144,7 +144,8 @@ function HA.addFeed(plugin, id, data)
     end
     Daily.feedsChanged()
     plugin:saveSoon()
-    Log.info("hub: a feed added to the daily paper from the person's own page:", Daily.site(entry.url))
+    -- not even its site: a person's own feed can be on a server of theirs
+    Log.info("hub: a feed added to the daily paper from the person's own page;", #Daily.store(plugin).feeds, "feeds now")
     HA.finish(plugin, id, true, "added to the paper")
 end
 
