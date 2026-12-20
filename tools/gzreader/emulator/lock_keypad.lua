@@ -2,7 +2,7 @@
 -- shows in the row (then a dot); asleep, the sleep screen shows with the keypad waiting under it (the sleep screen
 -- drawn over it, taps not taken), and the keypad is there on wake; a sleep message alone (no background) shows
 -- the keypad around it, not Home. Shots: lock-1-keypad, lock-2-tapped, lock-3-dot, lock-4-asleep, lock-5-awake,
--- lock-6-checking, lock-7-message. Checks in <out>/lock-checks.txt.
+-- lock-6-checking, lock-7-message, lock-8-colour (a colour canvas). Checks in <out>/lock-checks.txt.
 --   GZ_EMU_PICTURE=tools/gzreader/tests/media/cover.jpg GZ_EMU_MODEL=scribe GZ_EMU_TREE=<tree>/koreader ./run.sh lock_keypad.lua <out>
 local s = { start = 12 }
 local function add(t) s[#s + 1] = t end
@@ -133,6 +133,25 @@ end, after = 6 })
 add({ fn = function(E)
     local L = Lock()
     check(E, L.prompt and not L.dormant() and L.prompt.stage == "unlock", "…and on wake the keypad")
+end, after = 2 })
+add({ fn = function(E)
+    -- in colour, as a Colorsoft draws it: the keypad (a key just tapped) over the wallpaper on a colour canvas
+    local Screen, Device = require("device").screen, require("device")
+    Screen.isColorEnabled = function() return true end
+    Screen.isColorScreen = function() return true end
+    Device.hasColorScreen = function() return true end
+    require("gzreader_colour").enabled = function() return true end
+    pcall(function() require("ffi/pic").color = true end)
+    local Blitbuffer = require("ffi/blitbuffer")
+    local bb = Blitbuffer.new(Screen:getWidth(), Screen:getHeight(), Blitbuffer.TYPE_BBRGB32)
+    local L = Lock()
+    L.prompt.digits, L.prompt.reveal, L.prompt.pressed = "12", 2, 2
+    local ok, err = pcall(L.paint, { bb = bb, getWidth = function() return Screen:getWidth() end,
+        getHeight = function() return Screen:getHeight() end })
+    check(E, ok, "in colour: the keypad drawn on a colour canvas" .. (ok and "" or (": " .. tostring(err))))
+    if ok then bb:writePNG(E.out .. "/lock-8-colour.png") end
+    bb:free()
+    L.prompt.digits, L.prompt.reveal, L.prompt.pressed = "", nil, nil
     local f = io.open(E.out .. "/lock-checks.txt", "w")
     if f then f:write(table.concat(checks, "\n") .. "\n"); f:close() end
 end, after = 2 })

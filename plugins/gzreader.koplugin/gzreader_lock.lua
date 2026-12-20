@@ -215,9 +215,9 @@ function Lock.check(p)
     if Lock.prompt ~= p or not p.checking then return end
     p.checking, p.reveal, p.pressed = nil, nil, nil
     local ok, after = pcall(submit, p)
-    if not ok then p.digits, p.message = "", _("Passcode unavailable") end
+    if not ok then p.digits, p.message = "", _("Passcode unavailable")
+    elseif after then after() end
     redraw()
-    if ok and after then after() end
 end
 
 local moves = { Left = -1, Right = 1, Up = -3, Down = 3 }
@@ -283,7 +283,7 @@ function Lock.paint(screen)
             local pad = math.floor(step*0.06)
             if wall then bb:paintRoundedRect(left+pad, top+pad, step-2*pad, step-2*pad, B.COLOR_WHITE, pad) end
             bb:paintBorder(left+pad, top+pad, step-2*pad, step-2*pad, math.max(1,math.floor(step/60)), B.COLOR_BLACK, pad)
-            if dark then bb:paintRect(left+pad, top+pad, step-2*pad, step-2*pad, B.COLOR_BLACK) end
+            if dark then bb:paintRoundedRect(left+pad, top+pad, step-2*pad, step-2*pad, B.COLOR_BLACK, pad) end
             local text = key == "del" and _("Delete") or key == "back" and _("Cancel") or key
             label(text, left+step/2, top+step/2, #key == 1 and 26 or 15, step-2*pad, dark)
         end
