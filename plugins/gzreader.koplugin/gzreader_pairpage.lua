@@ -475,6 +475,57 @@ local function deviceHubSection(st, base)
     return table.concat(parts)
 end
 
+-- Wi-Fi (Kindles; gzreader_phone.lua's wifiState): the networks saved on the Kindle, each with Forget (not the one it's
+-- on: this page reaches it through that one); a network added by its name (one in range, or typed) and password.
+local function wifiSection(st, base)
+    local w = st.wifi
+    if not w then return "" end
+    local parts = { '<section id="wifi" class="tab"><h2>Wi‑Fi</h2>',
+        '<p class="what">The Wi‑Fi networks this Kindle joins by itself. Add one here instead of typing its password on the Kindle\'s keyboard.</p>' }
+    if w.shared == "on" then
+        parts[#parts + 1] = status(true, "Shared with every Kindle on your hub")
+    elseif w.shared == "waiting" then
+        parts[#parts + 1] = status(false, "Shared through your hub once this Kindle has its keys: a manager opens the padlock on the hub\'s page")
+    elseif w.shared == "off" then
+        parts[#parts + 1] = status(false, "Not shared through your hub (Settings → Device hub → Share Wi‑Fi networks on the Kindle)")
+    end
+    if w.error then parts[#parts + 1] = '<p class="err">' .. esc(w.error) .. "</p>" end
+    if w.unreadable then
+        parts[#parts + 1] = '<p class="note">The Kindle\'s saved networks couldn\'t be read just now. Close this page and open it again.</p>'
+    elseif #w.networks > 0 then
+        local rows = { "<label>Saved on this Kindle</label>" }
+        for _i, n in ipairs(w.networks) do
+            local tags = {}
+            if n.current then tags[#tags + 1] = "connected now" end
+            if w.shared == "on" and not n.shareable then tags[#tags + 1] = "its password can\'t be read here, so it isn\'t shared" end
+            rows[#rows + 1] = '<div class="row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px"><span><b>'
+                .. esc(n.name) .. "</b>" .. (#tags > 0 and ('<br><span class="note" style="margin:0">' .. table.concat(tags, " · ") .. "</span>") or "") .. "</span>"
+                .. (n.current and "" or ('<button class="danger small" type="submit" name="name" value="' .. esc(n.name) .. '"'
+                    .. confirmJs("Forget this network on the Kindle?") .. ">Forget</button>"))
+                .. "</div>"
+        end
+        parts[#parts + 1] = form(base .. "/wifi/forget", table.concat(rows), "Forgetting…")
+    end
+    local near = {}
+    for _i, n in ipairs(w.near or {}) do
+        if not n.saved then near[#near + 1] = '<option value="' .. esc(n.name) .. '"></option>' end
+    end
+    parts[#parts + 1] = form(base .. "/wifi/add",
+        input("w_name", "name", "Network name", "", 'required maxlength="32" list="w_near" placeholder="' .. (#near > 0 and "Pick one in range, or type it" or "Type its name") .. '" ' .. NAME_ATTRS)
+        .. '<datalist id="w_near">' .. table.concat(near) .. "</datalist>"
+        .. '<label for="w_pass">Password</label><input id="w_pass" name="password" type="password" maxlength="64" autocomplete="new-password" ' .. NAME_ATTRS .. ">"
+        .. '<button type="submit">Save on this Kindle</button>'
+        .. '<button class="alt" type="submit" formaction="' .. esc(base .. "/wifi/scan") .. '" formnovalidate>Look for networks again</button>'
+        .. '<p class="note">Leave the password empty for an open network. A hidden network: type its name exactly as the router has it.</p>',
+        "Saving…")
+    parts[#parts + 1] = '<details><summary>About Wi‑Fi here</summary><p class="note">The Kindle keeps its networks itself: this page asks it to save or forget one, and never shows a saved password. '
+        .. "With a device hub, every Kindle on the hub shares the networks saved on it: one saved on any of them is saved on the others at their next check-in, and a changed password reaches them too. "
+        .. "The list is sealed with the household key, which the hub itself can\'t open. Forgetting a network here takes it off the hub\'s list; the other Kindles keep theirs. "
+        .. "This page needs the Kindle on Wi‑Fi already, so a Kindle\'s very first network is still typed on the Kindle.</p></details>"
+    parts[#parts + 1] = "</section>"
+    return table.concat(parts)
+end
+
 local function recipesSection(st, base)
     local r = st.recipes
     if not r then return "" end
@@ -1075,6 +1126,7 @@ local ICONS = {
     house = "M3 10l9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10",
     recipes = "M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7",
     devicehub = "M12 2l9 5v10l-9 5-9-5V7zM12 12l9-5M12 12v10M12 12L3 7",
+    wifi = "M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19h.01",
     podcasts = "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8",
     paper = "M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9h4M18 14h-8M15 18h-5M10 6h8v4h-8z",
     ai = "M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z",
@@ -1108,6 +1160,7 @@ function PairPage.hub(st)
     if st.recipes then tabs[#tabs + 1] = { "recipes", "Recipes", st.recipes.connected or false } end
     if st.podcasts then tabs[#tabs + 1] = { "podcasts", "Podcasts", st.podcasts.connected or false } end
     if st.devicehub then tabs[#tabs + 1] = { "devicehub", "Hub", st.devicehub.connected or false } end
+    if st.wifi then tabs[#tabs + 1] = { "wifi", "Wi‑Fi" } end
     if st.paper then tabs[#tabs + 1] = { "paper", "Daily paper", st.paper.enabled or false } end
     if st.ai then tabs[#tabs + 1] = { "ai", "AI", st.ai.provider ~= nil } end
     if st.plex then tabs[#tabs + 1] = { "music", "Music", st.plex.connected or false } end
@@ -1151,6 +1204,7 @@ function PairPage.hub(st)
         recipesSection(st, base),
         podcastsSection(st, base),
         deviceHubSection(st, base),
+        wifiSection(st, base),
         paperSection(st, base),
         aiSection(st, base),
         "</div></div>",

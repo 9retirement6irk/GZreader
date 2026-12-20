@@ -329,6 +329,10 @@ sec "Wi-Fi power saving off while downloading"
 (cd "$T" && luajit wifips_test.lua "$REPO") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "Wi-Fi networks (saved from the phone page; shared by every Kindle of the hub, sealed with the household key)"
+(cd "$T" && luajit wifi_test.lua "$REPO" "$T/lib") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "GZreader in a folder of its own (the Nook's card, a Kobo's library kept out; no move at start)"
 PLACES_WORK=$(mktemp -d)
 (cd "$T" && luajit places_test.lua "$REPO" "$KOBASE" "$PLACES_WORK") 2>&1 | grep -E "FAIL|passed"

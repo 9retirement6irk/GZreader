@@ -55,12 +55,21 @@ STATE_KEY = re.compile(r"[a-z0-9_.-]{1,40}")
 STATE_LIMIT = 384 * 1024  # bytes of one shared document, as JSON
 STATE_KEYS = 24           # documents a person
 NAME_LIMIT = 60
-VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links", "plex", "musicassistant", "pinepods")
+VAULT_SERVICES = ("grimmory", "bookorbit", "memos", "immich", "mealie", "homeassistant", "caldav", "ai_claude", "ai_openai", "calendar_links", "plex", "musicassistant", "pinepods",
+                  "house")
+# Kept for each person like a sign-in, but not one: the household key, made by the vault's page (static/vault.js) and
+# sealed for each person under their own key, which every Kindle of the hub opens what they all share with (SHARED). It
+# isn't under a heading of a person's page, and a device can't send one.
+UNLISTED = ("house",)
+# What every device of the hub shares (the db's shared_items), sealed with the household key: the Wi-Fi networks
+# (gzreader_hubwifi.lua on the Kindle). The hub keeps it and can't read it.
+SHARED = ("wifi",)
 # Sign-ins a person has only one of at a time (a device reads from one library).
 ONE_OF = {"grimmory": ("bookorbit",), "bookorbit": ("grimmory",)}
 SERVICE_NAMES = {"grimmory": "Grimmory", "bookorbit": "BookOrbit", "memos": "Memos", "immich": "Immich", "mealie": "Mealie",
                  "homeassistant": "Home Assistant", "caldav": "a CalDAV calendar", "ai_claude": "Claude", "ai_openai": "an OpenAI-style AI",
-                 "calendar_links": "calendar links", "plex": "Plex", "musicassistant": "Music Assistant", "pinepods": "PinePods"}
+                 "calendar_links": "calendar links", "plex": "Plex", "musicassistant": "Music Assistant", "pinepods": "PinePods",
+                 "house": "the household key"}
 HEX = re.compile(r"[0-9a-f]+")
 
 
@@ -1024,6 +1033,38 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.note("signin_saved", "%s saved %s sign-in for %s." % (self.who(user), "their" if person["id"] == user["id"] else self.who(person) + "'s", SERVICE_NAMES.get(data["service"], data["service"])),
                       user["id"], person["id"])
             return self.json(200, {"rev": rev})
+        if path == "/credentials/house":
+            # the household key, sealed in this page for each person under their own key ({person, sealed} each): kept as
+            # their vault item "house", which their Kindles open the Wi-Fi networks every Kindle of the hub shares with
+            items = data.get("items")
+            if not isinstance(items, list) or not 1 <= len(items) <= 500:
+                return self.json(400, {"error": "bad_request"})
+            people = []
+            for entry in items:
+                who = entry.get("person") if isinstance(entry, dict) else None
+                someone = db.user(who) if isinstance(who, int) and not isinstance(who, bool) else None
+                if not someone or not db.person_key(someone["id"]) or not is_hex(entry.get("sealed"), 30, 8192):
+                    return self.json(400, {"error": "bad_request"})
+                people.append((someone, entry["sealed"]))
+            with db.lock:
+                for someone, sealed in people:
+                    db.put_vault_item(someone["id"], "house", "Household key", sealed)
+            self.hub.log("vault: the household key was sealed for %d %s" % (len(people), "person" if len(people) == 1 else "people"))
+            self.note("person_key", "%s sealed the household key for %s: their Kindles can open the Wi-Fi networks the hub's Kindles share."
+                      % (self.who(user), ", ".join(self.who(someone) for someone, _sealed in people)), user["id"])
+            return self.json(200, {})
+        if path == "/credentials/shared":
+            # what every device shares, changed on this page (the Wi-Fi networks): sealed here with the household key;
+            # `base` is the rev it was opened at (409 changed: a Kindle sent its own meanwhile)
+            base = data.get("base")
+            if data.get("service") not in SHARED or not is_hex(data.get("sealed"), 30, 8192) or not isinstance(base, int) or isinstance(base, bool):
+                return self.json(400, {"error": "bad_request"})
+            rev = db.put_shared_item(data["service"], clean_name(data.get("label")), data["sealed"], base)
+            if rev is None:
+                return self.json(409, {"error": "changed"})
+            self.hub.log("vault: the shared list (%s) was changed at the hub" % data["service"])
+            self.note("signin_saved", "%s changed the Wi-Fi networks every Kindle of the hub shares." % self.who(user), user["id"])
+            return self.json(200, {"rev": rev})
         if path == "/credentials/paper":
             # a person's own daily paper feeds, sealed in the browser under their vault key
             count = data.get("count") if isinstance(data.get("count"), int) and not isinstance(data.get("count"), bool) else -1
@@ -1397,8 +1438,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                            "paper_feeds": db.paper_feeds(person["id"])[0],
                            "items": [{"service": item["service"], "label": item["label"], "sealed": item["sealed"], "rev": item["rev"]}
                                      for item in db.vault_items(person["id"])]})
+        shared = {service: {"sealed": row["sealed"], "label": row["label"], "rev": row["rev"]}
+                  for service, row in ((service, db.shared_item(service)) for service in SHARED) if row}
         return {"vault": {"salt": vault["salt"], "iterations": vault["iterations"], "proof": vault["proof"]} if vault else None,
-                "people": people, "services": list(VAULT_SERVICES),
+                "people": people, "services": [service for service in VAULT_SERVICES if service not in UNLISTED], "shared": shared,
                 "me": {"id": user["id"], "name": pages.person_name(user)},
                 "passkeys": [{"id": row["id"], "credential": row["credential"], "salt": row["salt"], "sealed": row["sealed"],
                               "name": row["name"], "created": row["created"], "used": row["used"]} for row in db.vault_passkeys(user["id"])]}
@@ -1611,9 +1654,19 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(401, {"error": "unknown_device"})
         key = self.hub.db.device_key(dev["id"])
         handed = {"epk": key["epk"], "wrapped": key["wrapped"]} if key and key["wrapped"] else None
-        return self.json(200, {"person": dev["user_id"], "device": dev["id"], "key": handed,
-                               "items": [{"service": item["service"], "sealed": item["sealed"], "rev": item["rev"]}
-                                         for item in self.hub.db.vault_items(dev["user_id"])] if handed else []})
+        items = self.hub.db.vault_items(dev["user_id"]) if handed else []
+        answer = {"person": dev["user_id"], "device": dev["id"], "key": handed,
+                  "items": [{"service": item["service"], "sealed": item["sealed"], "rev": item["rev"]} for item in items if item["service"] not in UNLISTED]}
+        # (`house`: the household key, sealed under the person's key; `shared`: what every device of the hub shares, sealed with
+        # it; each only when there is one. Apart from the sign-ins: a GZreader before them took every item for a sign-in, and
+        # said this one didn't work.)
+        house = next(({"sealed": item["sealed"], "rev": item["rev"]} for item in items if item["service"] == "house"), None)
+        shared = [row for row in (self.hub.db.shared_item(service) for service in SHARED) if row] if handed else []
+        if house:
+            answer["house"] = house
+        if shared:
+            answer["shared"] = [{"service": row["service"], "sealed": row["sealed"], "rev": row["rev"]} for row in shared]
+        return self.json(200, answer)
 
     def api_vault_item(self, dev, data):
         """A device that holds its person's key sends one of its own sign-ins, sealed under that key, to be kept for the person's other devices.
@@ -1625,7 +1678,19 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not (key and key["wrapped"]):
             return self.json(409, {"error": "no_key"})
         service = data.get("service")
-        if service not in VAULT_SERVICES or not is_hex(data.get("sealed"), 30, 8192):
+        if service in SHARED:
+            # what every device of the hub shares (the Wi-Fi networks), sealed with the household key: replaced with what this
+            # device merged in, only if it's still the one it started from (`base`: its rev, 0 for none)
+            base = data.get("base")
+            if not is_hex(data.get("sealed"), 30, 8192) or not isinstance(base, int) or isinstance(base, bool):
+                return self.json(400, {"error": "bad_request"})
+            rev = db.put_shared_item(service, clean_name(data.get("label")), data["sealed"], base)
+            if rev is None:
+                return self.json(409, {"error": "changed"})
+            self.hub.log("vault: the shared list (%s) was sent by a device" % service)
+            self.note("signin_saved", "The Kindle \"%s\" changed the Wi-Fi networks every Kindle of the hub shares." % dev["name"], None, dev["user_id"], dev["id"])
+            return self.json(200, {"rev": rev})
+        if service not in VAULT_SERVICES or service in UNLISTED or not is_hex(data.get("sealed"), 30, 8192):
             return self.json(400, {"error": "bad_request"})
         with db.lock:
             # (the other kind of Books counts as having one: a person has one library)
@@ -1644,8 +1709,16 @@ class RequestHandler(BaseHTTPRequestHandler):
         key = self.hub.db.device_key(dev["id"])
         handed = bool(key and key["wrapped"])
         # (`box`: the device's own sealed copy of its person's key, so it can seal and open their daily paper feeds)
-        return {"rev": self.hub.db.vault_rev(dev["user_id"]), "key": handed, "person": dev["user_id"],
-                "box": {"epk": key["epk"], "wrapped": key["wrapped"]} if handed else None}
+        summary = {"rev": self.hub.db.vault_rev(dev["user_id"]), "key": handed, "person": dev["user_id"],
+                   "box": {"epk": key["epk"], "wrapped": key["wrapped"]} if handed else None}
+        # (`house`: the person has the household key; `shared`: the rev of what every device of the hub shares, the Wi-Fi
+        # networks: a device looks again when either changes. Each only when there is one.)
+        wifi = self.hub.db.shared_item("wifi") if handed else None
+        if handed and any(item["service"] == "house" for item in self.hub.db.vault_items(dev["user_id"])):
+            summary["house"] = True
+        if wifi:
+            summary["shared"] = wifi["rev"]
+        return summary
 
     def api_enrol(self, data):
         if self.hub.codes.blocked("enrol"):

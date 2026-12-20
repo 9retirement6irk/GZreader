@@ -138,6 +138,16 @@ The **Activity** tab lists what happened, newest first: sign-ins (and failed one
 - Lines are kept a year. To keep them longer or shorter, set `HUB_ACTIVITY_DAYS` (in days, a week at least).
 - Behind a reverse proxy, the address is the one your proxy puts last in `X-Forwarded-For` (Caddy and nginx do), believed only when the request came from a private address.
 
+## Wi‑Fi networks every Kindle shares
+
+Every Kindle on the hub shares the Wi‑Fi networks saved on it, whoever's Kindle it is: a network saved on one (in its own Wi‑Fi settings, or on its [setup page's Wi‑Fi tab](Wi-Fi#add-a-network-from-your-phone)) is saved on all the others at their next check‑in, and a changed password reaches them too. A network forgotten on a Kindle comes off the hub's list; the other Kindles keep theirs.
+
+The list is sealed with the **household key**, which the hub can't open. A manager's browser makes that key the first time the padlock is opened on the hub's page, and seals it for each person under their own key, so each Kindle opens it with the key it was handed. Someone added later gets it the next time the padlock is opened.
+
+**Users** has a **Wi‑Fi networks** card under the people. With the padlock open it lists the networks (names only), and a manager can **Add a network** (its name and password; the same name replaces one, which is how a password is changed) or **Remove** one. Removed there, the Kindles that have it keep it, but it isn't given out again. Each change is in the Activity log, never a name or a password.
+
+On a Kindle, **Settings → Device hub → Share Wi‑Fi networks** turns it off for that Kindle. More in [Wi‑Fi](Wi-Fi#every-kindle-on-your-hub-shares-its-networks).
+
 ## People: the household
 
 On **Users** a manager adds the household (the last card):

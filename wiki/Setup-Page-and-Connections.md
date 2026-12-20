@@ -22,6 +22,7 @@ The page has a tab for each thing:
 - **Immich**: your photos for the sleep screen (below).
 - **AI**: your AI key (below).
 - **Hub**: join your [Device hub](Device-Hub).
+- **Wi‑Fi** (Kindles): the networks the Kindle joins by itself; add one with its password from your phone, or forget one. With a hub, every Kindle on it gets the networks. → [Wi‑Fi](Wi-Fi#add-a-network-from-your-phone)
 - **Send books**: pick books on your phone and they go straight to Downloads.
 - **Paper and stickers**: for drawings and handwritten notes.
   - **Your own backgrounds**: choose photos or pictures; each is made to fit a page in your browser (grey, or in colour on a colour Kindle; **Pale, to write over** fades it so ink shows) and appears in the Paper window's **Yours** tab. Take one off with its button.
