@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Auto Wi-Fi reuses the last scan when retrying a saved network", text = "After a dropped connection, Auto keeps Wi-Fi on through the retry and turns it off again after use. When a transfer has finished, the Kindle can restore Wi-Fi power saving before going to sleep." },
             { short = "Scribe pen recovery, drawing sync and Wi-Fi retries", text = "After a display timeout, ink can resume after the full refresh. Offline drawing edits use the attachment on the correct note. The Kindle checks for a connection even when Wi-Fi comes back quietly." },
             { short = "Closed games, Mahjong tiles and photo setup", text = "The games list refreshes when a room disappears. Updates keep the font used by Mahjong. Immich setup explains the optional permission to show your name." },
             { short = "ZenOS 4.4.2 brings improved sorting and optional vivid colours", text = "Sort by author first or last name, book count or progress. On supported colour screens try Settings → Display and light → Color → Vivid colors. This update also fixes reader status bar and font picker issues." },

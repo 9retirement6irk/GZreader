@@ -16,5 +16,7 @@ To change it, tap the quick panel's **Wi‑Fi** tile (it goes on → off → aut
 
 - If the first scan finds nothing, GZreader scans a few more times before giving up.
 - While waiting for Wi-Fi, GZreader checks every five seconds whether the Kindle joined on its own. After 25 seconds it tries a saved network again if the radio is on.
-- Downloads turn off the Wi‑Fi chip's power saving so they go faster, and turn it back on afterwards.
+- When retrying a saved network, Kindle uses the last scan to choose between networks. A single saved network needs no extra scan. Opening **Networks** still requests a fresh scan.
+- Auto keeps Wi-Fi on during a reconnect or an active transfer. A failed attempt that leaves the radio on returns to the idle timer. Sleep cancels unused Auto retries.
+- On supported drivers, transfers temporarily disable Wi-Fi power saving. GZreader restores it 30 seconds after the last transfer, or sooner if the Kindle goes to sleep. Kindle 3 keeps its driver settings.
 - The Kindle 2 and DX have no Wi‑Fi: they [sync with a computer](Sync-with-a-Computer).
