@@ -16,6 +16,9 @@ The puzzle is made from what the challenge's setup carries
   you had them (Board.playing), and a seed;
 - a maze: a seed, and its size (MAZE, the same on every screen);
 - Mahjong: a seed and the table (each Kindle deals it with the seed);
+- a sudoku: a seed (always Normal: the owner, 2026-12-21, "build all of
+  those", of the games offered as challenges; Pattern Tiles and Triangles
+  were challenges already);
 - the board's own games (the owner, 2026-12-16: "enable challenges for the
   new games"): Five Letters, Groups of Four, Spelling Hive, Letter Square,
   Pattern Tiles, Triangles: a seed, which each Kindle deals the game from
@@ -27,7 +30,8 @@ The puzzle is made from what the challenge's setup carries
   A game that can be lost (Five Letters out of guesses, Groups of Four out
   of mistakes, a Letter Square given up) counts as not finished.
 A challenge started by a GZreader that makes them differently (setup.v
-not V) can't be played: it says to update.
+not the game's own: Ch.vOf) can't be played: it says to update. The
+sudoku's carries v 2, so a GZreader from before it says to update too.
 
 Kept on this Kindle: HG.roomStore(plugin).challenges = { [id] = { kind,
 set (a word game's or a maze's set, as the puzzles' page keeps it) or mj
@@ -55,9 +59,10 @@ local function Pz() return require("gzreader_puzzles") end
 local Ch = {
     KIND = "challenge",
     V = 1,                -- how a challenge's puzzle is made from its spec; another V: update
-    GAMES = { cross = true, words = true, scramble = true, maze = true, mahjong = true,
+    V_OF = { sudoku = 2 }, -- (a game added later: a GZreader from before it reads "newer" and says to update)
+    GAMES = { cross = true, words = true, scramble = true, maze = true, mahjong = true, sudoku = true,
         wordguess = true, groups = true, hive = true, square = true, pattern = true, triangles = true },
-    ORDER = { "cross", "words", "scramble", "maze", "mahjong", "wordguess", "groups", "hive", "square", "pattern", "triangles" },
+    ORDER = { "cross", "words", "scramble", "maze", "sudoku", "mahjong", "wordguess", "groups", "hive", "square", "pattern", "triangles" },
     MAX = 7,              -- friends asked
     ENTRIES = 24,         -- a word game's words sent
     CLUE = 110,           -- bytes of a clue sent
@@ -77,6 +82,9 @@ end
 
 --- A puzzle's name: "Crossword", "Mahjong".
 function Ch.gameName(kind) return require("gzreader_gameboardscreen").gameName(kind) end
+
+--- How a challenge of `kind` is made (its setup's v).
+function Ch.vOf(kind) return Ch.V_OF[kind] or Ch.V end
 
 ---------------------------------------------------------------- the board's own games
 
@@ -148,6 +156,7 @@ function Ch.spec(plugin, kind, now, salt)
         return { seed = seed, sig = sig }
     end
     if kind == "maze" then return { seed = seed, cols = Ch.MAZE.cols, rows = Ch.MAZE.rows } end
+    if kind == "sudoku" then return { seed = seed } end
     if kind == "mahjong" then
         local Mj = require("gzreader_mahjong")
         local m = Board().store(plugin).mahjong
@@ -176,7 +185,7 @@ end
 
 --- The hub's setup for a challenge of `kind` with `n` friends asked.
 function Ch.setup(kind, spec, n)
-    return { game = kind, title = spec.title or Ch.gameName(kind), spec = spec, v = Ch.V, seats = math.max(2, (n or 1) + 1) }
+    return { game = kind, title = spec.title or Ch.gameName(kind), spec = spec, v = Ch.vOf(kind), seats = math.max(2, (n or 1) + 1) }
 end
 
 --- The puzzle a challenge's setup makes, for this Kindle to keep: { kind,
@@ -184,10 +193,11 @@ end
 --- { kind, mj } (Mahjong) or { kind, m } (a board game dealt from the seed). nil and why ("rules_newer",
 --- "rules_older", "bad"; "lists": its word list isn't on this Kindle; "lists_differ": this Kindle's list deals another).
 function Ch.make(id, setup)
-    if type(setup) ~= "table" or not Ch.GAMES[setup.game] or type(setup.spec) ~= "table" then return nil, "bad" end
+    if type(setup) ~= "table" or type(setup.spec) ~= "table" then return nil, "bad" end
     local v = tonumber(setup.v) or 0
-    if v > Ch.V then return nil, "rules_newer" end
-    if v < Ch.V then return nil, "rules_older" end
+    if not Ch.GAMES[setup.game] then return nil, v > Ch.V and "rules_newer" or "bad" end -- (a puzzle only a newer GZreader has)
+    if v > Ch.vOf(setup.game) then return nil, "rules_newer" end
+    if v < Ch.vOf(setup.game) then return nil, "rules_older" end
     local kind, spec = setup.game, setup.spec
     local seed = tostring(spec.seed or id)
     local dealt = Ch.DEALT[kind]
@@ -206,7 +216,7 @@ function Ch.make(id, setup)
     for _i, e in ipairs(type(spec.entries) == "table" and spec.entries or {}) do
         if type(e) == "table" and type(e.word) == "string" then entries[#entries + 1] = { word = e.word, clue = type(e.clue) == "string" and e.clue or nil } end
     end
-    if kind ~= "maze" and #entries == 0 then return nil, "bad" end
+    if kind ~= "maze" and kind ~= "sudoku" and #entries == 0 then return nil, "bad" end
     local set = { fixed = true, day = "challenge:" .. seed, kinds = { kind }, title = tostring(setup.title or Ch.gameName(kind)),
         src = { kind = "challenge" }, entries = entries, own = spec.own or nil, challenge = id }
     if kind == "maze" then
@@ -453,7 +463,7 @@ end
 function Ch.new(game, me)
     if type(game) ~= "table" then return nil, "not_found" end
     local setup = game.setup
-    if type(setup) == "table" and (tonumber(setup.v) or 0) > Ch.V then return nil, "rules_newer" end
+    if type(setup) == "table" and (tonumber(setup.v) or 0) > Ch.vOf(setup.game) then return nil, "rules_newer" end
     return { id = tonumber(game.id), game = game, me = me }
 end
 function Ch.keep() end
