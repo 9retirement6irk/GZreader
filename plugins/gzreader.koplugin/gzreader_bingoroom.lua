@@ -196,13 +196,23 @@ function Room.mayPace(room)
 end
 
 --- Who's ready and who isn't yet (those asked too), till the first ball: "Ready: you, Maya · Not yet: Sam (asked)".
+--- In a big room (more than four; a room takes twelve) the line would run off the hall: the ready are counted, and
+--- of those it waits on the first three are named: "Ready: 7 of 12 · Not yet: you, Sam, Pat (asked) and 2 more".
 function Room.readyLine(room)
     local ready, yet = {}, {}
     for _i, p in ipairs(room.players) do
         local who = p == room.me and _("you") or HG().name(p)
-        if room.ready[p] then ready[#ready + 1] = who else yet[#yet + 1] = who end
+        -- (you first among those it waits on: that's the one this Kindle can do something about)
+        if room.ready[p] then ready[#ready + 1] = who elseif p == room.me then table.insert(yet, 1, who) else yet[#yet + 1] = who end
     end
     for _i, p in ipairs(room.invited or {}) do yet[#yet + 1] = T(_("%1 (asked)"), HG().name(p)) end
+    if #ready + #yet > 4 then
+        local line = T(_("Ready: %1 of %2"), #ready, #ready + #yet)
+        if #yet == 0 then return line end
+        local named = table.concat(yet, ", ", 1, math.min(#yet, 3))
+        if #yet > 3 then named = T(_("%1 and %2 more"), named, #yet - 3) end
+        return line .. " · " .. T(_("Not yet: %1"), named)
+    end
     local parts = {}
     if #ready > 0 then parts[#parts + 1] = T(_("Ready: %1"), table.concat(ready, ", ")) end
     if #yet > 0 then parts[#parts + 1] = T(_("Not yet: %1"), table.concat(yet, ", ")) end

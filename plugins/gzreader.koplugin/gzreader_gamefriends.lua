@@ -56,8 +56,9 @@ local function HG() return require("gzreader_hubgames") end
 local function Screen() return require("gzreader_gameboardscreen") end
 
 local Friends = {
-    --- the friends a game may be started with (its seats less you)
-    MAX = setmetatable({ wordtiles = 3, mancala = 1, mosaic = 1, bingo = 7, hangman = 3, battleship = 1, wordguess = 1 }, {
+    --- the friends a game may be started with (its seats less you). Bingo: eleven, the hub's twelve to a room less
+    --- you (the owner, 2026-12-21: "Raise the bingo limit to 11"; it was seven)
+    MAX = setmetatable({ wordtiles = 3, mancala = 1, mosaic = 1, bingo = 11, hangman = 3, battleship = 1, wordguess = 1 }, {
         -- (a table the hub referees takes as many as its game does: gzreader_tablegames.lua)
         __index = function(_t, kind)
             local spec = require("gzreader_tablegames").GAMES[kind]
