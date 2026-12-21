@@ -175,6 +175,16 @@ end
 
 --- A game's scores, from its glance: "You 212 · Mara 187" (players in seat order), or nil.
 function Friends.scoresText(g, me)
+    -- (Five Letters with two: the guesses each has made so far, in the order they sat down)
+    local tries = g.kind == "wordguess" and g.glance and type(g.glance.tries) == "table" and g.glance.tries
+    if tries then
+        local said = {}
+        for i = 1, math.min(2, #g.players) do
+            local n = tonumber(tries[i])
+            if n then said[#said + 1] = T(n == 1 and _("%1: 1 guess") or _("%1: %2 guesses"), g.players[i] == me and _("You") or HG().name(g.players[i]), n) end
+        end
+        return #said > 0 and table.concat(said, " · ") or nil
+    end
     local sc = g.glance and type(g.glance.scores) == "table" and g.glance.scores
     if not sc then return nil end
     local parts = {}

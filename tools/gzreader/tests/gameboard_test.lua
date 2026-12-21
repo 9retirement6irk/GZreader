@@ -1999,6 +1999,8 @@ do
     check(GF.waitsOn(s5.yours[1], 1) and not GF.waitsOn(s5.theirs[3], 1) and GF.waitingFor(s5.theirs[3], 1) == "Maya" and GF.waitingFor(s5.yours[1], 1) == "Maya"
         and not GF.waitsOn({ turn = 2, glance = { wait = { 1 } } }, 1) and GF.waitingFor({ turn = 2, glance = { wait = { 2 } } }, 1) == "" and not GF.waitsOn({}, 1),
         "who a game without turns waits on comes from its glance; a game with turns goes by its turn alone")
+    check(GF.scoresText(s5.theirs[3], 1) == "You: 3 guesses · Maya: 1 guess" and GF.scoresText(s5.yours[1], 1) == "Maya: 1 guess · You: 0 guesses" and GF.scoresText(s5.theirs[2], 1) == nil,
+        "a Five Letters card says the guesses each has made so far (" .. tostring(GF.scoresText(s5.theirs[3], 1)) .. ")")
     local Again = require("gzreader_gameagain")
     local in_kinds = false
     for _i, k in ipairs(Again.KINDS) do if k == "wordguess" then in_kinds = true end end
