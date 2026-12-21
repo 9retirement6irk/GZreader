@@ -12,6 +12,9 @@
     try { navigator.serviceWorker.register(prefix + "/sw.js", { scope: prefix + "/" }).catch(function () { /* (not over https: no worker) */ }); } catch (e) { /* (as above) */ }
   }
   var gameId = root.getAttribute("data-game"), soloKind = root.getAttribute("data-solo");
+  // (a challenge's page: the puzzle it's of, played on the player's own copy: /play/api/challenge/<id>)
+  var challengeId = root.getAttribute("data-challenge");
+  function soloPath() { return challengeId ? "/play/api/challenge/" + challengeId : "/play/api/solo/" + soloKind; }
   var state = null, busy = false, polling = 0, note = "";
   // A guest without a Kindle (gzhub/play.py's guest page): what their link holds is after the #, which a browser never
   // sends in an address; it goes with each request instead. They see only their own games.
@@ -572,20 +575,20 @@
   // when you manage the hub (`may_close`). It's over for everyone, with nobody winning. `then(answer)`: once the hub
   // has answered (not when the question is answered no).
   var CLOSE_ASK = "Close this game? It ends for everyone, and nobody wins.";
-  function closeGame(id, button, then) {
-    if (!window.confirm(CLOSE_ASK)) return;
+  function closeGame(id, button, then, challenge) {
+    if (!window.confirm(challenge ? "Close this challenge? It ends for everyone, and nobody wins." : CLOSE_ASK)) return;
     if (button) button.disabled = true;
-    ask("POST", "/play/api/" + id + "/close", {}).then(function (r) {
+    ask("POST", "/play/api/" + (challenge ? "challenge/" : "") + id + "/close", {}).then(function (r) {
       if (button) button.disabled = false;
       then(r);
     });
   }
   // …from a list on the game board (a card's sheet, Friends): the board is fetched again, and the list shown again.
-  function closeKey(g, again) {
-    var b = el("button", "gbroomclose", "Close game");
+  function closeKey(g, again, challenge) {
+    var b = el("button", "gbroomclose", challenge ? "Close challenge" : "Close game");
     b.type = "button";
     b.setAttribute("data-close", g.id);
-    b.setAttribute("aria-label", "Close the game: " + g.who);
+    b.setAttribute("aria-label", (challenge ? "Close the challenge: " : "Close the game: ") + g.who);
     b.addEventListener("click", function () {
       closeGame(g.id, b, function (r) {
         if (!r.ok) { window.alert((r.data && r.data.why) || "That didn't work."); return; }
@@ -596,9 +599,101 @@
           drawBoard();
           again();
         });
-      });
+      }, challenge);
     });
     return b;
+  }
+
+  // ------------------------------------------------------------ challenges
+  // One puzzle for everyone asked, each on their own, fastest wins (a Kindle's Challenge friends…). On a puzzle's
+  // card: Challenge friends…, and the challenges of it you're in or asked to; each opens its own page.
+  function challengeLine(g, title, again) {
+    var li = el("li");
+    var a = el("a", null, (title ? title + " challenge · " : "") + (g.invited ? g.by + " challenges you" : "with " + g.who));
+    a.href = prefix + "/play/challenge/" + g.id;
+    a.setAttribute("data-challenge-game", g.id);
+    li.appendChild(a);
+    var tail = el("span", "gbroomtail");
+    tail.appendChild(el("span", g.invited || g.my_turn ? "gbturn" : "note", g.invited ? "Answer" : g.my_turn ? "Your go" : g.done + " of " + g.of + " done"));
+    if (g.may_close) tail.appendChild(closeKey(g, again, true));
+    li.appendChild(tail);
+    return li;
+  }
+  function challengeParts(box, c) {
+    // (none of it when the household has challenges turned off and there's none going)
+    if (!c.challenges || !(c.can_challenge || c.challenges.length)) return;
+    section(box, "Challenges");
+    if (c.can_challenge && c.themed && c.how === "none") {
+      box.appendChild(el("p", "note", "To challenge friends, start a game first to choose its theme: the challenge is made from its words."));
+    } else if (c.can_challenge) {
+      var tiles = el("div", "gbtiles");
+      var b = el("button", "gbtilebtn gbchallengebtn");
+      b.type = "button";
+      b.setAttribute("data-challenge", c.kind);
+      b.appendChild(el("b", null, "Challenge friends…"));
+      b.appendChild(el("span", null, c.themed ? "The same puzzle, from the theme you're playing. Fastest wins" : "The same puzzle for each of you. Fastest wins"));
+      b.addEventListener("click", function () { openChallenge(c); });
+      tiles.appendChild(b);
+      box.appendChild(tiles);
+    }
+    if (c.challenges.length) {
+      var list = el("ul", "gbrooms");
+      c.challenges.forEach(function (g) {
+        list.appendChild(challengeLine(g, null, function () { var card = cardOf(c.kind); if (card) openSheet(card); }));
+      });
+      box.appendChild(list);
+    }
+  }
+  // Challenge friends…: tick who (people on the hub), then the hub makes the challenge with them asked.
+  function openChallenge(c) {
+    var box = sheet(c.title + " challenge", "The same puzzle for each of you. Fastest wins.");
+    box.setAttribute("data-sheet", c.kind + "-challenge");
+    var wait = el("p", "note", "Loading the people on your hub…");
+    box.appendChild(wait);
+    ask("GET", "/play/api/people?kind=challenge").then(function (r) {
+      if (!r.ok) { wait.textContent = (r.data && r.data.why) || "Couldn't reach the hub."; return; }
+      box.removeChild(wait);
+      // (people with a place on the hub: someone playing as a guest, without a Kindle, has only the games they were asked to)
+      var people = r.data.people.filter(function (p) { return !p.guest; }), chosen = {}, max = r.data.max || 1, boxes = [];
+      section(box, "People on your hub");
+      if (!people.length) { box.appendChild(el("p", "note", "Nobody else is on your hub yet.")); return; }
+      var list = el("div", "gbpeople");
+      people.forEach(function (p) {
+        var label = el("label", "gbperson");
+        var tick = el("input");
+        tick.type = "checkbox";
+        tick.value = String(p.id);
+        tick.setAttribute("data-person", p.id);
+        tick.addEventListener("change", function () { if (tick.checked) chosen[p.id] = p.name; else delete chosen[p.id]; update(); });
+        label.appendChild(tick);
+        label.appendChild(el("span", null, p.name));
+        list.appendChild(label);
+        boxes.push(tick);
+      });
+      box.appendChild(list);
+      box.appendChild(el("p", "note", (people.length > max ? "Up to " + max + " people. " : "") +
+        "They get the challenge on their Kindle, or here on the hub's Games page. Each plays in their own time; the clock starts with the first move."));
+      var go = el("button", "gbstart");
+      go.type = "button";
+      box.appendChild(go);
+      function update() {
+        var names = Object.keys(chosen).map(function (k) { return chosen[k]; });
+        boxes.forEach(function (t) { t.disabled = !t.checked && names.length >= max; });
+        go.disabled = !names.length;
+        go.textContent = !names.length ? "Choose who to challenge" : "Challenge " + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0]);
+      }
+      go.addEventListener("click", function () {
+        go.disabled = true;
+        ask("POST", "/play/api/challenge/start", { kind: c.kind, invite: Object.keys(chosen).map(Number) }).then(function (s) {
+          if (s.ok) { location.href = prefix + "/play/challenge/" + s.data.id; return; }
+          go.disabled = false;
+          window.alert((s.data && s.data.why) || "That didn't work.");
+        });
+      });
+      update();
+      var first = box.querySelector("input");
+      if (first) first.focus();
+    });
   }
   // (a room's line in a list: what it says of whose go it is, and Close when it's yours to close)
   function roomTail(li, g, again) {
@@ -681,6 +776,7 @@
         layouts: c.kind === "mahjong" ? gb.layouts : null, label: c.how === "none" && !c.themed ? "Start" : "Start a new game" },
         function (body, button) { startSolo(c.kind, body, c.how === "started", button); }));
       if (c.with_people) roomParts(box, c, false);
+      challengeParts(box, c);
     } else roomParts(box, c, true);
     var links = el("div", "gblinks");
     var lb = el("a", null, "Leaderboard ›");
@@ -800,6 +896,10 @@
         li.appendChild(a);
         roomTail(li, g, openFriends);
         list.appendChild(li);
+      });
+      (c.challenges || []).forEach(function (g) {
+        any = true;
+        list.appendChild(challengeLine(g, c.title, openFriends));
       });
     });
     if (!any) list.appendChild(el("li", "note", "No games with anyone yet. Open a game from a table game's card, or invite someone from your Kindle."));
@@ -1679,18 +1779,32 @@
 
   // ------------------------------------------------------------ puzzles on your own (gzhub/solo.py)
   var solo = null, soloNote = "", soloBusy = false;
-  function soloLoad() {
-    ask("GET", "/play/api/solo/" + soloKind).then(function (r) {
-      if (!r.ok) { clear(root); root.appendChild(el("p", "flash err", "Couldn't load the puzzle.")); return; }
+  // (`quiet`: a challenge's page looking again while it waits on the others: drawn again only when something has
+  // changed, so the page keeps its place; a look that gets no answer leaves the page as it is. soloSeq: an answer
+  // that something newer has overtaken is dropped.)
+  var soloSeq = 0;
+  function soloLoad(quiet) {
+    var seq = ++soloSeq;
+    quiet = quiet === true;
+    ask("GET", soloPath()).then(function (r) {
+      if (seq !== soloSeq) return;
+      if (!r.ok) {
+        if (quiet) { challengeWatch(); return; }
+        clear(root);
+        root.appendChild(el("p", "flash err", (challengeId && r.data && r.data.why) || "Couldn't load the puzzle."));
+        return;
+      }
+      var same = quiet && solo && JSON.stringify(r.data) === JSON.stringify(solo);
       solo = r.data;
-      soloDraw();
-    });
+      if (same) challengeWatch(); else soloDraw();
+    }, function () { if (quiet && seq === soloSeq) challengeWatch(); });
   }
   function soloSend(act, body, then) {
-    if (soloBusy) return;
+    if (soloBusy || (solo && solo.challenge && !challengeLive())) return;  // (a challenge's puzzle that's only there to look at)
     soloBusy = true;
-    ask("POST", "/play/api/solo/" + soloKind + "/" + act, body || {}).then(function (r) {
+    ask("POST", soloPath() + "/" + act, body || {}).then(function (r) {
       soloBusy = false;
+      soloSeq++;
       if (r.ok) { solo = r.data; soloNote = ""; if (then) then(r.data.result || {}); }
       else soloNote = (r.data && r.data.why) || "That didn't work.";
       soloDraw();
@@ -1706,6 +1820,7 @@
     head.appendChild(el("h1", null, solo.title));
     root.appendChild(head);
     if (soloNote) { var n = el("p", "flash err", soloNote); n.setAttribute("role", "alert"); root.appendChild(n); }
+    if (solo.challenge) { challengeDraw(); return; }
     var card = el("div", "card pad playcard");
     var board = el("div", "playboard");
     board.setAttribute("data-board", solo.kind);
@@ -1751,6 +1866,106 @@
     if (solo.played) root.appendChild(el("p", "note", solo.wins + " won of " + solo.played + " played" + (solo.run ? " · " + solo.run + " in a row" : "")));
     if (SOLO_AFTER[solo.kind]) SOLO_AFTER[solo.kind]();
   }
+  // A challenge's page (under the heading soloDraw made): how it stands, who it's with, the puzzle (the player's own
+  // copy, drawn and played as the puzzle on your own is) while it's theirs to play, and the results once they're theirs
+  // to see. When they've finished, the puzzle stays under the results as they left it, to look at.
+  var challengeTimer = null;
+  function challengeLive() { return !!(solo && solo.challenge && solo.challenge.live && solo.game); }
+  function challengeDraw() {
+    var ch = solo.challenge, live = challengeLive();
+    function took(r) { soloBusy = false; soloSeq++; if (r.ok) { solo = r.data; soloNote = ""; } else soloNote = (r.data && r.data.why) || "That didn't work."; soloDraw(); }
+    var card = el("div", "card pad playcard");
+    var line = el("p", "status chstatus" + (ch.asked || live ? " go" : ""), ch.status);
+    line.setAttribute("role", "status");
+    line.setAttribute("aria-live", "polite");
+    card.appendChild(line);
+    var plain = solo.title.replace(/ challenge$/, "");
+    // (what it's of, where the puzzle under it doesn't say: its theme or layout; whose it is, unless that's plain: yours, or the one other person's)
+    card.appendChild(el("p", "note", (ch.name && ch.name !== plain && !live ? ch.name + " · " : "") + (ch.with.length ? "With " + ch.with.join(", ") : "Nobody else yet") +
+      (ch.mine || (ch.with.length === 1 && ch.with[0] === ch.by) ? "" : " · " + ch.by + "'s challenge")));
+    if (live) {
+      var board = el("div", "playboard");
+      board.setAttribute("data-board", solo.kind);
+      SOLO[solo.kind](solo, board, card);
+      card.appendChild(board);
+    }
+    var tools = el("div", "tools");
+    if (ch.asked && !ch.over) {
+      var yes = el("button", null, "Play");
+      yes.setAttribute("data-challenge-play", ch.id);
+      yes.addEventListener("click", function () {
+        if (soloBusy) return;
+        soloBusy = true;
+        ask("POST", soloPath() + "/join", {}).then(took);
+      });
+      tools.appendChild(yes);
+      var no = el("button", "plain", "No thanks");
+      no.addEventListener("click", function () {
+        if (soloBusy) return;
+        soloBusy = true;
+        ask("POST", soloPath() + "/decline", {}).then(function (r) {
+          if (r.ok) { location.href = prefix + "/play"; return; }
+          took(r);
+        });
+      });
+      tools.appendChild(no);
+    }
+    if (live) (SOLO_TOOLS[solo.kind] || function () {})(solo, tools);
+    if (ch.may_close) {
+      var shut = el("button", "plain", "Close challenge");
+      shut.setAttribute("data-close", ch.id);
+      shut.addEventListener("click", function () { closeGame(ch.id, shut, took, true); });
+      tools.appendChild(shut);
+    }
+    if (tools.firstChild) card.appendChild(tools);
+    root.appendChild(card);
+    if (ch.results && (ch.standings.length || ch.waiting.length)) {
+      var res = el("div", "card pad chres");
+      res.appendChild(el("h2", null, ch.over ? "Results" : "So far"));
+      if (ch.standings.length) {
+        var table = el("table", "chtable");
+        ch.standings.forEach(function (r) {
+          var tr = el("tr", r.me ? "me" : null);
+          tr.appendChild(el("td", "chplace", r.place ? r.place + "." : ""));
+          tr.appendChild(el("td", "chname", r.me ? "You" : r.name));
+          tr.appendChild(el("td", "chtime", r.done ? (r.time || "finished") : "didn't finish"));
+          tr.appendChild(el("td", "chhelp", r.done && r.helps ? (r.helps === 1 ? "1 help" : r.helps + " helps") : ""));
+          table.appendChild(tr);
+        });
+        res.appendChild(table);
+      } else res.appendChild(el("p", "note", "Nobody has finished yet."));
+      if (ch.waiting.length) res.appendChild(el("p", "note", "Still to finish: " + ch.waiting.join(", ")));
+      res.appendChild(el("p", "note", "Finished first, then the fastest: each help counts as " + ch.help + " seconds more."));
+      root.appendChild(res);
+    }
+    if (solo.game && !live) {
+      // (theirs as they left it: nothing on it answers any more, and nothing's picked on it. A table that's been
+      // cleared has nothing on it to show: what the game says of it, without the empty table.)
+      if (SOLO_FRESH[solo.kind]) SOLO_FRESH[solo.kind]();
+      var left = el("div", "card pad playcard chleft");
+      left.appendChild(el("h2", null, "Your " + plain));
+      var shown = el("div", "playboard chdone");
+      shown.setAttribute("data-board", solo.kind);
+      SOLO[solo.kind](solo, shown, left);
+      if (!(solo.game.over && (solo.kind === "mahjong" || solo.kind === "pattern"))) left.appendChild(shown);
+      Array.prototype.forEach.call(left.querySelectorAll("button, input, select, [tabindex]"), function (c) {
+        if ("disabled" in c) c.disabled = true;
+        c.setAttribute("tabindex", "-1");
+      });
+      root.appendChild(left);
+    }
+    if (live && SOLO_AFTER[solo.kind]) SOLO_AFTER[solo.kind]();
+    challengeWatch();
+  }
+  // (waiting on your answer or on the others: looked at again now and then, and when the page is come back to; never
+  // while you're at the puzzle)
+  function challengeWatch() {
+    if (challengeTimer) clearTimeout(challengeTimer);
+    var ch = solo && solo.challenge;
+    challengeTimer = ch && !ch.over && !challengeLive() ? setTimeout(function () { soloLoad(true); }, 20000) : null;
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && challengeTimer) soloLoad(true); });
+
   // (a game's own keys beside New game; what's done once it's on the page; what's forgotten for a new one)
   var SOLO_TOOLS = {}, SOLO_AFTER = {}, SOLO_FRESH = {};
   function wordForm(label, act, after) {
@@ -1909,6 +2124,7 @@
   // once, and takes the hub's answer when nothing more is on its way.
   var queue = [], queueBusy = false;
   function soloPush(act, body, after) {
+    if (solo && solo.challenge && !challengeLive()) return;
     queue.push({ act: act, body: body || {}, after: after });
     if (!queueBusy) nextPush();
   }
@@ -1916,7 +2132,7 @@
     var item = queue.shift();
     if (!item) { queueBusy = false; return; }
     queueBusy = true;
-    ask("POST", "/play/api/solo/" + soloKind + "/" + item.act, item.body).then(function (r) {
+    ask("POST", soloPath() + "/" + item.act, item.body).then(function (r) {
       if (!r.ok) {
         queue = [];
         queueBusy = false;
@@ -1929,7 +2145,11 @@
         queueBusy = false;
         var was = solo;
         solo = r.data;
-        if (r.data.game && (r.data.game.done || r.data.game.over) && !(was.game && (was.game.done || was.game.over))) soloDraw();
+        // (drawn again when that finished it; a challenge's puzzle is gone from its page once it's finished: its results instead)
+        var ended = r.data.game && (r.data.game.done || r.data.game.over) && !(was.game && (was.game.done || was.game.over));
+        // (a challenge's puzzle finished: its page turns to the results, and what was said of the puzzle goes)
+        if (r.data.challenge && !r.data.challenge.live && was.challenge && was.challenge.live) { ended = true; soloNote = ""; }
+        if (ended) soloDraw();
         return;
       }
       nextPush();
@@ -2545,7 +2765,7 @@
     if (!s.game || s.game.over) return;
     var h = el("button", "plain", "Hint");
     h.addEventListener("click", function () {
-      ask("POST", "/play/api/solo/pattern/hint", {}).then(function (r) {
+      ask("POST", soloPath() + "/hint", {}).then(function (r) {
         var res = (r.data && r.data.result) || {};
         ptHint = res.tile || null;
         soloNote = res.tile ? "" : "Choose any tile: there's nothing to match yet.";

@@ -238,6 +238,260 @@ class ClosingGames(PlayCase):
             self.assertTrue("closed on the hub" in said and "Nobody wins." in said and "draw" not in said.lower(), "%s: %r" % (kind, said))
 
 
+class ChallengesOnThePage(PlayCase):
+    """Challenges on the Play page (the owner, 2026-12-21: "make sure all new games and modes are playable on the web
+    ui"): made from a puzzle's card, played on the player's own copy of the puzzle (the one a Kindle makes from the
+    same setup: BoardGames.test_a_challenges_puzzle_is_the_kindles), timed and ranked as a Kindle's."""
+
+    def card(self, who, kind):
+        return next(c for c in who.ask("/play/api/board")[1]["games"] if c["kind"] == kind)
+
+    def copy(self, gid, who_id):
+        """A player's copy of the challenge's puzzle (made from the setup until their first move keeps it)."""
+        from gzhub import challenges
+        return challenges.mine(self.hub.db, self.hub.games.game(gid), who_id, play.game_lists(self.hub))[0]["record"]
+
+    def test_a_sudoku_challenge_from_start_to_ranking(self):
+        from gzhub import challenges
+        # nobody ticked, a kind that isn't a puzzle, and then Will challenges Maya
+        self.assertEqual(self.will.ask("/play/api/challenge/start", {"kind": "sudoku", "invite": []})[1]["error"], "nobody_asked")
+        self.assertEqual(self.will.ask("/play/api/challenge/start", {"kind": "chess", "invite": [self.maya_id]})[0], 400)
+        self.assertEqual(self.will.ask("/play/api/challenge/start", {"kind": "sudoku", "invite": [self.will_id]})[0], 400)
+        # (as many as a Kindle asks, and no more; the people to tick are the hub's)
+        self.assertEqual(self.will.ask("/play/api/challenge/start", {"kind": "sudoku", "invite": list(range(1000, 1001 + challenges.MAX_ASKED))})[1]["error"], "too_many_people")
+        people = self.will.ask("/play/api/people?kind=challenge")[1]
+        self.assertEqual((people["max"], [p["name"] for p in people["people"]]), (7, ["Maya"]))
+        status, made = self.will.ask("/play/api/challenge/start", {"kind": "sudoku", "invite": [self.maya_id]})
+        self.assertEqual(status, 200, made)
+        gid = made["id"]
+        game = self.hub.games.game(gid)
+        self.assertEqual((game["kind"], game["setup"]["game"], game["setup"]["v"], game["setup"]["seats"], game["invited"], game["players"]),
+                         ("challenge", "sudoku", 2, 2, [self.maya_id], [self.will_id]))
+        self.assertRegex(game["setup"]["spec"]["seed"], r"^\d+:\d+$")
+        # the board: on the Sudoku's card, an invite for Maya, Will's go
+        hers, his = self.card(self.maya, "sudoku"), self.card(self.will, "sudoku")
+        self.assertEqual((hers["badge"], [(c["id"], c["invited"], c["my_turn"], c["who"]) for c in hers["challenges"]], hers["can_challenge"]),
+                         ("Invite", [(gid, True, False, "will")], True))
+        self.assertEqual((his["badge"], [(c["id"], c["invited"], c["my_turn"], c["who"], c["may_close"]) for c in his["challenges"]]),
+                         ("Your turn", [(gid, False, True, "Maya", True)]))
+        board = self.maya.ask("/play/api/board")[1]
+        self.assertEqual((board["friends"]["invites"], board["friends"]["names"]), (1, ["Sudoku"]))
+        self.assertEqual([c["kind"] for c in board["games"] if c.get("can_challenge")], [k for k in gameboard.GAMES if k in challenges.GAMES])  # (every puzzle a Kindle challenges with)
+        # its page: Maya is asked; she says yes and gets the puzzle, the same one Will has
+        page = self.maya.get("/play/challenge/%d" % gid)[1]
+        self.assertTrue('data-solo="sudoku" data-challenge="%d"' % gid in page, "the challenge's page is drawn as its puzzle's")
+        self.assertEqual(self.maya.get("/play/challenge/99999")[0], 404)
+        asked = self.maya.ask("/play/api/challenge/%d" % gid)[1]
+        self.assertEqual((asked["game"], asked["title"], asked["challenge"]["asked"], asked["challenge"]["status"]),
+                         (None, "Sudoku challenge", True, "will challenges you: Sudoku. The same puzzle for each of you. Fastest wins."))
+        status, hers = self.maya.ask("/play/api/challenge/%d/join" % gid, {})
+        his = self.will.ask("/play/api/challenge/%d" % gid)[1]
+        self.assertEqual((status, hers["game"]["given"], hers["game"]["done"], hers["challenge"]["with"]), (200, his["game"]["given"], False, ["will"]))
+        self.assertEqual(81 - hers["game"]["given"].count("0"), 81 - puzzles.sudoku("challenge:" + game["setup"]["spec"]["seed"], 34)["given"].count("0"))  # (always Normal)
+        self.assertEqual(hers["challenge"]["status"], "The same puzzle for each of you: fastest wins. The clock starts with your first move, and using Check counts as 30 seconds more.")
+        # (while she's at the puzzle there are no results on her page: as on a Kindle, they're hers to see once she's finished)
+        self.assertEqual((hers["challenge"]["results"], hers["challenge"]["standings"], hers["challenge"]["waiting"]), (False, [], []))
+        # nothing of it is in the record her Kindles share, and there's no new one of a challenge
+        self.assertEqual(solo.read(self.hub.db, self.maya_id)[0], {})
+        self.assertEqual(self.maya.ask("/play/api/challenge/%d/new" % gid, {})[0], 404)
+        # Maya checks once (a help), then writes every number; Will just writes them
+        self.assertEqual(self.maya.ask("/play/api/challenge/%d/check" % gid, {})[1]["result"], {"wrong": []})
+        answer = self.copy(gid, self.maya_id)["play"]["sudoku"]["sudoku"]["answer"]
+        blanks = [i + 1 for i in range(81) if hers["game"]["given"][i] == "0"]
+        for who in (self.maya, self.will):
+            for n, i in enumerate(blanks):
+                status, state = who.ask("/play/api/challenge/%d/set" % gid, {"i": i, "v": int(answer[i - 1])})
+                self.assertEqual(status, 200, state)
+                if who is self.maya and n == 0:
+                    # (each on their own copy: Will's is as it was)
+                    self.assertEqual(self.will.ask("/play/api/challenge/%d" % gid)[1]["game"]["fill"], his["game"]["given"])
+            if who is self.maya:
+                # (her finished sudoku stays on the page to look at; it isn't hers to play any more)
+                self.assertEqual((state["result"]["sent"]["done"], state["result"]["sent"]["h"], state["game"]["done"], state["game"]["fill"], state["challenge"]["live"],
+                                  state["challenge"]["sent"], state["challenge"]["over"]), (True, 1, True, answer, False, True, False))
+                self.assertRegex(state["challenge"]["status"], r"^Your time: 0:0\d\. You'll see who won once everyone has finished\.$")
+                self.assertEqual((state["challenge"]["results"], state["challenge"]["waiting"], [r["me"] for r in state["challenge"]["standings"]]), (True, ["will"], [True]))
+                self.assertEqual(self.will.ask("/play/api/challenge/%d" % gid)[1]["challenge"]["standings"], [])  # (Will's still playing: not her time)
+                self.assertEqual(self.maya.ask("/play/api/challenge/%d/set" % gid, {"i": blanks[0], "v": 1})[1]["error"], "done_already")
+        # both in: the hub settles it. Will took no help, Maya one (30 seconds): Will's
+        over = self.hub.games.game(gid)
+        self.assertEqual((over["state"], over["result"]["winner"], [(r["who"], r["h"], r["place"]) for r in over["result"]["ranking"]]),
+                         ("over", self.will_id, [(self.will_id, 0, 1), (self.maya_id, 1, 2)]))
+        self.assertEqual((state["challenge"]["status"], state["challenge"]["over"], [(r["name"], r["me"], r["place"], r["helps"]) for r in state["challenge"]["standings"]]),
+                         ("You won!", True, [("will", True, 1, 0), ("Maya", False, 2, 1)]))
+        self.assertEqual(self.maya.ask("/play/api/challenge/%d" % gid)[1]["challenge"]["status"], "will won.")
+        self.assertEqual(self.maya.ask("/play/api/challenge/%d/set" % gid, {"i": blanks[0], "v": 1})[1]["error"], "over")
+        # the finished sudoku is in each one's history, as a Kindle records a challenge it finished; their own sudoku is untouched
+        record = solo.read(self.hub.db, self.maya_id)[0]
+        self.assertEqual(([(h["k"], h["src"], h.get("h")) for h in record["history"]], record.get("play", {}).get("sudoku")), ([("sudoku", "challenge", True)], None))
+        self.assertEqual(self.card(self.maya, "sudoku")["challenges"], [])
+        self.assertTrue(challenges.load(self.hub.db, gid, self.will_id) is not None and self.maya.ask("/play/api/solo/sudoku")[1]["game"] is None)
+
+    def test_the_other_kinds_and_who_may(self):
+        from gzhub import challenges
+        # a word puzzle's challenge is made from the set you're playing: none yet
+        self.assertEqual(self.will.ask("/play/api/challenge/start", {"kind": "cross", "invite": [self.maya_id]})[1],
+                         {"error": "no_theme", "why": challenges.WHY["no_theme"]})
+        self.will.ask("/play/api/solo/cross/new", {"theme": "space"})
+        gid = self.will.ask("/play/api/challenge/start", {"kind": "cross", "invite": [self.maya_id]})[1]["id"]
+        setup = self.hub.games.game(gid)["setup"]
+        self.assertEqual((setup["title"], len(setup["spec"]["entries"]) <= challenges.ENTRIES, setup["v"]), ("Space", True, 1))
+        self.maya.ask("/play/api/challenge/%d/join" % gid, {})
+        hers, his = self.maya.ask("/play/api/challenge/%d" % gid)[1], self.will.ask("/play/api/challenge/%d" % gid)[1]
+        self.assertTrue(hers["game"] and hers["game"] == his["game"] and hers["theme"] == "Space", "the same crossword for both, on the theme Will was playing")
+        # Five Letters: a wrong guess, then the word; and six wrong ones, which counts as not finished
+        gid = self.will.ask("/play/api/challenge/start", {"kind": "wordguess", "invite": [self.maya_id]})[1]["id"]
+        self.maya.ask("/play/api/challenge/%d/join" % gid, {})
+        self.assertEqual(self.maya.ask("/play/api/challenge/%d/guess" % gid, {"word": "zz"})[1]["error"], "short")
+        answer = self.copy(gid, self.maya_id)["wordguess"]["game"]["answer"]
+        wrong = [w for w in solo.data()["five_letters"] if w != answer][:6]
+        self.maya.ask("/play/api/challenge/%d/guess" % gid, {"word": wrong[0]})
+        state = self.maya.ask("/play/api/challenge/%d/guess" % gid, {"word": answer})[1]
+        self.assertEqual((state["result"]["sent"]["done"], state["result"]["won"]), (True, True))
+        for word in wrong:
+            state = self.will.ask("/play/api/challenge/%d/guess" % gid, {"word": word})[1]
+        self.assertEqual((state["result"]["sent"]["done"], state["challenge"]["over"], state["challenge"]["status"]), (False, True, "Maya won."))
+        self.assertEqual(self.hub.games.game(gid)["result"]["winner"], self.maya_id)
+        self.assertEqual([r["time"] is not None and r["done"] for r in state["challenge"]["standings"]], [True, False])
+        # Pattern Tiles: a hint is a help; Triangles and the maze and the others open with a game to play
+        gid = self.will.ask("/play/api/challenge/start", {"kind": "pattern", "invite": [self.maya_id]})[1]["id"]
+        self.assertEqual(self.will.ask("/play/api/challenge/%d/hint" % gid, {})[1]["result"], {"none": True})  # (nothing to match yet: not a help)
+        self.assertEqual(self.will.ask("/play/api/challenge/%d/choose" % gid, {"i": 1})[0], 200)
+        self.assertTrue("tile" in self.will.ask("/play/api/challenge/%d/hint" % gid, {})[1]["result"])
+        self.assertEqual(challenges.load(self.hub.db, gid, self.will_id)["helps"], 1)
+        for kind in ("triangles", "maze", "words", "scramble"):
+            if kind in challenges.THEMED:
+                self.will.ask("/play/api/solo/%s/new" % kind, {"theme": "space"})
+            status, made = self.will.ask("/play/api/challenge/start", {"kind": kind, "invite": [self.maya_id]})
+            self.assertEqual(status, 200, (kind, made))
+            self.assertTrue(self.will.ask("/play/api/challenge/%d" % made["id"])[1]["game"], kind)
+        # one made from GZreader's word lists, on a hub that hasn't got them: not made here; one a Kindle made is shown
+        # with who's in it, and says why it isn't played here
+        self.hub.play_words = {"words": None, "src": None}
+        self.assertEqual(self.will.ask("/play/api/challenge/start", {"kind": "hive", "invite": [self.maya_id]})[1],
+                         {"error": "lists", "why": challenges.WHY["lists"]})
+        mj, _why = self.hub.games.create(self.will_id, "challenge", None, challenges.setup_for("square", {"seed": "1:2", "sig": "abc:def:ghi:jkl"}, 1),
+                                          None, False, invite=[self.maya_id])
+        state = self.will.ask("/play/api/challenge/%d" % mj["id"])[1]
+        self.assertEqual((state["game"], state["challenge"]["live"], state["challenge"]["cant"], state["challenge"]["status"]),
+                         (None, False, "lists", challenges.WHY["lists"]))
+        self.assertEqual(self.will.ask("/play/api/challenge/%d/word" % mj["id"], {"word": "cat"})[1]["error"], "lists")
+        # (…and with lists that deal another square than the one it was made with)
+        self.hub.play_words = dict(real_lists(), src=None)
+        state = self.will.ask("/play/api/challenge/%d" % mj["id"])[1]
+        self.assertEqual((state["game"], state["challenge"]["cant"], state["challenge"]["status"]), (None, "lists_differ", challenges.WHY["lists_differ"]))
+        # someone not in it sees nothing of it; someone asked says no; its maker closes it
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "sam", "password": "sam's long password", "password2": "sam's long password"})
+        sam = Client(self.port, self.hub.config.prefix)
+        sam.post("/login", {"username": "sam", "password": "sam's long password"})
+        sam = self.browser(sam)
+        self.assertEqual((sam.ask("/play/api/challenge/%d" % mj["id"])[0], sam.get("/play/challenge/%d" % mj["id"])[0]), (404, 404))
+        self.assertEqual(self.maya.ask("/play/api/challenge/%d/close" % mj["id"], {})[1]["error"], "not_closer")
+        self.assertEqual(self.maya.ask("/play/api/challenge/%d/decline" % mj["id"], {}), (200, {"ok": True}))
+        closed = self.will.ask("/play/api/challenge/%d/close" % mj["id"], {})[1]
+        self.assertEqual((closed["challenge"]["closed"], closed["challenge"]["status"]), (True, "This challenge was closed on the hub. Nobody wins."))
+        # a game that isn't a challenge isn't one here
+        room = self.will.ask("/play/api/start", {"kind": "mancala"})[1]["id"]
+        self.assertEqual(self.will.ask("/play/api/challenge/%d" % room)[0], 404)
+        # only people with a place on the hub are asked: not a guest without a Kindle (their page has only the table
+        # games they're asked to), nor someone who isn't there
+        self.assertEqual(self.will.ask("/play/api/%d/guest" % room, {"name": "Grandma"})[0], 200)
+        guest = self.hub.db.one("SELECT user_id FROM guests")["user_id"]
+        for who in (guest, 99999):
+            self.assertEqual(self.will.ask("/play/api/challenge/start", {"kind": "sudoku", "invite": [who]})[1]["error"], "bad_players")
+        self.assertEqual([p["name"] for p in self.will.ask("/play/api/people?kind=challenge")[1]["people"] if not p["guest"]], ["Maya", "sam"])
+
+
+    def test_mahjong_groups_the_hive_and_the_square(self):
+        """The four dealt here with the Kindle's own numbers, played through on the page's API: timed and helped as a
+        Kindle counts them, the finished game left to look at, and their trophy counts into the person's own record."""
+        from gzhub import challenges
+        self.hub.play_words = dict(real_lists(), src=None)
+
+        def start(kind):
+            status, made = self.will.ask("/play/api/challenge/start", {"kind": kind, "invite": [self.maya_id]})
+            self.assertEqual(status, 200, (kind, made))
+            self.assertEqual(self.maya.ask("/play/api/challenge/%d/join" % made["id"], {})[0], 200)
+            return made["id"]
+
+        def go(who, gid, part, body=None):
+            status, state = who.ask("/play/api/challenge/%d/%s" % (gid, part), body or {})
+            self.assertEqual(status, 200, (part, state))
+            return state
+
+        def sent(state):
+            return (state["result"]["sent"]["done"], state["result"]["sent"]["h"])
+        # Mahjong: on a layout, with its name; a hint and an undo are helps; the table cleared in the order it was dealt
+        gid = start("mahjong")
+        setup = self.hub.games.game(gid)["setup"]
+        self.assertEqual((setup["title"], setup["v"]), (tilegames.LAYOUT_NAMES[setup["spec"]["layout"]], 1))
+        his, hers = self.will.ask("/play/api/challenge/%d" % gid)[1], self.maya.ask("/play/api/challenge/%d" % gid)[1]
+        self.assertTrue(his["game"]["tiles"] == hers["game"]["tiles"] and his["game"]["left"] == len(his["game"]["tiles"]) and his["challenge"]["live"])
+        self.assertTrue(his["challenge"]["status"].endswith("and each hint, shuffle or undo counts as 30 seconds more."), his["challenge"]["status"])
+        plan = self.copy(gid, self.will_id)["mahjong"]["game"]["plan"]
+        self.assertTrue("pair" in go(self.will, gid, "hint")["result"])
+        go(self.will, gid, "take", {"a": plan[0][0], "b": plan[0][1]})
+        go(self.will, gid, "undo")
+        for a, b in plan:
+            state = go(self.will, gid, "take", {"a": a, "b": b})
+        self.assertEqual((sent(state), state["game"]["over"], state["challenge"]["live"], state["challenge"]["sent"]), ((True, 2), True, False, True))
+        for a, b in plan:
+            state = go(self.maya, gid, "take", {"a": a, "b": b})
+        self.assertEqual((sent(state), state["challenge"]["status"], self.hub.games.game(gid)["result"]["winner"]), ((True, 0), "You won!", self.maya_id))
+        self.assertEqual(self.maya.ask("/play/api/challenge/%d/shuffle" % gid, {})[1]["error"], "over")
+        # (in each one's history as a challenge; a challenge's Mahjong counts nothing towards the Mahjong trophies, as on a Kindle)
+        record = solo.read(self.hub.db, self.will_id)[0]
+        self.assertEqual(([(h["k"], h["src"], h["s"], h.get("h")) for h in record["history"]], record["stats"].get("mahjong_clean"), record.get("mahjong")),
+                         ([("mahjong", "challenge", setup["title"], True)], None, None))
+        # Groups of Four: Will finds the four groups; Maya runs out of tries, which counts as not finished, and sees the groups
+        gid = start("groups")
+        k = self.copy(gid, self.will_id)["groups"]["game"]
+        self.assertEqual(self.will.ask("/play/api/challenge/%d" % gid)[1]["challenge"]["status"],
+                         "The same puzzle for each of you: fastest wins. The clock starts with your first move. Running out of tries counts as not finished.")
+        for group in k["groups"]:
+            state = go(self.will, gid, "submit", {"words": group["words"]})
+        self.assertEqual((sent(state), state["game"]["won"], state["challenge"]["live"]), ((True, 0), True, False))
+        tries = [[g["words"][n] for g in k["groups"]] for n in range(4)]
+        for four in tries:
+            state = go(self.maya, gid, "submit", {"words": four})
+        self.assertEqual((sent(state), state["challenge"]["status"], state["game"]["won"], sorted(g["title"] for g in state["game"]["found"])),
+                         ((False, 0), "will won.", False, sorted(g["title"] for g in k["groups"])))
+        self.assertEqual([(r["name"], r["done"], r["time"] is not None) for r in state["challenge"]["standings"]], [("will", True, True), ("You" if False else "Maya", False, True)])
+        stats = solo.read(self.hub.db, self.will_id)[0]
+        self.assertEqual((stats["stats"]["groups_clean"], stats["history"][0]["k"], stats["history"][0]["s"], stats["history"][0]["src"]), (1, "groups", "no mistakes", "challenge"))
+        self.assertEqual(solo.read(self.hub.db, self.maya_id)[0]["stats"].get("groups_clean"), None)
+        # Spelling Hive, from GZreader's word lists: what the deal came to is in the spec; words until Brilliant
+        gid = start("hive")
+        k = self.copy(gid, self.will_id)["hive"]["game"]
+        self.assertEqual(self.hub.games.game(gid)["setup"]["spec"]["sig"], "%s:%d" % (k["letters"], k["total"]))
+        self.assertEqual(go(self.will, gid, "shuffle")["challenge"]["live"], True)
+        self.assertEqual(challenges.load(self.hub.db, gid, self.will_id)["began"], None)  # (mixing the letters up isn't a go: the clock hasn't started)
+        self.assertEqual(self.will.ask("/play/api/challenge/%d/word" % gid, {"word": "zz"})[1]["error"], "hive_short")
+        self.assertTrue(challenges.load(self.hub.db, gid, self.will_id)["began"])  # (a word tried is, taken or not)
+        pangrams = 0
+        for word in sorted(k["words"], key=lambda w: -solo.SpellingHive.points(w, k["letters"])):
+            state = go(self.will, gid, "word", {"word": word})
+            pangrams += state["result"]["pangram"]
+            if state["result"].get("sent"):
+                break
+        self.assertEqual((sent(state), state["game"]["over"], state["challenge"]["live"], pangrams >= 1), ((True, 0), True, False, True))
+        self.assertEqual(self.will.ask("/play/api/challenge/%d/word" % gid, {"word": k["words"][-1]})[1]["error"], "done_already")
+        self.assertEqual(solo.read(self.hub.db, self.will_id)[0]["stats"]["hive_pangrams"], pangrams)
+        # Letter Square: the two words it was made from; and giving up, which shows them and counts as not finished
+        gid = start("square")
+        k = self.copy(gid, self.will_id)["square"]["game"]
+        self.assertEqual(self.hub.games.game(gid)["setup"]["spec"]["sig"], ":".join(k["sides"]))
+        go(self.will, gid, "word", {"word": k["answer"][0]})
+        state = go(self.will, gid, "word", {"word": k["answer"][1]})
+        self.assertEqual((sent(state), state["game"]["won"], solo.read(self.hub.db, self.will_id)[0]["stats"]["square_two"]), ((True, 0), True, 1))
+        state = go(self.maya, gid, "solution")
+        self.assertEqual((sent(state), state["game"]["answer"], state["game"]["won"], state["challenge"]["status"]), ((False, 0), k["answer"], False, "will won."))
+        # none of it is in the record their Kindles share but the history and the counts
+        for who in (self.will_id, self.maya_id):
+            record = solo.read(self.hub.db, who)[0]
+            self.assertEqual(([k_ for k_ in record if k_ in challenges.GAMES], record.get("play") or {}), ([], {}))
+
+
 class GuestLinks(PlayCase):
     """Someone without a Kindle: asked to a game with a link (from a Kindle, or a person's page), played on the guest
     page with no account; the link opens their games and nothing else, and is kept only as its SHA-256."""
@@ -1245,6 +1499,12 @@ def puzzles_side(cases):
     return json.loads(out.stdout)
 
 
+def real_lists():
+    """GZreader's own game words, as the hub keeps its download of them (docs/games: what GZreader's site serves)."""
+    with open(os.path.join(HERE, "..", "..", "docs", "games", play.WORDS_FILE), "rb") as f:
+        return play.words_of(f.read())
+
+
 class BoardGames(PlayCase):
     """The game board on the Play tab (gzhub/gameboard.py) and the games it adds: the crossword, the word search, the
     scramble, the maze and the sudoku (gzhub/puzzles.py), Mahjong, Pattern Tiles and Triangles (gzhub/tilegames.py)."""
@@ -1324,6 +1584,91 @@ class BoardGames(PlayCase):
                        "words": words(ws), "grid": ws["grid"], "scramble": [[e["w"], e["cur"], e.get("c") or False] for e in sc["words"]],
                        "sudoku": puzzles.set_sudoku(st)["given"], "maze": puzzles.set_maze(st)[0]["cells"]}
             self.assertEqual(got, want, "%s: the hub's isn't the Kindle's" % w)
+
+    def test_a_challenges_puzzle_is_the_kindles(self):
+        """A challenge's puzzle made on the hub (gzhub/challenges.py's make) is the one a Kindle makes from the same
+        setup (gzreader_challenge.lua's Ch.make): every kind, several seeds each; Spelling Hive and Letter Square
+        from GZreader's own word lists (the hub's download and the plugin's files are the same lists)."""
+        from gzhub import challenges
+        lists = real_lists()
+        ents = puzzles.entries_of(puzzles.theme("space"))[:challenges.ENTRIES]
+        layouts = [lay["id"] for lay in tilegames.layouts()]
+        cases = []
+        for n, seed in enumerate(("1794985500:7", "1794985511:123456", "1795000000:999999", "9:1", "1800000000:42", "1800000001:5")):
+            for kind in challenges.GAMES:
+                spec = {"seed": seed}
+                if kind == "maze":
+                    spec.update(cols=(12, 9, 40, 2, 12, 12)[n], rows=(16, 11, 50, 3, 16, 16)[n])  # (as sent, and sizes out of bounds: both sides hold them in)
+                if kind == "mahjong":
+                    spec["layout"] = (layouts + ["a layout nobody has"])[n % (len(layouts) + 1)]
+                if kind in challenges.THEMED:
+                    spec.update(title="Space", entries=ents if n % 2 == 0 else list(reversed(ents)))
+                    if n == 1:
+                        spec["own"] = True
+                cases.append({"what": "challenge", "id": 40 + n, "setup": challenges.setup_for(kind, spec, 1)})
+        # (no seed in the spec: the game's number; a setup from another version, or not a setup)
+        cases.append({"what": "challenge", "id": 77, "setup": {"game": "sudoku", "title": "Sudoku", "spec": {}, "v": 2, "seats": 2}})
+        cases.append({"what": "challenge", "id": 78, "setup": {"game": "sudoku", "spec": {"seed": "a"}, "v": 1, "seats": 2}})
+        cases.append({"what": "challenge", "id": 79, "setup": {"game": "maze", "spec": {"seed": "a"}, "v": 5, "seats": 2}})
+        cases.append({"what": "challenge", "id": 80, "setup": {"game": "chess", "spec": {"seed": "a"}, "v": 9, "seats": 2}})
+        cases.append({"what": "challenge", "id": 81, "setup": {"game": "cross", "spec": {"seed": "a", "entries": []}, "v": 1, "seats": 2}})
+        # (the word lists: a deal that isn't what the spec says it came to, on lists of another version; and no lists at all)
+        for kind in challenges.LISTS:
+            cases.append({"what": "challenge", "id": 82, "setup": challenges.setup_for(kind, {"seed": "9:1", "sig": "another:deal"}, 1)})
+            cases.append({"what": "challenge", "id": 83, "no_lists": True, "setup": challenges.setup_for(kind, {"seed": "9:1"}, 1)})
+        lua_says = puzzles_side(cases)
+        if lua_says is None:
+            self.skipTest("no luajit")
+        played, whys = set(), set()
+        for c, want in zip(cases, lua_says):
+            kind = c["setup"]["game"]
+            record, why = challenges.make(c["id"], c["setup"], None if c.get("no_lists") else lists)
+            if record is None:
+                self.assertEqual(why, want.get("why"), (kind, why, want))
+                whys.add(why)
+                continue
+            played.add(kind)
+            if kind in puzzles.GAMES:
+                st = puzzles.playing(record, kind)
+                got = {"kind": kind, "day": st["day"], "title": st["title"]}
+                if kind == "sudoku":
+                    got["sudoku"] = puzzles.set_sudoku(st)["given"]
+                elif kind == "maze":
+                    mz = puzzles.set_maze(st)[0]
+                    got.update(maze=mz["cells"], size=[st["maze_size"]["cols"], st["maze_size"]["rows"]])
+                elif kind == "cross":
+                    cw, fill = puzzles.set_cross(st)
+                    got.update(cross={"cols": cw["cols"], "rows": cw["rows"], "words": [[w["word"], w["x"], w["y"], w["d"], w["n"]] for w in cw["words"]]}, fill=fill)
+                elif kind == "words":
+                    ws, _found = puzzles.set_words(st)
+                    got.update(words=[[w["word"], w["x"], w["y"], w["dx"], w["dy"]] for w in ws["words"]], grid=ws["grid"])
+                else:
+                    got["scramble"] = [[e["w"], e["cur"], e.get("c") or False] for e in puzzles.set_scramble(st)["words"]]
+            elif kind == "mahjong":
+                k = record[kind]["game"]
+                got = {"kind": kind, "layout": k["layout"], "tiles": [[t["x"], t["y"], t["z"], t["s"], t.get("n", False)] for t in k["tiles"]]}
+            else:
+                k = record[kind]["game"]
+                got = {"kind": kind, "answer": k.get("answer") or False, "cells": k.get("cells") or False, "pic": k.get("pic") or False, "sig": False}
+                if kind == "groups":
+                    del got["answer"]
+                    got.update(words=k["words"], groups=[[g["title"], g["words"]] for g in k["groups"]])
+                elif kind == "hive":
+                    got.update(hive=[k["letters"], k["total"], k["words"]], sig=challenges.hive_sig(k))
+                elif kind == "square":
+                    got.update(sides=k["sides"], sig=challenges.square_sig(k))
+                # (a spec made here says what the deal came to as a Kindle's does)
+                spec = challenges.spec_for(kind, {}, int(c["setup"]["spec"]["seed"].split(":")[0]), int(c["setup"]["spec"]["seed"].split(":")[1]), lists)[0]
+                self.assertEqual(spec.get("sig", False), want["sig"], kind)
+            self.assertEqual(got, want, "%s (%s): the hub's challenge isn't the Kindle's" % (kind, c["setup"]["spec"].get("seed")))
+        self.assertEqual((played, whys), (set(challenges.GAMES), {"rules_older", "rules_newer", "bad", "lists_differ", "lists"}))
+        self.assertEqual(challenges.TITLES, {k: gameboard.NAMES[k] for k in challenges.GAMES})  # (the games' names, as the board has them)
+        from gzhub import games as games_
+        self.assertEqual(set(challenges.GAMES), set(games_.CHALLENGE_GAMES))
+        # a Mahjong challenge is on the layout after the one you last played, as a Kindle's is
+        self.assertEqual([challenges.spec_for("mahjong", {"mahjong": {"game": {"layout": last}}}, 5, 6)[0]["layout"] for last in layouts], layouts[1:] + layouts[:1])
+        self.assertTrue(challenges.spec_for("mahjong", {}, 5, 6)[0]["layout"] in layouts)
+        self.assertEqual(challenges.spec_for("hive", {}, 5, 6, None), (None, "lists"))
 
     def test_trophies_as_a_kindle_gives_them(self):
         rnd = random.Random(7)

@@ -159,6 +159,31 @@ def rng(seed=None):
     return random.Random(seed if seed is not None else os.urandom(8))
 
 
+def dictionary_pick(body, count, pick):
+    """`count` different words from one of the board's dictionary lists (`body`: the file's bytes), chosen by `pick`
+    (pick(n) gives 1..n) exactly as a Kindle chooses them (gzreader_gamewords.lua's W.dictionary): the line after the
+    one a place in the file falls in; the file's first when that was its last."""
+    size = len(body)
+    out, has, tries = [], set(), 0
+    if size < 16:
+        return out
+    while len(out) < count and tries < count * 8:
+        tries += 1
+        nl = body.find(b"\n", pick(size) - 1)
+        line = None
+        if nl >= 0 and nl + 1 < size:
+            end = body.find(b"\n", nl + 1)
+            line = body[nl + 1:end if end >= 0 else size]
+        if line is None:
+            end = body.find(b"\n")
+            line = body[:end if end >= 0 else size]
+        got = re.match(rb"([A-Z]+)\t.", line)
+        if got and got.group(1) not in has:
+            has.add(got.group(1))
+            out.append(got.group(1).decode("ascii"))
+    return out if len(out) >= 4 else []  # (fewer than four: the list is too short to use)
+
+
 # ---------------------------------------------------------------- Five Letters (gzreader_wordguess.lua)
 class FiveLetters:
     KIND, TITLE, TRIES, LENGTH = "wordguess", "Five Letters", 6, 5
@@ -537,14 +562,14 @@ class LetterSquare:
                 apart.update({a + b, b + a})
         r.shuffle(letters)
         sides = [[], [], [], []]
+        order = [0, 1, 2, 3]  # (mixed again for each letter from where the last left it, as LS.lay does: a challenge's square is the Kindle's)
 
         def place(i):
             if i >= 12:
                 return True
             ch = letters[i]
-            order = [0, 1, 2, 3]
             r.shuffle(order)
-            for s in order:
+            for s in list(order):
                 if len(sides[s]) < 3 and not any(ch + o in apart for o in sides[s]):
                     sides[s].append(ch)
                     if place(i + 1):
@@ -574,6 +599,16 @@ class LetterSquare:
         return None
 
     @staticmethod
+    def seeds(lists):
+        """Every word of the easy dictionary list that's in the word list, small letters, in the list's order (LS.seeds:
+        read from the file's own lines where the hub has them, as the Kindle reads them)."""
+        if not lists:
+            return []
+        body = as_dict(lists.get("files")).get("easy")
+        found = [m.group(1).decode("ascii").lower() for m in re.finditer(rb"^([A-Z]+)\t", body, re.M)] if body else [w.lower() for w, _clue in lists["easy"]]
+        return [w for w in found if w in lists["words"]]
+
+    @staticmethod
     def valid(k):
         return (isinstance(k, dict) and len(as_list(k.get("sides"))) == 4 and all(isinstance(s, str) and len(s) == 3 for s in as_list(k.get("sides")))
                 and isinstance(k.get("words", []), (list, dict)) and isinstance(k.get("answer"), (list, dict)))
@@ -591,7 +626,7 @@ class LetterSquare:
         m = as_dict(games.get("square"))
         games["square"] = m
         m["played"], m["wins"] = num(m.get("played")), num(m.get("wins"))
-        seeds = [w.lower() for w, _clue in lists["easy"] if w.lower() in lists["words"]] if lists else []
+        seeds = LetterSquare.seeds(lists)
         k = LetterSquare.make(rng(), seeds) if seeds else None
         m["game"] = k
         m.pop("recorded", None)

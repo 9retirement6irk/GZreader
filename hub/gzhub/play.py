@@ -20,7 +20,8 @@ the same people (a guest: the same game), or an invite to the game someone made 
 """
 import re
 
-from . import gameboard, solo
+from . import challenges, gameboard, solo
+from . import games as hubgames  # (not `games`: that's a person's record in the puzzles' functions here)
 
 KIND_RULES = {}
 BONUS_SQUARES = {}  # (Word Tiles' bonus squares: filled in below, from boards.py)
@@ -1228,12 +1229,31 @@ KIND_RULES["mosaic"] = Mosaic
 WORDS_FILE = "gzreader-game-words.zip"
 
 
+def words_of(body):
+    """What GZreader's game-words download holds (`body`: the zip's bytes), as game_lists keeps it: {"text": the word
+    list, a word a line, "words": the same as a set, "easy"/"hard": the board's dictionary lists [(WORD, clue)],
+    "files": those two lists' own bytes (a challenge's Spelling Hive and Letter Square are made from them as a Kindle
+    makes them: from places in the file, and from its lines)}. KeyError, zipfile.BadZipFile: it isn't that download."""
+    import io
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(body)) as z:
+        text = z.read("words_en.txt").decode("utf-8", "replace")
+        lists, files = {}, {}
+        for level in ("easy", "hard"):
+            try:
+                files[level] = z.read("dictionary_%s_en.txt" % level)
+            except KeyError:
+                files[level] = b""
+            raw = files[level].decode("utf-8", "replace")
+            lists[level] = [tuple(line.split("\t", 1)) for line in raw.split("\n") if re.fullmatch(r"[A-Z]+\t.+", line)]
+    return dict(lists, files=files, text=text, words=frozenset(w for w in text.split("\n") if w))
+
+
 def game_lists(hub):
     """GZreader's game-words download (fetched from GZreader's site beside the dictionary and checked the same way):
     {"words": the word list Word Tiles and the word puzzles check against (a set of small-letter words), "text": the
-    same as one text, a word a line, "easy"/"hard": the board's dictionary lists [(WORD, clue)]}, or None when the hub
-    can't have it."""
-    import io
+    same as one text, a word a line, "easy"/"hard": the board's dictionary lists [(WORD, clue)], "files": those two
+    lists' own bytes}, or None when the hub can't have it."""
     import threading
     import zipfile
     from . import dictionary
@@ -1249,23 +1269,15 @@ def game_lists(hub):
                 body = cache["src"].file()
                 if body:
                     try:
-                        with zipfile.ZipFile(io.BytesIO(body)) as z:
-                            text = z.read("words_en.txt").decode("utf-8", "replace")
-                            lists = {}
-                            for level in ("easy", "hard"):
-                                try:
-                                    raw = z.read("dictionary_%s_en.txt" % level).decode("utf-8", "replace")
-                                except KeyError:
-                                    raw = ""
-                                lists[level] = [tuple(line.split("\t", 1)) for line in raw.split("\n") if re.fullmatch(r"[A-Z]+\t.+", line)]
-                        cache.update(lists, text=text, words=frozenset(w for w in text.split("\n") if w))
+                        cache.update(words_of(body))
                     except (KeyError, zipfile.BadZipFile, OSError):
                         hub.log("game words: the download has no words_en.txt")
     if cache.get("words") is None:
         return None
     if "text" not in cache:
         cache["text"] = "\n".join(sorted(cache["words"])) + "\n"
-    return {"words": cache["words"], "text": cache["text"], "easy": cache.get("easy") or [], "hard": cache.get("hard") or []}
+    return {"words": cache["words"], "text": cache["text"], "easy": cache.get("easy") or [], "hard": cache.get("hard") or [],
+            "files": cache.get("files") or {}}
 
 
 def game_words(hub):
@@ -1990,6 +2002,8 @@ ROOM_PATH = re.compile(r"/play/api/(\d+)(?:/([a-z]+))?")
 GUEST_PATH = re.compile(r"/play/guest/api/(\d+)(?:/([a-z]+))?")
 PAGE_PATH = re.compile(r"/play/(\d+)")
 SOLO_PAGE = re.compile(r"/play/solo/([a-z]+)")
+CHALLENGE_PAGE = re.compile(r"/play/challenge/(\d+)")
+CHALLENGE_PATH = re.compile(r"/play/api/challenge/(\d+)(?:/([a-z]+))?")
 SOLO_PATH = re.compile(r"/play/api/solo/([a-z]+)(?:/([a-z]+))?")
 WHY = {
     "not_your_turn": "It's not your turn.", "stale": "The board changed. Have another look.", "over": "The game is over.",
@@ -2179,8 +2193,130 @@ def solo_view(p, games, lists):
     return view
 
 
-def page_html(pages, config, user, csrf, game_id=None, solo=None):
-    """The Play tab's page: the script draws it (static/play.js); without it, a line saying so."""
+def challenge_state(hub, game, me, manager=False, lists=None):
+    """A challenge as its page draws it: the player's own copy of the puzzle (as a puzzle on your own is drawn: its
+    view, with `game` None when there's nothing of it to show: not joined, over before they finished, finished on a
+    Kindle, or one the hub can't deal), and `challenge`: who's in it, what to say, whether the puzzle is theirs to
+    play now (`live`; once they've finished, it's shown as they left it), and the results so far once they're this
+    person's to see (as on a Kindle: when they've finished, or it's over; someone who's playing it sees the puzzle,
+    not the others' times)."""
+    g = hub.games
+    names = {p["id"]: p["name"] for p in g.people()}
+    setup = game["setup"]
+    kind = setup.get("game")
+    results = g.results_of(game["id"])
+    rows, waiting = challenges.standings(g, game, me, names)
+    playing, asked, over = me in game["players"], me in game["invited"], game["state"] == "over"
+    result = game.get("result") if isinstance(game.get("result"), dict) else {}
+    sent = results.get(me) if isinstance(results.get(me), dict) else None
+    by = name_of(names, game["by"])
+    live = playing and not over and sent is None
+    view, cant = None, None
+    if live:
+        view, cant = challenges.puzzle_view(hub, game, me, lists)
+        live = view is not None
+    elif playing and sent is not None and challenges.load(hub.db, game["id"], me):
+        view, _why = challenges.puzzle_view(hub, game, me, lists)  # (finished here: as they left it, to look at)
+    title = challenges.title_of(kind)
+    winner = result.get("winner") if isinstance(result.get("winner"), int) and not isinstance(result.get("winner"), bool) else None
+    if over:
+        if result.get("closed"):
+            status = "This challenge was closed on the hub. Nobody wins."
+        elif winner == me:
+            status = "You won!"
+        elif winner:
+            status = "%s won." % name_of(names, winner)
+        elif len(rows) > 1 and rows[0]["place"] == rows[1]["place"] and rows[0]["done"]:
+            status = "A tie for first place."
+        else:
+            status = "This challenge is over."
+    elif asked:
+        status = "%s challenges you: %s. The same puzzle for each of you. Fastest wins." % (by, title)
+    elif not playing:
+        status = "You're not in this challenge."
+    elif sent is not None:
+        status = ("Your time: %s. You'll see who won once everyone has finished." % challenges.took(sent.get("d") or 0)) if sent.get("done") is True \
+            else "That counts as not finished. You'll see who won once everyone has finished."
+    elif cant:
+        status = challenges.WHY.get(cant, challenges.WHY["bad"])
+    else:
+        status = challenges.how_said(kind, hubgames.CHALLENGE_HELP)
+    shown = over or sent is not None or not (playing or asked)
+    if not shown:
+        rows, waiting = [], []
+    info = {"id": game["id"], "game": kind, "name": str(setup.get("title") or title)[:80], "by": by, "mine": game["by"] == me,
+            "with": [name_of(names, p) for p in game["players"] + game["invited"] if p != me], "asked": asked, "playing": playing,
+            "over": over, "closed": bool(result.get("closed")), "sent": sent is not None, "live": live, "status": status, "cant": cant,
+            "results": shown, "standings": rows, "waiting": waiting, "may_close": g.may_close(game, me, manager), "help": hubgames.CHALLENGE_HELP}
+    return dict(view or {"kind": kind, "title": title, "what": "", "game": None}, challenge=info, title=title + " challenge")
+
+
+def start_challenge(handler, me, data):
+    """Challenge friends, from a puzzle's card on the page (a Kindle's Challenge friends…): a challenge of `kind` with
+    the people ticked asked to it. A word puzzle's is made from the words of the set this person is playing."""
+    hub = handler.hub
+    kind, invite = data.get("kind"), data.get("invite")
+    if kind not in challenges.GAMES:
+        return refusal(handler, "bad_kind")
+    if not isinstance(invite, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in invite) or me in invite or len(set(invite)) != len(invite):
+        return refusal(handler, "bad_request")
+    if not invite:
+        return challenge_refusal(handler, "nobody_asked")
+    if len(invite) > challenges.MAX_ASKED:
+        return refusal(handler, "too_many_people")
+    # (people with a place on the hub: a guest's page shows only the table games they're asked to, so not a challenge)
+    people = {p["id"] for p in hub.games.people() if p.get("guest_of") is None}
+    if any(n not in people for n in invite):
+        return refusal(handler, "bad_players")
+    record, _rev = solo.read(hub.db, me)
+    spec, why = challenges.spec_for(kind, record, lists=game_lists(hub) if kind in challenges.LISTS else None)
+    if not spec:
+        return challenge_refusal(handler, why)
+    game, why = hub.games.create(me, hubgames.CHALLENGE, None, challenges.setup_for(kind, spec, len(invite)), None, False, invite=invite)
+    if not game:
+        return refusal(handler, "too_many_people" if why == "bad_players" else why)
+    hub.log("play: %s made a %s challenge on the hub's page with %d asked" % (me, kind, len(invite)))
+    return handler.json(200, {"id": game["id"]})
+
+
+def challenge_refusal(handler, why):
+    """Why something asked of a challenge wasn't done, said for the page (the puzzle's own words where it has them)."""
+    said = challenges.WHY.get(why) or gameboard.WHY.get(why) or WHY.get(why, "That didn't work.")
+    status = 404 if why == "not_found" else 409 if why in ("over", "done", "done_already", "not_playing", "not_closer", "kind_off", "full") else 400
+    return handler.json(status, {"error": why, "why": said})
+
+
+def challenge(handler, game, part, get, me, data, manager=False):
+    """One challenge's part of the page's API: the challenge, join (say yes), decline, close, and a move in its puzzle."""
+    hub = handler.hub
+    g = hub.games
+    kind = game["setup"].get("game")
+    p = challenges.PUZZLES.get(kind)
+    lists = game_lists(hub) if p is not None and (getattr(p, "NEEDS_LISTS", False) or part == "guess") else None
+    if part is None and get:
+        return handler.json(200, challenge_state(hub, game, me, manager, lists))
+    if get or part is None:
+        return refusal(handler, "not_found")
+    if part == "join":
+        joined, why = g.join(game["id"], me)
+        return handler.json(200, challenge_state(hub, joined, me, manager, lists)) if joined else challenge_refusal(handler, why)
+    if part == "decline":
+        declined, why = g.decline(game["id"], me)
+        return handler.json(200, {"ok": True}) if declined else challenge_refusal(handler, why)
+    if part == "close":
+        closed, why = handler.close_game(me, game, manager, "their Play page")
+        return handler.json(200, challenge_state(hub, closed, me, manager, lists)) if closed else challenge_refusal(handler, why)
+    result, why = challenges.act(hub, game, me, part, data, lists)
+    if result is None:
+        return challenge_refusal(handler, why)
+    if result.get("sent"):
+        hub.log("play: %s finished challenge %d on the hub's page" % (me, game["id"]))
+    return handler.json(200, dict(challenge_state(hub, g.game(game["id"]), me, manager, lists), result=result))
+
+
+def page_html(pages, config, user, csrf, game_id=None, solo=None, challenge=None):
+    """The Play tab's page: the script draws it (static/play.js); without it, a line saying so. `challenge`: a
+    challenge's number, with `solo` the puzzle it's of (its page is drawn as that puzzle's)."""
     prefix = pages.escape(config.prefix)
     # (the list of games: under the Games tab's heading and its own tabs; a game or puzzle has its own heading)
     head = "" if game_id or solo else '<style>%s</style><div class="userhead"><h1>Games</h1></div>%s' % (pages.NOTES_STYLE, pages.games_tabs(config, "play"))
@@ -2189,7 +2325,8 @@ def page_html(pages, config, user, csrf, game_id=None, solo=None):
             '<noscript><p class="note">Playing here needs JavaScript.</p></noscript></div>'
             '<script src="%s/static/play.js"></script>'
             % (style().replace("</", ""), prefix, pages.escape(csrf),
-               (' data-game="%d"' % game_id) if game_id else (' data-solo="%s"' % pages.escape(solo)) if solo else "", prefix))
+               (' data-game="%d"' % game_id) if game_id else
+               (' data-solo="%s"%s' % (pages.escape(solo), (' data-challenge="%d"' % challenge) if challenge else "")) if solo else "", prefix))
     return pages.page(config, "Play" if game_id or solo else "Games", body, user, csrf, "play")
 
 
@@ -2474,6 +2611,13 @@ def handle(handler, path, get, user, session):
     match = SOLO_PAGE.fullmatch(path)
     if match and get and match.group(1) in gameboard.SOLO:
         return handler.reply(200, page_html(pages, config, user, session["csrf"], solo=match.group(1)), scripted=True)
+    match = CHALLENGE_PAGE.fullmatch(path)
+    if match and get:
+        # (a challenge's page: drawn as the puzzle it's of, on the player's own copy)
+        asked = g.game(int(match.group(1)))
+        if asked and asked["kind"] == hubgames.CHALLENGE and g.may_see(asked, me) and asked["setup"].get("game") in challenges.GAMES:
+            return handler.reply(200, page_html(pages, config, user, session["csrf"], solo=asked["setup"]["game"], challenge=asked["id"]), scripted=True)
+        return handler.reply(404, pages.message(config, "Not found", "There's no such challenge.", user, session["csrf"]))
     if not path.startswith("/play/api/"):
         return handler.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
 
@@ -2543,8 +2687,18 @@ def handle(handler, path, get, user, session):
         own = {row["user_id"]: row["name"] for row in hub.db.all("SELECT user_id, name FROM guests WHERE host = ?", (me,))}
         people = [{"id": p["id"], "name": own.get(p["id"], p["name"]), "guest": p.get("guest_of") is not None}
                   for p in g.people(me) if p["id"] != me and p.get("guest_of") in (None, me)]
-        return handler.json(200, {"me": me, "people": people, "max": (kind.SEATS - 1) if kind else None,
+        most = challenges.MAX_ASKED if handler.query.get("kind") == hubgames.CHALLENGE else (kind.SEATS - 1) if kind else None
+        return handler.json(200, {"me": me, "people": people, "max": most,
                                   "paces": [1, 3, 7] if kind and kind.KIND in PACE_KINDS else []})
+    if path == "/play/api/challenge/start" and not get:
+        return start_challenge(handler, me, data)
+    match = CHALLENGE_PATH.fullmatch(path)
+    if match:
+        asked = g.game(int(match.group(1)))
+        if not asked or asked["kind"] != hubgames.CHALLENGE or not g.may_see(asked, me) or asked["setup"].get("game") not in challenges.GAMES:
+            return refuse("not_found")
+        asked = g.settle(asked["id"]) or asked  # (one that's run its time ends when looked at)
+        return challenge(handler, asked, match.group(2), get, me, data, manager=bool(user["is_admin"]))
     if path == "/play/api/start" and not get:
         kind = rules(data.get("kind"))
         if not kind:

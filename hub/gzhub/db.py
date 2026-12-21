@@ -231,6 +231,17 @@ CREATE TABLE IF NOT EXISTS game_codes (
     created_at INTEGER NOT NULL,
     expires INTEGER NOT NULL
 );
+-- a challenge played on the hub's page (gzhub/challenges.py): each player's own copy of its puzzle, as far as they've
+-- got, the time of their first move and the helps taken
+CREATE TABLE IF NOT EXISTS challenge_plays (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    began INTEGER,
+    helps INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+);
 -- a person's daily paper (gzhub/paper.py): JSON, and a number that goes up with each change
 CREATE TABLE IF NOT EXISTS papers (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
