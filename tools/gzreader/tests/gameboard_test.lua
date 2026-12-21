@@ -1386,6 +1386,27 @@ do
     check(GF.board({ glance = { board = "11" } }) == nil and GF.scoresText({ players = { 1 } }, 1) == nil, "…none, or a board of the wrong size: nothing shown")
     check(GF.outcome({ result = { winner = 1 } }, 1) == "won" and GF.outcome({ result = {}, glance = { winner = 2 } }, 1) == "lost"
         and GF.outcome({ result = { winner = 0 } }, 1) == "draw" and GF.outcome({}, 1) == nil, "how a game came out: the result's winner, else the glance's")
+    -- closing a game from Your games: the hub says which are yours to close (`may_close`); a closed game is nobody's
+    do
+        local sc = GF.sort({
+            { id = 21, kind = "mancala", by = 1, players = { 1, 2 }, invited = {}, turn = 2, updated = now3, state = "playing", may_close = true },
+            { id = 22, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, turn = 1, updated = now3, state = "playing" },
+            { id = 23, kind = "mancala", by = 1, players = { 1, 2 }, invited = {}, updated = now3, state = "over", may_close = true, result = { closed = true, by = 1 }, glance = { winner = 2 } },
+            { id = 24, kind = "bingo", by = 1, players = { 1 }, invited = { 3 }, updated = now3, state = "playing", may_close = true },
+            { id = 25, kind = "challenge", by = 1, players = { 1, 2 }, invited = {}, updated = now3, state = "playing", may_close = "yes", challenge = { game = "maze", results = {} } },
+        }, 1)
+        local by_id = {}
+        for _k, list in pairs(sc) do for _i, g in ipairs(list) do by_id[g.id] = g end end
+        check(by_id[21].may_close == true and by_id[22].may_close == false and by_id[23].may_close == false and by_id[24].may_close == true and by_id[25].may_close == false,
+            "yours to close: what the hub says is (true and nothing else), and never a game that's over")
+        check(GF.outcome(by_id[23], 1) == "closed" and GF.outcome({ result = { closed = true, winner = 1 } }, 1) == "closed",
+            "a closed game came out as closed: nobody won it, whatever its glance last said")
+        check(GF.closeText(by_id[21], 1) == "Close Mancala with Maya?\n\nIt ends for everyone, and nobody wins. It can't be opened again."
+            and GF.closeText(by_id[24], 1) == "Close Bingo with Sam?\n\nIt ends for everyone, and nobody wins. It can't be opened again."
+            and GF.closeText({ kind = "bingo", players = { 1 }, invited = {} }, 1):find("^Close Bingo%?") ~= nil
+            and GF.closeText(by_id[25], 1):find("^Close Maze challenge with Maya%?") ~= nil,
+            "what Close asks: the game and who it's with (those asked, when nobody has joined), and what closing does")
+    end
     check(GF.recordText({ wins = 3, losses = 2 }) == "You 3 – 2" and GF.recordText({ wins = 0, losses = 0 }) == nil, "wins against a friend: " .. tostring(GF.recordText({ wins = 3, losses = 2 })))
     check(GF.paceText(1) == "a day" and GF.paceText(3) == "3 days" and GF.paceText(7) == "a week" and GF.paceText(nil) == "no limit" and GF.PACE_DEFAULT == 3
         and GF.PACE_KINDS.wordtiles and not GF.PACE_KINDS.mancala, "a turn within: a day, 3 days, a week, no limit; Word Tiles only")

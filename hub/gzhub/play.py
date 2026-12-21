@@ -2011,6 +2011,7 @@ WHY = {
     "five_first": "Choose your own word first.", "five_wait": "The other player is still choosing a word.",
     "bad_every": "A ball every 5 to 60 seconds: choose one of those.",
     "not_maker": "Only whoever made the game can change that.",
+    "not_closer": "Only whoever started a game, or a manager of your hub, can close it.",
     "bad_players": "Someone you asked isn't on the hub any more.",
     "nobody": "Choose who to invite.",
     "bad_code": "That code isn't right, or it has ended. Check it with whoever gave it to you.",
@@ -2124,7 +2125,9 @@ def again_state(hub, game, me, names, guest=False):
     return out
 
 
-def room_state(hub, game, me, guest=False):
+def room_state(hub, game, me, guest=False, manager=False):
+    """What a game's page draws. `may_close`: the one looking may close the game (its maker, or `manager`: they manage
+    the hub; never a guest with a link)."""
     g = hub.games
     names = {p["id"]: p["name"] for p in g.people()}
     events = all_events(g, game["id"], game["seq"], me)
@@ -2154,6 +2157,7 @@ def room_state(hub, game, me, guest=False):
                 can_join=may_join(game, me),
                 by=name_of(names, game["by"]), asked=me in game["invited"], invited=[{"name": name_of(names, p), "me": p == me} for p in game["invited"]],
                 again=again_state(hub, game, me, names, guest),
+                may_close=not guest and g.may_close(game, me, manager),
                 # (a guest without a Kindle asked here, with a link: a player, while there's a seat; not a guest themselves)
                 can_invite_guest=not guest and me in game["players"] and going and len(game["players"]) + len(game["invited"]) < game["seats"])
 
@@ -2286,7 +2290,7 @@ def refusal(handler, why, status=None):
     if why.startswith("not_a_word:"):
         why, said = "not_a_word", "%s isn't in the word list." % why.split(":", 1)[1]
     return handler.json(status or (404 if why in ("not_found", "no_link", "no_games") else
-                                   409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "kind_off", "next_taken", "too_many_guests", "not_yours", "name_taken", "busy") else 400),
+                                   409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "kind_off", "next_taken", "too_many_guests", "not_yours", "name_taken", "busy", "not_closer") else 400),
                         {"error": why, "why": said})
 
 
@@ -2306,14 +2310,25 @@ def play_again(hub, game, me, data, guest=False):
     return g.create(me, kind.KIND, None, setup, me if kind.TURNS else None, False, [p for p in game["players"] if p != me], after=game["id"])
 
 
-def room(handler, game, part, get, me, data, guest=False):
+def room(handler, game, part, get, me, data, guest=False, manager=False):
     """One game's part of the page's API, for someone signed in or (`guest`) a guest with a link: the game (and, held,
     its news; at its end, held till a game after it is made: `follow`), join, decline, a move, Play again, and (not a
-    guest) a guest without a Kindle asked with a link."""
+    guest) a guest without a Kindle asked with a link, and closing the game (its maker, or `manager`: they manage
+    the hub)."""
     hub = handler.hub
     g = hub.games
     game_id = game["id"]
     kind = KIND_RULES[game["kind"]]
+
+    if part == "close" and not get:
+        # (closed from the page: over for everyone, with nobody winning; the Kindles see it with their next news)
+        if guest:
+            return refusal(handler, "not_found")
+        closed, why = handler.close_game(me, game, manager, "their Play page")
+        if not closed:
+            return refusal(handler, why)
+        hub.log("play: game %d closed on the hub's page" % game_id)
+        return handler.json(200, room_state(hub, closed, me, guest, manager))
     if part is None and get:
         if game["state"] != "over" and game["setup"].get("every"):
             g.auto(game_id)  # (a ball the hub owes, before what's asked)
@@ -2325,7 +2340,7 @@ def room(handler, game, part, get, me, data, guest=False):
             game = g.game(game_id)
         elif wait.isdigit() and handler.query.get("follow") == "1" and game["state"] == "over":
             g.wait_next(game_id, me, int(wait))  # (a finished game's page, till a game after it is made)
-        return handler.json(200, room_state(hub, game, me, guest))
+        return handler.json(200, room_state(hub, game, me, guest, manager))
     if part == "join" and not get:
         joined, why = g.join(game_id, me)
         if not joined:
@@ -2333,7 +2348,7 @@ def room(handler, game, part, get, me, data, guest=False):
         follow(g, game_id, me)
         if getattr(kind, "waiting_on", None):
             glance(hub, game_id, me)  # (a game without turns: the hub's lists say who it waits on, the one who joined too)
-        return handler.json(200, room_state(hub, g.game(game_id), me, guest))
+        return handler.json(200, room_state(hub, g.game(game_id), me, guest, manager))
     if part == "decline" and not get:
         declined, why = g.decline(game_id, me)
         return handler.json(200, {"ok": True}) if declined else refusal(handler, why)
@@ -2342,7 +2357,7 @@ def room(handler, game, part, get, me, data, guest=False):
         if not made:
             return refusal(handler, why)
         hub.log("play: game %d followed by game %d (%s) on the hub's page" % (game_id, made["id"], made["kind"]))
-        return handler.json(200, room_state(hub, made, me, guest))
+        return handler.json(200, room_state(hub, made, me, guest, manager))
     if part == "guest" and not get:
         if guest:
             return refusal(handler, "not_found")
@@ -2363,7 +2378,7 @@ def room(handler, game, part, get, me, data, guest=False):
         if not changed:
             return refusal(handler, why)
         hub.log("play: game %d's pace set to %d seconds on the hub's page" % (game_id, every))
-        return handler.json(200, room_state(hub, changed, me, guest))
+        return handler.json(200, room_state(hub, changed, me, guest, manager))
     if part and not get:
         events = all_events(g, game_id, game["seq"], me)
         after = number(data.get("after"))
@@ -2380,7 +2395,7 @@ def room(handler, game, part, get, me, data, guest=False):
             return refusal(handler, why)
         follow(g, game_id, me)
         glance(hub, game_id, me)
-        return handler.json(200, room_state(hub, g.game(game_id), me, guest))
+        return handler.json(200, room_state(hub, g.game(game_id), me, guest, manager))
     return refusal(handler, "not_found")
 
 
@@ -2472,7 +2487,7 @@ def handle(handler, path, get, user, session):
         kinds = [{"kind": k, "title": r.TITLE, "seats": r.SEATS, "seat_choices": getattr(r, "SEAT_CHOICES", None)} for k, r in KIND_RULES.items() if k not in off]
         return handler.json(200, {"me": me, "kinds": kinds, "rooms": rooms})
     if path == "/play/api/board" and get:
-        out = gameboard.board(hub, me)
+        out = gameboard.board(hub, me, manager=bool(user["is_admin"]))
         for card in out["games"]:
             rules_ = KIND_RULES.get(card["kind"])
             if card.get("room") and rules_ and getattr(rules_, "SEAT_CHOICES", None):
@@ -2542,4 +2557,4 @@ def handle(handler, path, get, user, session):
     game = g.game(int(match.group(1)))
     if not g.may_see(game, me) or game["kind"] not in KIND_RULES:
         return refuse("not_found")
-    return room(handler, game, match.group(2), get, me, data)
+    return room(handler, game, match.group(2), get, me, data, manager=bool(user["is_admin"]))

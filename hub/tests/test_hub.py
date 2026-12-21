@@ -1816,6 +1816,49 @@ class GameServer(HubCase):
         self.assertIn("will closed a game of Bingo (game %d)." % rid, said)
         self.assertIn("Maya closed the Bingo room to new players (game %d)." % rid, said)
 
+    def test_a_game_closed_from_your_games(self):
+        """Your games on a Kindle (the owner, 2026-12-21: "close games from the your games menu"): whoever started a
+        game, or a manager of the hub, closes it: over for everyone, with nobody winning. The list says which games
+        are theirs to close (`may_close`)."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        gid = self.call("maya", "/api/v1/games", {"kind": "mancala", "players": [sam], "turn": maya, "setup": {"rules": 1, "seats": 2}})[1]["game"]["id"]
+        path = "/api/v1/games/%d" % gid
+
+        def may(who, game_id=gid):
+            return {x["id"]: x["may_close"] for x in self.call(who, "/api/v1/games")[1]["games"]}.get(game_id)
+        self.assertEqual((may("maya"), may("sam"), may("will")), (True, False, None))  # (its maker; a player who isn't; not in Will's list)
+        self.assertEqual((self.call("maya", path)[1]["game"]["may_close"], self.call("sam", path)[1]["game"]["may_close"]), (True, False))
+        # a player who didn't start it can't, a manager who can't see it gets nothing of it, and nothing changes
+        self.assertEqual(self.call("sam", path + "/close", {"close": True}), (409, {"error": "not_closer"}))
+        self.assertEqual(self.call("will", path + "/close", {"close": True}), (404, {"error": "not_found"}))
+        self.assertEqual(self.hub.games.game(gid)["state"], "playing")
+        # Maya closes her own: over, nobody's
+        status, got = self.call("maya", path + "/close", {"close": True})
+        self.assertEqual((status, got["game"]["state"], got["game"]["result"]), (200, "over", {"by": maya, "closed": True}))
+        self.assertEqual(self.call("maya", path + "/close", {"close": True}), (409, {"error": "over"}))
+        self.assertEqual((may("maya"), may("sam")), (False, False))  # (over: nothing to close)
+        # the other's Kindle hears it with its next news, and no more moves are taken
+        events = self.call("sam", path + "/events?after=0")[1]
+        self.assertEqual(([(e["kind"], e["by"]) for e in events["events"] if e["kind"] == "closed"], events["state"]), ([("closed", maya)], "over"))
+        self.assertEqual(self.call("sam", path + "/events", {"kind": "move", "after": events["seq"], "body": {"pit": 1}, "turn": maya}), (409, {"error": "over"}))
+        # a manager closes anyone's game that's in their list (an open room of Maya's); someone else doesn't
+        room = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}}})[1]["game"]["id"]
+        self.assertEqual((may("will", room), may("sam", room), may("maya", room)), (True, False, True))
+        # …but not a friend handed the manager's Kindle: a guest is never a manager
+        zoe = self.guest("will", "Zoë", "/api/v1/people")[1]["me"]
+        listed = {x["id"]: x["may_close"] for x in self.guest("will", "Zoë", "/api/v1/games")[1]["games"]}
+        self.assertEqual((listed.get(room), self.guest("will", "Zoë", "/api/v1/games/%d/close" % room, {"close": True})), (False, (409, {"error": "not_closer"})))
+        self.assertEqual(self.call("sam", "/api/v1/games/%d/close" % room, {"close": True}), (409, {"error": "not_closer"}))
+        self.assertEqual(self.call("will", "/api/v1/games/%d/close" % room, {"close": True})[0], 200)
+        self.assertEqual(self.hub.games.game(room)["result"], {"by": will, "closed": True})
+        # a guest closes a game they started themselves
+        theirs = self.guest("will", "Zoë", "/api/v1/games", {"kind": "mancala", "open": True, "turn": zoe, "setup": {"rules": 1, "seats": 2}})[1]["game"]["id"]
+        self.assertEqual(self.guest("will", "Zoë", "/api/v1/games/%d/close" % theirs, {"close": True})[0], 200)
+        # a game that isn't there; and the activity log says who closed what, and from where
+        self.assertEqual(self.call("maya", "/api/v1/games/99999/close", {"close": True}), (404, {"error": "not_found"}))
+        said = [r["text"] for r in self.hub.db.activity()]
+        self.assertTrue("Maya closed a game of Mancala (game %d) from a Kindle." % gid in said and "will closed a game of Bingo (game %d) from a Kindle." % room in said, said[:6])
+
     def test_a_games_page_shows_its_board(self):
         """A game's page draws what its events say: Word Tiles' board and words, Battleship's seas, Hangman's word,
         Bingo's balls, Mancala's pits, a challenge's times; and a Details card. Nothing kept is shown before the end."""

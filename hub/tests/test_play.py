@@ -165,6 +165,55 @@ class TheTab(PlayCase):
         self.assertEqual(sam.ask("/play/api/%d" % game["id"])[0], 404)
 
 
+class ClosingGames(PlayCase):
+    """Close a game from a person's page (the owner, 2026-12-21: "close games from the your games menu on the kindle
+    and web ui"): the lists and the game's page say whose it is to close (whoever started it, or a manager of the
+    hub), and closing ends it for everyone with nobody winning."""
+
+    def rooms(self, who, kind):
+        return {r["id"]: r for r in next(c for c in who.ask("/play/api/board")[1]["games"] if c["kind"] == kind)["rooms"]}
+
+    def test_whoever_started_it_or_a_manager(self):
+        # Maya's game with Will in it: hers to close, and his too (he manages the hub)
+        gid = self.maya.ask("/play/api/start", {"kind": "mancala"})[1]["id"]
+        self.will.ask("/play/api/%d/join" % gid, {})
+        self.assertEqual((self.rooms(self.maya, "mancala")[gid]["may_close"], self.rooms(self.will, "mancala")[gid]["may_close"]), (True, True))
+        self.assertEqual((self.maya.ask("/play/api/%d" % gid)[1]["may_close"], self.will.ask("/play/api/%d" % gid)[1]["may_close"]), (True, True))
+        # Will's game with Maya in it: she didn't start it and manages nothing
+        his = self.will.ask("/play/api/start", {"kind": "mancala"})[1]["id"]
+        self.maya.ask("/play/api/%d/join" % his, {})
+        self.assertEqual((self.rooms(self.maya, "mancala")[his]["may_close"], self.maya.ask("/play/api/%d" % his)[1]["may_close"]), (False, False))
+        status, said = self.maya.ask("/play/api/%d/close" % his, {})
+        self.assertEqual((status, said["error"], said["why"]), (409, "not_closer", "Only whoever started a game, or a manager of your hub, can close it."))
+        self.assertEqual(self.hub.games.game(his)["state"], "playing")
+        # Maya closes her own: over for both, nobody's, and nothing asked after it (no Play again)
+        status, state = self.maya.ask("/play/api/%d/close" % gid, {})
+        self.assertEqual((status, state["state"], state["may_close"], state["again"]), (200, "over", False, None))
+        self.assertEqual(self.hub.games.game(gid)["result"], {"by": self.maya_id, "closed": True})
+        theirs = self.will.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((theirs["state"], theirs["may_close"], theirs["again"]), ("over", False, None))
+        self.assertTrue(gid not in self.rooms(self.maya, "mancala") and gid not in self.rooms(self.will, "mancala"), "a closed game leaves the lists")
+        self.assertEqual(self.maya.ask("/play/api/%d/close" % gid, {})[1]["error"], "over")
+        # the manager closes one he didn't start
+        hers = self.maya.ask("/play/api/start", {"kind": "hangman"})[1]["id"]
+        self.assertEqual(self.rooms(self.will, "hangman")[hers]["may_close"], True)  # (an open game he can join: in his list)
+        self.assertEqual(self.will.ask("/play/api/%d/close" % hers, {})[0], 200)
+        self.assertEqual(self.hub.games.game(hers)["result"], {"by": self.will_id, "closed": True})
+        said = [r["text"] for r in self.hub.db.activity()]
+        self.assertTrue("Maya closed a game of Mancala (game %d) from their Play page." % gid in said
+                        and "will closed a game of Hangman (game %d) from their Play page." % hers in said, said[:5])
+        # a guest with a link closes nothing, whoever asked them
+        link = self.will.ask("/play/api/%d/guest" % his, {"name": "Grandma"})
+        self.assertEqual(link[0], 409)  # (both seats are taken: nobody to ask; a game with a seat free, then)
+        free = self.will.ask("/play/api/start", {"kind": "mancala"})[1]["id"]
+        token = self.will.ask("/play/api/%d/guest" % free, {"name": "Grandma"})[1]["path"].split("#", 1)[1]
+        headers = {"X-GZ-Guest-Link": token, "Content-Type": "application/json"}
+        status, text, _h = Client(self.port, self.hub.config.prefix).request("POST", "/play/guest/api/%d/close" % free, body={}, headers=headers)
+        self.assertEqual((status, json.loads(text)["error"], self.hub.games.game(free)["state"]), (404, "not_found", "playing"))
+        status, text, _h = Client(self.port, self.hub.config.prefix).request("GET", "/play/guest/api/%d" % free, headers={"X-GZ-Guest-Link": token})
+        self.assertEqual((status, json.loads(text)["may_close"]), (200, False))
+
+
 class GuestLinks(PlayCase):
     """Someone without a Kindle: asked to a game with a link (from a Kindle, or a person's page), played on the guest
     page with no account; the link opens their games and nothing else, and is kept only as its SHA-256."""

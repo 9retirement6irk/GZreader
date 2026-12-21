@@ -285,11 +285,15 @@ local function screenClass()
                 if others == "" and #g.invited > 0 then others = HG().namesOf(g.invited) end
                 local kind_name = g.challenge and T(_("%1 challenge"), Board().gameName(g.challenge.game)) or Board().gameName(g.kind)
                 local who = self.kind and self.kind ~= "challenge" and (others ~= "" and others or _("Nobody yet")) or (kind_name .. (others ~= "" and (" · " .. others) or ""))
-                d.name = self:text(who, name_face, d.w - S(200))
+                -- (Close, on a game that's yours to close: you started it, or you manage the hub; the hub says which.
+                -- A key on the card where the screen is touched; with keys, Press asks: gzreader_gamefriends.lua)
+                local closable = g.may_close == true and g.state ~= "over"
+                local close_w = closable and self.touch and S(96) or 0
+                d.name = self:text(who, name_face, d.w - S(200) - close_w)
                 local state
                 if g.state == "over" then
                     local o = GF().outcome(g, me)
-                    state = o == "won" and _("Won") or o == "lost" and _("Lost") or o == "draw" and _("A draw") or _("Over")
+                    state = o == "won" and _("Won") or o == "lost" and _("Lost") or o == "draw" and _("A draw") or o == "closed" and _("Closed") or _("Over")
                 elseif #g.invited > 0 and g.by == me then state = _("Invited")
                 elseif g.turn == me and #g.players >= 2 then state = _("Your turn")
                 elseif waits then state = _("Your turn")
@@ -310,13 +314,19 @@ local function screenClass()
                 local score = GF().scoresText(g, me)
                 if g.challenge and not score then score = tostring(g.challenge.title or "") end
                 if not score and #g.invited > 0 then score = T(_("waiting for %1 to say yes"), HG().namesOf(g.invited)) end
-                d.score = self:text(score or (#g.players < 2 and _("waiting for someone to join") or " "), mid, d.w - S(120))
+                d.score = self:text(score or (#g.players < 2 and _("waiting for someone to join") or " "), mid, d.w - S(120) - close_w)
                 local tail = GF().ago(g.updated)
                 if g.pace and g.state ~= "over" then tail = tail .. " · " .. T(_("a turn within %1"), GF().paceText(g.pace)) end
-                d.last = self:text(tail, small, d.w - S(120))
+                d.last = self:text(tail, small, d.w - S(120) - close_w)
                 local run = function() GF().open(self.plugin, g, false, function() self:reload() end); return true end
+                if close_w > 0 then
+                    -- (the key first: a tap takes the first place it falls in)
+                    local kh = math.min(h - S(16), S(46))
+                    d.close = { label = self:text(_("Close"), bold), x = d.x + d.w - S(34) - close_w, y = d.y + math.floor((h - kh) / 2), w = close_w, h = kh }
+                    hit(d.close.x - S(6), d.y, close_w + S(12), h, function() return self:act("close", g) end)
+                end
                 hit(d.x, d.y, d.w, h, run)
-                self.cards[#self.cards + 1] = { d = d, run = run }
+                self.cards[#self.cards + 1] = { d = d, run = closable and not self.touch and function() return self:openOrClose(g, run) end or run }
             end
             add(d)
             cy = cy + h + S(8)
@@ -457,7 +467,9 @@ local function screenClass()
                     if d.pill then
                         local pw, ph = d.pill:getSize().w + S(14), d.pill:getSize().h + S(4)
                         local px = tx + d.name:getSize().w + S(10)
-                        if px + pw > cx + d.w - S(8) then px = cx + d.w - S(8) - pw end
+                        -- (not over the Close key, when the card has one)
+                        local right = d.close and (x + d.close.x - S(8)) or (cx + d.w - S(8))
+                        if px + pw > right then px = right - pw end
                         local py = ty + math.floor((d.name:getSize().h - ph) / 2)
                         bb:paintRoundedRect(px, py, pw, ph, d.pill_dark and black or white, math.floor(ph / 2))
                         bb:paintBorder(px, py, pw, ph, line, black, math.floor(ph / 2))
@@ -467,6 +479,7 @@ local function screenClass()
                     d.score:paintTo(bb, tx, ty)
                     ty = ty + d.score:getSize().h + S(3)
                     d.last:paintTo(bb, tx, ty)
+                    if d.close then button(bb, x + d.close.x, y + d.close.y, d.close.w, d.close.h, d.close, thick) end
                     -- ›
                     local a = S(6)
                     local ax, ay = cx + d.w - S(18), cyy + math.floor(d.h / 2)
@@ -511,7 +524,23 @@ local function screenClass()
             HG().request(self.plugin, "POST", "/api/v1/games/" .. g.id .. "/decline", { no = true }, function() self:reload() end)
         elseif what == "cancel" then
             GF().cancelInvites(self.plugin, g, function() self:reload() end)
+        elseif what == "close" then
+            -- (asked first; then it's over for everyone, and the list is fetched again)
+            GF().askClose(self.plugin, g, self.me, function() self:reload() end)
         end
+        return true
+    end
+
+    --- A game that's yours to close, on a Kindle with keys (its card has no key to press): open it, or close it?
+    function Screen:openOrClose(g, open)
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local d
+        d = ButtonDialog:new{ title = GF().gameLine(g, self.me), title_align = "center", buttons = {
+            { { text = _("Open"), callback = function() UIManager:close(d); open() end } },
+            { { text = _("Close the game…"), callback = function() UIManager:close(d); self:act("close", g) end } },
+            { { text = _("Cancel"), callback = function() UIManager:close(d) end } },
+        } }
+        UIManager:show(d)
         return true
     end
 

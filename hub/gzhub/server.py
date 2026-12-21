@@ -710,6 +710,19 @@ class RequestHandler(BaseHTTPRequestHandler):
     def may_change(self, user, game):
         return bool(game) and (user["is_admin"] or game["by"] == user["id"])
 
+    def close_game(self, me, game, manager, where):
+        """Close a game for the one asking (`me`; `manager`: they manage the hub), from a Kindle's Your games or a
+        person's Play page (`where`, for the activity log): (game, None) or (None, why)."""
+        g = self.hub.games
+        if game["state"] == "over":
+            return None, "over"
+        if not g.may_close(game, me, manager):
+            return None, "not_closer"
+        closed, why = g.close(game["id"], me)
+        if closed:
+            self.note("game_close", "%s closed a game of %s (game %d) from %s." % (self.who(me), self.GAME_NAMES.get(game["kind"], game["kind"]), game["id"], where), me)
+        return closed, why
+
     def game_page(self, user, session, game_id, status=200, notice=None, error=None):
         g = self.hub.games
         game = g.game(game_id)
@@ -1529,8 +1542,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         def number(value, default=0):
             return value if isinstance(value, int) and not isinstance(value, bool) else (int(value) if isinstance(value, str) and value.isdigit() else default)
 
+        # (a device's own person may manage the hub; a guest handed the device never does)
+        manager = me == dev["user_id"] and bool((self.hub.db.user(me) or {"is_admin": 0})["is_admin"])
+
         def refuse(why):
-            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "empty", "not_in_hand", "auto", "not_late", "your_turn", "kind_off", "done_already", "kept_already", "no_keep") else 400, {"error": why})
+            return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "not_closer", "empty", "not_in_hand", "auto", "not_late", "your_turn", "kind_off", "done_already", "kept_already", "no_keep") else 400, {"error": why})
 
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people(me)})
@@ -1555,14 +1571,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.json(200, {"unread": g.unread(me)})
         if path == "/api/v1/games":
             if get:
-                return self.json(200, {"me": me, "games": g.mine(me)})
+                # (`may_close`: this person may close it from Your games: the maker's, or a manager's)
+                return self.json(200, {"me": me, "games": [dict(game, may_close=g.may_close(game, me, manager)) for game in g.mine(me)]})
             game, why = g.create(me, data.get("kind"), data.get("players"), data.get("setup"), data.get("turn"), data.get("open") is True,
                                  data.get("invite"), after=data.get("after"))
             if why == "next_taken":
                 # (playing again: they're asked to the game after that one already; it's that one they answer)
                 return self.json(409, {"error": why, "game": g.next_of(data.get("after"), me)})
             return self.json(200, {"game": game}) if game else refuse(why)
-        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code|/settings)?", path)
+        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code|/settings|/close)?", path)
         if not match:
             return self.json(404, {"error": "not_found"})
         game_id, part = int(match.group(1)), match.group(2)
@@ -1575,7 +1592,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         if game["kind"] == "challenge" and game["state"] != "over":
             game = g.settle(game_id) or game  # (one that's run its time ends when looked at)
         if part is None and get:
-            return self.json(200, {"me": me, "game": dict(game, my_keep=g.keep_of(game_id, me))})
+            return self.json(200, {"me": me, "game": dict(game, my_keep=g.keep_of(game_id, me), may_close=g.may_close(game, me, manager))})
+        if part == "/close" and not get:
+            # (Your games on a Kindle: the game's maker, or a manager, closes it: over for everyone, nobody winning)
+            closed, why = self.close_game(me, game, manager, "a Kindle")
+            return self.json(200, {"game": closed}) if closed else refuse(why)
         if part == "/join" and not get:
             game, why = g.join(game_id, me)
             return self.json(200, {"game": game}) if game else refuse(why)

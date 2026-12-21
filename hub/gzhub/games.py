@@ -530,8 +530,14 @@ class Games:
             self.add_event(game_id, by_user, None, "settings", changed, hub=True, anyone=True)
             return self.game(game_id), None
 
+    def may_close(self, game, user_id, manager=False):
+        """May this person close the game? Whoever made it, or a manager of the hub; not once it's over. (The hub's
+        Games page, a Kindle's Your games and a person's Play page all ask this.)"""
+        return bool(game) and game["state"] != "over" and (bool(manager) or game["by"] == user_id)
+
     def close(self, game_id, by_user):
-        """A game closed from the hub's page: over, with nobody winning ({closed: true, by})."""
+        """A game closed (from the hub's Games page, a Kindle's Your games or a person's Play page): over for everyone,
+        with nobody winning ({closed: true, by}). Whoever calls this has asked may_close."""
         with self.db.lock:
             game = self.game(game_id)
             if not game:
