@@ -54,7 +54,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - A handle from `PdfMarkup.open` must not be used after `close`: MuPDF is called with empty pointers and KOReader stops; `pcall` doesn't help.
 - New tests at the very end of `run_tests.lua` keep a PR out of the test build (every PR adds there). Put them beside the tests of the same feature.
 - A wireless-extensions "power on" means what the driver says it means: read what it answers while power saving is on and give that back, and read again after every set. `gzreader_wifips.lua` logged "power saving back on" for a month while the Scribe's chip stayed at full power. A log line says what was read back, not what was asked.
-- The automatic reports hold parts of the log only: don't count lines in them, and don't sort two lines of the same second. A transfer's `start` line is written by its own process, which is forked before `Net.hold`: its power-saving reading can be from before the turn-off.
+- The automatic reports hold parts of the log only: don't count lines in them, and don't sort two lines of the same second. A transfer's `start` line is written with its first speed line or at its end (`XferLog.sink`), and its readings (power saving, signal) are from that moment, not from the start.
 - A page that should show in every View must not ask which View is chosen (`View.applies` did, and the House board showed only in the Bookshelf view).
 - Notes' board draws columns on touch devices and rows of pages on Kindles with keys; keep both when changing it.
 - On a colour Kindle a quick panel tile that is on is a rounded accent box with a pale wash inside; labels pass the wash as `bgcolor`.
