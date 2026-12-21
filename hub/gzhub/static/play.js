@@ -1303,6 +1303,52 @@
       tools.appendChild(call);
       board.appendChild(tools);
     }
+    // Ready (a room made now): everyone says they're ready, and the hub calls the first ball once all are
+    if (s.readying) {
+      var who = function (list) { return list.map(function (p) { return p.name + (p.me ? " (you)" : "") + (p.asked ? " (asked)" : ""); }).join(", "); };
+      var readyBox = el("div", "bready");
+      readyBox.appendChild(el("p", null, s.ready.length ? "Ready: " + who(s.ready) : "Nobody's ready yet."));
+      if (s.waiting.length) readyBox.appendChild(el("p", "note", "Not yet: " + who(s.waiting)));
+      if (s.can_ready) {
+        var go = el("button", null, "Ready");
+        go.addEventListener("click", function () { send("/ready", {}); });
+        var row = el("div", "tools");
+        row.appendChild(go);
+        readyBox.appendChild(row);
+      }
+      board.appendChild(readyBox);
+    }
+    // the room's maker: how often a ball comes, before and while it's on
+    if (s.every_choices && s.every_choices.length) {
+      var pace = el("label", "bpace");
+      pace.appendChild(el("span", null, "Call time: a ball every"));
+      var pick = el("select");
+      pick.id = "bingo-every";
+      s.every_choices.forEach(function (n) {
+        var o = el("option", null, n + " seconds");
+        o.value = String(n);
+        o.selected = n === s.every;
+        pick.appendChild(o);
+      });
+      if (s.every_choices.indexOf(s.every) < 0) {
+        var odd = el("option", null, s.every + " seconds");
+        odd.value = String(s.every);
+        odd.selected = true;
+        pick.insertBefore(odd, pick.firstChild);
+      }
+      pick.addEventListener("change", function () {
+        if (busy) return;
+        busy = true;
+        ask("POST", "/play/api/" + gameId + "/every", { every: Number(pick.value) }).then(function (r) {
+          busy = false;
+          if (r.ok) { state = r.data; note = "A ball every " + pick.value + " seconds now."; }
+          else note = (r.data && r.data.why) || "That didn't work.";
+          draw();
+        });
+      });
+      pace.appendChild(pick);
+      board.appendChild(pace);
+    }
     board.appendChild(el("p", "note", s.every ? "The hub calls a ball every " + s.every + " seconds. Tap a number on your card once it's called; five in a line is BINGO." :
       "Tap a number on your card once it's called; five in a line is BINGO."));
   };

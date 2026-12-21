@@ -782,14 +782,24 @@ class Bingo(PlayCase):
     def test_cards_balls_and_a_claim(self):
         game = self.will.ask("/play/api/start", {"kind": "bingo"})[1]
         gid = game["id"]
-        self.assertEqual(self.hub.games.game(gid)["setup"], {"rules": 1, "deck": {"size": 75}, "draw": "any", "every": 8})
+        self.assertEqual(self.hub.games.game(gid)["setup"], {"rules": 1, "deck": {"size": 75}, "draw": "any", "every": 8, "ready": True})
         self.assertEqual(game["status"], "Waiting for others to join…")
         self.maya.ask("/play/api/%d/join" % gid, {})
         state = self.maya.ask("/play/api/%d" % gid)[1]
-        self.assertTrue(state["can_call"])
-        self.assertEqual(state["status"], "Start calling when everyone's here: then a ball every 8 seconds.")
-        status, state = self.maya.ask("/play/api/%d/call" % gid, {"after": state["seq"]})
-        self.assertEqual((status, len(state["calls"]), state["can_call"]), (200, 1, False))
+        # Ready in place of Start calling (the owner, 2026-12-21): Maya first, then Will; the hub calls once both are
+        self.assertEqual((state["can_call"], state["can_ready"], state["readying"]), (False, True, True))
+        self.assertEqual(state["status"], "Press Ready when you're set. Calling starts when everyone is: a ball every 8 seconds.")
+        self.assertEqual((state["ready"], [p["name"] for p in state["waiting"]]), ([], ["will", "Maya"]))
+        status, state = self.maya.ask("/play/api/%d/ready" % gid, {"after": state["seq"]})
+        self.assertEqual((status, state["calls"], state["can_ready"]), (200, [], False))
+        self.assertEqual(state["status"], "You're ready. Calling starts when everyone is: a ball every 8 seconds.")
+        self.assertEqual(([p["name"] for p in state["ready"]], [p["name"] for p in state["waiting"]]), (["Maya"], ["will"]))
+        again = self.maya.ask("/play/api/%d/ready" % gid, {"after": state["seq"]})
+        self.assertEqual((again[0], again[1]["seq"]), (200, state["seq"]))  # (a second Ready: nothing more on the list)
+        # (a page from before Ready: its Start calling is a Ready too; still no ball)
+        self.assertEqual(self.maya.ask("/play/api/%d/call" % gid, {"after": state["seq"]})[1]["calls"], [])
+        status, state = self.will.ask("/play/api/%d/ready" % gid, {"after": state["seq"]})
+        self.assertEqual((status, len(state["calls"]), state["can_call"], state["readying"], state["can_ready"]), (200, 1, False, False, False))
         card = self.will.ask("/play/api/%d" % gid)[1]["card"]
         self.assertEqual(card[12], 0)
         # the hub calls on (as if the seconds went by) until Will's top row is all called
@@ -815,6 +825,33 @@ class Bingo(PlayCase):
             mine = self.will.ask("/play/api/%d" % gid)[1]["card"] if me == self.will_id else self.maya.ask("/play/api/%d" % gid)[1]["card"]
             self.assertEqual(seen[0]["card"], ",".join(map(str, mine)))  # (the same card on the Kindle as on the page)
             self.assertEqual((seen[0]["winner"], seen[0]["won_at"]), (str(self.will_id), str(len(state["calls"]))))
+            self.assertEqual(seen[0]["ready"], ",".join(map(str, sorted((self.will_id, self.maya_id)))))  # (who pressed Ready on the page)
+
+    def test_the_call_time(self):
+        """Whoever made the room sets how often a ball comes (the owner, 2026-12-21: "the host of the game can set the
+        call time"), before it starts and while it's on; a Ready on a page that hasn't seen the change still counts."""
+        gid = self.will.ask("/play/api/start", {"kind": "bingo"})[1]["id"]
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        theirs = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((self.will.ask("/play/api/%d" % gid)[1]["every_choices"], theirs["every_choices"]), ([5, 8, 10, 15, 20, 30, 45, 60], []))
+        status, said = self.maya.ask("/play/api/%d/every" % gid, {"every": 10})
+        self.assertEqual((status, said["why"]), (409, "Only whoever made the game can change that."))
+        self.assertEqual(self.will.ask("/play/api/%d/every" % gid, {"every": 7}), (400, {"error": "bad_every", "why": "A ball every 5 to 60 seconds: choose one of those."}))
+        status, state = self.will.ask("/play/api/%d/every" % gid, {"every": 15})
+        self.assertEqual((status, state["every"], self.hub.games.game(gid)["setup"]["every"]), (200, 15, 15))
+        self.assertEqual(state["status"], "Press Ready when you're set. Calling starts when everyone is: a ball every 15 seconds.")
+        # Maya's page hadn't seen it: her Ready still counts
+        self.assertEqual(self.maya.ask("/play/api/%d/ready" % gid, {"after": theirs["seq"]})[0], 200)
+        self.will.ask("/play/api/%d/ready" % gid, {"after": self.will.ask("/play/api/%d" % gid)[1]["seq"]})
+        self.assertEqual(len(self.hub_calls(gid)), 1)
+        # while it's on
+        self.assertEqual(self.will.ask("/play/api/%d/every" % gid, {"every": 5})[1]["every"], 5)
+        first = self.hub.games.last_draw(gid)
+        self.assertAlmostEqual(self.hub.games.auto(gid, now=first + 1), 4, delta=0.01)
+        # over: no call time to change
+        self.hub.games.add_event(gid, self.will_id, None, "end", {}, over={"winner": self.will_id})
+        self.assertEqual(self.will.ask("/play/api/%d" % gid)[1]["every_choices"], [])
+        self.assertEqual(self.will.ask("/play/api/%d/every" % gid, {"every": 8})[1]["error"], "over")
 
     def hub_calls(self, gid):
         return [n for e in self.hub.games.events(gid, 0) if e["kind"] == "draw" for n in e["body"].get("items", [])]

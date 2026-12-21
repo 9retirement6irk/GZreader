@@ -1038,6 +1038,8 @@ def event_words(event, names, kind=None):
         return "%s closed the game." % who
     if k == "claim":
         return "%s called Bingo!" % who
+    if k == "ready":
+        return "%s is ready." % who
     if k in ("end", "resign"):
         winner = body.get("winner")
         if k == "resign" or body.get("type") == "resign":

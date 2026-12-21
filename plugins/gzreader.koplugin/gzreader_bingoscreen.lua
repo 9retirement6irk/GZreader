@@ -14,10 +14,13 @@ A square whose number hasn't been called can't be daubed (a line says so).
 Five in a line: BINGO, with how many calls it took and your best.
 
 With people on the device hub (opts.room: gzreader_bingoroom.lua) the hall
-is a room's: the hub draws the balls (anyone in the room presses Call),
-your card comes from the room's seed, a line is claimed for everyone to
-check, and Leave takes the place of New game (the room stays; you can come
-back to it). The room's news comes from the hub while the hall is open.
+is a room's: the hub draws the balls (everyone presses Ready, and the hub
+starts calling once all are; in an older room anyone presses Start
+calling), your card comes from the room's seed, a line is claimed for
+everyone to check, and Leave takes the place of New game (the room stays;
+you can come back to it). Whoever made the room has a third button, the
+call time ("Call time: 8 s"): how often a ball comes, before it starts and
+while it's on. The room's news comes from the hub while the hall is open.
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -58,7 +61,8 @@ function Screen_.lines(b, note)
 end
 
 --- Where everything is on a screen of w × h (px: 160-dpi pixels to the screen's):
---- { ball = { x, y, d }, text = { x, y, w }, head = { x, y, w, h }, cell, grid = { x, y }, buttons = { call, new } }.
+--- { ball = { x, y, d }, text = { x, y, w }, head = { x, y, w, h }, cell, grid = { x, y }, buttons = { call, new },
+--- paced = { call, pace, new } (the three a room's maker has: its call time between) }.
 function Screen_.layout(w, h, px)
     local margin = px(14)
     local top = px(52)
@@ -72,6 +76,8 @@ function Screen_.layout(w, h, px)
     local gx = math.floor((w - grid_w) / 2)
     local by = grid_top + head_h + cell * 5 + px(14)
     local call_w = math.floor(grid_w * 0.62)
+    local gap = px(10)
+    local call3, pace3 = math.floor(grid_w * 0.42), math.floor(grid_w * 0.32)
     return {
         margin = margin, top = top, cell = cell,
         ball = { x = gx, y = top, d = ball_d },
@@ -81,6 +87,11 @@ function Screen_.layout(w, h, px)
         buttons = {
             call = { x = gx, y = by, w = call_w, h = buttons_h },
             new = { x = gx + call_w + px(10), y = by, w = grid_w - call_w - px(10), h = buttons_h },
+        },
+        paced = {
+            call = { x = gx, y = by, w = call3, h = buttons_h },
+            pace = { x = gx + call3 + gap, y = by, w = pace3, h = buttons_h },
+            new = { x = gx + call3 + pace3 + gap * 2, y = by, w = grid_w - call3 - pace3 - gap * 2, h = buttons_h },
         },
         fits = cell >= px(40),
     }
@@ -135,6 +146,15 @@ local function pageClass()
         return w
     end
 
+    --- The buttons under the card, left to right: { id, t (where) }: Call (26), the call time (28: a room's maker), New game or Leave (27).
+    function Page:buttonRow(v)
+        local L = self.L
+        if (v or self:view()).pace then
+            return { { id = 26, t = L.paced.call }, { id = 28, t = L.paced.pace }, { id = 27, t = L.paced.new } }
+        end
+        return { { id = 26, t = L.buttons.call }, { id = 27, t = L.buttons.new } }
+    end
+
     --- Square `sq`'s place on the screen.
     function Page:squareAt(sq)
         local L = self.L
@@ -148,9 +168,12 @@ local function pageClass()
             local r = self.room
             local lines = Room().lines(r)
             local can_call, call_label = Room().callButton(r)
+            local note = self.note and self.note ~= "" and self.note or lines.hint or ""
             return { card = r.card, marks = r.marks, called = r.calls, won = r.winner ~= nil, banner = lines.banner,
-                lines = { count = lines.count, earlier = lines.earlier, note = self.note or "" },
-                can_call = can_call, call_label = call_label, second = _("Leave") }
+                lines = { count = lines.count, earlier = lines.earlier, note = note },
+                can_call = can_call, call_label = call_label, second = _("Leave"),
+                -- (whoever made the room: its call time, on a button of its own)
+                pace = Room().mayPace(r) and T(_("Call time: %1 s"), r.every) or nil }
         end
         local b = Bingo.state(self.plugin)
         return { card = b.card, marks = b.marks, called = Bingo.calledBalls(b), won = b.won, banner = T(_("Game %1 · won %2"), b.played or 1, b.wins or 0),
@@ -257,8 +280,12 @@ local function pageClass()
         end
         local call_label = v.call_label or _("Call the next ball")
         if Device:hasKeyboard() and v.can_call then call_label = call_label .. " (N)" end
-        button(L.buttons.call, call_label, v.can_call, self.focus == 26 and not self.touch)
-        button(L.buttons.new, v.second, true, self.focus == 27 and not self.touch)
+        for _i, it in ipairs(self:buttonRow(v)) do
+            local focused = self.focus == it.id and not self.touch
+            if it.id == 26 then button(it.t, call_label, v.can_call, focused)
+            elseif it.id == 28 then button(it.t, v.pace, true, focused)
+            else button(it.t, v.second, true, focused) end
+        end
     end
 
     function Page:redraw()
@@ -287,6 +314,18 @@ local function pageClass()
         if self.room then
             local r = self.room
             if not Room().callButton(r) then return true end -- (a room the hub calls by itself: only to begin)
+            if r.readying and r.every and #r.calls == 0 then
+                -- (Ready: the hub calls the first ball once everyone is)
+                self.note = _("Telling the others…")
+                self:redraw()
+                Room().readyUp(self.plugin, r, function(note)
+                    if self.closed then return end
+                    if note then self.note = note end
+                    self:fetch()
+                    self:redraw()
+                end)
+                return true
+            end
             self.note = _("Calling…")
             self:redraw()
             Room().callNext(self.plugin, r, function(note)
@@ -307,6 +346,35 @@ local function pageClass()
             self.note = _("Every ball has been called.")
         end
         return self:redraw()
+    end
+
+    --- Whoever made the room: how often a ball comes, before it starts and while it's on.
+    function Page:pace()
+        local r = self.room
+        if not (r and Room().mayPace(r)) then return true end
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local dialog
+        local rows, row = {}, {}
+        for _i, n in ipairs(Room().EVERY_CHOICES) do
+            row[#row + 1] = { text = (n == r.every and "\u{2713} " or "") .. T(_("%1 s"), n), callback = function()
+                UIManager:close(dialog)
+                if n == r.every then return end
+                self.note = _("Telling the others…")
+                self:redraw()
+                Room().setEvery(self.plugin, r, n, function(note)
+                    if self.closed then return end
+                    self.note = note
+                    self:fetch()
+                    self:redraw()
+                end)
+            end }
+            if #row == 4 then rows[#rows + 1], row = row, {} end
+        end
+        if #row > 0 then rows[#rows + 1] = row end
+        rows[#rows + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } }
+        dialog = ButtonDialog:new{ title = _("Call time: a ball every…"), title_align = "center", buttons = rows }
+        UIManager:show(dialog)
+        return true
     end
 
     function Page:daub(sq)
@@ -350,7 +418,7 @@ local function pageClass()
         return true
     end
 
-    --- What's at a point: "close", a square (1..25), 26 (Call) or 27 (New game).
+    --- What's at a point: "close", a square (1..25), 26 (Call), 27 (New game or Leave) or 28 (the call time).
     function Page:at_(px, py)
         local L = self.L
         local c = self.close
@@ -359,14 +427,16 @@ local function pageClass()
         if gx >= 0 and gy >= 0 and gx < L.cell * 5 and gy < L.cell * 5 then
             return math.floor(gy / L.cell) * 5 + math.floor(gx / L.cell) + 1
         end
-        for i, t in ipairs({ L.buttons.call, L.buttons.new }) do
-            if px >= t.x and px < t.x + t.w and py >= t.y and py < t.y + t.h then return 25 + i end
+        for _i, it in ipairs(self:buttonRow()) do
+            local t = it.t
+            if px >= t.x and px < t.x + t.w and py >= t.y and py < t.y + t.h then return it.id end
         end
     end
 
     function Page:run(what)
         if what == 26 then return self:call() end
         if what == 27 then return self:newGame() end
+        if what == 28 then return self:pace() end
         if type(what) == "number" then return self:daub(what) end
         return true
     end
@@ -379,15 +449,29 @@ local function pageClass()
 
     function Page:onBgMove(side)
         local f = self.focus
+        local row_ = self:buttonRow()
+        local at = 0
+        for i, it in ipairs(row_) do if it.id == f then at = i end end
         if f <= 25 then
             local row, col = math.floor((f - 1) / 5), (f - 1) % 5
             if side == "e" and col < 4 then f = f + 1
             elseif side == "w" and col > 0 then f = f - 1
             elseif side == "n" and row > 0 then f = f - 5
-            elseif side == "s" then f = row < 4 and f + 5 or (col >= 3 and 27 or 26) end
-        elseif side == "n" then f = f == 26 and 22 or 25
-        elseif side == "e" and f == 26 then f = 27
-        elseif side == "w" and f == 27 then f = 26 end
+            elseif side == "s" and row < 4 then f = f + 5
+            elseif side == "s" then
+                -- (the button under the square's middle)
+                local mid = self.L.grid.x + col * self.L.cell + math.floor(self.L.cell / 2)
+                f = row_[#row_].id
+                for _i, it in ipairs(row_) do if mid < it.t.x + it.t.w then f = it.id; break end end
+            end
+        elseif at == 0 then f = 26 -- (the call time went: the game is over)
+        elseif side == "n" then
+            -- (the square over the button's middle)
+            local t = row_[at].t
+            local col = math.floor((t.x + t.w / 2 - self.L.grid.x) / self.L.cell)
+            f = 21 + math.max(0, math.min(4, col))
+        elseif side == "e" and at < #row_ then f = row_[at + 1].id
+        elseif side == "w" and at > 1 then f = row_[at - 1].id end
         if f ~= self.focus then
             self.focus = f
             self:redraw()
@@ -427,8 +511,8 @@ function Screen_.show(plugin, opts)
     -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
     UIManager:show(self, "full")
     if room then
-        -- (from the room's first event: the balls, who joined and the claims, in the hub's order)
-        room.seq, room.calls = 0, {}
+        -- (from the room's first event: the balls, who joined, who's ready and the claims, in the hub's order)
+        room.seq, room.calls, room.ready = 0, {}, {}
         self.watcher = HG().watch(plugin, room.id, 0, function(data) self:news(data) end)
         if require("gzreader_async").sync then self.watcher:tick(0) end
     end

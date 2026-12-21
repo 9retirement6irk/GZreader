@@ -66,6 +66,12 @@
 .play .bcard { --c: min(60px, calc((100cqw - 18px) / 5)); display: grid; grid-template-columns: repeat(5, var(--c)); grid-auto-rows: var(--c); gap: 4px; margin: 10px 0; }
 .play .bcard .h { display: flex; align-items: center; justify-content: center; font: 700 22px var(--serif); color: var(--terra); }
 .play .bcard .sq { min-height: 0; padding: 0; border-radius: 10px; background: var(--paper); color: var(--ink); border: 1px solid var(--edge); box-shadow: none; font-size: 20px; }
+/* Bingo's Ready (who is, who isn't yet) and the maker's call time (play.js BOARDS.bingo) */
+.play .bready { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--edge); border-radius: 10px; background: var(--paper); }
+.play .bready p { margin: 0 0 4px; }
+.play .bready .tools { margin: 8px 0 0; }
+.play .bpace { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0; font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1.4; text-transform: none; letter-spacing: normal; color: var(--ink); }
+.play .bpace select { min-height: 40px; font-size: 16px; padding: 0 8px; }
 .play .bcard .sq.on { background: var(--good); color: #fffaf0; border-color: var(--good); }
 .play .bcard .sq[disabled] { cursor: default; }
 

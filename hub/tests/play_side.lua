@@ -56,6 +56,10 @@ if data.kind == "bingo" then
     print("calls=" .. #room.calls)
     print("winner=" .. tostring(room.winner))
     print("won_at=" .. tostring(room.won_at))
+    local ready = {}
+    for p in pairs(room.ready or {}) do ready[#ready + 1] = p end
+    table.sort(ready)
+    print("ready=" .. table.concat(ready, ","))
 end
 if data.kind == "wordtiles" then
     print("board=" .. room.board)

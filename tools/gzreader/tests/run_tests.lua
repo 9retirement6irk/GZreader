@@ -26894,6 +26894,53 @@ print("Memos: single sign-on from the setup page; the Kindle makes an access tok
     if saved_cache then local o = io.open(cache, "wb"); if o then o:write(saved_cache); o:close() end else os.remove(cache) end
 end)()
 
+print("Bingo's Ready and call time: everyone's Ready starts the calling; whoever made the room sets how often (gzreader_bingoroom.lua)")
+;(function()
+    local BR = require("gzreader_bingoroom")
+    local HG = require("gzreader_hubgames")
+    local real_name = HG.name
+    HG.name = function(id) return "P" .. tostring(id) end
+    local ok, err = pcall(function()
+        local setup = BR.setup()
+        check(setup.ready == true and setup.every == 8, "a new room has Ready, with a ball every 8 seconds once it starts")
+        local r = BR.new({ id = 1, by = 1, players = { 1, 2 }, invited = { 3 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        local open, label = BR.callButton(r)
+        local lines = BR.lines(r)
+        check(open == true and label == "Ready" and lines.count == "Press Ready when you're set" and lines.earlier == "Not yet: you, P2, P3 (asked)"
+            and lines.hint == "Once everyone's ready: a ball every 8 seconds.",
+            "not begun: Ready in place of Start calling; who isn't ready yet, those asked too (" .. tostring(lines.earlier) .. ")")
+        local news = BR.apply(r, { events = { { seq = 1, by = 2, kind = "ready", body = { ready = true } } }, invited = {} })
+        check(news[1] and news[1].text == "P2 is ready." and BR.lines(r).earlier == "Ready: P2 · Not yet: you",
+            "another's Ready: said, and the line follows (the one asked said no: gone from it)")
+        BR.apply(r, { events = { { seq = 2, by = 1, kind = "ready", body = { ready = true } }, { seq = 3, by = 2, kind = "ready", body = { ready = true } } } })
+        open, label = BR.callButton(r)
+        check(open == false and label == "You're ready" and BR.lines(r).count == "You're ready" and r.ready[2] == true,
+            "your own Ready: the button can't be pressed again and says so (a second Ready from P2 changes nothing)")
+        BR.apply(r, { events = { { seq = 4, by = 1, kind = "draw", body = { items = { 7 }, left = 74 } } } })
+        open, label = BR.callButton(r)
+        lines = BR.lines(r)
+        check(open == false and label == "A ball every 8 seconds" and lines.count == "Ball 1 of 75" and lines.earlier == "" and lines.hint == nil,
+            "the hub's first ball: calling, a ball every 8 seconds; the Ready line goes")
+        -- the call time: whoever made the room, till it's over
+        local theirs = BR.new({ id = 2, by = 2, players = { 1, 2 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        check(BR.mayPace(r) and not BR.mayPace(theirs), "the call time is for whoever made the room")
+        BR.apply(r, { events = { { seq = 5, by = 1, kind = "settings", body = { every = 15 } } } })
+        check(r.every == 15 and select(2, BR.callButton(r)) == "A ball every 15 seconds", "a new call time, followed at once")
+        r.winner = 2
+        check(not BR.mayPace(r), "…and none once the room is won")
+        -- a room an older GZreader made: Start calling, as before; with no pace, no Ready
+        local old = BR.new({ id = 3, by = 2, players = { 1, 2 }, state = "playing", hub_seed = 42, setup = { rules = BR.RULES, every = 8 } }, 1)
+        check(select(2, BR.callButton(old)) == "Start calling" and BR.lines(old).hint == nil, "a room from before Ready: Start calling")
+        local kept = BR.EVERY
+        BR.EVERY = nil
+        local unpaced = BR.setup()
+        BR.EVERY = kept
+        check(unpaced.ready == nil and unpaced.every == nil, "a room without the hub's pace has no Ready (the hub wouldn't take it)")
+    end)
+    HG.name = real_name
+    check(ok, "Bingo's Ready and call time: no Lua error " .. tostring(err))
+end)()
+
 print("Games changed on the hub's page: a closed game is over on the Kindles, Bingo follows a new pace")
 ;(function()
     local BR, MR, WR = require("gzreader_bingoroom"), require("gzreader_mancalaroom"), require("gzreader_wordtilesroom")
@@ -28210,24 +28257,47 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     local maya = device(maya_id)
     check(HG.available(will) and HG.available(maya) and me and maya_id and names[me] == "will", "two devices on one hub, Will's and Maya's; the hub names its people")
 
-    -- a room with a pace: Start calling begins it, then the hub calls by itself and nobody calls faster
-    check(Room.setup().every == Room.EVERY and Room.EVERY == 8, "a new room asks the hub for a ball every 8 seconds")
+    -- a room with Ready: everyone presses Ready, and the hub starts calling once all are; then it calls by itself
+    check(Room.setup().every == Room.EVERY and Room.EVERY == 8 and Room.setup().ready == true, "a new room asks the hub for Ready, and a ball every 8 seconds")
     Room.EVERY = 3 -- (the hub's shortest: the test waits for one ball)
     local paced
     Room.start(will, function(r) paced = r end)
-    local p_open, p_label = Room.callButton(paced)
-    check(paced and paced.every == 3 and p_open and p_label == "Start calling"
-        and Room.lines({ calls = {}, players = { 1, 2 }, every = 3, state = "playing" }).count == "Start calling when everyone's here: then a ball every 3 seconds.",
-        "a room with a pace, not begun: Start calling, and the hall says a ball will come every 3 seconds")
-    local first_note, again_note
-    Room.callNext(will, paced, function(n) first_note = n end)
-    local _cp, after_first = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0")
-    Room.apply(paced, after_first)
-    Room.callNext(will, paced, function(n) again_note = n end)
-    local _cq, now_seen = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0")
-    local o2, l2 = Room.callButton(paced)
-    check(first_note == "" and again_note == "" and #paced.calls == 1 and #(now_seen.events or {}) == 1 and not o2 and l2 == "A ball every 3 seconds",
-        "Start calling: the first ball; pressing again draws nothing (the hub's pace), the button says so and can't be pressed")
+    do -- (its own locals: this function is near Lua's 200)
+        local p_open, p_label = Room.callButton(paced)
+        check(paced and paced.every == 3 and paced.readying and p_open and p_label == "Ready" and Room.lines(paced).count == "Waiting for others to join…",
+            "a room with Ready, not begun: Ready, and the hall waits for others to join")
+        local ready_note
+        Room.readyUp(will, paced, function(n) ready_note = n end)
+        local _cr, seen_r = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0")
+        local o1, l1 = Room.callButton(paced)
+        check(ready_note == "" and #(seen_r.events or {}) == 1 and seen_r.events[1].kind == "ready" and not o1 and l1 == "You're ready",
+            "Will's Ready: on the hub's list; alone in the room, no ball; his button says he's ready")
+        local paced_m
+        Room.open(maya, paced.id, true, function(r) paced_m = r end)
+        local _cm, seen_m = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0")
+        Room.apply(paced_m, seen_m)
+        local m_lines = Room.lines(paced_m)
+        check(paced_m and select(2, Room.callButton(paced_m)) == "Ready" and m_lines.count == "Press Ready when you're set"
+            and m_lines.earlier == "Ready: will · Not yet: you", "Maya joins: her hall has Ready, and says Will is ready and she isn't (" .. tostring(m_lines.earlier) .. ")")
+        -- the call time: Will's, not Maya's
+        local m_note, w_note
+        Room.setEvery(maya, paced_m, 10, function(n) m_note = n end)
+        Room.setEvery(will, paced, 5, function(n) w_note = n end)
+        local _cg, got_g = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. paced.id)
+        check(Room.mayPace(paced) and not Room.mayPace(paced_m) and m_note == "Only whoever made the game can change that."
+            and w_note == "A ball every 5 seconds now." and got_g.game.setup.every == 5,
+            "the call time: Will's to set (a ball every 5 seconds now), not Maya's")
+        Room.setEvery(will, paced, 3, function() end)
+        local first_note, again_note
+        Room.readyUp(maya, paced_m, function(n) first_note = n end)
+        local _cp, after_first = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0")
+        Room.apply(paced, after_first)
+        Room.callNext(will, paced, function(n) again_note = n end)
+        local _cq, now_seen = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=" .. paced.seq)
+        local o2, l2 = Room.callButton(paced)
+        check(first_note == "" and again_note == "" and #paced.calls == 1 and #(now_seen.events or {}) == 0 and not o2 and l2 == "A ball every 3 seconds",
+            "Maya's Ready too: the hub calls the first ball; asking for another draws nothing (the hub's pace), the button says so and can't be pressed")
+    end
     local t0 = socket.gettime()
     local _cw, held = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=" .. paced.seq .. "&wait=8", nil, 23)
     Room.apply(paced, held or {})

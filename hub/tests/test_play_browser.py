@@ -333,12 +333,24 @@ def main():
         check(width <= 391, "Battleship fits a phone: %d" % width)
 
         step_is("Bingo")
-        # Bingo: Maya starts the calling; the ball shows on both
+        # Bingo: Will sets the call time; both press Ready, and the hub starts calling once both are
         gid = start("bingo")
         join(gid)
-        m.click("button:has-text('Start calling')")
-        m.wait_for_selector(".ball")
+        m.wait_for_selector(".bready button:has-text('Ready')", timeout=30000)
+        check(m.locator("#bingo-every").count() == 0, "only whoever made the game sets the call time")
+        w.wait_for_selector("#bingo-every", timeout=30000)
+        w.select_option("#bingo-every", "10")
+        w.wait_for_selector("text=A ball every 10 seconds now.")
+        m.click(".bready button:has-text('Ready')")
+        m.wait_for_selector("text=You're ready. Calling starts when everyone is: a ball every 10 seconds.", timeout=30000)
+        w.wait_for_selector("text=Ready: Maya", timeout=30000)
+        check(w.locator(".ball").count() == 0, "no ball till everyone's ready")
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-bingo-ready-desktop.png"), full_page=True)
+            m.screenshot(path=os.path.join(SHOTS, "play-bingo-ready-phone.png"), full_page=True)
+        w.click(".bready button:has-text('Ready')")
         w.wait_for_selector(".ball", timeout=30000)
+        m.wait_for_selector(".ball", timeout=30000)
         check(w.locator(".bcard .sq").count() == 25, "Will's card")
         if SHOTS:
             m.screenshot(path=os.path.join(SHOTS, "play-bingo-phone.png"), full_page=True)

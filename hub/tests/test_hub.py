@@ -2192,6 +2192,82 @@ class GameServer(HubCase):
             self.assertEqual(self.call("will", "/api/v1/games", {"kind": "bingo", "setup": bad}), (400, {"error": "bad_setup"}), bad)
         self.assertEqual(maya, self.ids["maya"])
 
+    def test_ready_starts_the_calling(self):
+        """setup.ready (Bingo's Ready, the owner, 2026-12-21): nobody draws the first; each player says they're ready,
+        and the hub draws the first once all of them are, there are two or more, and nobody asked is still to answer."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        g = self.hub.games
+        made = lambda **more: self.call("will", "/api/v1/games", dict({"kind": "bingo", "setup": {"rules": 1, "deck": {"size": 75}, "every": 3, "ready": True}},
+                                                                      **more))[1]["game"]
+        ready = lambda who, gid: self.call(who, "/api/v1/games/%d/events" % gid, {"kind": "ready", "body": {"ready": True}})
+        kinds = lambda gid: [(e["kind"], e["by"]) for e in self.call("will", "/api/v1/games/%d/events" % gid)[1]["events"]]
+        room = made(open=True)
+        path = "/api/v1/games/%d" % room["id"]
+        # alone in the room: ready, but no ball; once only
+        self.assertEqual(ready("will", room["id"]), (200, {"seq": 1}))
+        self.assertEqual(ready("will", room["id"]), (200, {"seq": 1}))
+        self.assertEqual(kinds(room["id"]), [("ready", will)])
+        # Maya joins: not ready yet, still no ball; then she is: the hub draws the first, and calls on by itself
+        self.call("maya", path + "/join", {"join": True})
+        self.assertIsNone(g.last_draw(room["id"]))
+        self.assertEqual(ready("maya", room["id"])[0], 200)
+        self.assertEqual(kinds(room["id"]), [("ready", will), ("join", maya), ("ready", maya), ("draw", will)])
+        first = g.last_draw(room["id"])
+        self.assertEqual(g.auto(room["id"], now=first + 3), 3)
+        # once it's begun: a Ready changes nothing, and nobody draws
+        self.assertEqual(ready("maya", room["id"]), (200, {"seq": 5}))
+        self.assertEqual(self.call("maya", path + "/draw", {}), (409, {"error": "auto"}))
+        self.assertEqual(len(kinds(room["id"])), 5)
+        # someone asked and still to answer holds it; their No (or the invite taken back) lets it start
+        for answer in ("decline", "uninvite"):
+            asked = made(players=[maya], invite=[sam])
+            self.assertEqual(self.call("will", "/api/v1/games/%d/events" % asked["id"])[1]["invited"], [sam])
+            ready("will", asked["id"]), ready("maya", asked["id"])
+            self.assertIsNone(g.last_draw(asked["id"]), answer)
+            if answer == "decline":
+                self.call("sam", "/api/v1/games/%d/decline" % asked["id"], {"no": True})
+            else:
+                self.call("will", "/api/v1/games/%d/uninvite" % asked["id"], {"who": sam})
+            self.assertEqual(kinds(asked["id"])[-1], ("draw", will), answer)
+        # a GZreader from before Ready presses Start calling: that's its Ready (the hub's `auto`: as it was)
+        older = made(players=[maya])
+        ready("will", older["id"])
+        self.assertEqual(self.call("maya", "/api/v1/games/%d/draw" % older["id"], {}), (409, {"error": "auto"}))
+        self.assertEqual(kinds(older["id"]), [("ready", will), ("ready", maya), ("draw", will)])
+        # a room without Ready (an older GZreader's) is as it was: anyone draws the first
+        plain = self.call("will", "/api/v1/games", {"kind": "bingo", "players": [maya], "setup": {"rules": 1, "deck": {"size": 75}, "every": 3}})[1]["game"]
+        self.assertEqual(self.call("maya", "/api/v1/games/%d/draw" % plain["id"], {})[0], 200)
+        # Ready only with the hub's own draws
+        for bad in ({"deck": {"size": 75}, "ready": True}, {"deck": {"size": 75}, "every": 8, "ready": "yes"}, {"deck": {"size": 75}, "every": 8, "ready": False}):
+            self.assertEqual(self.call("will", "/api/v1/games", {"kind": "bingo", "setup": bad}), (400, {"error": "bad_setup"}), bad)
+
+    def test_the_maker_sets_the_call_time(self):
+        """The game's maker changes how often the hub draws (Bingo's call time: the owner, 2026-12-21, "the host of the
+        game can set the call time"), before it starts and while it's on; nobody else can."""
+        will, maya = self.ids["will"], self.ids["maya"]
+        room = self.call("will", "/api/v1/games", {"kind": "bingo", "players": [maya], "setup": {"rules": 1, "deck": {"size": 75}, "every": 8, "ready": True}})[1]["game"]
+        path = "/api/v1/games/%d" % room["id"]
+        self.assertEqual(self.call("maya", path + "/settings", {"every": 10}), (404, {"error": "not_found"}))
+        for bad, why in ((2, "bad_setup"), (121, "bad_setup"), ("10", "bad_request"), (True, "bad_request")):
+            self.assertEqual(self.call("will", path + "/settings", {"every": bad}), (400, {"error": why}), bad)
+        status, said = self.call("will", path + "/settings", {"every": 15})
+        self.assertEqual((status, said["game"]["setup"]["every"]), (200, 15))
+        events = self.call("maya", path + "/events")[1]["events"]
+        self.assertEqual([(e["kind"], e["by"], e["body"]) for e in events], [("settings", will, {"every": 15})])
+        self.assertIn("will changed the settings: a ball every 15 seconds.", html.unescape(self.web.get("/games/%d" % room["id"])[1]))
+        # while it's on: the hub's next ball follows the new time
+        for who in ("will", "maya"):
+            self.call(who, path + "/events", {"kind": "ready", "body": {"ready": True}})
+        self.assertIn("maya is ready.", html.unescape(self.web.get("/games/%d" % room["id"])[1]).lower())
+        self.assertEqual(self.call("will", path + "/settings", {"every": 5})[0], 200)
+        first = self.hub.games.last_draw(room["id"])
+        self.assertAlmostEqual(self.hub.games.auto(room["id"], now=first + 1), 4, delta=0.01)
+        # a game without the hub's own draws has no call time; one that's over can't change
+        other = self.call("will", "/api/v1/games", {"kind": "tiles", "players": [maya], "setup": {"deck": {"size": 9}}})[1]["game"]
+        self.assertEqual(self.call("will", "/api/v1/games/%d/settings" % other["id"], {"every": 8}), (400, {"error": "bad_setup"}))
+        self.call("will", path + "/events", {"kind": "end", "body": {}, "over": {"winner": will}})
+        self.assertEqual(self.call("will", path + "/settings", {"every": 8}), (409, {"error": "over"}))
+
     def test_the_hub_draws(self):
         """The luck is the hub's: a seed it hands to every player alike, and a deck it shuffles, keeps and draws from."""
         will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]

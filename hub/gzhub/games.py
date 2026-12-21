@@ -17,7 +17,15 @@ shared and puts it in order:
   itself, one item every that many seconds, once a player has drawn the
   first: nobody can draw faster than the rest, and a player's own draw after
   the first is refused (`auto`). It draws only while someone is asking for
-  the game's news, so a room nobody has open waits.
+  the game's news, so a room nobody has open waits. With `setup.ready` too
+  (Bingo's Ready, the owner, 2026-12-21: "the players will all have a ready
+  button instead of start calling, so once all players are ready the calling
+  will start"), nobody draws the first: each player says they're ready (an
+  event `ready`, once), and the hub draws the first itself once all of them
+  are, there are two or more, and nobody asked is still to answer
+  (`start_if_ready`, again after a decline or an invite taken back). A
+  GZreader from before Ready asks to draw the first: that says it's ready
+  (`auto`). The game's maker may change `every` while it's on (`settings`).
 - hands (`setup.hands: true`), for a game where each player holds what they
   drew and the others mustn't see it (Word Tiles' racks): a draw can be
   private (`private: true`: the others see only how many), the hub keeps
@@ -631,6 +639,9 @@ class Games:
         every = setup.get("every") if isinstance(setup, dict) else None
         if every is not None and not (isinstance(every, int) and not isinstance(every, bool) and EVERY[0] <= every <= EVERY[1] and spec is not None):
             return None, "bad_setup"
+        # (Ready, `ready: true`: only with the hub's own draws, which it starts)
+        if isinstance(setup, dict) and "ready" in setup and not (setup["ready"] is True and every is not None):
+            return None, "bad_setup"
         if spec is None:
             return None, None
         if not isinstance(spec, dict):
@@ -660,6 +671,11 @@ class Games:
             who = game["setup"].get("draw", "any")
             if (who == "creator" and user_id != game["by"]) or (who == "turn" and game["turn"] is not None and user_id != game["turn"]):
                 return None, "not_yours"
+            if game["setup"].get("ready") and game["setup"].get("every") and self.last_draw(game_id) is None:
+                # (a GZreader from before Ready presses Start calling: that player is ready; the hub draws the first
+                # once everyone is)
+                self.add_event(game_id, user_id, None, "ready", {})
+                return None, "auto"
             if game["setup"].get("every") and self.last_draw(game_id) is not None:
                 return None, "auto"  # (the hub draws by itself now: nobody calls faster than the rest)
             if after is not None and after != game["seq"]:
@@ -671,6 +687,25 @@ class Games:
             if not deck:
                 return None, "empty"
             return self.take(game, user_id, deck, count, private)
+
+    def start_if_ready(self, game_id):
+        """(with the lock held) A game with `setup.ready` (Bingo's Ready): its first draw, by the hub, once every player
+        has said they're ready (an event `ready`), there are two or more of them, and nobody asked is still to answer.
+        Returns the draw ((seq, items, left)) or None."""
+        game = self.game(game_id)
+        if not game or game["state"] == "over" or not game["setup"].get("ready") or len(game["players"]) < 2 or game["invited"]:
+            return None
+        if self.last_draw(game_id) is not None:
+            return None
+        ready = {row["user_id"] for row in self.db.all("SELECT DISTINCT user_id FROM game_events WHERE game_id = ? AND kind = 'ready'", (game_id,))}
+        if not set(game["players"]) <= ready:
+            return None
+        secret = self.db.one("SELECT deck FROM game_secrets WHERE game_id = ?", (game_id,))
+        deck = json.loads(secret["deck"]) if secret and secret["deck"] else []
+        if not deck:
+            return None
+        got, _why = self.take(game, game["by"], deck, 1, False)
+        return got
 
     def last_draw(self, game_id):
         row = self.db.one("SELECT MAX(at) AS at FROM game_events WHERE game_id = ? AND kind = 'draw'", (game_id,))
@@ -831,6 +866,9 @@ class Games:
                     return None, "stale"
             if keep is not None and self.keep_of(game_id, user_id) is not None:
                 return None, "kept_already"
+            if kind == "ready" and (self.last_draw(game_id) is not None or self.db.one(
+                    "SELECT 1 FROM game_events WHERE game_id = ? AND user_id = ? AND kind = 'ready'", (game_id, user_id))):
+                return game["seq"], None  # (once each, and only before the first draw: nothing to add)
             if probe is not None:
                 theirs = self.keep_of(game_id, probe["of"]) if probe["of"] in game["players"] and probe["of"] != user_id else None
                 if theirs is None:
@@ -878,6 +916,8 @@ class Games:
                     got, _why = self.take(self.game(game_id), user_id, deck, refill, True)
                     if got and drawn is not None:
                         drawn.extend(got[1])
+            if over is None and kind in ("ready", "decline", "uninvite") and game["setup"].get("ready"):
+                self.start_if_ready(game_id)  # (everyone ready, and nobody asked still to answer: the first ball)
         with self.news:
             self.generation += 1
             self.news.notify_all()

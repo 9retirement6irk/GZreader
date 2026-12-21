@@ -1538,7 +1538,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 # (playing again: they're asked to the game after that one already; it's that one they answer)
                 return self.json(409, {"error": why, "game": g.next_of(data.get("after"), me)})
             return self.json(200, {"game": game}) if game else refuse(why)
-        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code)?", path)
+        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code|/settings)?", path)
         if not match:
             return self.json(404, {"error": "not_found"})
         game_id, part = int(match.group(1)), match.group(2)
@@ -1573,6 +1573,15 @@ class RequestHandler(BaseHTTPRequestHandler):
         if part == "/uninvite" and not get:
             game, why = g.uninvite(game_id, me, number(data.get("who"), -1))
             return self.json(200, {"game": game}) if game else refuse(why)
+        if part == "/settings" and not get:
+            # (the game's maker changes its pace while it's on: Bingo's ball every `every` seconds, games.py's set_settings)
+            every = data.get("every")
+            if game["by"] != me:
+                return self.json(404, {"error": "not_found"})
+            if not (isinstance(every, int) and not isinstance(every, bool)):
+                return self.json(400, {"error": "bad_request"})
+            game, why = g.set_settings(game_id, me, every=every)
+            return self.json(200, {"game": game}) if game else refuse(why)
         if part == "/events" and get:
             after = number(self.query.get("after"))
             wait = number(self.query.get("wait"))
@@ -1582,7 +1591,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif wait and self.query.get("follow") == "1":
                 g.wait_next(game_id, me, wait)  # (a finished game's table, till a game after it is made: playing again)
             return self.json(200, {"seq": game["seq"], "turn": game["turn"], "state": game["state"], "result": game["result"],
-                                   "players": game["players"], "hands": game["hands"], "events": g.events(game_id, after, me),
+                                   "players": game["players"], "invited": game["invited"], "hands": game["hands"], "events": g.events(game_id, after, me),
                                    "keepers": game["keepers"], "kept": game["kept"], "next": g.next_of(game_id, me), "follow": True})
         if part == "/draw" and not get:
             after = data.get("after")
