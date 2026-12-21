@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Send to the developer: a refused part no longer stops the rest, and it says how much arrived instead of blaming Wi-Fi", text = "Diagnostics → Send to the developer sends the log in parts. When the report server refused one, GZreader stopped there, so the newest parts were never sent, and it said \"Couldn't send the log… Check Wi-Fi\" though Wi-Fi worked. Now a refused part is sent once more and then left out, the others still go, and the message says how many arrived; Wi-Fi is mentioned only when the server couldn't be reached. The sync page does the same, and keeps a report for the next sync only when none of it arrived. And a Kindle's reports now carry one name: with automatic debug reports off, each report had a new random name." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

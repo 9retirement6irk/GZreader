@@ -688,6 +688,28 @@ with sync_playwright() as pw:
     }""")
     check(cut["n"] == 8 and cut["max"] <= 60 * 1024 and cut["ok"] and cut["tail"] and cut["bytes"] <= 480 * 1024,
           "a long log: its newest 480 KB in 60 KB parts, never inside a character (as gzreader_remote.lua) %r" % (cut,))
+    # a part refused: once more, then left out, the others still sent (the firewall in front of the feed refused one
+    # part of a report and took the same lines in the next); the feed gone: stops there; none of it taken: an error
+    refused = page.evaluate("""async () => {
+        const R = GZSync.Report, keep = [window.fetch, R.PART, R.MAX_PARTS, R.RETRY_WAIT], tried = [], results = [];
+        R.PART = 100; R.MAX_PARTS = 3; R.RETRY_WAIT = 0;
+        const out = { report: { feed: 'http://127.0.0.1:9/open/feed/t' } };
+        const r = { text: 'x'.repeat(300), note: '', device: 'Kindle2-ab12cd', version: '1.0', test_build: false, when: 'now', how: 'a test.' };
+        const part = (o) => /\\((\\d)\\/3\\)/.exec(JSON.parse(o.body).eventName)[1];
+        try {
+            window.fetch = async (url, o) => { const k = part(o); tried.push(k); return new Response('{}', { status: k === '2' ? 403 : 200 }); };
+            results.push(await R.send(out, r));
+            window.fetch = async (url, o) => { const k = part(o); tried.push('n' + k); if (k !== '1') throw new TypeError('Failed to fetch'); return new Response('{}', { status: 200 }); };
+            results.push(await R.send(out, r));
+            window.fetch = async () => new Response('', { status: 403 });
+            try { await R.send(out, r); results.push('no error'); } catch (e) { results.push(e.message); }
+        } finally { [window.fetch, R.PART, R.MAX_PARTS, R.RETRY_WAIT] = keep; }
+        return { results: results, tried: tried.join(' ') };
+    }""")
+    check(refused["results"][0] == {"sent": 2, "total": 3, "why": "the developer's feed answered 403"}
+          and refused["results"][1] == {"sent": 1, "total": 3, "why": "the developer's feed couldn't be reached"}
+          and refused["results"][2] == "the developer's feed answered 403" and refused["tried"] == "1 2 2 3 n1 n2 n2",
+          "a refused part: sent once more, then left out, the others still sent; the feed gone: stops; none taken: an error (as gzreader_remote.lua) %r" % (refused,))
 
     # M4B/M4A prepared for the Kindle here: the same files as gzreader_mp4.lua's (short chunks: many of them)
     for src in (os.path.join(HERE, "media", "tone.m4a"), TEST_M4A):
