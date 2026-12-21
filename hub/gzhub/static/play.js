@@ -582,10 +582,10 @@
   }
   // …from a list on the game board (a card's sheet, Friends): the board is fetched again, and the list shown again.
   function closeKey(g, again) {
-    var b = el("button", "gbroomclose", "Close");
+    var b = el("button", "gbroomclose", "Close game");
     b.type = "button";
     b.setAttribute("data-close", g.id);
-    b.setAttribute("aria-label", "Close the game with " + g.who);
+    b.setAttribute("aria-label", "Close the game: " + g.who);
     b.addEventListener("click", function () {
       closeGame(g.id, b, function (r) {
         if (!r.ok) { window.alert((r.data && r.data.why) || "That didn't work."); return; }

@@ -172,7 +172,9 @@ local function screenClass()
                 hit(bx, H - foot_h + S(6), bw, foot_h - S(12), d[2])
             end
         else
-            foot.hint = self:text(_("Up/Down: choose · Press: open · Left/Right: pages · Back: close"), small, W - m * 2)
+            -- (Press on a game that's yours to close asks: open it, or close it)
+            foot.hint = self:text(self.mode == "games" and _("Up/Down: choose · Press: open, or close a game of yours · Left/Right: pages · Back: close")
+                or _("Up/Down: choose · Press: open · Left/Right: pages · Back: close"), small, W - m * 2)
         end
         add(foot)
         -- the cards
@@ -288,7 +290,8 @@ local function screenClass()
                 -- (Close, on a game that's yours to close: you started it, or you manage the hub; the hub says which.
                 -- A key on the card where the screen is touched; with keys, Press asks: gzreader_gamefriends.lua)
                 local closable = g.may_close == true and g.state ~= "over"
-                local close_w = closable and self.touch and S(96) or 0
+                d.game = g.id -- (which game the card is: for the tours)
+                local close_w = closable and self.touch and S(126) or 0
                 d.name = self:text(who, name_face, d.w - S(200) - close_w)
                 local state
                 if g.state == "over" then
@@ -322,7 +325,8 @@ local function screenClass()
                 if close_w > 0 then
                     -- (the key first: a tap takes the first place it falls in)
                     local kh = math.min(h - S(16), S(46))
-                    d.close = { label = self:text(_("Close"), bold), x = d.x + d.w - S(34) - close_w, y = d.y + math.floor((h - kh) / 2), w = close_w, h = kh }
+                    -- ("Close game": the bar below has Close, which closes this list)
+                    d.close = { label = self:text(_("Close game"), bold), x = d.x + d.w - S(34) - close_w, y = d.y + math.floor((h - kh) / 2), w = close_w, h = kh }
                     hit(d.close.x - S(6), d.y, close_w + S(12), h, function() return self:act("close", g) end)
                 end
                 hit(d.x, d.y, d.w, h, run)

@@ -874,6 +874,15 @@ do
         "results so far: 100 s beats 90 s with a help (120); one each; who's still to finish")
     check(Ch.rowText({ who = 2, done = true, d = 3725, h = 2, place = 1 }, 1) == "1.  Maya · 1:02:05 · 2 helps" and Ch.rowText({ who = 1, done = false, place = 3 }, 1) == "3.  You · didn't finish",
         "a standing in words")
+    do
+        -- a challenge closed (the hub's Games page, or Close game in Your challenges): over as it stood, nobody's
+        local ev = { { by = 2, kind = "result", body = { done = true, d = 90, h = 0 } } }
+        local shut_text = Ch.resultsText({ players = { 1, 2, 3 }, invited = {}, state = "over", result = { closed = true, by = 1 } }, ev, 1)
+        local going_text = Ch.resultsText({ players = { 1, 2, 3 }, invited = {}, state = "playing" }, ev, 1)
+        check(shut_text:find("1.  Maya · 1:30", 1, true) and shut_text:find("This challenge was closed on the hub. Nobody wins.", 1, true) and not shut_text:find("Still to finish", 1, true)
+            and not shut_text:find("won", 1, true) and going_text:find("Still to finish: Will and Sam", 1, true) and not going_text:find("closed", 1, true),
+            "a closed challenge's results: the times that were in, that it was closed, and nobody still to finish")
+    end
     -- the board's own games as challenges (dealt from the seed), and today's word: each in a function of its own
     -- (the block is near its limit of locals)
     ;(function()
@@ -1388,7 +1397,7 @@ do
         and GF.outcome({ result = { winner = 0 } }, 1) == "draw" and GF.outcome({}, 1) == nil, "how a game came out: the result's winner, else the glance's")
     -- closing a game from Your games: the hub says which are yours to close (`may_close`); a closed game is nobody's
     do
-        local sc = GF.sort({
+        local shut = GF.sort({
             { id = 21, kind = "mancala", by = 1, players = { 1, 2 }, invited = {}, turn = 2, updated = now3, state = "playing", may_close = true },
             { id = 22, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, turn = 1, updated = now3, state = "playing" },
             { id = 23, kind = "mancala", by = 1, players = { 1, 2 }, invited = {}, updated = now3, state = "over", may_close = true, result = { closed = true, by = 1 }, glance = { winner = 2 } },
@@ -1396,7 +1405,7 @@ do
             { id = 25, kind = "challenge", by = 1, players = { 1, 2 }, invited = {}, updated = now3, state = "playing", may_close = "yes", challenge = { game = "maze", results = {} } },
         }, 1)
         local by_id = {}
-        for _k, list in pairs(sc) do for _i, g in ipairs(list) do by_id[g.id] = g end end
+        for _k, list in pairs(shut) do for _i, g in ipairs(list) do by_id[g.id] = g end end
         check(by_id[21].may_close == true and by_id[22].may_close == false and by_id[23].may_close == false and by_id[24].may_close == true and by_id[25].may_close == false,
             "yours to close: what the hub says is (true and nothing else), and never a game that's over")
         check(GF.outcome(by_id[23], 1) == "closed" and GF.outcome({ result = { closed = true, winner = 1 } }, 1) == "closed",
@@ -1969,7 +1978,7 @@ do
     check(R.over(gave) and gave.resigned == 2 and R.overText(gave) == "Maya gave up." and R.glance(gave).winner == 1 and not R.mayResign(gave), "Maya gives up: over, Will's game")
     local shut = played({}, {})
     R.apply(shut, { events = { { seq = 9, kind = "closed", by = 1 } } })
-    check(R.over(shut) and R.overText(shut) == "This game is over." and R.glance(shut).winner == 0, "a game closed on the hub: over, nobody's")
+    check(R.over(shut) and R.overText(shut) == "This game was closed on the hub. Nobody wins." and R.glance(shut).winner == 0, "a game closed on the hub: over, nobody's, and it says so")
     local odd = played({}, {})
     local odd_said = R.apply(odd, { events = { { seq = 9, kind = "move", by = 2, body = { g = "CRANE" } } } })
     check(odd.broken == true and odd_said[1]:find("doesn't follow this GZreader's rules", 1, true) and not R.mayGuess(odd) and R.labels(odd).status == "This game can't go on here." and #R.waitingOn(odd) == 0,

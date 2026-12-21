@@ -192,6 +192,8 @@ class ClosingGames(PlayCase):
         self.assertEqual(self.hub.games.game(gid)["result"], {"by": self.maya_id, "closed": True})
         theirs = self.will.ask("/play/api/%d" % gid)[1]
         self.assertEqual((theirs["state"], theirs["may_close"], theirs["again"]), ("over", False, None))
+        # (nobody won: the page says so, not what the board would make of it: "a draw")
+        self.assertEqual((state["status"], theirs["status"]), (play.CLOSED, play.CLOSED))
         self.assertTrue(gid not in self.rooms(self.maya, "mancala") and gid not in self.rooms(self.will, "mancala"), "a closed game leaves the lists")
         self.assertEqual(self.maya.ask("/play/api/%d/close" % gid, {})[1]["error"], "over")
         # the manager closes one he didn't start
@@ -212,6 +214,28 @@ class ClosingGames(PlayCase):
         self.assertEqual((status, json.loads(text)["error"], self.hub.games.game(free)["state"]), (404, "not_found", "playing"))
         status, text, _h = Client(self.port, self.hub.config.prefix).request("GET", "/play/guest/api/%d" % free, headers={"X-GZ-Guest-Link": token})
         self.assertEqual((status, json.loads(text)["may_close"]), (200, False))
+
+    def test_a_closed_game_says_so_on_the_page_and_the_kindle(self):
+        # Five Letters with two, closed while both guess: the page and the Kindle's own room code say the same
+        gid = self.will.ask("/play/api/start", {"kind": "wordguess"})[1]["id"]
+        self.will.ask("/play/api/%d/word" % gid, {"after": 0, "word": "crane"})
+        joined = self.maya.ask("/play/api/%d/join" % gid, {})[1]
+        self.maya.ask("/play/api/%d/word" % gid, {"after": joined["seq"], "word": "tooth"})
+        self.assertEqual(self.will.ask("/play/api/%d/close" % gid, {})[0], 200)
+        said = self.maya.ask("/play/api/%d" % gid)[1]["status"]
+        self.assertEqual(said, "This game was closed on the hub. Nobody wins. will's word was CRANE.")
+        game = dict(self.hub.games.game(gid), my_keep=self.hub.games.keep_of(gid, self.maya_id))
+        seen = kindle_sees("wordguess", self.maya_id, game, self.events(gid), names={self.will_id: "will", self.maya_id: "Maya"})
+        if seen is None:
+            self.skipTest("no luajit")
+        self.assertEqual((seen[0]["status"], seen[0]["over"]), (said, "true"))
+        # Bingo, Hangman, Battleship and Mancala say the same plain line; Mosaic and Word Tiles their own, with the scores
+        for kind in ("bingo", "hangman", "battleship", "mancala", "mosaic"):
+            gid = self.will.ask("/play/api/start", {"kind": kind})[1]["id"]
+            self.maya.ask("/play/api/%d/join" % gid, {})
+            self.will.ask("/play/api/%d/close" % gid, {})
+            said = self.maya.ask("/play/api/%d" % gid)[1]["status"]
+            self.assertTrue("closed on the hub" in said and "Nobody wins." in said and "draw" not in said.lower(), "%s: %r" % (kind, said))
 
 
 class GuestLinks(PlayCase):

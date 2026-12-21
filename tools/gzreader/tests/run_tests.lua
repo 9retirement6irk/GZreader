@@ -29322,18 +29322,18 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     -- closing a game from Your games (gzreader_gamefriends.lua): whoever started it, or a manager of the hub; the
     -- hub says which games those are, asks nothing itself, and ends the game for everyone with nobody winning
     do
-        local GF, MR = require("gzreader_gamefriends"), require("gzreader_mancalaroom")
+        local GF, Manc = require("gzreader_gamefriends"), require("gzreader_mancalaroom")
         local saved_im, saved_cb = package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"]
         local told, confirm
         package.loaded["ui/widget/infomessage"] = { new = function(_s, o) told = o.text; return o end }
         package.loaded["ui/widget/confirmbox"] = { new = function(_s, o) confirm = o; return o end }
         -- (a game of Maya's that Will, who manages this hub, plays in; and one of Will's that Maya plays in)
         local hers, his, hers_w, his_m
-        MR.start(maya, function(r) hers = r end)
-        MR.open(will, hers and hers.id or 0, true, function(r) hers_w = r end)
-        MR.start(will, function(r) his = r end)
-        MR.open(maya, his and his.id or 0, true, function(r) his_m = r end)
-        local function listed(dev, id)
+        Manc.start(maya, function(r) hers = r end)
+        Manc.open(will, hers and hers.id or 0, true, function(r) hers_w = r end)
+        Manc.start(will, function(r) his = r end)
+        Manc.open(maya, his and his.id or 0, true, function(r) his_m = r end)
+        local function inList(dev, id)
             local found
             GF.fetch(dev, "mancala", function(sorted)
                 for _k, name in ipairs({ "yours", "theirs", "done" }) do
@@ -29342,38 +29342,38 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             end)
             return found
         end
-        local w_hers, m_hers, w_his, m_his = listed(will, hers.id), listed(maya, hers.id), listed(will, his.id), listed(maya, his.id)
+        local w_hers, m_hers, w_his, m_his = inList(will, hers.id), inList(maya, hers.id), inList(will, his.id), inList(maya, his.id)
         check(hers and his and hers_w and his_m and w_hers and m_hers and w_his and m_his and m_hers.may_close == true and w_his.may_close == true
             and w_hers.may_close == true and m_his.may_close == false,
             "Your games knows which are yours to close: the ones you started, and (Will manages the hub) every one in a manager's list; not one someone else started")
         -- Maya can't close Will's: told why, and nothing changes
-        local ended
-        GF.closeGame(maya, m_his, function(ok) ended = ok end)
-        local _c1, g1 = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. his.id)
-        check(ended == false and told == "Only whoever started a game, or a manager of your hub, can close it." and g1.game.state == "playing",
+        local shut
+        GF.closeGame(maya, m_his, function(closed) shut = closed end)
+        local g1 = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. his.id))
+        check(shut == false and told == "Only whoever started a game, or a manager of your hub, can close it." and g1.game.state == "playing",
             "a game someone else started: not closed, and it says who can (" .. tostring(told) .. ")")
         -- Will closes his own: asked first, then it's over for both, nobody's
         local after_close = 0
         GF.askClose(will, w_his, me, function() after_close = after_close + 1 end)
-        local _c2, g2 = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. his.id)
+        local g2 = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. his.id))
         check(confirm and confirm.text == "Close Mancala with Maya?\n\nIt ends for everyone, and nobody wins. It can't be opened again." and confirm.ok_text == "Close the game"
             and g2.game.state == "playing" and after_close == 0, "Close asks first, saying what it does (" .. tostring(confirm and confirm.text):gsub("\n", " / ") .. ")")
         confirm.ok_callback()
-        local _c3, g3 = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. his.id)
+        local g3 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. his.id))
         check(after_close == 1 and told == "Closed. It's over for everyone." and g3.game.state == "over" and g3.game.result.closed == true and tonumber(g3.game.result.by) == me
             and tonumber(g3.game.result.winner) == nil, "Close the game: over at the hub, with nobody winning")
         local lines
-        MR.fetch(maya, his_m, function(d) if d then lines = MR.take(maya, his_m, d) end end)
-        local was = listed(maya, his.id)
-        check(lines and lines[#lines] == "This game was closed on the hub." and MR.view(his_m).over == true and was and was.under == "done" and GF.outcome(was, maya_id) == "closed"
+        Manc.fetch(maya, his_m, function(got) if got then lines = Manc.take(maya, his_m, got) end end)
+        local was = inList(maya, his.id)
+        check(lines and lines[#lines] == "This game was closed on the hub." and Manc.view(his_m).over == true and was and was.under == "done" and GF.outcome(was, maya_id) == "closed"
             and was.may_close == false, "Maya's Kindle hears it: her table says it was closed, and it's among her finished games as Closed")
         told = nil
-        GF.closeGame(will, w_his, function(ok) ended = ok end)
-        check(ended == true and told == "That game is over already.", "closing it again: it's over already")
+        GF.closeGame(will, w_his, function(closed) shut = closed end)
+        check(shut == true and told == "That game is over already.", "closing it again: it's over already")
         -- the manager closes one Maya started
-        GF.closeGame(will, w_hers, function(ok) ended = ok end)
-        local _c4, g4 = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. hers.id)
-        check(ended == true and g4.game.state == "over" and g4.game.result.closed == true and tonumber(g4.game.result.by) == me, "a manager closes a game someone else started")
+        GF.closeGame(will, w_hers, function(closed) shut = closed end)
+        local g4 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. hers.id))
+        check(shut == true and g4.game.state == "over" and g4.game.result.closed == true and tonumber(g4.game.result.by) == me, "a manager closes a game someone else started")
         require("gzreader_log").flush()
         local cf = io.open(WORK .. "/gzreader.log", "rb"); local clog = cf and cf:read("*a") or ""; if cf then cf:close() end
         check(clog:find("friends: closing game " .. his.id .. " -> 200", 1, true) and clog:find("friends: closing game " .. his.id .. " -> 409 not_closer", 1, true),

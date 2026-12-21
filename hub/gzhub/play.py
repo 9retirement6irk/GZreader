@@ -1422,7 +1422,9 @@ class WordDuel:
         if over:
             if room["resigned"] is not None:
                 status = "You gave up." if room["resigned"] == me else "%s gave up." % name_of(names, room["resigned"])
-            elif room["closed"] or win is None:
+            elif room["closed"]:
+                status = "This game was closed on the hub. Nobody wins."
+            elif win is None:
                 status = "This game is over."
             else:
                 status = "A draw." if win == 0 else "You win!" if win == me else "%s wins." % name_of(names, win)
@@ -2100,6 +2102,7 @@ def glance(hub, game_id, me):
 
 # (the games offered again at the end, in a Kindle's order: gzreader_gameagain.lua's KINDS)
 AGAIN_ORDER = ("wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess")
+CLOSED = "This game was closed on the hub. Nobody wins."  # (as gzreader_wordguessroom.lua says it)
 
 
 def again_state(hub, game, me, names, guest=False):
@@ -2152,6 +2155,10 @@ def room_state(hub, game, me, guest=False, manager=False):
         view = dict(view, status=said)
     elif going and isinstance(status, str) and status == "You can join this game." and not may_join(game, me):
         view = dict(view, status="You're watching this game.")
+    elif not going and (game.get("result") or {}).get("closed") and "closed" not in str(status):
+        # (closed, from the hub's Games page, a Kindle's Your games or a page: nobody won, whatever the board would
+        # make of it. Mosaic and Word Tiles say so themselves, with the scores as they stood.)
+        view = dict(view, status=CLOSED)
     return dict(view, id=game["id"], kind=game["kind"], title=kind.TITLE, seq=game["seq"], state=game["state"], me=me,
                 players=[{"id": p, "name": name_of(names, p), "me": p == me} for p in game["players"]],
                 can_join=may_join(game, me),
