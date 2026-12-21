@@ -124,11 +124,12 @@ function WifiPower.get(ifname)
     local req, err, errno = request(ifname, WifiPower.SIOCGIWPOWER)
     if not req then
         if noWext(errno) and iwBin() then
-            local state = iwGet(ifname)
+            local state, why = iwGet(ifname)
             if state then
                 WifiPower.via_iw[ifname] = true
                 return state
             end
+            return nil, err .. " (" .. tostring(why) .. ")" -- (both reasons, for the log)
         end
         return nil, err
     end
@@ -144,9 +145,13 @@ function WifiPower.set(ifname, on, how)
     if WifiPower.via_iw[ifname] then return iwSet(ifname, on) end
     local req, err, errno = request(ifname, WifiPower.SIOCSIWPOWER, not on, on and how or nil)
     if not req then
-        if noWext(errno) and iwBin() and iwSet(ifname, on) then
-            WifiPower.via_iw[ifname] = true
-            return true
+        if noWext(errno) and iwBin() then
+            local ok, why = iwSet(ifname, on)
+            if ok then
+                WifiPower.via_iw[ifname] = true
+                return true
+            end
+            return nil, err .. " (" .. tostring(why) .. ")"
         end
         return nil, err
     end

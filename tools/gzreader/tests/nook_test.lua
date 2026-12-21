@@ -544,7 +544,10 @@ do
     W.errno = function() return 95 end
     iw_says = "command failed: Operation not supported (-95)\n"
     local st5, why5 = W.get("wlan0")
-    check(st5 == nil and why5 == "Operation not supported" and next(W.via_iw) == nil, "a driver that can't through nl80211 either: the ioctl's reason, and iw isn't the way from then on")
+    check(st5 == nil and why5 == "Operation not supported (iw: command failed: Operation not supported (-95))" and next(W.via_iw) == nil,
+        "a driver that can't through nl80211 either: both reasons, and iw isn't the way from then on")
+    local ok5, why6 = W.set("wlan0", false)
+    check(ok5 == nil and why6 == why5, "…the same for a set")
     iw_says = nil
     -- …and with a program really started (a stand-in iw that keeps its state in a file)
     local fake = os.tmpname()
