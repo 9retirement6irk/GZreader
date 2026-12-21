@@ -38,6 +38,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - **Before `git worktree add`, check the path and branch name don't exist**: a failed add leaves the shell in the old directory, and the next commands (merges) run on whatever is checked out there.
 - `run.sh` needs the KOReader tree as its argument; without it 12 suites fail. Don't run two suites at once.
 - In `run_tests.lua`: `gzreader_drawscreen` can't be `require`d (the stand-in `InputContainer:extend` returns one shared table): cut the function from the source and `load` it. `ffi/blitbuffer` is a stand-in; `ffi/archiver` has no Writer; `InfoMessage` and `FocusManager` stubs are "magic" tables.
+- An emulator stand-in that runs in a process of its own (`Update.get` in an update's download, a background check) can't count in a Lua variable: count in a file under `E.out`. `Update.get` is also called without a path by the daily check about 20 s after the start.
 - Never run `keeps.py --update` on a branch: add your file's line by hand.
 - The emulator's pw3 and scribe have no sound (`GZ_PLAYER_ANY=1` in `music_player_tabs.lua`); its Home can still be drawing a few seconds after start and paint over a page shown too early.
 - Flaky: the Word Tiles hub checks ("Will plays nil for nil"); the CPU budgets on a fast runner until #643 is merged (rerun the job).
@@ -56,6 +57,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - A page that should show in every View must not ask which View is chosen (`View.applies` did, and the House board showed only in the Bookshelf view).
 - Notes' board draws columns on touch devices and rows of pages on Kindles with keys; keep both when changing it.
 - On a colour Kindle a quick panel tile that is on is a rounded accent box with a pale wash inside; labels pass the wash as `bgcolor`.
+- One bar across the top never lowers another (`Banner.gz_strip`, gzreader_printbanner.lua): a bar owns taps by the screen's top rows, so drawn lower its keys didn't answer where they were seen and the tap went to the page under it. The newer lies over the older, which is back when it goes.
 - A bar across the top (printing, downloads) lies over the top row; it lowers only small windows, never a full-screen page.
 
 **Rules that came out of merged work**

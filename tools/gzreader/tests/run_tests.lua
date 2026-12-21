@@ -21522,7 +21522,7 @@ print("Connecting to Wi-Fi and updating GZreader: on the bar across the top, as 
     UIM._window_stack = {}
     check(w1 and w2 and not w3, "download bar: it waits while Wi-Fi's or an update's bar is up too (one strip at a time)")
     local bnsrc = io.open(PLUGIN .. "/gzreader_printbanner.lua"):read("*a")
-    check(bnsrc:find("local on_key = not self.no_key and", 1, true) and bnsrc:find("local keyed = not (self.no_key and not self.done)", 1, true)
+    check(bnsrc:find("local on_key = not self.no_key and", 1, true) and bnsrc:find("local keyed = not keys and not (self.no_key and not self.done)", 1, true)
         and bnsrc:find("if ok or after then", 1, true) and bnsrc:find("function Banner.fits(text)", 1, true),
         "the banner: no key while installing, a problem given a time goes by itself, and whether a text fits on it")
     local nsrc = io.open(PLUGIN .. "/gzreader_net.lua"):read("*a")
@@ -21630,10 +21630,141 @@ print("Connecting to Wi-Fi and updating GZreader: on the bar across the top, as 
     fresh()
     Upd.run()
     check(made[2] and made[2].ok and made[2].after == 4 and made[2].text:match("is up to date%.$") ~= nil, "update bar: up to date, said for a few seconds")
+    -- one's there: asked on the bar, with Changelog, Update and Cancel (the owner, 2026-12-21)
+    local Scr = Dev.screen
+    local screen_was = { scale = Scr.scaleBySize, h = Scr.getHeight }
+    Scr.scaleBySize, Scr.getHeight = function(_s, px) return px end, function() return 800 end
+    local fake_bar = package.loaded["gzreader_printbanner"]
+    local ask_room = 40
+    fake_bar.HEIGHT = 38
+    fake_bar.fitsBeside = function(t, keys) return #keys == 3 and #t <= ask_room end
+    local viewers = {}
+    local viewer_was, download_was = package.loaded["ui/widget/textviewer"], Upd.download
+    package.loaded["ui/widget/textviewer"] = { new = function(_c, o) o.kind = "viewer"; viewers[#viewers + 1] = o; return o end }
+    local long_notes = string.rep("- A change in this version.\n", 40)
+    local offered = { version = "9.9.9", notes = "\n" .. long_notes .. "\n", page = "https://example.com/releases/9.9.9",
+        url = "https://example.com/u.zip", size = 4096 }
+    Upd.check = function() return offered end
     Upd.isNewer = function() return true end
+    local function ask()
+        fresh()
+        viewers = {}
+        Upd.run()
+        runs = 0
+        return made[2]
+    end
+    local qb = ask()
+    local key_names = {}
+    for i, key in ipairs(qb and qb.keys or {}) do key_names[i] = key.text .. (key.strong and "*" or "") end
+    check(made[1].closed and #made == 2 and qb.name == "update banner" and qb.text == "GZreader 9.9.9 is available"
+        and table.concat(key_names, "|") == "Changelog|Update*|Cancel" and qb.gz_asks == true and not qb.closed and messages() == 0,
+        "update bar: one's there: asked on the bar, with Changelog, Update and Cancel (no window in the middle of the screen)")
+    qb.keys[1].callback(qb)
+    local notes_win = viewers[1]
+    check(#viewers == 1 and notes_win.title == "GZreader 9.9.9" and notes_win.text:find("Installed now: " .. Upd.currentVersion() .. "\n\n- A change", 1, true) == 1
+        and notes_win.text:find(long_notes:gsub("%s+$", ""), 1, true) ~= nil and #notes_win.text > 1100
+        and notes_win.text:find("\n\nYour settings, books and reading progress are kept.\n\nFull release notes: https://example.com/releases/9.9.9", 1, true) ~= nil
+        and not qb.closed, "update bar: Changelog: the version installed now and the new one's notes, whole (the window had their first 600 characters); the bar stays")
+    check(notes_win.height == 800 - 2 * (38 + 6),
+        "update bar: …in a window that starts under the bar (its top row isn't under it; the bar's keys stay in reach)")
+    qb.keys[1].callback(qb)
+    local one_window = #viewers
+    notes_win:onCloseWidget()
+    qb.keys[1].callback(qb)
+    check(one_window == 1 and #viewers == 2 and Upd.notes_win == viewers[2], "update bar: …one Changelog window at a time; closed by its own key, Changelog opens it again")
+    local started
+    Upd.download = function(what) started = what end
+    qb.keys[2].callback(qb)
+    check(qb.closed and viewers[2].closed and Upd.notes_win == nil and runs == 1 and started == offered,
+        "update bar: Update: the bar and the Changelog window go, Wi-Fi is turned on if it has to be, and it downloads")
+    qb = ask()
+    started = nil
+    Upd.installing = true
+    qb.keys[2].callback(qb)
+    Upd.installing = nil
+    check(qb.closed and started == nil and runs == 0, "update bar: …not a second time when one started by itself meanwhile")
+    qb = ask()
+    qb.keys[1].callback(qb)
+    qb.keys[3].callback(qb)
+    check(qb.closed and viewers[1].closed and Upd.bar == nil and Upd.notes_win == nil and started == nil and runs == 0,
+        "update bar: Cancel puts the bar and the Changelog window away; nothing's downloaded")
+    qb = ask()
+    qb.keys[1].callback(qb)
+    local old_win = viewers[1]
+    Upd.run()
+    check(qb.closed and old_win.closed and made[#made] ~= qb and made[#made].keys ~= nil and not made[#made].closed and Upd.notes_win == nil,
+        "update bar: Updates tapped again: asked anew (an open Changelog window goes)")
+    local test_build = { version = "2026.12.16-beta.ad2214c", beta = true, notes = "\u{2022} One\n\u{2022} Two", page = "https://example.com/commit/abc" }
+    check(Upd.askWords(test_build, function(t) return #t <= 60 end) == "Test build 2026.12.16-beta.ad2214c is available"
+        and Upd.askWords(test_build, function(t) return #t <= 40 end) == "Test build ad2214c is available"
+        and Upd.askWords(test_build, function(t) return #t <= 25 end) == "An update is available"
+        and Upd.askWords({ version = "2026.12.21" }, function(t) return #t <= 25 end) == "An update is available"
+        and Upd.askWords({ version = "2026.12.21" }, function() return true end) == "GZreader 2026.12.21 is available",
+        "update bar: what it asks: the version whole when it fits beside the keys, a test build by its build when it doesn't, else that there's one")
+    ask_room = 31
+    Upd.check = function() return test_build end
+    qb = ask()
+    qb.keys[1].callback(qb)
+    local build_notes = viewers[1].text
+    check(qb.text == "Test build ad2214c is available" and viewers[1].title == "Test build 2026.12.16-beta.ad2214c"
+        and build_notes:find("\n\n\u{2022} One\n\u{2022} Two\n\nYour settings", 1, true) ~= nil and not build_notes:find("Full release notes", 1, true)
+        and select(2, Upd.notesText({ version = "1", notes = " \n" }):gsub("\n\n", "")) == 1,
+        "update bar: a test build: its build on the bar when the whole name doesn't fit, its newest changes in Changelog (no release page); nothing for notes that are empty")
+    qb.keys[3].callback(qb)
+    ask_room = 40
+    Upd.check = function() return offered end
+    Dev.isTouchDevice = function() return false end
     fresh()
     Upd.run()
-    check(made[1].closed and #made == 1 and shown[#shown].ok_text == "Update", "update bar: one's there: the question with its notes, as before")
+    check(#made == 0 and shown[#shown].ok_text == "Update" and tostring(shown[#shown].text):find("GZreader 9.9.9 is available (installed: ", 1, true) == 1,
+        "update bar: a Kindle with keys: the question in a window, as before")
+    Dev.isTouchDevice = function() return true end
+    UIM._window_stack = { { widget = { name = "update banner", gz_asks = true } } }
+    local waits_for_question = DB.otherStrip()
+    UIM._window_stack = { { widget = { name = "update banner" } } }
+    local waits_for_update = DB.otherStrip()
+    UIM._window_stack = {}
+    check(not waits_for_question and waits_for_update, "download bar: it doesn't wait for a bar that only asks (it comes over it); it still waits while an update downloads")
+    package.loaded["ui/widget/textviewer"], Upd.download, Upd.notes_win = viewer_was, download_was, nil
+    Scr.scaleBySize, Scr.getHeight = screen_was.scale, screen_was.h
+    -- the banner's keys (its pure parts, cut from the source: the widget itself needs a screen)
+    local Keys = load("local S = function(n) return n end\nlocal UIManager = { close = function(_s, w) w.closed = true end }\nlocal _ = function(t) return t end\n"
+        .. "local Banner = { KEY_GAP = 6 }\n" .. bnsrc:match("\n(function Banner%.layKeys.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.keyAt.-\nend)\n") .. "\n"
+        .. bnsrc:match("\n(function Banner:tapped.-\nend)\n") .. "\nBanner.STAYS = { ReaderUI = true, gz_drawscreen = true }\nBanner.SMALL = 0.7\n"
+        .. bnsrc:match("\n(function Banner%.heightOf.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.toShift.-\nend)\n") .. "\nreturn Banner")()
+    local key_boxes, first_key = Keys.layKeys({ 60, 30, 40 }, 600, { pad = 10, gap = 6, min = 58, edge = 10 })
+    check(first_key == 380 and key_boxes[1].x == 380 and key_boxes[1].w == 80 and key_boxes[2].x == 466 and key_boxes[2].w == 58 and key_boxes[3].x == 530
+        and key_boxes[3].w == 60 and key_boxes[3].x + key_boxes[3].w == 590,
+        "the banner's keys: each as wide as its label needs (never less than is easy to tap), side by side, ending where the one key does")
+    check(Keys.keyAt(key_boxes, 380, 6, 10) == 1 and Keys.keyAt(key_boxes, 370, 6, 10) == 1 and Keys.keyAt(key_boxes, 369, 6, 10) == nil
+        and Keys.keyAt(key_boxes, 462, 6, 10) == 1 and Keys.keyAt(key_boxes, 463, 6, 10) == 2 and Keys.keyAt(key_boxes, 527, 6, 10) == 3
+        and Keys.keyAt(key_boxes, 599, 6, 10) == 3 and Keys.keyAt(key_boxes, 600, 6, 10) == nil and Keys.keyAt(key_boxes, 100, 6, 10) == nil,
+        "the banner's keys: a tap between two is on the nearer one, a tap just beside the outer ones still counts, and one on the words is on none")
+    Keys.keyBoxes = function() return key_boxes end
+    local tapped_keys = {}
+    local key_bar = { dimen = { w = 600, h = 38 }, on_tap = function() tapped_keys[#tapped_keys + 1] = "beside" end,
+        cancelBox = function() return 498, 5, 92, 25 end, set = function() end,
+        keys = { { text = "One", callback = function(bar) tapped_keys[#tapped_keys + 1] = "one:" .. tostring(bar and bar.dimen and bar.dimen.w) end },
+            { text = "Two", callback = function() tapped_keys[#tapped_keys + 1] = "two" end }, { text = "Three" } } }
+    for _i, tap_x in ipairs({ 400, 480, 560, 100 }) do Keys.tapped(key_bar, { ges = "tap", pos = { x = tap_x, y = 10 } }) end
+    Keys.tapped(key_bar, { ges = "hold", pos = { x = 400, y = 10 } })
+    check(table.concat(tapped_keys, ",") == "one:600,two,beside" and not key_bar.closed,
+        "the banner's keys: a tap on one does what it's for (the bar stays up unless that closes it), a tap beside them is the bar's own, a hold does nothing")
+    key_bar.done = true
+    Keys.tapped(key_bar, { ges = "tap", pos = { x = 400, y = 10 } })
+    check(key_bar.closed == true and #tapped_keys == 3, "the banner's keys: a bar that's finished closes at a tap, as the others (its one OK again)")
+    check(bnsrc:find("local keys = not self.done and type(self.keys) == \"table\" and #self.keys > 0 and self.keys or nil", 1, true) ~= nil
+        and bnsrc:find("bb:paintRoundedRect(kx, y + by, box.w, bh, white, math.floor(bh / 2))", 1, true) ~= nil
+        and bnsrc:find("max_width = math.max(S(40), (first or (d.w - (keyed and bw + S(10) or 0))) - S(14) - S(14)) }", 1, true) ~= nil
+        and bnsrc:find("return w <= first - S(14) - S(14)", 1, true) ~= nil,
+        "the banner's keys: drawn in place of the one key (the one most tap filled in), the words in the room left of them, and the same room when asked whether words fit")
+    -- one strip over another (a book's "Downloaded" over the question): the older one stays where it is
+    local newer_strip = { name = "download banner", gz_strip = true }
+    local two_strips = { { widget = { name = "a menu", dimen = { h = 300 } }, x = 0, y = 0 },
+        { widget = { name = "update banner", gz_strip = true, dimen = { h = 38 } }, x = 0, y = 0 }, { widget = newer_strip, x = 0, y = 0 } }
+    local lowered = Keys.toShift(two_strips, newer_strip, 1000, 38)
+    check(#lowered == 1 and lowered[1] == two_strips[1] and bnsrc:find("\nBanner.gz_strip = true\n", 1, true) ~= nil,
+        "the banner: a strip under a newer one isn't drawn lower (there its keys didn't answer where they were seen); a menu under them still is")
     -- what's on the screen under the strips
     local fm = { name = "filemanager" }
     local st1, st2 = { name = "update banner" }, { name = "download banner" }

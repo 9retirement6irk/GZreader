@@ -175,6 +175,12 @@ Press/Back answer), and the order things happen in on a first start.
   then not), the quick panel's tile, ZenOS's notices, checking for an update,
   a stand-in download, "ready" over an open book, Install (nothing is
   installed). Checks in `<out>/wub-checks.txt`.
+  `update_ask.lua` (`GZ_EMU_MODEL=scribe` or `pw3`) — an update that's there,
+  asked on the bar with Changelog, Update and Cancel: the three keys tapped as a
+  finger would, Changelog's window under the bar, Update (a stand-in download,
+  then Stop), a book's "Downloaded" bar over the question and the question back
+  after it, Cancel, and a test build's name. Nothing is asked of GitHub and
+  nothing is installed. Checks in `<out>/ua-checks.txt`.
 
 ## Scripts
 

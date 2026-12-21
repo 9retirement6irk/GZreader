@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "An update that's there is asked about on the bar across the top, with Changelog, Update and Cancel", text = "On touch Kindles, when a check finds an update, the bar across the top of the screen asks, in place of the window in the middle: GZreader 2026.12.21 is available, with three keys. Changelog opens what's new in that version, whole (the window had its first 600 characters), and the version you have now, in a window under the bar, so Update and Cancel stay in reach while you read it. Update downloads it on the bar as before. Cancel puts the bar away. The bar stays until you tap Update or Cancel, and you can go on reading under it; a book's download bar comes over it and it's back afterwards. One bar over another is no longer drawn lower, where its keys didn't answer. Kindles with keys keep the window." },
             { short = "Connecting to Wi-Fi and updating GZreader show on the bar across the top, as printing and downloads do", text = "On touch Kindles, Connecting to Wi-Fi, Turning on Wi-Fi from the quick panel and its network, and whether it connected or not show on the thin bar across the top of the screen instead of messages in the middle (Hide connection alerts still hides the everyday ones). Checking for updates, downloading one (with Stop) and installing show there too: you can keep reading while it downloads, and it installs and restarts once nothing's open, or straight away with Install on the bar. Kindles with keys are as before." },
         },
     },
