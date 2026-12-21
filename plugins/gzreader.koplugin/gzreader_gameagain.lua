@@ -40,7 +40,7 @@ local function Friends() return require("gzreader_gamefriends") end
 
 local Again = {
     --- the games played with people, in the order they're offered
-    KINDS = { "wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo" },
+    KINDS = { "wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess" },
     FOLLOW = 600, -- seconds a finished game's table listens for a game after it
     DELAY = 1.5,  -- seconds after the end before asking (the last move is seen first)
     SEEN = 40,    -- finished games remembered as asked about
@@ -61,6 +61,7 @@ function Again.note(kind)
     if kind == "hangman" then return _("Guess the word") end
     if kind == "battleship" then return _("Sink the fleet") end
     if kind == "bingo" then return _("First to a line") end
+    if kind == "wordguess" then return _("Guess each other's word") end
     return nil
 end
 

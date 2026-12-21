@@ -28912,11 +28912,12 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
         ;(function()
             local Again = require("gzreader_gameagain")
-            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo"
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo"
                 and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo" and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo"
                 and table.concat(Again.choices("bingo", 4), ",") == "" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo"
                 and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
-                "Play again: the other games that take that many (with one other: all six; two or three: Word Tiles, Hangman, Bingo; more: Bingo)")
+                "Play again: the other games that take that many (with one other: all seven; two or three: Word Tiles, Hangman, Bingo; more: Bingo)")
             check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
                 and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
             local saved = {}
@@ -28942,7 +28943,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 UI.scheduled[timer] = nil
                 timer()
                 check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
-                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Not now",
+                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Not now",
                     "it asks: Play again, another game with Maya (each game for two), or Not now (" .. tostring(asked and asked.title) .. ")")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
@@ -29191,6 +29192,132 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         check(lost.winner == me and HR.over(lost) and said[#said] == "Six wrong letters: nobody guessed your word. You win! The word was CAT.", "six wrong letters between the guessers: whoever chose the word wins")
         local older, why_old = HR.new({ id = 9, by = me, players = { me }, setup = HR.setup(), state = "playing" }, me)
         check(older == nil and why_old == "hub_older", "a hub from before keeps: the game isn't opened")
+    end
+    -- Five Letters with two on the hub: each chooses a word for the other; the hub keeps the words and marks the guesses
+    do
+        local WR = require("gzreader_wordguessroom")
+        local fw
+        WR.start(will, function(r) fw = r end)
+        local function desk(dev, room)
+            local t = { room = room, lines = {}, note = "" }
+            function t:fetch()
+                WR.fetch(dev, room, function(d)
+                    if d then for _i, l in ipairs((WR.take(dev, room, d))) do self.lines[#self.lines + 1] = l end end
+                end)
+            end
+            function t:word(w) WR.setWord(dev, room, w, function(n) if n then self.note = n end; self:fetch() end) end
+            function t:guess(w) WR.guess(dev, room, w, function(n) if n then self.note = n end; self:fetch() end) end
+            WR.reset(room)
+            t:fetch()
+            return t
+        end
+        local dw = desk(will, fw)
+        local _c1, g1 = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. (fw and fw.id or 0))
+        check(fw and g1.game.kind == "wordguess" and g1.game.seats == 2 and g1.game.matches == true and tonumber(g1.game.turn) == nil
+            and WR.labels(fw).status == "Choose a five-letter word for whoever joins to guess.",
+            "Five Letters with two: Will starts a game for two, without turns; he's to choose a word")
+        dw:word("cran")
+        local short5 = dw.note
+        dw:word("zzzzz")
+        check(short5 == "Five letters make a word." and (dw.note == "That isn't in the word list." or dw.note:find("everyday word", 1, true)) and #fw.chosen == 0,
+            "a word of four letters, or one that isn't a word: not taken")
+        dw:word("crane")
+        check(dw.note == "" and #fw.chosen == 1 and WR.wordOf(fw, me) == "CRANE" and WR.labels(fw).status == "Waiting for someone to join.",
+            "CRANE: the hub keeps it; Will's own Kindle still knows his word")
+        dw:word("robot")
+        check(dw.note == "Your word is chosen already.", "a word is chosen once")
+        local _c2, l2 = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+        local fc = WR.choices(l2.games, maya_id)
+        local fm
+        WR.open(maya, fc[1] and fc[1].id or 0, true, function(r) fm = r end)
+        local dm = desk(maya, fm)
+        dw:fetch()
+        dm:guess("crane")
+        check(dm.note == "Choose your own word first." and WR.view(fm).typing == "choose" and WR.labels(fw).status == "Maya is choosing a word for you.",
+            "Maya joins: she chooses her word before she guesses; Will waits for it")
+        dm:word("robot")
+        dw:fetch()
+        local _c3, g3 = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. fw.id)
+        local _c4, e4 = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. fw.id .. "/events?after=0")
+        -- (anywhere in what the hub answered: a text holding the word)
+        local function holds(t, word, depth)
+            if type(t) == "string" then return t:find(word, 1, true) ~= nil end
+            if type(t) ~= "table" or (depth or 0) > 12 then return false end
+            for k, v in pairs(t) do if holds(k, word, (depth or 0) + 1) or holds(v, word, (depth or 0) + 1) then return true end end
+            return false
+        end
+        check(WR.mayGuess(fw) and WR.mayGuess(fm) and not holds(g3, "CRANE") and not holds(e4, "CRANE") and holds(g3, "ROBOT") and type(g3.game.kept) ~= "table" and type(e4.kept) ~= "table"
+            and g3.game.my_keep.w.match == "ROBOT" and WR.wordOf(fm, me) == nil and WR.labels(fm).status == "Guess will's word: 6 guesses left.",
+            "both words chosen: nothing the hub gives Maya's Kindle has Will's word; both may guess (" .. WR.labels(fm).status .. ")")
+        dw:guess("booth")
+        dm:fetch()
+        check(dw.note == "" and fw.rows[me][1].word == "BOOTH" and fw.rows[me][1].marks == "ygyy." and fm.rows[me][1].marks == "ygyy."
+            and dm.lines[#dm.lines] == "will guessed BOOTH: 1 in place, 3 elsewhere." and WR.view(fm).their_rows[1].word == "BOOTH",
+            "Will guesses BOOTH: the hub marks it (O in its place; B, O and T elsewhere), on both Kindles")
+        dw:guess("booth")
+        dw:guess("qqqq")
+        local note5 = dw.note
+        check(#fw.rows[me] == 1 and note5 == "Five letters make a guess.", "a guess made already, or not five letters: not sent")
+        -- (no turns: Maya guesses twice running, and both at the same moment go one after the other)
+        dm:guess("react")
+        dm:guess("crate")
+        dw:fetch()
+        check(#fm.rows[maya_id] == 2 and fm.rows[maya_id][1].marks == "yygy." and fm.rows[maya_id][2].marks == "ggg.g" and #WR.view(fw).their_rows == 2,
+            "Maya guesses twice running: there are no turns")
+        local _c5, l5 = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games")
+        local glance5
+        for _i, g in ipairs(l5.games) do if g.id == fw.id then glance5 = g.glance end end
+        local _c6, in6 = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/checkin", { model = "test" })
+        check(type(glance5) == "table" and #glance5.wait == 2 and glance5.tries[1] == 1 and glance5.tries[2] == 2 and type(in6) == "table" and type(in6.games) == "table" and in6.games.your_turn >= 1,
+            "the hub's lists know who the game waits on (both), and each one's guesses so far: it counts among Will's turns")
+        -- (Maya's guess sent before her Kindle has heard of Will's: the hub refuses it as stale, and it's sent again
+        -- by itself on top of his)
+        dw:guess("robot")
+        local behind = fm.seq < fw.seq
+        dm:guess("crown")
+        dm:fetch()
+        check(behind and WR.score(fw, me) == 2 and fw.done[me] == "won" and #fm.rows[maya_id] == 3 and fm.rows[maya_id][3].marks == "gg..y" and dm.note == ""
+            and WR.labels(fw).status == "You got it in 2 guesses. Maya is still guessing your word.",
+            "Will gets ROBOT in two; a guess of Maya's that crossed with it is sent again and counts")
+        local _c7, l7 = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+        local glance7
+        for _i, g in ipairs(l7.games) do if g.id == fw.id then glance7 = g.glance end end
+        check(type(glance7) == "table" and #glance7.wait == 1 and glance7.wait[1] == maya_id, "now it waits on Maya alone")
+        dm:guess("crane")
+        dw:fetch(); dm:fetch(); dw:fetch()
+        local _c8, g8 = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. fw.id)
+        check(WR.over(fw) and WR.over(fm) and WR.winner(fw) == me and WR.winner(fm) == me and g8.game.state == "over" and g8.game.result.winner == me
+            and g8.game.result.tries[1] == 2 and g8.game.result.tries[2] == 4 and WR.wordOf(fm, me) == "CRANE" and WR.wordOf(fw, maya_id) == "ROBOT"
+            and WR.overText(fw) == "You win! You: 2 guesses. Maya: 4 guesses. Maya's word was ROBOT." and WR.overText(fm) == "will wins. You: 4 guesses. will: 2 guesses. will's word was CRANE.",
+            "Maya gets CRANE in four: Will took fewer guesses and wins, on both Kindles and at the hub, which shows both words now (" .. WR.overText(fm) .. ")")
+        local wh = will.store.games.history[1]
+        check(wh and wh.k == "wordguess" and wh.s == "ROBOT, in 2, against Maya" and will.store.games.stats.wordguess_hub_wins == 1 and (maya.store.games.stats or {}).wordguess_hub_wins == nil
+            and will.store.games.wordguess_room == nil and maya.store.games.wordguess_room == nil and g8.game.glance.winner == me and #g8.game.glance.wait == 0,
+            "in Will's history (" .. tostring(wh and wh.s) .. "); neither Kindle keeps the game; the lists say who won")
+        -- giving up: the other's game
+        local rw
+        WR.start(will, function(r) rw = r end)
+        local d2 = desk(will, rw)
+        d2:word("crane")
+        local _c9, l9 = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games")
+        local rc = WR.choices(l9.games, maya_id)
+        local rm
+        WR.open(maya, rc[1] and rc[1].id or 0, true, function(r) rm = r end)
+        local d3 = desk(maya, rm)
+        d3:word("robot")
+        d2:fetch()
+        local gave
+        WR.resign(maya, rm, function(n) gave = n end)
+        d2:fetch(); d3:fetch()
+        local _c10, g10 = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. rw.id)
+        check(rw and rm and gave == "" and WR.over(rw) and WR.over(rm) and g10.game.state == "over" and g10.game.result.winner == me and WR.overText(rw) == "Maya gave up. Maya's word was ROBOT."
+            and WR.overText(rm):find("^You gave up%.") and will.store.games.stats.wordguess_hub_wins == 1,
+            "Maya gives up: over, Will's at the hub (" .. tostring(rw and WR.overText(rw)) .. "); not a win for his history")
+        require("gzreader_log").flush()
+        local wf = io.open(WORK .. "/gzreader.log", "rb"); local wlog = wf and wf:read("*a") or ""; if wf then wf:close() end
+        check(wlog:find("five letters with people: a word chosen in game " .. fw.id, 1, true) and wlog:find("five letters with people: a guess in game " .. fw.id, 1, true)
+            and not wlog:find("CRANE", 1, true) and not wlog:find("ROBOT", 1, true) and not wlog:find("BOOTH", 1, true),
+            "the log has the game's number: never a word chosen or guessed")
     end
     -- the log: rooms by number, never a name or a ball
     require("gzreader_log").flush()

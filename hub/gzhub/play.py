@@ -1274,6 +1274,280 @@ def game_words(hub):
     return lists["words"] if lists else None
 
 
+# ---------------------------------------------------------------- Five Letters, head to head (gzreader_wordguess.lua, gzreader_wordguessroom.lua)
+class WordDuel:
+    """Five Letters for two (the owner, 2026-12-21: "Five Letters, head to head"): each chooses a five-letter word for
+    the other (kind `word`, the hub keeping it as a text nobody may read: `keep: {w: {match: WORD}}`), then guesses the
+    other's in six tries, each in their own time (no turns). A guess is a move {g} that asks the hub to mark it against
+    the other's word (`probe: {of, key: "w", match: g}`); the hub writes the marks into `found` ("g" in its place, "y"
+    elsewhere, "." not in the word), so no device ever has the other's word until the game is over (`kept`). Whoever
+    gets theirs in fewer guesses wins; the same number, or neither: a draw. This needs a hub that marks guesses
+    (`game.matches`)."""
+    KIND, TITLE, RULES, SEATS, TURNS = "wordguess", "Five Letters", 1, 2, False
+    TRIES, LENGTH = 6, 5
+    NEEDS_WORDS = True
+    _five = None
+
+    @staticmethod
+    def setup():
+        return {"rules": WordDuel.RULES, "seats": WordDuel.SEATS, "tries": WordDuel.TRIES}
+
+    @staticmethod
+    def tries(game):
+        n = number(game["setup"].get("tries"))
+        return n if n is not None and 3 <= n <= 10 else WordDuel.TRIES
+
+    @staticmethod
+    def clean(text, words, secret=False):
+        """A word as it's played (capitals): (word, None), or (None, why): "short" (not five letters A to Z), "word"
+        (not in the word list), "list" (a word to hide that isn't among GZreader's own, before the full list is here)."""
+        if WordDuel._five is None:
+            WordDuel._five = frozenset(solo.data()["five_letters"])
+        if not isinstance(text, str):
+            return None, "short"
+        word = re.sub(r"\s", "", text).upper()
+        if not re.fullmatch(r"[A-Z]{5}", word):
+            return None, "short"
+        if word in WordDuel._five:
+            return word, None
+        if words is not None:
+            return (word, None) if word.lower() in words else (None, "word")
+        # (a guess is taken on trust without the list, as on a Kindle; a word to hide must be one the other can guess)
+        return (None, "list") if secret else (word, None)
+
+    @staticmethod
+    def replay(game, events):
+        room = {"players": list(game["players"]), "chosen": [], "rows": {}, "done": {}, "resigned": None, "closed": False, "broken": False, "lines": []}
+        tries = WordDuel.tries(game)
+        for e in events:
+            by, body, kind = e.get("by"), e.get("body") if isinstance(e.get("body"), dict) else {}, e.get("kind")
+            if kind == "join":
+                if by not in room["players"]:
+                    room["players"].append(by)
+                room["lines"].append((e.get("seq"), by, "join", None))
+            elif kind == "word" and by in room["players"] and by not in room["chosen"]:
+                room["chosen"].append(by)
+                room["lines"].append((e.get("seq"), by, "word", None))
+            elif kind == "move" and by in room["players"] and not room["broken"] and not WordDuel.settled(room) and by not in room["done"]:
+                word, marks = body.get("g"), body.get("found")
+                if not (isinstance(word, str) and re.fullmatch(r"[A-Z]{5}", word) and isinstance(marks, str) and re.fullmatch(r"[gy.]{5}", marks)):
+                    room["broken"] = True  # (not a guess the hub marked: this game can't be followed)
+                    continue
+                rows = room["rows"].setdefault(by, [])
+                rows.append({"word": word, "marks": marks})
+                room["lines"].append((e.get("seq"), by, "guess", rows[-1]))
+                if marks == "ggggg":
+                    room["done"][by] = "won"
+                elif len(rows) >= tries:
+                    room["done"][by] = "lost"
+            elif kind == "closed":
+                room["closed"] = True
+            elif kind == "resign" and room["resigned"] is None and WordDuel.winner(room) is None:
+                room["resigned"] = by
+        return room
+
+    @staticmethod
+    def score(room, who):
+        """The guesses `who` took to get the word (None: didn't, or not yet)."""
+        return len(room["rows"].get(who, [])) if room["done"].get(who) == "won" else None
+
+    @staticmethod
+    def winner(room):
+        """Once both have finished: who took fewer guesses (0: the same, or neither got it). None before."""
+        two = room["players"][:2]
+        if len(two) < 2 or any(p not in room["done"] for p in two):
+            return None
+        a, b = WordDuel.score(room, two[0]), WordDuel.score(room, two[1])
+        if a is not None and (b is None or a < b):
+            return two[0]
+        if b is not None and (a is None or b < a):
+            return two[1]
+        return 0
+
+    @staticmethod
+    def settled(room):
+        return WordDuel.winner(room) is not None or room["resigned"] is not None or room["closed"]
+
+    @staticmethod
+    def is_over(game, room):
+        return WordDuel.settled(room) or game["state"] == "over"
+
+    @staticmethod
+    def other(room, me):
+        for p in room["players"][:2]:
+            if p != me:
+                return p
+        return None
+
+    @staticmethod
+    def word_of(game, who, me):
+        """`who`'s hidden word, when the one looking may know it: their own, or anyone's once the game is over."""
+        kept = (game.get("kept") or {}).get(str(who)) if game["state"] == "over" else None
+        if kept is None and who == me:
+            kept = game.get("my_keep")
+        hidden = kept.get("w") if isinstance(kept, dict) else None
+        word = hidden.get("match") if isinstance(hidden, dict) else None
+        return word if isinstance(word, str) and re.fullmatch(r"[A-Z]{5}", word) else None
+
+    @staticmethod
+    def tally(n):
+        return "didn't get it" if n is None else "1 guess" if n == 1 else "%d guesses" % n
+
+    @staticmethod
+    def marks_text(marks):
+        g, y = marks.count("g"), marks.count("y")
+        if g == 5:
+            return "that's it"
+        if not g and not y:
+            return "nothing"
+        return ", ".join(t for t in ("%d in place" % g if g else "", "%d elsewhere" % y if y else "") if t)
+
+    @staticmethod
+    def may_guess(game, room, me):
+        other = WordDuel.other(room, me)
+        return (me in room["players"][:2] and not room["broken"] and not WordDuel.is_over(game, room) and me in room["chosen"]
+                and other is not None and other in room["chosen"] and me not in room["done"])
+
+    @staticmethod
+    def view(game, events, me, names, words=None):
+        room = WordDuel.replay(game, events)
+        over, other, tries = WordDuel.is_over(game, room), WordDuel.other(room, me), WordDuel.tries(game)
+        playing = me in room["players"][:2]
+        them = name_of(names, other) if other is not None else None
+        mine, theirs = room["rows"].get(me, []), room["rows"].get(other, []) if other is not None else []
+        my_word, their_word = WordDuel.word_of(game, me, me), WordDuel.word_of(game, other, me) if other is not None else None
+        win = WordDuel.winner(room)
+        if win is None and game["state"] == "over" and isinstance(game.get("result"), dict) and number(game["result"].get("winner")) is not None:
+            win = game["result"]["winner"]
+        if over:
+            if room["resigned"] is not None:
+                status = "You gave up." if room["resigned"] == me else "%s gave up." % name_of(names, room["resigned"])
+            elif room["closed"] or win is None:
+                status = "This game is over."
+            else:
+                status = "A draw." if win == 0 else "You win!" if win == me else "%s wins." % name_of(names, win)
+                if playing and other is not None:
+                    status += " You: %s. %s: %s." % (WordDuel.tally(WordDuel.score(room, me)), them, WordDuel.tally(WordDuel.score(room, other)))
+            if playing and their_word:
+                status += " %s's word was %s." % (them, their_word)
+        elif room["broken"]:
+            status = "This game can't go on here."
+        elif not playing:
+            status = "You can join this game."
+        elif me not in room["chosen"]:
+            status = "Choose a five-letter word for %s to guess." % (them or "whoever joins")
+        elif other is None:
+            status = "Waiting for someone to join. " + ANYONE
+        elif other not in room["chosen"]:
+            status = "%s is choosing a word for you." % them
+        elif room["done"].get(me) == "won":
+            status = "You got it in %s. %s is still guessing your word." % (WordDuel.tally(len(mine)), them)
+        elif room["done"].get(me) == "lost":
+            status = "No more guesses. You'll see the word when %s has finished." % them
+        else:
+            left = tries - len(mine)
+            status = "Guess %s's word: %s left." % (them, "1 guess" if left == 1 else "%d guesses" % left)
+        rank, letters = {".": 1, "y": 2, "g": 3}, {}
+        for row in mine:
+            for letter, mark in zip(row["word"], row["marks"]):
+                if letter not in letters or rank[mark] > rank[letters[letter]]:
+                    letters[letter] = mark
+        lines = []
+        for seq, who, what, row in room["lines"][-8:]:
+            if who == me:
+                continue
+            if what == "join":
+                lines.append({"seq": seq, "text": "%s joined." % name_of(names, who)})
+            elif what == "word":
+                lines.append({"seq": seq, "text": "%s has chosen a word." % name_of(names, who)})
+            else:
+                lines.append({"seq": seq, "text": "%s guessed %s: %s." % (name_of(names, who), row["word"], WordDuel.marks_text(row["marks"]))})
+        return {"status": status, "seat": playing or None, "full": len(room["players"]) >= 2, "over": over, "winner": win, "broken": room["broken"],
+                "resigned": room["resigned"], "tries": tries, "rows": mine, "letters": letters, "done": room["done"].get(me),
+                "choose": playing and not over and not room["broken"] and me not in room["chosen"],
+                "can_guess": WordDuel.may_guess(game, room, me), "my_word": my_word if playing else None, "their_word": their_word if playing else None,
+                "them": them, "their_rows": theirs if playing else [], "their_done": room["done"].get(other) if other is not None else None,
+                "their_chosen": other is not None and other in room["chosen"], "listed": words is not None,
+                # (giving up is for someone still guessing: once you've finished you wait for the other)
+                "my_turn": False, "may_resign": playing and not over and len(room["players"]) >= 2 and me not in room["done"], "lines": lines}
+
+    @staticmethod
+    def act(name, game, events, me, data, words=None):
+        room = WordDuel.replay(game, events)
+        if me not in room["players"][:2]:
+            return None, "not_playing"
+        if WordDuel.is_over(game, room):
+            return None, "over"
+        if game.get("matches") is not True:
+            return None, "bad_move"
+        other = WordDuel.other(room, me)
+        if name == "word":
+            if me in room["chosen"]:
+                return None, "bad_move"
+            word, why = WordDuel.clean(data.get("word"), words, secret=True)
+            if not word:
+                return None, "five_" + why
+            return {"kind": "word", "body": {"len": WordDuel.LENGTH}, "keep": {"w": {"match": word}}}, None
+        if name == "guess":
+            if room["broken"] or me in room["done"]:
+                return None, "bad_move"
+            if me not in room["chosen"]:
+                return None, "five_first"
+            if other is None or other not in room["chosen"]:
+                return None, "five_wait"
+            word, why = WordDuel.clean(data.get("word"), words)
+            if not word:
+                return None, "five_" + why
+            return {"kind": "move", "body": {"g": word}, "probe": {"of": other, "key": "w", "match": word}}, None
+        if name == "resign":
+            if other is None or me in room["done"]:
+                return None, "bad_move"
+            return {"kind": "resign", "body": {"by": me}, "over": {"winner": other, "resigned": me}}, None
+        return None, "not_found"
+
+    @staticmethod
+    def quiet(e):
+        """What the other does while you think changes nothing of your guess: their guesses, their word, a join."""
+        return e.get("kind") in ("move", "word", "join", "decline", "uninvite")
+
+    @staticmethod
+    def result(room):
+        """What the hub is told at the end: who won, and the guesses each took (0: didn't get it)."""
+        two = room["players"][:2]
+        return {"winner": WordDuel.winner(room), "tries": [WordDuel.score(room, p) or 0 for p in two]}
+
+    @staticmethod
+    def follow(game, events, me):
+        room = WordDuel.replay(game, events)
+        if WordDuel.winner(room) is not None and game["state"] != "over":
+            over = WordDuel.result(room)
+            return {"kind": "end", "body": {"winner": over["winner"]}, "over": over}
+        return None
+
+    @staticmethod
+    def waiting_on(game, room):
+        """Who the game waits on (there are no turns): whoever has still to choose a word, and once both have, whoever
+        still has guesses to make."""
+        if WordDuel.is_over(game, room) or room["broken"]:
+            return []
+        two = room["players"][:2]
+        both = len(two) == 2 and all(p in room["chosen"] for p in two)
+        return [p for p in two if p not in room["chosen"] or (both and p not in room["done"])]
+
+    @staticmethod
+    def glance(game, events, words=None):
+        room = WordDuel.replay(game, events)
+        tries = [len(room["rows"].get(p, [])) for p in room["players"][:2]]
+        out = {"tries": tries + [0] * (2 - len(tries)), "wait": WordDuel.waiting_on(game, room)}
+        if WordDuel.is_over(game, room):
+            win = WordDuel.winner(room)
+            out["winner"] = win if win is not None else (WordDuel.other(room, room["resigned"]) if room["resigned"] is not None else 0) or 0
+        return out
+
+
+KIND_RULES["wordguess"] = WordDuel
+
+
 # ---------------------------------------------------------------- Word Tiles (gzreader_wordtiles.lua, gzreader_wordtilesroom.lua)
 class WordTiles:
     """A crossword game for two to four. The hub keeps the bag (the game's deck) and each player's hand. A turn is a
@@ -1732,6 +2006,9 @@ WHY = {
     "too_many_guests": "You have the most guests the hub keeps. A guest not played with for a month is forgotten; or use a name you've used before.",
     "bad_request": "That didn't work.",
     "too_many_people": "That's more people than this game takes.",
+    "five_short": "Five letters, A to Z.", "five_word": "That isn't in the word list.",
+    "five_list": "Choose an everyday word: the hub hasn't got the full word list yet.",
+    "five_first": "Choose your own word first.", "five_wait": "The other player is still choosing a word.",
     "bad_every": "A ball every 5 to 60 seconds: choose one of those.",
     "not_maker": "Only whoever made the game can change that.",
     "bad_players": "Someone you asked isn't on the hub any more.",
@@ -1821,7 +2098,7 @@ def glance(hub, game_id, me):
 
 
 # (the games offered again at the end, in a Kindle's order: gzreader_gameagain.lua's KINDS)
-AGAIN_ORDER = ("wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo")
+AGAIN_ORDER = ("wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess")
 
 
 def again_state(hub, game, me, names, guest=False):
@@ -2054,6 +2331,8 @@ def room(handler, game, part, get, me, data, guest=False):
         if not joined:
             return refusal(handler, why)
         follow(g, game_id, me)
+        if getattr(kind, "waiting_on", None):
+            glance(hub, game_id, me)  # (a game without turns: the hub's lists say who it waits on, the one who joined too)
         return handler.json(200, room_state(hub, g.game(game_id), me, guest))
     if part == "decline" and not get:
         declined, why = g.decline(game_id, me)

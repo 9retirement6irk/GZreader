@@ -594,6 +594,8 @@ Screen_.HUB_GAMES = {
     mosaic = { room = "gzreader_mosaicroom", screen = "gzreader_mosaicscreen", title = _("Mosaic") },
     hangman = { room = "gzreader_hangmanroom", screen = "gzreader_hangmanscreen", title = _("Hangman") },
     battleship = { room = "gzreader_battleshiproom", screen = "gzreader_battleshipscreen", title = _("Battleship") },
+    -- (head to head: each chooses a word for the other; on your own it's the game it always was)
+    wordguess = { room = "gzreader_wordguessroom", screen = "gzreader_wordguessscreen", title = _("Five Letters") },
     -- (the same puzzle for friends, each on their own Kindle: gzreader_challenge.lua; no card of its own)
     challenge = { room = "gzreader_challenge", screen = "gzreader_challenge", title = _("Challenge") },
 }
@@ -602,7 +604,7 @@ Screen_.HUB_GAMES = {
 function Screen_.aloneText(kind)
     if kind == "mancala" or kind == "wordtiles" or kind == "mosaic" or kind == "battleship" then return _("New game vs computer") end
     if kind == "hangman" then return _("New game on my own") end
-    if kind == "bingo" then return _("New game on my own") end
+    if kind == "bingo" or kind == "wordguess" then return _("New game on my own") end
     return _("New game")
 end
 
@@ -754,7 +756,7 @@ end
 --- A game's "on your own" tile on the sheet.
 function Screen_.aloneLabel(kind)
     if kind == "mancala" or kind == "wordtiles" or kind == "mosaic" then return _("Vs computer") end
-    if kind == "bingo" then return _("On my own") end
+    if kind == "bingo" or kind == "wordguess" then return _("On my own") end
     return _("New game")
 end
 

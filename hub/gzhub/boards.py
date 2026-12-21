@@ -8,6 +8,7 @@ is left out, and a game whose events can't be followed gets no board (the page s
 - Battleship: each player's sea with the shots at it; the ships too once the game is over (the hub shows what it
   kept only then: games.Games.kept).
 - Hangman: the word as far as it's guessed, the wrong letters, the figure's parts; the word once the game is over.
+- Five Letters with two: each player's guesses at the other's word as the hub marked them; the words once it's over.
 - Bingo: the balls called, in the order they came.
 - Mancala: the pits and stores, sown again from the moves (Kalah, as gzreader_mancala.lua plays it).
 - A challenge: everyone's time, fastest first.
@@ -209,6 +210,53 @@ def hangman_html(game, events, names):
                ('<h3>Guesses (%d)</h3><ol class="plays" reversed>%s</ol>' % (len(guesses), said)) if guesses else ""))
 
 
+# ---------------------------------------------------------------- Five Letters with two
+def wordguess_html(game, events, names):
+    players = list(game["players"])[:2]
+    setup = game.get("setup") if isinstance(game.get("setup"), dict) else {}
+    tries = setup.get("tries")
+    tries = tries if isinstance(tries, int) and not isinstance(tries, bool) and 3 <= tries <= 10 else 6
+    chosen, rows = [], {}
+    for e in events:
+        by, body = e.get("by"), e.get("body") if isinstance(e.get("body"), dict) else {}
+        if e.get("kind") == "word" and by in players and by not in chosen:
+            chosen.append(by)
+        elif e.get("kind") == "move" and by in players:
+            word, marks, mine = body.get("g"), body.get("found"), rows.setdefault(by, [])
+            # (a guess as the hub marked it; none after the word is got, or the tries are used up)
+            if (isinstance(word, str) and len(word) == 5 and word.isascii() and word.isalpha() and isinstance(marks, str) and len(marks) == 5
+                    and not set(marks) - set("gy.") and len(mine) < tries and not (mine and mine[-1][1] == "ggggg")):
+                mine.append((word.upper(), marks))
+    kept = game.get("kept") if isinstance(game.get("kept"), dict) else {}
+
+    def word_of(who):
+        """The word `who` chose, once the hub shows it (the game over)."""
+        hidden = kept.get(str(who)) if isinstance(kept.get(str(who)), dict) else {}
+        word = hidden["w"].get("match") if isinstance(hidden.get("w"), dict) else None
+        return word if isinstance(word, str) and len(word) == 5 and word.isascii() and word.isalpha() else None
+    out = []
+    for i, player in enumerate(players):
+        other = players[1 - i] if len(players) == 2 else None
+        name, mine = escape(name_of(names, player)), rows.get(player, [])
+        if player not in chosen:
+            out.append('<figure class="five" data-five="%d"><figcaption><b>%s</b> hasn\'t chosen a word yet.</figcaption></figure>' % (player, name))
+            continue
+        if other is None:
+            out.append('<figure class="five" data-five="%d"><figcaption><b>%s</b> has chosen a word, and waits for someone to join.</figcaption></figure>' % (player, name))
+            continue
+        got = bool(mine) and mine[-1][1] == "ggggg"
+        how = ("got it in %d" % len(mine)) if got else "didn't get it" if len(mine) >= tries else "%d guess%s so far" % (len(mine), "" if len(mine) == 1 else "es")
+        word = word_of(other)
+        cells = "".join("<tr>%s</tr>" % "".join('<td class="%s">%s</td>' % ({"g": "g", "y": "y"}.get(mark, "n"), escape(letter)) for letter, mark in zip(guess, marks))
+                        for guess, marks in mine)
+        out.append('<figure class="five" data-five="%d"><figcaption><b>%s</b> at %s\'s word%s · %s</figcaption>%s</figure>'
+                   % (player, name, escape(name_of(names, other)), (" (%s)" % escape(word.upper())) if word else "", how,
+                      ('<table class="gboard five" aria-label="%s\'s guesses">%s</table>' % (name, cells)) if mine else ""))
+    note = ("Green: in its place. Gold: in the word, somewhere else. Grey: not in the word." if rows else "")
+    hidden = "" if game["state"] == "over" else " The hub shows the words to nobody until the game is over."
+    return '<div class="fives" data-board="wordguess">%s</div><p class="note">%s</p>' % ("".join(out), (note + hidden).strip())
+
+
 # ---------------------------------------------------------------- Bingo
 def bingo_html(game, events, names):
     balls = []
@@ -311,7 +359,7 @@ def challenge_html(game, events, names):
 
 
 BOARDS = {"wordtiles": wordtiles_html, "battleship": battleship_html, "hangman": hangman_html, "bingo": bingo_html,
-          "mancala": mancala_html, "challenge": challenge_html}
+          "mancala": mancala_html, "challenge": challenge_html, "wordguess": wordguess_html}
 
 
 def board_html(game, events, names):

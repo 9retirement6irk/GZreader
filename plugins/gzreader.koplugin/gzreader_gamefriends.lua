@@ -49,7 +49,7 @@ local function Screen() return require("gzreader_gameboardscreen") end
 
 local Friends = {
     --- the friends a game may be started with (its seats less you)
-    MAX = { wordtiles = 3, mancala = 1, mosaic = 1, bingo = 7, hangman = 3, battleship = 1 },
+    MAX = { wordtiles = 3, mancala = 1, mosaic = 1, bingo = 7, hangman = 3, battleship = 1, wordguess = 1 },
     --- a turn limit (days; the hub's setup.pace), for the games taken in turns that can skip one (Word Tiles)
     PACES = { 1, 3, 7, false },
     PACE_KINDS = { wordtiles = true },
@@ -107,7 +107,9 @@ function Friends.sort(games, me, kind)
             elseif mine then
                 -- (yours to play once someone's there: nobody's joined yet, it waits on them)
                 local alone = #item.players < 2
-                if item.turn == me and not alone then out.yours[#out.yours + 1] = item else out.theirs[#out.theirs + 1] = item end
+                -- (a game without turns says who it waits on in its glance, `wait`: Five Letters with two)
+                local waits = item.turn == nil and item.glance and type(item.glance.wait) == "table" and has(item.glance.wait, me)
+                if (item.turn == me or waits) and not alone then out.yours[#out.yours + 1] = item else out.theirs[#out.theirs + 1] = item end
                 -- (sent: your invites, and your code for people without a Kindle while it works and a seat is free)
                 if (item.by == me and #item.invited > 0) or item.code then out.sent[#out.sent + 1] = item end
             end
@@ -216,7 +218,12 @@ function Friends.gameLine(g, me, now)
     local state
     if g.state == "over" then state = _("finished")
     elseif g.turn == me then state = _("your turn")
-    elseif g.turn then state = T(_("%1's turn"), HG().name(g.turn)) end
+    elseif g.turn then state = T(_("%1's turn"), HG().name(g.turn))
+    elseif g.glance and type(g.glance.wait) == "table" and #g.players > 1 then
+        -- (a game without turns: who it waits on)
+        if has(g.glance.wait, me) then state = _("your go")
+        elseif #g.glance.wait > 0 then state = T(_("waiting for %1"), HG().namesOf(g.glance.wait)) end
+    end
     local parts = { name .. (who ~= "" and (" " .. who) or "") }
     if state then parts[#parts + 1] = state end
     parts[#parts + 1] = Friends.ago(g.updated, now)

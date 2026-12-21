@@ -1885,6 +1885,29 @@ class GameServer(HubCase):
         text = page(hm["id"])
         self.assertIn('<span class="l late">C</span><span class="l">A</span><span class="l late">T</span>', text)
         self.assertIn("<dt>Result</dt><dd>Maya gave up</dd>", text)
+        # Five Letters with two: each player's guesses as the hub marked them; the words once it's over
+        fl = self.call("will", "/api/v1/games", {"kind": "wordguess", "players": [maya], "setup": {"rules": 1, "seats": 2, "tries": 6}})[1]["game"]
+        self.call("will", events(fl["id"]), {"kind": "word", "body": {"len": 5}, "keep": {"w": {"match": "CRANE"}}})
+        text = page(fl["id"])
+        self.assertTrue('data-board="wordguess"' in text and "<b>Maya</b> hasn't chosen a word yet." in text, "who has still to choose")
+        self.call("maya", events(fl["id"]), {"kind": "word", "body": {"len": 5}, "keep": {"w": {"match": "TOOTH"}}})
+        self.call("will", events(fl["id"]), {"kind": "move", "after": 2, "body": {"g": "TOUCH"}, "probe": {"of": maya, "key": "w", "match": "TOUCH"}})
+        self.call("maya", events(fl["id"]), {"kind": "move", "after": 3, "body": {"g": "CROWN"}, "probe": {"of": will, "key": "w", "match": "CROWN"}})
+        self.call("will", events(fl["id"]), {"kind": "move", "after": 4, "body": {"g": "TOOTH"}, "probe": {"of": maya, "key": "w", "match": "TOOTH"}})
+        text = page(fl["id"])
+        wills = text[text.index('data-five="%d"' % will):text.index('data-five="%d"' % maya)]
+        mayas = text[text.index('data-five="%d"' % maya):]
+        self.assertTrue("<b>will</b> at Maya's word · got it in 2" in wills and '<tr><td class="g">T</td><td class="g">O</td><td class="n">U</td><td class="n">C</td><td class="g">H</td></tr>' in wills,
+                        "Will's guesses with the hub's marks")
+        self.assertTrue("<b>Maya</b> at will's word · 1 guess so far" in mayas and '<td class="y">N</td>' in mayas, "Maya's")
+        self.assertTrue("CRANE" not in text and "The hub shows the words to nobody until the game is over." in text, "the game on: no word that's still hidden")
+        said = text[text.index("guessed TOOTH") - 40:text.index("guessed TOOTH") + 40] if "guessed TOOTH" in text else text[-300:]
+        self.assertTrue("will guessed TOOTH: that&#x27;s it." in text or "will guessed TOOTH: that's it." in text, "what happened, said: %r" % said)
+        self.assertTrue("will guessed TOUCH: 3 in place." in text and "Maya guessed CROWN: 2 in place, 1 elsewhere." in text, "…a guess's marks, as the Kindles say them")
+        self.call("maya", events(fl["id"]), {"kind": "resign", "body": {"by": maya}, "over": {"winner": will, "resigned": maya}})
+        text = page(fl["id"])
+        self.assertTrue("at Maya's word (TOOTH) · got it in 2" in text and "at will's word (CRANE) · 1 guess so far" in text and "until the game is over" not in text,
+                        "over: both words shown")
         # Mancala: sown again from the moves (pit 3: the last stone in the store, the same player again)
         ma = self.call("will", "/api/v1/games", {"kind": "mancala", "players": [maya], "turn": will, "setup": {"rules": 1, "seats": 2}})[1]["game"]
         self.call("will", events(ma["id"]), {"kind": "move", "after": 0, "body": {"pit": 3}, "turn": will})
@@ -2027,12 +2050,62 @@ class GameServer(HubCase):
         self.assertIn("maya guessed Z: not in the word.", text)
         self.assertIn("will chose the word.", text)
 
+    def test_a_kept_text_is_only_guessed_at(self):
+        """A text kept as {match: …} (Five Letters with people: the word each chose for the other) is never read: a
+        move guesses at it, and the hub marks the guess a letter at a time."""
+        from gzhub import games as games_
+        will, maya = self.ids["will"], self.ids["maya"]
+        for text, guess, marks in (("CRANE", "CRANE", "ggggg"), ("CRANE", "REACT", "yygy."), ("CRANE", "SLOTH", "....."), ("ROBOT", "BOOTH", "ygyy."),
+                                   ("SPEED", "ERASE", "y..yy"), ("ABBEY", "BABES", "yygg."), ("LEVEL", "EEEEE", ".g.g.")):
+            self.assertEqual(games_.match_marks(text, guess), marks, (text, guess))
+        game = self.call("will", "/api/v1/games", {"kind": "wordguess", "players": [maya], "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        ev = "/api/v1/games/%d/events" % game["id"]
+        self.assertTrue(game["matches"])
+        self.assertEqual(self.call("will", ev, {"kind": "word", "body": {"len": 5}, "keep": {"w": {"match": "CRANE"}}})[0], 200)
+        self.assertEqual(self.call("maya", ev, {"kind": "word", "body": {"len": 5}, "keep": {"w": {"match": "ROBOT"}}})[0], 200)
+        guess = lambda who, of, after, word: self.call(who, ev, {"kind": "move", "after": after, "body": {"g": word}, "probe": {"of": of, "key": "w", "match": word}})
+        # a game without turns says who it waits on in its glance (`wait`): counted as "your turn" at a check-in
+        turns = lambda who: self.call(who, "/api/v1/checkin", {})[1]["games"]["your_turn"]
+        self.assertEqual((turns("will"), turns("maya")), (0, 0))
+        self.assertEqual(self.call("will", "/api/v1/games/%d/glance" % game["id"], {"glance": {"tries": [0, 0], "wait": [will, maya]}})[0], 200)
+        self.assertEqual((turns("will"), turns("maya"), turns("sam")), (1, 1, 0))
+        self.call("maya", "/api/v1/games/%d/glance" % game["id"], {"glance": {"tries": [0, 0], "wait": [maya]}})
+        self.assertEqual((turns("will"), turns("maya")), (0, 1))
+        self.call("maya", "/api/v1/games/%d/glance" % game["id"], {"glance": {"tries": [0, 0], "wait": "maya"}})
+        self.assertEqual((turns("will"), turns("maya")), (0, 0), "a wait that isn't a list of people: nobody's")
+        self.call("maya", "/api/v1/games/%d/glance" % game["id"], {"glance": {"tries": [0, 0], "wait": [will, maya]}})
+        self.assertEqual(guess("maya", will, 2, "REACT")[0], 200)
+        self.assertEqual(guess("will", maya, 3, "BOOTH")[0], 200)
+        self.assertEqual(guess("maya", will, 4, "CRANE")[0], 200)
+        # read plainly: nothing; a guess of another length: nothing; a guess too long, or not a text: refused
+        self.assertEqual(self.call("maya", ev, {"kind": "move", "after": 5, "body": {"peek": True}, "probe": {"of": will, "key": "w"}})[0], 200)
+        self.assertEqual(guess("maya", will, 6, "CRAN")[0], 200)
+        self.assertEqual(guess("maya", will, 7, "X" * 33)[0], 400)
+        self.assertEqual(self.call("maya", ev, {"kind": "move", "after": 7, "body": {"g": "x"}, "probe": {"of": will, "key": "w", "match": 5}})[0], 400)
+        listed = self.call("will", ev + "?after=2")[1]
+        self.assertEqual([e["body"] for e in listed["events"]],
+                         [{"g": "REACT", "found": "yygy."}, {"g": "BOOTH", "found": "ygyy."}, {"g": "CRANE", "found": "ggggg"}, {"peek": True, "found": None},
+                          {"g": "CRAN", "found": None}])
+        self.assertNotIn("ROBOT", json.dumps(listed))
+        self.assertNotIn("ROBOT", json.dumps(self.call("will", "/api/v1/games/%d" % game["id"])[1]))
+        # a plain keep is read as before, and a guess at one finds nothing
+        self.assertEqual(self.call("maya", "/api/v1/games/%d" % game["id"])[1]["game"]["my_keep"], {"w": {"match": "ROBOT"}})
+        other = self.call("will", "/api/v1/games", {"kind": "hangman", "players": [maya], "setup": {"rules": 1, "seats": 4}})[1]["game"]
+        oev = "/api/v1/games/%d/events" % other["id"]
+        self.call("will", oev, {"kind": "word", "body": {"len": 3, "gaps": []}, "keep": {"C": [1], "A": [2], "T": [3]}})
+        self.assertEqual(self.call("maya", oev, {"kind": "move", "after": 1, "body": {"l": "A"}, "probe": {"of": will, "key": "A", "match": "A"}})[0], 200)
+        self.assertEqual(self.call("maya", oev + "?after=1")[1]["events"][0]["body"], {"l": "A", "found": None})
+        # over: the words are shown, as kept
+        self.call("will", ev, {"kind": "end", "body": {}, "over": {"winner": maya}})
+        self.assertEqual(self.call("will", ev + "?after=99")[1]["kept"], {str(will): {"w": {"match": "CRANE"}}, str(maya): {"w": {"match": "ROBOT"}}})
+        self.assertEqual((turns("will"), turns("maya")), (0, 0), "a finished game waits on nobody, whatever its glance still says")
+
     def test_the_households_game_settings(self):
         will, maya = self.ids["will"], self.ids["maya"]
         csrf = self.web.csrf()
         status, text, _h = self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "bingo_every": "12", "pace": "3"})
         self.assertEqual(status, 200)
-        self.assertEqual(self.hub.games.household(), {"off": ["wordtiles", "mosaic", "hangman", "battleship", "challenge"], "bingo_every": 12, "pace": 3})
+        self.assertEqual(self.hub.games.household(), {"off": ["wordtiles", "mosaic", "hangman", "battleship", "wordguess", "challenge"], "bingo_every": 12, "pace": 3})
         self.assertEqual(self.call("maya", "/api/v1/games", {"kind": "wordtiles", "setup": {"rules": 1}}), (409, {"error": "kind_off"}))
         room = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}, "every": 8}})[1]["game"]
         self.assertEqual(self.hub.games.game(room["id"])["setup"]["every"], 12)
@@ -2042,7 +2115,7 @@ class GameServer(HubCase):
         member = self.maya_web()
         self.assertNotEqual(member.post("/games/settings", {"csrf": member.csrf(), "on_bingo": "1"})[0], 200)
         self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "on_wordtiles": "1", "on_mosaic": "1", "on_challenge": "1",
-                                          "on_hangman": "1", "on_battleship": "1", "bingo_every": "1", "pace": "x"})
+                                          "on_hangman": "1", "on_battleship": "1", "on_wordguess": "1", "bingo_every": "1", "pace": "x"})
         self.assertEqual(self.hub.games.household(), {"off": [], "bingo_every": None, "pace": None})
 
     def test_totals_at_check_in(self):

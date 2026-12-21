@@ -46,12 +46,14 @@ def lua(value):
     raise TypeError(type(value))
 
 
-def kindle_sees(kind, me, game, events, words_path=None):
-    """What GZreader's room code shows `me` after these events: {name: value}, and the lines. None without luajit."""
+def kindle_sees(kind, me, game, events, words_path=None, names=None):
+    """What GZreader's room code shows `me` after these events: {name: value}, and the lines. None without luajit.
+    `names`: people's names by id, for a line of the Kindle's compared word for word with the page's."""
     if not shutil.which("luajit"):
         return None
     with tempfile.NamedTemporaryFile("w", suffix=".lua", delete=False) as f:
-        f.write("return " + lua({"kind": kind, "me": me, "game": game, "events": events, "words_path": words_path}))
+        f.write("return " + lua({"kind": kind, "me": me, "game": game, "events": events, "words_path": words_path,
+                                 "names": {str(k): v for k, v in (names or {}).items()} or None}))
         name = f.name
     try:
         out = subprocess.run(["luajit", os.path.join(HERE, "play_side.lua"), PLUGIN, name], capture_output=True, text=True, timeout=60)
@@ -290,7 +292,7 @@ class GuestLinks(PlayCase):
         # a whole Word Tiles game isn't needed: Will gives up; his page offers Play again, or another game for two
         self.will.ask("/play/api/%d/resign" % gid, {"after": self.hub.games.game(gid)["seq"]})
         mine = self.will.ask("/play/api/%d" % gid)[1]["again"]
-        self.assertEqual([k["kind"] for k in mine["kinds"]], ["wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo"])
+        self.assertEqual([k["kind"] for k in mine["kinds"]], ["wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess"])
         status, next_game = self.will.ask("/play/api/%d/again" % gid, {"kind": "battleship"})
         self.assertEqual((status, next_game["kind"], self.hub.games.game(next_game["id"])["invited"]), (200, "battleship", [self.hub.games.game(gid)["players"][1]]))
         # Pat, on her page, is asked; she presses Play again at the same moment: it's Will's game she's asked to
@@ -776,6 +778,166 @@ class Battleship(PlayCase):
             seen = seen[0]
             self.assertEqual((seen["out"], seen["back"], seen["broken"]), (view["out"], view["back"], "false"))
             self.assertEqual((seen["over"], seen["winner"]), ("true", str(view["winner"])))
+
+
+class FiveLettersWithTwo(PlayCase):
+    """Five Letters, head to head (the owner, 2026-12-21): each chooses a word for the other, the hub keeps both and
+    marks every guess; fewer guesses wins. The Kindle's room code follows every game played here."""
+
+    def kindle(self, gid, me):
+        game = dict(self.hub.games.game(gid), my_keep=self.hub.games.keep_of(gid, me))
+        seen = kindle_sees("wordguess", me, game, self.events(gid), names={self.will_id: "will", self.maya_id: "Maya"})
+        if seen is None:
+            self.skipTest("no luajit")
+        return seen[0]
+
+    def same(self, gid):
+        """The Kindle's room shows each player what the page shows them."""
+        for who, me in ((self.will, self.will_id), (self.maya, self.maya_id)):
+            if me not in self.hub.games.game(gid)["players"]:
+                continue  # (a Kindle opens only a game its person is in)
+            view, seen = who.ask("/play/api/%d" % gid)[1], self.kindle(gid, me)
+            self.assertEqual(seen["rows"], ",".join("%s:%s" % (r["word"], r["marks"]) for r in view["rows"]))
+            self.assertEqual(seen["their_rows"], ",".join("%s:%s" % (r["word"], r["marks"]) for r in view["their_rows"]))
+            self.assertEqual((seen["done"], seen["over"]), (str(view["done"]).replace("None", "nil"), str(view["over"]).lower()))
+            self.assertEqual(seen["typing"], "choose" if view["choose"] else "guess" if view["can_guess"] else "nil")
+            self.assertEqual((seen["my_word"], seen["their_word"]), (view["my_word"] or "nil", view["their_word"] or "nil"))
+            self.assertEqual(seen["may_resign"], str(view["may_resign"]).lower())
+            # (the page's line says anyone can join; the Kindle's says only that it waits)
+            self.assertEqual(seen["status"], view["status"].replace(" " + play.ANYONE, ""))
+        glance = self.hub.games.game(gid)["glance"] or {}
+        self.assertEqual(self.kindle(gid, self.will_id)["wait"], ",".join(map(str, glance.get("wait", []))))
+
+    def start(self, mine="crane", theirs="robot"):
+        game = self.will.ask("/play/api/start", {"kind": "wordguess"})[1]
+        gid = game["id"]
+        self.will.ask("/play/api/%d/word" % gid, {"after": game["seq"], "word": mine})
+        joined = self.maya.ask("/play/api/%d/join" % gid, {})[1]
+        self.maya.ask("/play/api/%d/word" % gid, {"after": joined["seq"], "word": theirs})
+        return gid
+
+    def guess(self, who, gid, word):
+        seq = who.ask("/play/api/%d" % gid)[1]["seq"]
+        return who.ask("/play/api/%d/guess" % gid, {"after": seq, "word": word})
+
+    def test_words_guesses_and_who_wins(self):
+        game = self.will.ask("/play/api/start", {"kind": "wordguess"})[1]
+        gid = game["id"]
+        self.assertEqual(self.hub.games.game(gid)["setup"], {"rules": 1, "seats": 2, "tries": 6})
+        self.assertEqual((game["choose"], game["can_guess"], game["status"]), (True, False, "Choose a five-letter word for whoever joins to guess."))
+        # a word to hide: five letters, a word the other can guess (without the full list: one of GZreader's own)
+        listed = play.game_words(self.hub) is not None  # (the full word list, when this hub has it)
+        for bad, why in (("cran", "five_short"), ("cr4ne", "five_short"), ("zzzzz", "five_word" if listed else "five_list")):
+            self.assertEqual(self.will.ask("/play/api/%d/word" % gid, {"after": game["seq"], "word": bad})[1]["error"], why)
+        self.assertEqual((play.WordDuel.clean("zzzzz", None, secret=True), play.WordDuel.clean("zzzzz", None), play.WordDuel.clean("zzzzz", {"zebra"})),
+                         ((None, "list"), ("ZZZZZ", None), (None, "word")))
+        self.assertEqual((play.WordDuel.clean("zebus", {"zebus"}, secret=True), play.WordDuel.clean("crane", set(), secret=True)), (("ZEBUS", None), ("CRANE", None)))
+        self.assertEqual(self.will.ask("/play/api/%d/guess" % gid, {"after": game["seq"], "word": "crane"})[1]["error"], "five_first")
+        status, mine = self.will.ask("/play/api/%d/word" % gid, {"after": game["seq"], "word": " Crane "})
+        self.assertEqual((status, mine["my_word"], mine["choose"], mine["can_guess"]), (200, "CRANE", False, False))
+        self.assertEqual(mine["status"], "Waiting for someone to join. " + play.ANYONE)
+        self.assertEqual(self.hub.games.keep_of(gid, self.will_id), {"w": {"match": "CRANE"}})
+        self.assertEqual(self.will.ask("/play/api/%d/word" % gid, {"after": mine["seq"], "word": "other"})[1]["error"], "bad_move")
+        self.same(gid)
+        # Maya joins: she never sees his word; she chooses hers; the hub's lists say who the game waits on
+        joined = self.maya.ask("/play/api/%d/join" % gid, {})[1]
+        self.assertEqual((joined["choose"], joined["status"], joined["their_word"]), (True, "Choose a five-letter word for will to guess.", None))
+        self.assertNotIn("CRANE", json.dumps(joined))
+        self.assertEqual(self.hub.games.game(gid)["glance"]["wait"], [self.maya_id])
+        self.assertEqual((self.hub.games.summary(self.maya_id)["your_turn"], self.hub.games.summary(self.will_id)["your_turn"]), (1, 0))
+        self.assertEqual(self.will.ask("/play/api/%d" % gid)[1]["status"], "Maya is choosing a word for you.")
+        self.assertEqual(self.will.ask("/play/api/%d/guess" % gid, {"after": joined["seq"], "word": "robot"})[1]["error"], "five_wait")
+        status, hers = self.maya.ask("/play/api/%d/word" % gid, {"after": joined["seq"], "word": "robot"})
+        self.assertEqual((status, hers["can_guess"], hers["status"]), (200, True, "Guess will's word: 6 guesses left."))
+        self.assertEqual(sorted(self.hub.games.game(gid)["glance"]["wait"]), sorted([self.will_id, self.maya_id]))
+        self.same(gid)
+        # guesses, each marked by the hub; the other sees them (they're at their own word), never the hidden one
+        status, state = self.guess(self.will, gid, "booth")
+        self.assertEqual((status, state["rows"], state["letters"]), (200, [{"word": "BOOTH", "marks": "ygyy."}], {"B": "y", "O": "g", "T": "y", "H": "."}))
+        self.assertEqual(state["status"], "Guess Maya's word: 5 guesses left.")
+        seen = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((seen["their_rows"], seen["lines"][-1]["text"]), ([{"word": "BOOTH", "marks": "ygyy."}], "will guessed BOOTH: 1 in place, 3 elsewhere."))
+        self.assertEqual(self.guess(self.will, gid, "boot")[1]["error"], "five_short")
+        # a guess sent on a board that hasn't seen the other's guess still goes (nothing of yours changed)
+        stale = self.maya.ask("/play/api/%d" % gid)[1]["seq"]
+        self.guess(self.will, gid, "about")
+        status, state = self.maya.ask("/play/api/%d/guess" % gid, {"after": stale, "word": "react"})
+        self.assertEqual((status, state["rows"]), (200, [{"word": "REACT", "marks": "yygy."}]))
+        self.same(gid)
+        # Will gets it on his third; he waits for Maya, who still guesses
+        status, state = self.guess(self.will, gid, "robot")
+        self.assertEqual((status, state["done"], state["can_guess"], state["over"]), (200, "won", False, False))
+        self.assertEqual(state["status"], "You got it in 3 guesses. Maya is still guessing your word.")
+        self.assertEqual(self.guess(self.will, gid, "other")[1]["error"], "bad_move")
+        self.assertEqual(self.hub.games.game(gid)["glance"]["wait"], [self.maya_id])
+        self.assertEqual((self.hub.games.summary(self.maya_id)["your_turn"], self.hub.games.summary(self.will_id)["your_turn"]), (1, 0))
+        for word in ("about", "above", "actor", "adult"):
+            status, state = self.guess(self.maya, gid, word)
+            self.assertEqual((status, state["over"]), (200, False), state)
+        self.same(gid)
+        # her sixth is wrong too: both have finished, the hub is told, and the words are shown
+        status, state = self.guess(self.maya, gid, "after")
+        self.assertEqual((status, state["over"], state["done"], state["winner"]), (200, True, "lost", self.will_id))
+        game = self.hub.games.game(gid)
+        self.assertEqual((game["state"], game["result"]), ("over", {"winner": self.will_id, "tries": [3, 0]}))
+        self.assertEqual(state["status"], "will wins. You: didn't get it. will: 3 guesses. will's word was CRANE.")
+        self.assertEqual(self.will.ask("/play/api/%d" % gid)[1]["status"], "You win! You: 3 guesses. Maya: didn't get it. Maya's word was ROBOT.")
+        self.assertEqual((game["glance"]["winner"], game["glance"]["wait"], self.hub.games.summary(self.maya_id)["your_turn"]), (self.will_id, [], 0))
+        self.assertEqual(self.guess(self.maya, gid, "crane")[1]["error"], "over")
+        self.same(gid)
+        # the hub's own pages say each guess, and the game board's card has it under Five Letters
+        text = self.will.get("/games/%d" % gid)[1].replace("&#x27;", "'")
+        self.assertTrue("will guessed ROBOT: that's it." in text, "the game's page says the guess that got it")
+        self.assertTrue(" chose a word." in text, "the game's page says a word was chosen")
+
+    def test_a_draw_fewer_guesses_and_giving_up(self):
+        # both in two: a draw
+        gid = self.start()
+        for who, words in ((self.will, ("about", "robot")), (self.maya, ("about", "crane"))):
+            for word in words:
+                status, state = self.guess(who, gid, word)
+                self.assertEqual(status, 200, state)
+        self.assertEqual((state["over"], state["winner"], state["status"]), (True, 0, "A draw. You: 2 guesses. will: 2 guesses. will's word was CRANE."))
+        self.assertEqual(self.hub.games.game(gid)["result"], {"winner": 0, "tries": [2, 2]})
+        self.same(gid)
+        # Maya in one, Will in two: Maya wins (having finished, she has nothing to give up while he guesses on)
+        gid = self.start()
+        status, state = self.guess(self.maya, gid, "crane")
+        self.assertEqual((state["may_resign"], self.will.ask("/play/api/%d" % gid)[1]["may_resign"]), (False, True))
+        self.assertEqual(self.maya.ask("/play/api/%d/resign" % gid, {"after": state["seq"]})[0], 400)
+        self.same(gid)
+        self.guess(self.will, gid, "about")
+        status, state = self.guess(self.will, gid, "robot")
+        self.assertEqual((state["winner"], state["status"]), (self.maya_id, "Maya wins. You: 2 guesses. Maya: 1 guess. Maya's word was ROBOT."))
+        self.same(gid)
+        # giving up: the other wins, and the words are shown
+        gid = self.start()
+        self.guess(self.will, gid, "about")
+        seq = self.will.ask("/play/api/%d" % gid)[1]["seq"]
+        status, state = self.will.ask("/play/api/%d/resign" % gid, {"after": seq})
+        self.assertEqual((status, state["over"], state["status"]), (200, True, "You gave up. Maya's word was ROBOT."))
+        self.assertEqual(self.hub.games.game(gid)["result"], {"winner": self.maya_id, "resigned": self.will_id})
+        self.assertEqual(self.maya.ask("/play/api/%d" % gid)[1]["status"], "will gave up. will's word was CRANE.")
+        self.same(gid)
+
+    def test_the_card_has_both(self):
+        """Five Letters' card on the page's game board: the game on your own, and with people too."""
+        card = next(c for c in self.will.ask("/play/api/board")[1]["games"] if c["kind"] == "wordguess")
+        self.assertEqual((card.get("solo"), card.get("with_people"), card["rooms"], card["href"]), (True, True, [], "/play/solo/wordguess"))
+        gid = self.start()
+        mine = next(c for c in self.will.ask("/play/api/board")[1]["games"] if c["kind"] == "wordguess")
+        self.assertEqual([(r["id"], r["who"], r["my_turn"]) for r in mine["rooms"]], [(gid, "Maya", True)])
+        self.assertEqual(mine["badge"], "Your turn")
+        board = self.will.ask("/play/api/board")[1]
+        self.assertEqual(board["friends"]["waiting"], 1)
+        # played with people it's among the games offered again to two
+        self.guess(self.will, gid, "robot")
+        self.guess(self.maya, gid, "crane")
+        again = self.will.ask("/play/api/%d" % gid)[1]["again"]
+        self.assertEqual(again["kinds"][0], {"kind": "wordguess", "title": "Five Letters"})
+        # an older hub (it can't mark guesses) never gets a word: the page says no
+        game = self.hub.games.game(self.start())
+        self.assertEqual(play.WordDuel.act("guess", dict(game, matches=None), self.events(game["id"]), self.will_id, {"word": "about"})[1], "bad_move")
 
 
 class Bingo(PlayCase):

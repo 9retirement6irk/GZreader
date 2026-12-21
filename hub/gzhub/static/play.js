@@ -568,6 +568,59 @@
     });
   }
 
+  // A game with people, on its card's sheet: the game going (a table game's own key: `key`), New game (an open game, or
+  // with people asked), and your games of it on the hub. A game played on your own too (Five Letters) has both.
+  function roomParts(box, c, key) {
+    var mine = c.rooms.filter(function (g) { return !g.invited && !g.can_join; });
+    var first = c.rooms.filter(function (g) { return g.my_turn; })[0] || mine[0];
+    if (first && key) {
+      var go = el("a", "gbcontinue");
+      go.href = prefix + "/play/" + first.id;
+      go.appendChild(playMark("gbcontmark"));
+      go.appendChild(el("span", null, first.my_turn ? "Your turn" : "Continue"));
+      box.appendChild(go);
+    }
+    section(box, key ? "New game" : "With people");
+    if (c.off) box.appendChild(el("p", "note", "This game is turned off on this hub."));
+    else {
+      var tiles = el("div", "gbtiles");
+      var seats = c.seat_choices || [null];
+      seats.forEach(function (n) {
+        var b = el("button", "gbtilebtn");
+        b.type = "button";
+        b.setAttribute("data-kind", c.kind);
+        if (n) b.setAttribute("data-seats", n);
+        b.appendChild(el("b", null, n ? "Open game, " + n + " players" : "Open game"));
+        b.appendChild(el("span", null, "Anyone on your hub can join"));
+        b.addEventListener("click", function () { startRoom(c.kind, n, b); });
+        tiles.appendChild(b);
+      });
+      var people = el("button", "gbtilebtn gbpeoplebtn");
+      people.type = "button";
+      people.setAttribute("data-people", c.kind);
+      people.appendChild(el("b", null, "With people…"));
+      people.appendChild(el("span", null, "Invite people on your hub, or people without a Kindle"));
+      people.addEventListener("click", function () { openInvite(c); });
+      tiles.appendChild(people);
+      box.appendChild(tiles);
+      if (key) box.appendChild(el("p", "note", "Against the computer: on your Kindle."));
+    }
+    section(box, "On your hub");
+    var list = el("ul", "gbrooms");
+    if (!c.rooms.length) list.appendChild(el("li", "note", "No " + c.title + " games going with you."));
+    c.rooms.forEach(function (g) {
+      var li = el("li");
+      var a = el("a", null, g.can_join ? "Join " + g.by + "'s game" : g.invited ? g.by + " invited you" : "With " + g.who);
+      a.href = prefix + "/play/" + g.id;
+      a.setAttribute("data-room", g.id);
+      li.appendChild(a);
+      // (a game without turns, such as Five Letters with two: it's just going)
+      li.appendChild(el("span", g.my_turn ? "gbturn" : "note", g.my_turn ? "Your turn" : g.can_join || g.invited ? "Join" : key ? "Their turn" : "Going"));
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+  }
+
   function openSheet(c) {
     var standing = [];
     if (c.how === "started") standing.push(c.room ? "You have a game going" : "You have a game going");
@@ -587,55 +640,8 @@
       box.appendChild(newChoices({ kind: c.kind, themed: c.themed, levels: c.levels, level: c.level, themes: gb.themes, season: gb.season,
         layouts: c.kind === "mahjong" ? gb.layouts : null, label: c.how === "none" && !c.themed ? "Start" : "Start a new game" },
         function (body, button) { startSolo(c.kind, body, c.how === "started", button); }));
-    } else {
-      var mine = c.rooms.filter(function (g) { return !g.invited && !g.can_join; });
-      var first = c.rooms.filter(function (g) { return g.my_turn; })[0] || mine[0];
-      if (first) {
-        var go = el("a", "gbcontinue");
-        go.href = prefix + "/play/" + first.id;
-        go.appendChild(playMark("gbcontmark"));
-        go.appendChild(el("span", null, first.my_turn ? "Your turn" : "Continue"));
-        box.appendChild(go);
-      }
-      section(box, "New game");
-      if (c.off) box.appendChild(el("p", "note", "This game is turned off on this hub."));
-      else {
-        var tiles = el("div", "gbtiles");
-        var seats = c.seat_choices || [null];
-        seats.forEach(function (n) {
-          var b = el("button", "gbtilebtn");
-          b.type = "button";
-          b.setAttribute("data-kind", c.kind);
-          if (n) b.setAttribute("data-seats", n);
-          b.appendChild(el("b", null, n ? "Open game, " + n + " players" : "Open game"));
-          b.appendChild(el("span", null, "Anyone on your hub can join"));
-          b.addEventListener("click", function () { startRoom(c.kind, n, b); });
-          tiles.appendChild(b);
-        });
-        var people = el("button", "gbtilebtn gbpeoplebtn");
-        people.type = "button";
-        people.setAttribute("data-people", c.kind);
-        people.appendChild(el("b", null, "With people…"));
-        people.appendChild(el("span", null, "Invite people on your hub, or people without a Kindle"));
-        people.addEventListener("click", function () { openInvite(c); });
-        tiles.appendChild(people);
-        box.appendChild(tiles);
-        box.appendChild(el("p", "note", "Against the computer: on your Kindle."));
-      }
-      section(box, "On your hub");
-      var list = el("ul", "gbrooms");
-      if (!c.rooms.length) list.appendChild(el("li", "note", "No " + c.title + " games going with you."));
-      c.rooms.forEach(function (g) {
-        var li = el("li");
-        var a = el("a", null, g.can_join ? "Join " + g.by + "'s game" : g.invited ? g.by + " invited you" : "With " + g.who);
-        a.href = prefix + "/play/" + g.id;
-        a.setAttribute("data-room", g.id);
-        li.appendChild(a);
-        li.appendChild(el("span", g.my_turn ? "gbturn" : "note", g.my_turn ? "Your turn" : g.can_join || g.invited ? "Join" : "Their turn"));
-        list.appendChild(li);
-      });
-      box.appendChild(list);
-    }
+      if (c.with_people) roomParts(box, c, false);
+    } else roomParts(box, c, true);
     var links = el("div", "gblinks");
     var lb = el("a", null, "Leaderboard ›");
     lb.href = prefix + "/games";
@@ -1173,6 +1179,95 @@
       keys.appendChild(b);
     });
     board.appendChild(keys);
+  };
+
+  // Five Letters, head to head: choose a word for the other, then guess theirs: your guesses with the hub's marks, the
+  // keyboard with what's known of each letter, and how the other is getting on with your word beside it.
+  var duelTyped = "";
+  function duelGrid(rows, tries, typed, small) {
+    var grid = el("div", "fl" + (small ? " flsmall" : ""));
+    for (var i = 0; i < tries; i++) {
+      var row = el("div", "flrow"), guess = rows[i];
+      for (var j = 0; j < 5; j++) {
+        var m = guess ? guess.marks.charAt(j) : "";
+        var ch = guess ? guess.word.charAt(j) : (typed !== null && i === rows.length ? typed.charAt(j) : "");
+        row.appendChild(el("span", "flsq" + (m === "g" ? " g" : m === "y" ? " y" : guess ? " n" : ""), ch));
+      }
+      grid.appendChild(row);
+    }
+    return grid;
+  }
+  BOARDS.wordguess = function (s, board) {
+    if (!s.seat) return;
+    var typing = s.choose || s.can_guess;
+    if (!typing) duelTyped = "";
+    if (s.my_word) board.appendChild(el("p", "note", "Your word for " + (s.them || "the other player") + ": " + s.my_word));
+    if (s.choose) {
+      var pick = el("div", "fl");
+      var prow = el("div", "flrow");
+      for (var p = 0; p < 5; p++) prow.appendChild(el("span", "flsq", duelTyped.charAt(p)));
+      pick.appendChild(prow);
+      board.appendChild(pick);
+    } else {
+      board.appendChild(duelGrid(s.rows, s.tries, s.can_guess ? duelTyped : null, false));
+    }
+    if (typing) {
+      var form = el("form", "wordform");
+      var input = el("input");
+      input.id = "duelword";
+      input.type = "text";
+      input.maxLength = 5;
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.autocapitalize = "characters";
+      input.enterKeyHint = "go";
+      input.value = duelTyped;
+      input.setAttribute("aria-label", s.choose ? "Your word for the other player" : "Your guess");
+      input.placeholder = s.choose ? "Your word" : "Your guess";
+      input.addEventListener("input", function () { duelTyped = input.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 5); });
+      form.appendChild(input);
+      var go = el("button", null, s.choose ? "Choose this word" : "Guess");
+      go.type = "submit";
+      form.appendChild(go);
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var word = input.value;
+        duelTyped = "";
+        send(s.choose ? "/word" : "/guess", { word: word });
+      });
+      board.appendChild(form);
+      if (s.choose) board.appendChild(el("p", "note", "Only you and the hub know it until the game is over. A real five-letter word" + (s.listed ? "." : ": an everyday one.")));
+      var keys = el("div", "flkeys");
+      ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"].forEach(function (letters, i) {
+        var line = el("div", "flkeysrow");
+        letters.split("").forEach(function (l) {
+          var m = s.choose ? "" : s.letters[l];
+          var key = el("button", "flkey" + (m === "g" ? " g" : m === "y" ? " y" : m === "." ? " n" : ""), l);
+          key.type = "button";
+          key.setAttribute("data-letter", l);
+          key.addEventListener("click", function () {
+            if (input.value.length < 5) { input.value += l; duelTyped = input.value; }
+          });
+          line.appendChild(key);
+        });
+        if (i === 2) {
+          var del = el("button", "flkey erase", "⌫");
+          del.type = "button";
+          del.setAttribute("aria-label", "Delete last letter");
+          del.addEventListener("click", function () { input.value = input.value.slice(0, -1); duelTyped = input.value; });
+          line.appendChild(del);
+        }
+        keys.appendChild(line);
+      });
+      board.appendChild(keys);
+    }
+    // the other's guesses at your word (they can't see yours either way: only how each was marked)
+    if (s.their_chosen && (s.their_rows.length || s.over)) {
+      var side = el("div", "flthem");
+      side.appendChild(el("p", "note", (s.them || "The other player") + " on your word" + (s.their_done === "won" ? ": got it in " + s.their_rows.length : s.their_done === "lost" ? ": didn't get it" : "") + ":"));
+      side.appendChild(duelGrid(s.their_rows, Math.max(s.their_rows.length, 1), null, true));
+      board.appendChild(side);
+    }
   };
 
   // Battleship: their sea above (tap a square to fire on your turn), your fleet below with their shots at it.

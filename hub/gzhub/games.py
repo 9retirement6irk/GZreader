@@ -45,6 +45,15 @@ shared and puts it in order:
   out of any body that didn't ask, so no device can make one up. When the
   game is over the hub shows every keep (`kept`). What a key or a value
   means is the devices' business.
+  A kept value can be a text nobody may read, only guess at (Five Letters
+  with people: the word each chose for the other): it's kept as
+  `{match: "TEXT"}`, and a move guesses at it with `probe: {of, key, match:
+  "GUESS"}`. The hub puts `found` = a mark for each character of the guess:
+  "g" (the same character in the same place), "y" (that character is
+  elsewhere in the text: as many times as it's there and not marked
+  already, from the left), "." (not in it); null when the two aren't the
+  same length. A probe without `match` never reads such a value (`found`
+  is null). A game says this hub can do it with `matches: true`.
 
 - invites: a game can be made for people asked by name (`invite`: their
   ids). It isn't open to anyone else; each one asked sees it among their
@@ -136,13 +145,40 @@ KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
 RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed", "settled")  # event kinds only the hub puts on a list
-KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "challenge")  # the games GZreader plays online (the household's settings turn each on or off)
+KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "wordguess", "challenge")  # the games GZreader plays online (the household's settings turn each on or off)
 EVERY = (3, 120)  # seconds between the hub's own draws (setup.every), at least and at most
 GLANCE_LIMIT = 2048  # a game's glance, bytes of JSON
 PACE_DAYS = (1, 14)  # setup.pace: days a turn may take, at least and at most
 KEEP_KEYS = 128  # keys in what a player has the hub keep (Battleship: a key a square of a ship; Hangman: a letter)
 KEEP_LIMIT = 2048  # ...and its size, bytes of JSON
 KEEP_KEY = re.compile(r"[A-Za-z0-9_-]{1,16}")
+MATCH_LIMIT = 32  # characters of a guess at a kept text (`probe.match`)
+
+
+def waiting_in(glance_text):
+    """The people a game without turns waits on, as its glance says (`wait`: a list of ids). [] when it says none."""
+    try:
+        wait = json.loads(glance_text).get("wait") if glance_text else None
+    except (ValueError, AttributeError):
+        return []
+    return [p for p in wait if isinstance(p, int) and not isinstance(p, bool)] if isinstance(wait, list) else []
+
+
+def match_marks(text, guess):
+    """A guess at a kept text, marked a character at a time (as gzreader_wordguess.lua's G.marks): "g" in its place,
+    "y" elsewhere in the text (once for each time it's there and not marked already), "." not in it."""
+    out, left = [], {}
+    for a, b in zip(text, guess):
+        if a == b:
+            out.append("g")
+        else:
+            out.append(".")
+            left[a] = left.get(a, 0) + 1
+    for i, b in enumerate(guess):
+        if out[i] == "." and left.get(b, 0) > 0:
+            out[i] = "y"
+            left[b] -= 1
+    return "".join(out)
 MAX_REFILL = 20  # items an event may draw for its player (`draw: n`)
 STAT_GAMES = 60
 STAT_FIELDS = 16
@@ -313,8 +349,9 @@ class Games:
                 "pace": self.pace(json.loads(row["setup"])),
                 "late": self.is_late(row),
                 "hands": self.hands(game_id) if row["state"] == "over" else None,
-                # (keeps: this hub can keep and look up; who has one; every one, once the game is over)
-                "keeps": True, "keepers": self.keepers(game_id),
+                # (keeps: this hub can keep and look up; who has one; every one, once the game is over.
+                # matches: and keep a text that can only be guessed at)
+                "keeps": True, "matches": True, "keepers": self.keepers(game_id),
                 "kept": self.kept(game_id) if row["state"] == "over" else None}
 
     def keepers(self, game_id):
@@ -840,7 +877,8 @@ class Games:
             return None, "bad_request"
         if probe is not None and not (kind == "move" and isinstance(body, dict) and isinstance(probe, dict)
                                       and isinstance(probe.get("of"), int) and not isinstance(probe.get("of"), bool)
-                                      and isinstance(probe.get("key"), str) and KEEP_KEY.fullmatch(probe["key"])):
+                                      and isinstance(probe.get("key"), str) and KEEP_KEY.fullmatch(probe["key"])
+                                      and ("match" not in probe or (isinstance(probe["match"], str) and 0 < len(probe["match"]) <= MATCH_LIMIT))):
             return None, "bad_request"
         if isinstance(body, dict) and "found" in body:
             body = {k: v for k, v in body.items() if k != "found"}  # (only the hub says what was found)
@@ -874,7 +912,14 @@ class Games:
                 theirs = self.keep_of(game_id, probe["of"]) if probe["of"] in game["players"] and probe["of"] != user_id else None
                 if theirs is None:
                     return None, "no_keep"
-                body_text = packed(dict(body, found=theirs.get(probe["key"])), BODY_LIMIT)
+                value = theirs.get(probe["key"])
+                # (a text kept to be guessed at is never read: only marked against a guess of its length)
+                hidden = isinstance(value, dict) and isinstance(value.get("match"), str)
+                if "match" in probe:
+                    found = match_marks(value["match"], probe["match"]) if hidden and len(value["match"]) == len(probe["match"]) else None
+                else:
+                    found = None if hidden else value
+                body_text = packed(dict(body, found=found), BODY_LIMIT)
                 if body_text is None:
                     return None, "bad_body"
             hands = game["setup"].get("hands") is True
@@ -1256,5 +1301,9 @@ class Games:
     def summary(self, user_id):
         """What a check-in tells a device: unread messages, and games waiting for this person's move."""
         turn = self.db.one("SELECT COUNT(*) AS n FROM games WHERE turn = ? AND state = 'playing'", (user_id,))["n"]
+        # (a game without turns says who it waits on in its glance, `wait`: Five Letters with two)
+        for row in self.db.all("SELECT gl.body FROM game_glance gl JOIN games ON games.id = gl.game_id "
+                               "JOIN game_players p ON p.game_id = games.id AND p.user_id = ? WHERE games.state = 'playing' AND games.turn IS NULL", (user_id,)):
+            turn += 1 if user_id in waiting_in(row["body"]) else 0
         invites = self.db.one("SELECT COUNT(*) AS n FROM game_invites JOIN games ON games.id = game_id WHERE user_id = ? AND state != 'over'", (user_id,))["n"]
         return {"unread": self.unread(user_id), "your_turn": turn, "invites": invites}

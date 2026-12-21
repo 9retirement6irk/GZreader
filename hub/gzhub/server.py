@@ -678,7 +678,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ games (the portal)
     GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "hangman": "Hangman",
-                  "battleship": "Battleship", "challenge": "Challenge"}
+                  "battleship": "Battleship", "wordguess": "Five Letters", "challenge": "Challenge"}
 
     def games_page(self, user, session, status=200, notice=None, error=None):
         """The Games tab: the games (a manager: everyone's), what happened in them lately, everyone's totals, and for a

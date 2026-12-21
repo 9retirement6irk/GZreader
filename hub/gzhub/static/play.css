@@ -127,6 +127,12 @@
 .play .flsq.g { background: #3f8f5b; border-color: #3f8f5b; color: #fffaf0; } .play .flsq.y { background: #d9a930; border-color: #d9a930; color: #2e211b; }
 .play .flsq.n { background: #8a7765; border-color: #8a7765; color: #fffaf0; }
 .play .flkeys { max-width: 460px; margin: 10px auto 0; }
+/* Five Letters with two: the other's guesses at your word, small, under your own (play.js BOARDS.wordguess) */
+.play .flthem { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--edge); }
+.play .flthem .note { text-align: center; margin: 0 0 6px; }
+.play .flsmall { gap: 3px; margin: 0 0 6px; }
+.play .flsmall .flrow { gap: 3px; }
+.play .flsmall .flsq { width: 30px; height: 30px; font-size: 15px; border-radius: 6px; }
 .play .flkeysrow { display: flex; justify-content: center; gap: 3px; margin-top: 5px; }
 .play .flkey { display: grid; place-items: center; width: calc((100% - 27px) / 10); min-height: 44px; padding: 0; border-radius: 6px; background: var(--line); color: var(--ink); font-weight: 700; box-shadow: none; }
 .play .flkey.erase { width: 14%; font-size: 20px; }

@@ -3,7 +3,7 @@ The **device hub** is a small server you run yourself, for a household with seve
 - see every device: its name, when it was last seen, its model, version and battery;
 - keep each person's **sign-ins** (books, notes, photos, music, recipes, house, calendars, AI) in one place, so every device signs in by itself;
 - keep the **daily paper** and the **game board** the same on all of a person's devices;
-- play **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman** and **Battleship** with the other people in the household;
+- play **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman**, **Battleship** and **Five Letters** with the other people in the household;
 - turn on automatic updates for each device.
 
 It's optional: GZreader works the same without one. Kindles without Wi‑Fi (the Kindle 2 and DX) can't join.
@@ -200,7 +200,7 @@ Each device brings its changes when it checks in and takes the others'. If you p
 
 ## Games with each other
 
-People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and Battleship](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles and deals Mosaic's trays, so no device knows them in advance, and nobody's device is told anyone else's tiles. For Hangman and Battleship the hub also keeps what each player hides (the word, each fleet) and answers each guess or shot itself, so no other device ever has it; it's shown to the players when the game is over. Finished games drop off the list after a while.
+People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman, Battleship and Five Letters](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles and deals Mosaic's trays, so no device knows them in advance, and nobody's device is told anyone else's tiles. For Hangman, Battleship and Five Letters the hub also keeps what each player hides (the word, each fleet, the word each chose for the other) and answers each guess or shot itself, so no other device ever has it; it's shown to the players when the game is over. Finished games drop off the list after a while.
 
 ### The Games tab
 
@@ -244,6 +244,7 @@ On a phone, the board shows three cards across. Open a game to use the full widt
   - These and the **Maze**, the **Sudoku**, **Five Letters** and **Groups of Four** have **Easy**, **Normal** and **Hard**, as on a Kindle. The page remembers your choice; a Kindle keeps its own.
   - **Mahjong** asks which table: **Pyramid** or **Towers**.
   - The table games (**Mancala**, **Hangman**, **Battleship**, **Bingo**, **Mosaic**, **Word Tiles**) start an **Open game** on the hub (Word Tiles: for 2, 3 or 4) that anyone can join from their Kindle or their browser, and list your games of it and the ones you can join. Playing the computer is on your Kindle.
+  - **Five Letters** has both: **New game** on your own, and under **With people** an **Open game** for two, head to head.
   - **With people…** starts a game with the people you choose, as a Kindle's **New game with friends** does. Tick people on your hub (and your guests); they get the invite on their Kindle, or on the hub's Games page in a browser, a phone's too. **People without a Kindle** (− and +) keeps seats for people who join with the game's code; the game's page shows the code as soon as it opens. Word Tiles also has **A turn within**. At the top it says how many the game takes: a Bingo game takes 12 (you and 11 more), Word Tiles and Hangman 4, the others 2.
 - **The puzzles on your own**:
   - **Crossword**: tap a square (tap it again to turn between across and down) and type; the clue you're on shows above the grid, and a clue in the lists takes you to its word. **Check** marks the wrong squares (and counts as help, as on a Kindle). On an easy one each word's first letter is printed.
@@ -259,6 +260,7 @@ On a phone, the board shows three cards across. Open a game to use the full widt
 - **A table game's page** shows the board from your side and waits for the others' moves: it moves on by itself when someone plays, on their Kindle or here.
   - **Mancala**: your pits along the bottom and your store on the right. Tap a pit to sow it.
   - **Hangman**: whoever started it types the word (only they and the hub know it); the others tap letters in turn.
+  - **Five Letters with two**: type a five-letter word for the other player (only you and the hub know it), then guess theirs in six tries, in your own time; the hub marks each guess. Under your grid you see how their guesses at your word were marked. Fewer guesses wins.
   - **Battleship**: **Shuffle** your fleet till you like it, then **Put to sea**. Tap a square of their sea to fire on your turn.
   - **Bingo**: everyone presses **Ready**, and the hub calls the first ball once everyone is (the page says who's ready and who isn't yet). If you made the game, **Call time** sets how often a ball comes (5 to 60 seconds), before the calling starts or while it's on. Tap a number on your card once it's called; a line of five is your BINGO. (Your daubs are kept in that browser.)
   - **Mosaic**: tap tiles of one colour on a tray or in the middle, then one of your rows (the ones they fit are outlined) or the floor.

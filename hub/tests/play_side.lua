@@ -10,23 +10,27 @@ package.loaded["ffi/util"] = { template = function(s, ...)
     local args = { ... }
     return (s:gsub("%%(%d)", function(i) return tostring(args[tonumber(i)]) end))
 end }
-package.loaded["gzreader_hubgames"] = { name = function(id) return "P" .. tostring(id) end, namesOf = function() return "" end }
+local data_names -- (people's names as the hub has them, when the test gives them: for a line compared word for word)
+package.loaded["gzreader_hubgames"] = { name = function(id) return (data_names and data_names[tostring(id)]) or ("P" .. tostring(id)) end, namesOf = function() return "" end }
+package.loaded["gzreader_json"] = { list = function(t) return t end }
 -- (Mosaic says a tile's kind by the screen's name for it: the screen itself needs KOReader's drawing)
 package.loaded["gzreader_mosaicscreen"] = { kindName = function(k) return ({ "green", "purple", "rose", "brown", "gold" })[k] or "?" end }
 package.loaded["gzreader_log"] = setmetatable({}, { __index = function() return function() end end })
 
 local data = dofile(file)
+data_names = data.names
 if data.words_path then require("gzreader_wordtiles").words_path = data.words_path end
 local Room = require("gzreader_" .. data.kind .. "room")
 -- (a room as its Kindle had it while the game went on: one opened only once it's over shows no moves)
 local state = data.game.state
 data.game.state = "playing"
 data.game.keeps = true
+data.game.matches = true
 local room, why = Room.new(data.game, data.me, data.kind == "bingo" and "" or nil)
 data.game.state = state
 if not room then print("refused=" .. tostring(why)); os.exit(0) end
 local lines = Room.apply(room, { events = data.events, seq = data.game.seq, players = data.game.players, state = data.game.state,
-    turn = data.game.turn, kept = data.game.kept, keepers = data.game.keepers, hands = data.game.hands })
+    turn = data.game.turn, kept = data.game.kept, keepers = data.game.keepers, hands = data.game.hands, result = data.game.result })
 local v = Room.view and Room.view(room)
 if data.kind == "mancala" then
     print("pits=" .. table.concat(v.pits, ","))
@@ -50,6 +54,26 @@ if data.kind == "battleship" then
     print("over=" .. tostring(v.over))
     print("winner=" .. tostring(v.winner))
     print("my_turn=" .. tostring(v.my_turn))
+end
+if data.kind == "wordguess" then
+    -- (Five Letters with two: your guesses with the hub's marks, the other's, who's finished, who won, who it waits on)
+    local function rows(who)
+        local out = {}
+        for _i, row in ipairs(room.rows[who] or {}) do out[#out + 1] = row.word .. ":" .. row.marks end
+        return table.concat(out, ",")
+    end
+    local other = Room.other(room)
+    print("rows=" .. rows(data.me))
+    print("their_rows=" .. (other and rows(other) or ""))
+    print("done=" .. tostring(room.done[data.me]))
+    print("typing=" .. tostring(v.typing))
+    print("winner=" .. tostring(Room.winner(room)))
+    print("over=" .. tostring(Room.over(room)))
+    print("my_word=" .. tostring(Room.wordOf(room, data.me)))
+    print("their_word=" .. tostring(other and Room.wordOf(room, other)))
+    print("wait=" .. table.concat(Room.waitingOn(room), ","))
+    print("may_resign=" .. tostring(Room.mayResign(room)))
+    print("status=" .. Room.labels(room).status)
 end
 if data.kind == "bingo" then
     print("card=" .. table.concat(room.card, ","))
