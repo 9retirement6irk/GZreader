@@ -1322,7 +1322,7 @@ function Notes.paperHeight(board, m, w, full_h)
     local key = Notes.heightKey(m, w, full_h)
     local h = Notes.heights[key]
     if not h then
-        local probe = { menu = board, look = Sticky.look(1), full_h = full_h, dimen = { w = w, h = full_h } }
+        local probe = { menu = board, look = Sticky.look(1), full_h = full_h, dimen = { w = w, h = full_h }, measure = true }
         local ok, frame, _, note_h = pcall(StickyItem.compactNote, probe, m, w, full_h)
         h = ok and tonumber(note_h) or math.floor(full_h * 0.86)
         if ok and frame and frame.free then frame:free() end
@@ -1370,6 +1370,15 @@ function StickyItem:draw()
 end
 
 Notes.SHORT_MIN = 26 -- (scaled) a short note's words get at least this much room: a line
+Notes.LONG_START = 800 -- a long note's words: this much laid out first (StickyItem:compactNote)
+
+--- The first `n` bytes of `s`, or a few less: never inside a character.
+function Notes.textStart(s, n)
+    if #s <= n then return s end
+    local i = n + 1
+    while i > 1 and s:byte(i) >= 0x80 and s:byte(i) < 0xC0 do i = i - 1 end
+    return s:sub(1, i - 1)
+end
 
 --- How much room a note's words get (pure): what they need (`natural`), at least `min` (a line),
 --- at most `room` (the card's: a long note is cut off there).
@@ -1418,8 +1427,14 @@ function StickyItem:compactNote(m, w, h)
         local used = S(GAP) + (tag_line and tag_line:getSize().h or 0) + (foot_bits and foot_bits:getSize().h or 0)
         for _i, part in ipairs(content) do used = used + part:getSize().h end
         local room = note_h - 2 * pad - 2 * Size.border.thin - used
-        local pic = Notes.drawingWidget(self.menu.plugin, drawing, inner_w - 2 * Size.border.thin,
-            math.max(S(30), room - 2 * Size.border.thin), Notes.redrawBoard)
+        local pic
+        if self.measure then -- (only measured: the drawing's size from its file, nothing fetched)
+            local path = Memos.filePath(drawing)
+            pic = lfs.attributes(path, "mode") == "file" and Notes.pictureRoom(path, inner_w - 2 * Size.border.thin,
+                math.max(S(30), room - 2 * Size.border.thin), Notes.DRAWING_GROW) or nil
+        end
+        pic = pic or not self.measure and Notes.drawingWidget(self.menu.plugin, drawing, inner_w - 2 * Size.border.thin,
+            math.max(S(30), room - 2 * Size.border.thin), Notes.redrawBoard) or nil
         if pic then
             content[#content + 1] = pic
             -- (in the columns: no taller than its drawing)
@@ -1447,16 +1462,39 @@ function StickyItem:compactNote(m, w, h)
                 width = inner_w, height = math.max(S(20), body_h), height_adjust = false, height_overflow_show_ellipsis = true, bgcolor = paper }
         end
     else
-        local pic = Notes.picture(self.menu.plugin, m, inner_w, math.floor(body_h * 0.55), true)
+        local pic
+        if self.measure then -- (only measured: the picture's size from its file, nothing fetched)
+            local att = Notes.pictureAttachments(m)[1]
+            local path = att and Memos.filePath(att)
+            pic = path and lfs.attributes(path, "mode") == "file" and Notes.pictureRoom(path, inner_w, math.floor(body_h * 0.55)) or nil
+        else
+            pic = Notes.picture(self.menu.plugin, m, inner_w, math.floor(body_h * 0.55), true)
+        end
         local text_h = pic and (body_h - pic:getSize().h - S(GAP)) or body_h
         -- a short note is only as tall as its words (the owner, 2026-12-16: a line of text had a whole
         -- empty card under it); a long one fills the card, as before, and is cut off where it ends
         local preview = Sticky.preview(m.content)
-        local words = TextBoxWidget:new{ text = preview, face = Sticky.hand(19), width = inner_w, bgcolor = paper }
+        -- a long note: its start laid out first. Its lines but the last are the whole note's, so when
+        -- they're taller than the room the whole is too: a full card, and the lines it shows (and its
+        -- "…") are the same from the start alone. (All of a long note was laid out, twice.)
+        local words
+        if #preview > Notes.LONG_START then
+            local start_text = Notes.textStart(preview, Notes.LONG_START)
+            local start = TextBoxWidget:new{ text = start_text, face = Sticky.hand(19), width = inner_w, bgcolor = paper }
+            local sh = start:getSize().h
+            if sh - (tonumber(start.line_height_px) or sh) > text_h then
+                words, preview = start, start_text
+            else
+                start:free()
+            end
+        end
+        words = words or TextBoxWidget:new{ text = preview, face = Sticky.hand(19), width = inner_w, bgcolor = paper }
         local fit_h = Notes.fitText(words:getSize().h, text_h, S(Notes.SHORT_MIN))
         if fit_h < text_h then
             note_h = note_h - (text_h - fit_h)
             content[#content + 1] = words
+        elseif self.measure then
+            content[#content + 1] = words -- (only measured: a full card; its words cut off aren't laid out a second time)
         else
             words:free()
             content[#content + 1] = TextBoxWidget:new{ text = preview, face = Sticky.hand(19), width = inner_w,
@@ -1662,6 +1700,18 @@ end
 Sticky.small_dir = Notes.smallDir
 Notes.measured = setmetatable({}, { __mode = "k" }) -- note → its measure (Notes.measure)
 Notes.PIC_MAX = 0.4 -- full view: a picture at most this much of the page's height
+
+--- Measuring a note only (Notes.paperHeight): room as tall as its picture
+--- `path` shrunk to max_w x max_h (`grow`: Sticky.fitSize), in its frame, from
+--- the file's size (Notes.picSize: read from its first bytes, kept) instead of
+--- the picture decoded and shrunk. nil when the size can't be told.
+function Notes.pictureRoom(path, max_w, max_h, grow)
+    local pw, ph = Notes.picSize(path)
+    if not pw then return nil end
+    local w, h = Sticky.fitSize(pw, ph, max_w, max_h, grow)
+    local b = Size.border.thin
+    return { getSize = function() return Geom:new{ w = w + 2 * b, h = h + 2 * b } end, free = function() end }
+end
 
 --- A picture file's width and height: from its first bytes, or (a format
 --- that can't be read that way) decoded once.
@@ -2135,6 +2185,7 @@ end
 -- and DX: Notes.keepImages).
 Notes.AHEAD_DELAY = 0.5 -- seconds the board is still before it starts
 Notes.AHEAD_GAP = 0.05  -- …and between two notes
+Notes.MEASURE_TURN = 0.04 -- (s) measuring ahead (the columns): at most this long a turn, then a pause
 Notes.ahead_run = 0     -- (the board's draws: a newer one ends the older one's drawing ahead)
 
 --- The notes the board `m` would show a page on, then a page back, as its
@@ -2234,7 +2285,7 @@ function Notes.drawAhead(m)
             local spec = specs[i]
             if not spec then
                 if painted > 0 then Log.info("notes:", painted, "notes drawn ahead") end
-                return
+                return Notes.measureAhead(m, run) -- (then the notes' heights: see there)
             end
             local ok, drew = pcall(Notes.aheadDraw, m, spec)
             if not ok then
@@ -2248,6 +2299,39 @@ function Notes.drawAhead(m)
         end
     end
     UIManager:scheduleIn(Notes.AHEAD_DELAY, step)
+    return true
+end
+
+--- After drawing ahead, on a board in columns: the notes not measured yet, a
+--- few a turn while the board is still, from the top. A jump on the scroll bar
+--- then lays out none of the notes above where it lands: on the owner's Scribe
+--- Colorsoft a tap there took 3.7 s (2026-12-18, -20), nearly all of it the
+--- notes above measured one by one. Nothing is fetched (Notes.paperHeight
+--- measures without), and it stops as drawing ahead does.
+function Notes.measureAhead(m, run)
+    local a = m._gz_ahead
+    if not (a and a.kind == "columns" and a.cell_w and a.full) then return false end
+    local now = require("socket").gettime
+    local i, measured = 0, 0
+    local function turn()
+        if run ~= Notes.ahead_run or m._gz_closed or Notes.board ~= m or not Notes.onTop() then return end
+        local t0 = now()
+        while i < #m.item_table do
+            i = i + 1
+            local memo = m.item_table[i].memo
+            if memo and not Notes.heights[Notes.heightKey(memo, a.cell_w, a.full)] then
+                local ok, err = pcall(Notes.paperHeight, m, memo, a.cell_w, a.full)
+                if not ok then
+                    Log.warn("notes: measuring ahead stopped:", tostring(err))
+                    return
+                end
+                measured = measured + 1
+                if now() - t0 >= Notes.MEASURE_TURN then return UIManager:scheduleIn(Notes.AHEAD_GAP, turn) end
+            end
+        end
+        if measured > 0 then Log.info("notes:", measured, "notes measured ahead") end
+    end
+    UIManager:scheduleIn(Notes.AHEAD_GAP, turn)
     return true
 end
 

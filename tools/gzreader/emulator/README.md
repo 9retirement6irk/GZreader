@@ -94,6 +94,17 @@ on the other side and hidden), All pages (duplicate, move, add, delete),
 Paper, the editor's sheets strip and the formatting bar at a selection; checks
 in `notes-scribe-checks.txt`.
 
+`notes_scrollbar.lua` (scribe; `demo/mock_memos.py 18090 --sample --many
+150`, `--drawings` too if you like; `GZ_EMU_COLOUR=1` draws the notes in
+colour, as on a Colorsoft): taps on the Notes board's scroll bar, one before
+any note is measured and the others after the board was still, each with its
+CPU time split into measuring notes, their pictures and their tilt; in
+`notes-scrollbar.txt`. `notes_measure_profile.lua` (the same server): what
+measuring one long note and one short note costs, whether every note on the
+board measures as tall as it's drawn, and whether a long note's card from its
+start and the tilt's copied pixels are the same pixels as before (grey and
+colour); in `notes-measure.txt`.
+
 `pen_pressure.lua` (scribe): the pen's pressure and tilt in the drawing
 screen (`E.pen` points take a pressure and a tilt): strokes as wide as they're
 pressed, memos' pressures in the drawing, Pressure and tilt off; checks in

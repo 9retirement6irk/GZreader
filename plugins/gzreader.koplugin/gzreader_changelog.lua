@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Notes: a tap on the scroll bar goes there at once; long notes and notes in colour drawn faster", text = "On the Notes board, a tap on the scroll bar (the dates down the right edge) took up to 4 seconds on a Scribe Colorsoft: every note above where it went was laid out first, to know how tall it is. Now the board measures its notes while it's still, a few at a time, so the tap goes straight there; measuring no longer decodes pictures or fetches them, and a long note is laid out only as far as its card shows, measured and drawn. Notes in colour turn faster too: where a note is one colour its pixels are copied, not blended. The notes look exactly as before." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },
