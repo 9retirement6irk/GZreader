@@ -5,6 +5,12 @@
   var root = document.getElementById("play");
   if (!root) return;
   var prefix = root.getAttribute("data-prefix") || "", csrf = root.getAttribute("data-csrf") || "";
+
+  // (the hub's pages as an app on the home screen: their worker, which only says so when the hub can't be reached
+  // (static/sw.js); a browser takes it over https or on localhost alone, and anything else is left as it is)
+  if ("serviceWorker" in navigator) {
+    try { navigator.serviceWorker.register(prefix + "/sw.js", { scope: prefix + "/" }).catch(function () { /* (not over https: no worker) */ }); } catch (e) { /* (as above) */ }
+  }
   var gameId = root.getAttribute("data-game"), soloKind = root.getAttribute("data-solo");
   var state = null, busy = false, polling = 0, note = "";
   // A guest without a Kindle (gzhub/play.py's guest page): what their link holds is after the #, which a browser never

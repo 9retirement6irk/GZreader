@@ -369,6 +369,78 @@ class FirstRunAndPasswords(HubCase):
             self.assertNotEqual(status_of(bad), 200, bad)
         self.assertIn('src: url("/static/fonts/lora-400.woff2")', self.web.get("/setup")[1])
 
+    def test_the_pages_as_an_app_on_the_home_screen(self):
+        """A manifest, icons and a worker, so a phone offers Add to Home Screen (the owner, 2026-12-21: "make the web
+        ui a PWA so users can add it to home"): all public; the worker keeps nothing; the app opens at Play, and
+        someone signed out is taken on to Play once they've signed in."""
+        def fetch(path, cookie=None):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            conn.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+            resp = conn.getresponse()
+            body = resp.read()
+            conn.close()
+            return resp.status, resp.headers, body
+        self.make_admin()
+        # the hub's own manifest, and a guest's: with nobody signed in
+        status, headers, body = fetch("/manifest.webmanifest")
+        mine = json.loads(body)
+        self.assertEqual((status, headers["Content-Type"]), (200, "application/manifest+json; charset=utf-8"))
+        self.assertEqual((mine["start_url"], mine["scope"], mine["display"], mine["id"], mine["short_name"]), ("/play", "/", "standalone", "/", "GZreader"))
+        self.assertEqual([s["url"] for s in mine["shortcuts"]], ["/play", "/join"])
+        guest = json.loads(fetch("/join/manifest.webmanifest")[2])
+        self.assertEqual((guest["start_url"], guest["scope"], guest["id"], "shortcuts" in guest), ("/join", "/", "/join", False))
+        # every icon it names is there, a PNG of the size it says; one for a launcher that cuts its own shape
+        self.assertEqual(sorted((i["sizes"], i["purpose"]) for i in mine["icons"]), [("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")])
+        for icon in mine["icons"] + [{"src": "/static/icons/apple-touch-icon.png", "sizes": "180x180"}]:
+            status, headers, body = fetch(icon["src"])
+            self.assertEqual((status, headers["Content-Type"], body[:8]), (200, "image/png", b"\x89PNG\r\n\x1a\n"), icon["src"])
+            width, height = int.from_bytes(body[16:20], "big"), int.from_bytes(body[20:24], "big")
+            self.assertEqual("%dx%d" % (width, height), icon["sizes"], icon["src"])
+            self.assertIn("max-age", headers["Cache-Control"])
+        for bad in ("/static/icons/nothing.png", "/static/icons/../sw.js", "/static/icons/ICON-192.PNG"):
+            self.assertNotEqual(fetch(bad)[0], 200, bad)
+        # the worker: the hub's own script, asked for anew each time; it keeps nothing and leaves forms and scripts alone
+        status, headers, body = fetch("/sw.js")
+        worker = body.decode()
+        self.assertEqual((status, headers["Content-Type"], headers["Cache-Control"]), (200, "text/javascript; charset=utf-8", "no-cache"))
+        # (a worker's policy is its script's: it may ask the hub for the page it was asked for, and nothing else)
+        self.assertEqual(headers["Content-Security-Policy"], "default-src 'none'; connect-src 'self'")
+        self.assertNotIn("caches", worker)
+        self.assertIn('e.request.mode !== "navigate" || e.request.method !== "GET"', worker)
+        # every page says so in its head, before signing in too; a guest's pages name the guest's manifest
+        status, text, headers = Client(self.port).get("/login")
+        for tag in ('<link rel="manifest" href="/manifest.webmanifest">', '<meta name="theme-color" content="#3d2b22">',
+                    '<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">', '<meta name="apple-mobile-web-app-capable" content="yes">'):
+            self.assertIn(tag, text)
+        self.assertIn("manifest-src 'self'", headers["Content-Security-Policy"])
+        self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+        self.assertNotIn("worker-src", headers["Content-Security-Policy"])  # (no script on this page: no worker either)
+        status, text, headers = Client(self.port).get("/join")
+        self.assertIn('<link rel="manifest" href="/join/manifest.webmanifest">', text)
+        self.assertIn('<meta name="apple-mobile-web-app-title" content="GZ games">', text)
+        self.assertIn("worker-src 'self'", headers["Content-Security-Policy"])
+        self.assertIn('navigator.serviceWorker.register(prefix + "/sw.js", { scope: prefix + "/" })', fetch("/static/join.js")[2].decode())
+        # signed out at a Play page (where the app opens): remembered, and signing in goes on to it, once
+        self.assertIn('<link rel="manifest" href="/manifest.webmanifest">', self.web.get("/play")[1])
+        self.assertIn('navigator.serviceWorker.register(prefix + "/sw.js"', self.web.get("/static/play.js")[1])
+        stranger = Client(self.port)
+        status, _t, headers = stranger.get("/play/solo/sudoku")
+        kept = [v for v in headers.get_all("Set-Cookie") or [] if v.startswith("gzhub_next=")]
+        self.assertEqual((status, headers["Location"], len(kept)), (303, "/login", 1))
+        self.assertIn("gzhub_next=/play/solo/sudoku; Path=/; HttpOnly; SameSite=Lax; Max-Age=900", kept[0])
+        status, _t, headers = stranger.post("/login", {"username": "will", "password": "a long password"}, headers={"Cookie": "gzhub_next=/play/solo/sudoku"})
+        self.assertEqual((status, headers["Location"]), (303, "/play/solo/sudoku"))
+        self.assertTrue(any(v.startswith("gzhub_next=;") and "Max-Age=0" in v for v in headers.get_all("Set-Cookie")))
+        # any other page isn't remembered, and nothing but a Play page is gone on to
+        other = Client(self.port)
+        status, _t, headers = other.get("/devices")
+        self.assertEqual((status, [v for v in headers.get_all("Set-Cookie") or [] if v.startswith("gzhub_next=")]), (303, []))
+        for bad in ("https://example.com/", "//example.com/play", "/devices", "/play/../devices", "/play?x=1"):
+            visitor = Client(self.port)
+            status, _t, headers = visitor.post("/login", {"username": "will", "password": "a long password"}, headers={"Cookie": "gzhub_next=" + bad})
+            self.assertEqual((status, headers["Location"]), (303, "/"), bad)
+        self.assertEqual(Client(self.port).post("/login", {"username": "will", "password": "a long password"})[2]["Location"], "/")
+
 
 
 class Devices(HubCase):
@@ -4038,7 +4110,11 @@ class Stickers(HubCase):
         policy = headers["Content-Security-Policy"]
         self.assertIn("script-src 'self'", policy)
         self.assertIn("img-src 'self'", policy)
-        self.assertNotIn("img-src", self.web.get("/games")[2]["Content-Security-Policy"])
+        # (every page may show the hub's own pictures now, for its home-screen icons: nobody else's, and no script where there was none)
+        other = self.web.get("/games")[2]["Content-Security-Policy"]
+        self.assertIn("img-src 'self';", other)
+        self.assertNotIn("script-src", other)
+        self.assertNotIn("http", other)
         status, text, headers = self.web.get("/static/stickers.js")
         self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
         self.assertNotIn("innerHTML", text)
