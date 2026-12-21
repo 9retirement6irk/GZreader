@@ -29,7 +29,6 @@ Built from the other project's source or documentation and tested against a stan
 
 ## Unresolved
 
-- **A crash at Done on a planner (a Scribe Colorsoft, December 2026).** A segmentation fault; the cause was not found. The log lost its last lines (INFO lines are written up to 5 seconds late). The writing was kept. #732 stops calls into a closed PDF, drops waiting timers before buffers are freed, and writes each step of Done to the log at once. If it recurs, the last `drawing: Done…` or `drawing: closing` line says which step: before `closing` is making the pictures; between `closing` and `Done: closed` is freeing buffers or closing the PDF; after `Done: closed` is `Notes.saveWriting` or what follows.
 - **Slow downloads on the Scribe Colorsoft after Bluetooth audio** (20–70 KB/s against 1.6 MB/s before). Probably Bluetooth and Wi-Fi sharing 2.4 GHz; not proven.
 - **CI's "open a book" CPU budget** sits near its limit on fast runners. Rerun the job.
 

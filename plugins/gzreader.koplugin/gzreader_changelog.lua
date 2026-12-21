@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Fixed: GZreader ending at Done on a planner opened from Notes on a colour Kindle (Scribe Colorsoft)", text = "Writing on a planner (a note that is only a PDF) opened straight from the Notes tab, then Done, ended GZreader on the Kindle Scribe Colorsoft. Saving the writing freed the pictures of the notes on the Notes tab while it was still showing them under the drawing screen, and drawing the screen again read memory that was gone. Those pictures are now kept until the tab has been drawn again, and it is drawn again at once, so the planner's note shows what you wrote straight away. What you wrote was already saved before it ended." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

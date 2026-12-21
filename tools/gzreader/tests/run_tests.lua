@@ -18173,6 +18173,96 @@ print("Notes (Memos v0.31)")
     os.execute("kill $(cat " .. WORK .. "/memos.pid) 2>/dev/null")
 end)()
 
+print("Notes: the board's note images aren't freed while it still shows them (the planner's Done on a colour screen)")
+;(function()
+    local NotesB = require("gzreader_notes")
+    local keep = { images = NotesB.images, retired = NotesB.retired, gen = NotesB.image_gen, board = NotesB.board, reload = NotesB.reloadBoard,
+        enqueue = NotesB.enqueue, soon = NotesB.sendSoon }
+    local freed = {}
+    local function image(name) return { free = function() freed[#freed + 1] = name end } end
+    local function fill()
+        freed = {}
+        NotesB.image_gen = 7
+        NotesB.images = { on_page = { bb = image("on the page"), gen = 7 }, earlier = { bb = image("an earlier page's"), gen = 6 } }
+        NotesB.retired = {}
+    end
+    local function freedNames() table.sort(freed); return table.concat(freed, ", ") end
+    -- no board on the screen (the tab closed): freed at once, as before
+    fill()
+    NotesB.board = nil
+    NotesB.dropImages(true)
+    check(freedNames() == "an earlier page's, on the page" and next(NotesB.images) == nil and #NotesB.retired == 0,
+        "every image let go with no board on the screen: freed at once, as before")
+    fill()
+    NotesB.board = { _gz_closed = true }
+    NotesB.dropImages(true)
+    check(#freed == 2 and #NotesB.retired == 0, "…a board that's closed likewise")
+    -- the board on the screen: its notes are still made of them, so they're set aside until it's drawn again
+    fill()
+    NotesB.board = { _gz_closed = false }
+    NotesB.dropImages(true)
+    check(#freed == 0 and next(NotesB.images) == nil and #NotesB.retired == 2,
+        "every image let go while the board is on the screen (a drawing saved over it): none freed under it, none kept for the next draw")
+    NotesB.dropImages(true)
+    check(#freed == 0 and #NotesB.retired == 2, "…asked again before it's drawn: still none freed")
+    -- the board drawn again (its draw ends with Notes.dropImages()): its notes are new ones, the old images go
+    NotesB.images = { new = { bb = image("the new one"), gen = 7 } }
+    NotesB.dropImages()
+    check(freedNames() == "an earlier page's, on the page" and NotesB.images.new ~= nil and #NotesB.retired == 0,
+        "…freed once the board has been drawn again; the images it shows now stay")
+    check(NotesB.dropRetired() == 0, "…and nothing is freed twice")
+    -- after a draw as before: only what this draw doesn't show
+    fill()
+    NotesB.dropImages()
+    check(freedNames() == "an earlier page's" and NotesB.images.on_page ~= nil, "after a draw: the images it no longer shows are let go, as before")
+
+    -- Done on a planner opened from the board: the writing saved, the board drawn again before any image is freed
+    fill()
+    local did = {}
+    NotesB.images.on_page.bb = { free = function() did[#did + 1] = "an image freed" end }
+    NotesB.images.earlier.bb = { free = function() did[#did + 1] = "an image freed" end }
+    local queued = {}
+    NotesB.enqueue = function(_p, q) queued[#queued + 1] = q.op; return q end
+    NotesB.sendSoon = function() end
+    NotesB.board = { _gz_closed = false }
+    NotesB.reloadBoard = function(keep_page)
+        did[#did + 1] = "the board drawn again" .. (keep_page and " (same page)" or "")
+        NotesB.dropImages() -- (as the board's draw ends)
+    end
+    local plan_pdf = { name = "attachments/p", filename = "plan.pdf", type = "application/pdf" }
+    local w1 = { name = "attachments/w1", filename = "plan.pdf.p1.canvas.png", type = "image/png" }
+    local planner = { name = "memos/901", content = "# Planner\n\n#planner", attachments = { plan_pdf, w1 } }
+    NotesB.saveWriting(plugin, planner, plan_pdf, { { att = w1, path = WORK .. "/no-such-page.png", filename = w1.filename, changed = true } })
+    check(table.concat(did, "; ") == "the board drawn again (same page); an image freed; an image freed"
+        and table.concat(queued, ",") == "redraw,pdforder" and #NotesB.retired == 0,
+        "Done on a planner opened from the board: the board is drawn again first, then its old images are freed (" .. table.concat(did, "; ") .. ")")
+    -- nothing written: nothing let go, nothing drawn
+    fill()
+    did = {}
+    NotesB.saveWriting(plugin, planner, plan_pdf, { { att = w1, filename = w1.filename } })
+    check(#did == 0 and #freed == 0 and NotesB.images.on_page ~= nil, "Done with nothing written: the board and its images left as they are")
+    -- the board couldn't be drawn again: its images stay set aside (not freed under it)
+    fill()
+    NotesB.reloadBoard = function() error("the board is busy") end
+    local ok_saved = pcall(NotesB.saveWriting, plugin, planner, plan_pdf, { { att = w1, path = WORK .. "/no-such-page.png", filename = w1.filename, changed = true } })
+    check(ok_saved and #freed == 0 and #NotesB.retired == 2, "the board couldn't be drawn again: the writing is saved all the same, and nothing is freed under the board")
+    NotesB.dropRetired()
+    -- no board (the planner opened from somewhere else): nothing to draw, freed at once
+    fill()
+    did = {}
+    NotesB.board = nil
+    NotesB.reloadBoard = function() did[#did + 1] = "drawn" end
+    NotesB.saveWriting(plugin, planner, plan_pdf, { { att = w1, path = WORK .. "/no-such-page.png", filename = w1.filename, changed = true } })
+    check(#did == 0 and #freed == 2, "no board on the screen: nothing to draw again")
+    local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+    local closing = nsrc:find("if not Notes.keepImages() then Notes.dropImages(true) end\n        Notes.dropRetired()", 1, true)
+    local cleared, let_go = nsrc:find("    m.item_group:clear()\n", 1, true), nsrc:find("    m:mergeTitleBarIntoLayout()\n    Notes.dropImages()\n", 1, true)
+    check(closing and cleared and let_go and cleared < let_go,
+        "the board's draw makes its notes anew before it lets images go; a board that closes frees what was set aside")
+    NotesB.images, NotesB.retired, NotesB.image_gen, NotesB.board, NotesB.reloadBoard = keep.images, keep.retired, keep.gen, keep.board, keep.reload
+    NotesB.enqueue, NotesB.sendSoon = keep.enqueue, keep.soon
+end)()
+
 print("Calendar tab: Calendar settings is ZenOS's Settings page")
 ;(function()
     local Cal = require("gzreader_calendar")

@@ -20,6 +20,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - A full-screen page sets `covers_fullscreen = true`.
 - On touch Kindles (Paperwhite, Scribe) a region redrawn with `"fast"` can leave pieces of what was there: use `Touch.liveRefresh()` (`"fast"` with keys, `"ui"` on touch). The emulator can't show this.
 - The file browser's list has its own `onMenuSelect` / `onMenuHold` set on the instance (ZenOS's tab bar): wrapping `FileChooser.onMenuSelect` on the class isn't reached. Wrap the instance's too (`View.hookPlayers` in `gzreader_shelfview.lua`).
+- A picture buffer freed while a widget on the screen still paints from it (`ImageWidget{ image = bb, image_disposable = false }`) is read again at the next repaint. A buffer over 512 KB is handed back to the system when freed, so that read is a segmentation fault with nothing in the log; a smaller one usually stays readable and nothing shows. A colour image is four bytes a pixel, so this shows on a colour screen first: the Scribe Colorsoft's crash at Done on a planner was `Notes.dropImages(true)` freeing the board's note images under the open board. Free such buffers once the widgets are rebuilt or closed (`Notes.retired`, `Notes.dropRetired`).
 - A black `Button` needs its label's `fgcolor` set white after it's made, and its own focus mark (the default turns it inside out).
 
 **Books and servers**
@@ -36,6 +37,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - **The landing page's gallery is the model picker** (`docs/index.html` `MODELS` + `GROUPS`; the `<figure>`s near the top are its no-script fallback). `sync_page_test.py` counts the picker's devices by maker.
 - **CI's "open a book" CPU budget** sits near its +50% limit on fast runners for branches from #667 on (about 20% above #657 on like runners; local runs too noisy to confirm, cause not found). #643 fixes the check on fast runners; until it's merged, merge its branch in or rerun.
 - **Before `git worktree add`, check the path and branch name don't exist**: a failed add leaves the shell in the old directory, and the next commands (merges) run on whatever is checked out there.
+- The emulator doesn't fault on memory read after it's freed (under qemu a freed buffer stays readable), so a use-after-free that ends GZreader on a Kindle passes there. Check `bb:getAllocated() == 0` on the buffers a screen still shows instead (`planner_done.lua`).
 - `run.sh` needs the KOReader tree as its argument; without it 12 suites fail. Don't run two suites at once.
 - In `run_tests.lua`: `gzreader_drawscreen` can't be `require`d (the stand-in `InputContainer:extend` returns one shared table): cut the function from the source and `load` it. `ffi/blitbuffer` is a stand-in; `ffi/archiver` has no Writer; `InfoMessage` and `FocusManager` stubs are "magic" tables.
 - Never run `keeps.py --update` on a branch: add your file's line by hand.
