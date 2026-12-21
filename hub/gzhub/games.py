@@ -144,7 +144,7 @@ MAX_WAITERS = 64          # held requests at once (each is a thread)
 KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
-RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed", "settled", "table")  # event kinds only the hub puts on a list
+RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed", "settled", "table", "start")  # event kinds only the hub puts on a list
 TABLE_KINDS = ("fivedice", "fourinarow")  # the table games the hub referees (gzhub/tables.py: `setup.table`, the rules' number)
 KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "wordguess", "challenge") + TABLE_KINDS  # the games GZreader plays online (the household's settings turn each on or off)
 EVERY = (3, 120)  # seconds between the hub's own draws (setup.every), at least and at most
@@ -753,6 +753,36 @@ class Games:
             return None
         got, _why = self.take(game, game["by"], deck, 1, False)
         return got
+
+    def start_anyway(self, game_id, user_id):
+        """Bingo's Start anyway (the owner, 2026-12-21: "Yes start anyway for bingo"): whoever made a room with Ready
+        starts the calling without waiting for everyone: for someone asked who hasn't answered, or someone in the
+        room who hasn't pressed Ready. Two in the room at least. The hub says so on the list (`start` {anyway: true},
+        by whoever started it), draws the first ball, and calls by itself from there as ever; whoever was asked can
+        still come in. (game, None) or (None, why): not_found, over, no_ready, not_maker, started, too_few, empty."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or user_id not in game["players"]:
+                return None, "not_found"
+            if game["state"] == "over":
+                return None, "over"
+            if not (game["setup"].get("ready") and game["setup"].get("every")):
+                return None, "no_ready"
+            if game["by"] != user_id:
+                return None, "not_maker"
+            if self.last_draw(game_id) is not None:
+                return None, "started"
+            if len(game["players"]) < 2:
+                return None, "too_few"
+            secret = self.db.one("SELECT deck FROM game_secrets WHERE game_id = ?", (game_id,))
+            deck = json.loads(secret["deck"]) if secret and secret["deck"] else []
+            if not deck:
+                return None, "empty"
+            self.add_event(game_id, user_id, None, "start", {"anyway": True}, hub=True)
+            got, why = self.take(self.game(game_id), user_id, deck, 1, False)
+            if not got:
+                return None, why
+            return self.game(game_id), None
 
     def last_draw(self, game_id):
         row = self.db.one("SELECT MAX(at) AS at FROM game_events WHERE game_id = ? AND kind = 'draw'", (game_id,))

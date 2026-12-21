@@ -354,6 +354,28 @@ def main():
         check(w.locator(".bcard .sq").count() == 25, "Will's card")
         if SHOTS:
             m.screenshot(path=os.path.join(SHOTS, "play-bingo-phone.png"), full_page=True)
+        # Start anyway: another room, Will ready and Maya in it but not; Will starts the calling without her Ready
+        gid = start("bingo")
+        join(gid)
+        m.wait_for_selector(".bready button:has-text('Ready')", timeout=30000)
+        w.wait_for_selector(".bready button:has-text('Ready')", timeout=30000)
+        check(w.locator("button[data-start]").count() == 0, "no Start anyway before whoever made the room is ready")
+        w.click(".bready button:has-text('Ready')")
+        w.wait_for_selector("button[data-start]", timeout=30000)
+        check(m.locator("button[data-start]").count() == 0 and w.locator(".ball").count() == 0 and "Not yet: Maya" in w.locator(".bready").inner_text(),
+              "Will, ready, is offered Start anyway; Maya isn't; no ball yet")
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-bingo-start-anyway-desktop.png"), full_page=True)
+        asked = []
+        w.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+        w.click("button[data-start]")
+        check(asked == ["Start calling now, without waiting for Maya?"] and w.locator(".ball").count() == 0, "it asks first, naming who it won't wait for; No leaves it be")
+        w.once("dialog", lambda d: d.accept())
+        w.click("button[data-start]")
+        w.wait_for_selector(".ball", timeout=30000)
+        m.wait_for_selector(".ball", timeout=30000)
+        check(w.locator("button[data-start]").count() == 0 and w.locator(".bready").count() == 0 and "will started the calling." in m.locator(".plays").inner_text(),
+              "started: a ball on both pages, and Maya's says who started the calling")
 
         step_is("Mosaic")
         # Mosaic: Will takes from tray 1 for a row

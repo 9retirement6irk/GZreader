@@ -824,6 +824,9 @@ class Bingo:
                 room["lines"].append((e.get("seq"), by, good))
             elif e.get("kind") == "settings" and number(body.get("every")):
                 room["every"] = body["every"]
+            elif e.get("kind") == "start":
+                # (Start anyway: whoever made the room began the calling without waiting for everyone)
+                room["lines"].append((e.get("seq"), by, "start"))
             elif e.get("kind") == "closed":
                 room["closed"] = True
         result = game.get("result") if isinstance(game.get("result"), dict) else {}
@@ -863,7 +866,9 @@ class Bingo:
             status = "Ball %d of %d: %s" % (len(calls), Bingo.BALLS, Bingo.ball(calls[-1]))
         lines = []
         for seq, who, good in room["lines"][-12:]:
-            if good:
+            if good == "start":
+                text = "You started the calling." if who == me else "%s started the calling." % name_of(names, who)
+            elif good:
                 text = "BINGO! You won." if who == me else "%s called BINGO." % name_of(names, who)
             else:
                 text = "That wasn't a line yet." if who == me else "%s called BINGO, but it wasn't a line. Play on." % name_of(names, who)
@@ -874,6 +879,9 @@ class Bingo:
                 "call_label": "Call the next ball" if not room["every"] else "Start calling",
                 "readying": readying and not calls, "ready": ready if readying and not calls else [], "waiting": waiting if readying and not calls else [],
                 "can_ready": readying and not calls and playing and me not in room["ready"],
+                # (Start anyway: whoever made the room, once they're ready themselves, with two or more in it and
+                # someone still to press Ready or to answer; with nobody to wait for the hub starts it by itself)
+                "can_start": bool(readying and not calls and me == game["by"] and me in room["ready"] and len(room["players"]) >= 2 and waiting),
                 # (the room's maker sets how often a ball comes, before and while it's on)
                 "every_choices": list(Bingo.EVERY_CHOICES) if room["every"] and not over and me == game["by"] else [],
                 "every": room["every"], "my_turn": False, "may_resign": False, "lines": lines}
@@ -899,7 +907,7 @@ class Bingo:
     @staticmethod
     def quiet(e):
         """What comes while you get ready changes nothing on your card: another's Ready, a join, a new pace."""
-        return e.get("kind") in ("ready", "join", "decline", "uninvite", "settings")
+        return e.get("kind") in ("ready", "join", "decline", "uninvite", "settings", "start")
 
     @staticmethod
     def follow(game, events, me):
@@ -2563,6 +2571,13 @@ def room(handler, game, part, get, me, data, guest=False, manager=False):
             return refusal(handler, why)
         hub.log("play: game %d's pace set to %d seconds on the hub's page" % (game_id, every))
         return handler.json(200, room_state(hub, changed, me, guest, manager))
+    if part == "start" and not get and game["kind"] == "bingo":
+        # (Bingo's Start anyway: whoever made the room starts the calling without waiting for everyone)
+        started, why = g.start_anyway(game_id, me)
+        if not started:
+            return refusal(handler, why, None if why == "not_found" else 409)
+        hub.log("play: game %d's calling started on the hub's page, without waiting" % game_id)
+        return handler.json(200, room_state(hub, started, me, guest, manager))
     if part and not get and getattr(kind, "TABLE", False):
         # (a table the hub referees: what the player did goes to its rules, which put the event on the list themselves)
         if part not in ("act", "resign"):

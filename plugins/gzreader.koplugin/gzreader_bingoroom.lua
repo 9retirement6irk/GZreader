@@ -122,6 +122,9 @@ function Room.apply(room, data)
                     room.ready[by] = true
                     if by ~= room.me and #room.calls == 0 then news[#news + 1] = { text = T(_("%1 is ready."), HG().name(by)) } end
                 end
+            elseif e.kind == "start" then
+                -- (Start anyway: whoever made the room began the calling without waiting for everyone)
+                if by ~= room.me then news[#news + 1] = { text = T(_("%1 started the calling."), HG().name(by)) } end
             elseif e.kind == "claim" then
                 room.claims = room.claims + 1
                 if not room.winner then
@@ -178,11 +181,32 @@ function Room.daub(room, sq)
     return "daubed"
 end
 
---- Can this device press Call now (a room with a pace: only to begin; with Ready: Ready, once), and what does the button say?
+--- Whoever made a room with Ready can start the calling without waiting for everyone (the owner, 2026-12-21: "Yes
+--- start anyway for bingo"): once they're ready themselves, with two or more in the room, while someone in it hasn't
+--- pressed Ready or someone asked hasn't answered. (With nobody to wait for, the hub starts it by itself.)
+function Room.mayStart(room)
+    if not (room.every and room.readying) or #room.calls > 0 or room.winner or room.state == "over" then return false end
+    if room.by ~= room.me or not room.ready[room.me] or #room.players < 2 then return false end
+    if #(room.invited or {}) > 0 then return true end
+    for _i, p in ipairs(room.players) do if not room.ready[p] then return true end end
+    return false
+end
+
+--- Those Start anyway wouldn't wait for, named: "Maya, Sam (asked)".
+function Room.notYet(room)
+    local yet = {}
+    for _i, p in ipairs(room.players) do if not room.ready[p] and p ~= room.me then yet[#yet + 1] = HG().name(p) end end
+    for _i, p in ipairs(room.invited or {}) do yet[#yet + 1] = T(_("%1 (asked)"), HG().name(p)) end
+    return table.concat(yet, ", ")
+end
+
+--- Can this device press Call now (a room with a pace: only to begin; with Ready: Ready, once, and then for whoever
+--- made the room Start anyway), and what does the button say?
 function Room.callButton(room)
     local open = not room.winner and room.state ~= "over" and #room.calls < Bingo().BALLS and not room.drawing
     if not room.every then return open, _("Call the next ball") end
     if #room.calls == 0 and room.readying then
+        if Room.mayStart(room) then return open, _("Start anyway") end
         if room.ready[room.me] then return false, _("You're ready") end
         return open, _("Ready")
     end
@@ -246,7 +270,8 @@ function Room.lines(room)
         earlier = lobby and Room.readyLine(room) or #earlier > 0 and (_("Before it: ") .. table.concat(earlier, " · ")) or "",
         banner = others ~= "" and T(_("with %1"), others) or _("waiting for players"),
         -- (under them, when there's no news: how it starts)
-        hint = lobby and T(_("Once everyone's ready: a ball every %1 seconds."), room.every) or nil,
+        hint = lobby and (Room.mayStart(room) and T(_("Once everyone's ready, or when you press Start anyway: a ball every %1 seconds."), room.every)
+            or T(_("Once everyone's ready: a ball every %1 seconds."), room.every)) or nil,
     }
 end
 
@@ -331,6 +356,24 @@ function Room.readyUp(plugin, room, done)
             return done("")
         end
         if type(data) == "table" and data.error == "over" then return done(_("This game is over.")) end
+        done(_("Couldn't reach your hub. Try again."))
+    end)
+end
+
+--- Start anyway (Room.mayStart): the hub calls the first ball now. done(note) once asked ("" when it went).
+function Room.startAnyway(plugin, room, done)
+    if room.drawing or not Room.mayStart(room) then return done(nil) end
+    room.drawing = true
+    HG().request(plugin, "POST", "/api/v1/games/" .. room.id .. "/start", { anyway = true }, function(code, data)
+        room.drawing = false
+        local why = type(data) == "table" and data.error
+        require("gzreader_log").info("bingo: Start anyway in room", room.id, "->", code, why or "")
+        -- (started: the last one pressed Ready a moment before, and the hub began it by itself)
+        if code == 200 or why == "started" then return done("") end
+        if why == "over" then return done(_("This game is over.")) end
+        if why == "too_few" then return done(_("It needs two in the room to start.")) end
+        -- (a hub from before Start anyway has no such door: 404 for a game that's there)
+        if code == 404 or code == 405 then return done(_("Your hub needs updating for Start anyway. Until then the calling starts when everyone is ready.")) end
         done(_("Couldn't reach your hub. Try again."))
     end)
 end

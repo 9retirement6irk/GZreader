@@ -1708,6 +1708,43 @@ class FiveLettersWithTwo(PlayCase):
 
 
 class Bingo(PlayCase):
+    def test_start_anyway(self):
+        """Whoever made the room starts the calling without waiting (the owner, 2026-12-21: "Yes start anyway for
+        bingo"): offered once they're ready, with two or more in the room and someone still to press Ready or answer."""
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "sam", "password": "sam's long password", "password2": "sam's long password"})
+        sam = Client(self.port, self.hub.config.prefix)
+        sam.post("/login", {"username": "sam", "password": "sam's long password"})
+        sam = self.browser(sam)
+        sam_id = self.hub.db.user_by_name("sam")["id"]
+        gid = self.will.ask("/play/api/start", {"kind": "bingo", "invite": [self.maya_id, sam_id]})[1]["id"]
+        state = self.will.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((state["can_ready"], state["can_start"]), (True, False))  # (alone, and not ready himself)
+        state = self.will.ask("/play/api/%d/ready" % gid, {"after": state["seq"]})[1]
+        self.assertEqual((state["can_start"], self.will.ask("/play/api/%d/start" % gid, {})[1]["error"]), (False, "too_few"))
+        # Maya comes in, not ready; Sam hasn't answered: Will is offered Start anyway, and nobody else is
+        theirs = self.maya.ask("/play/api/%d/join" % gid, {})[1]
+        state = self.will.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((state["can_start"], theirs["can_start"], [p["name"] for p in state["waiting"]], state["waiting"][1].get("asked")),
+                         (True, False, ["Maya", "sam"], True))
+        status, why = self.maya.ask("/play/api/%d/start" % gid, {})
+        self.assertEqual((status, why["error"]), (409, "not_maker"))
+        status, state = self.will.ask("/play/api/%d/start" % gid, {})
+        self.assertEqual((status, len(state["calls"]), state["readying"], state["can_start"], state["lines"][-1]["text"]), (200, 1, False, False, "You started the calling."))
+        theirs = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((len(theirs["calls"]), theirs["lines"][-1]["text"], theirs["status"][:14], theirs["readying"]), (1, "will started the calling.", "Ball 1 of 75: ", False))
+        self.assertEqual(self.will.ask("/play/api/%d/start" % gid, {})[1]["error"], "started")
+        # Sam, asked before it began, can still come in and play
+        late = sam.ask("/play/api/%d/join" % gid, {})
+        self.assertEqual((late[0], len(late[1]["calls"]), late[1]["card"][12]), (200, 1, 0))
+        # with everyone ready and nobody asked there's nothing to start anyway: the hub has begun it by itself
+        gid = self.will.ask("/play/api/start", {"kind": "bingo", "invite": [self.maya_id]})[1]["id"]
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        state = self.will.ask("/play/api/%d/ready" % gid, {"after": self.will.ask("/play/api/%d" % gid)[1]["seq"]})[1]
+        self.assertEqual(state["can_start"], True)   # (Maya isn't ready yet)
+        self.maya.ask("/play/api/%d/ready" % gid, {"after": self.maya.ask("/play/api/%d" % gid)[1]["seq"]})
+        state = self.will.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((state["can_start"], len(state["calls"])), (False, 1))
+
     def test_cards_balls_and_a_claim(self):
         game = self.will.ask("/play/api/start", {"kind": "bingo"})[1]
         gid = game["id"]
