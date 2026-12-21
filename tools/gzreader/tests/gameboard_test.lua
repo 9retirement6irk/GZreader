@@ -1819,6 +1819,86 @@ do
             and L.notes.x > L.own.x + L.own.c * 10 and L.notes.x + L.notes.w <= sz[1] and b.new.x + b.new.w <= sz[1] and b.rules.x >= 0,
             sz[1] .. " × " .. sz[2] .. ": their sea, yours under it with the notes beside, four buttons across")
     end
+    -- the ships are drawn as ships, seen from above (the owner, 2026-12-21: "can you make battleship show actual ships"):
+    -- a hull full in the middle, pointed at the bow and round at the stern; a submarine round at both ends; a carrier's deck
+    local hull = BS.hullAt
+    check(hull("hull", -1, 100, 20) == 0 and hull("hull", 101, 100, 20) == 0 and hull("hull", 50, 100, 20) == 1 and hull("hull", 99.9, 100, 20) < 0.1
+        and hull("hull", 0, 100, 20) >= 0.6 and hull("hull", 90, 100, 20) < hull("hull", 85, 100, 20) and hull("sub", 0, 100, 20) == 0 and hull("sub", 100, 100, 20) == 0
+        and hull("sub", 50, 100, 20) == 1 and hull("deck", 100, 100, 20) > 0.5 and hull("deck", 0, 100, 20) >= 0.8 and hull("deck", 50, 100, 20) == 1,
+        "a hull's shape: pointed at the bow, round at the stern; a submarine's round at both ends; a carrier's deck nearly square")
+    local order, lies_down = BS.lie({ 34, 14, 24 })
+    check(table.concat(order, " ") == "14 24 34" and lies_down == true and select(2, BS.lie({ 7, 5, 6 })) == false and #BS.SHIPS == 5,
+        "which way a ship lies, from its squares in any order")
+    -- what a sea shows: your own fleet whole; of theirs only what's sunk (where it lay is where the hits are), till the rest is shown
+    local sea9 = Bs.sea()
+    Bs.mark(sea9, 1, 5)
+    Bs.mark(sea9, 2, 5)
+    Bs.mark(sea9, 50, 3)
+    Bs.mark(sea9, 77, nil)
+    local theirs9 = BS.shipsToShow(sea9, nil)
+    local fleet9 = { { id = 1, cells = { 21, 22, 23, 24, 25 } }, { id = 2, cells = { 60, 70, 80, 90 } }, { id = 3, cells = { 50, 49, 48 } },
+        { id = 4, cells = { 91, 92, 93 } }, { id = 5, cells = { 1, 2 } } }
+    local mine9 = BS.shipsToShow(sea9, fleet9)
+    check(#theirs9 == 1 and theirs9[1].id == 5 and table.concat(theirs9[1].cells, " ") == "1 2" and theirs9[1].sunk == true
+        and #mine9 == 5 and mine9[5].sunk == true and mine9[3].sunk == false and mine9[1].sunk == false,
+        "of a hidden fleet only the sunk ships are shown, lying where their hits are; a fleet that's shown is shown whole")
+    -- drawn on a canvas that remembers each dot: a ship stays inside its own squares, covers the middle of each, and
+    -- leaves the corners of its bow clear (it's pointed); a sunk one is black
+    local BBm9 = require("ffi/blitbuffer")
+    local was9 = { BBm9.gray, BBm9.COLOR_BLACK, BBm9.COLOR_WHITE }
+    BBm9.gray, BBm9.COLOR_BLACK, BBm9.COLOR_WHITE = function(v) return "grey " .. v end, "black", "white"
+    package.loaded["gzreader_battleshipscreen"] = nil
+    local BSp = require("gzreader_battleshipscreen")
+    local function canvas9()
+        local bb = { px = {} }
+        function bb.paintRect(self, x, y, w, tall, colour)
+            for yy = y, y + tall - 1 do for xx = x, x + w - 1 do self.px[xx .. "," .. yy] = colour end end
+        end
+        return bb
+    end
+    local X9, Y9, c9 = 100, 200, 40
+    local drawn9 = {}
+    for _i, case in ipairs({ { 1, { 23, 24, 25, 26, 27 } }, { 2, { 38, 8, 18, 28 } }, { 3, { 61, 62, 63 } }, { 4, { 91, 81, 71 } }, { 5, { 99, 100 } } }) do
+        local id, cells = case[1], case[2]
+        local sorted, down = BSp.lie(cells)
+        local bb = canvas9()
+        BSp.drawShip(bb, X9, Y9, c9, id, cells, false)
+        local row_a, col_a = math.floor((sorted[1] - 1) / 10), (sorted[1] - 1) % 10
+        local row_b, col_b = math.floor((sorted[#sorted] - 1) / 10), (sorted[#sorted] - 1) % 10
+        local left, top, right, bottom = X9 + col_a * c9, Y9 + row_a * c9, X9 + (col_b + 1) * c9 - 1, Y9 + (row_b + 1) * c9 - 1
+        local inside, any = true, false
+        for key in pairs(bb.px) do
+            local px, py = key:match("^(%-?%d+),(%-?%d+)$")
+            px, py = tonumber(px), tonumber(py)
+            any = true
+            if px < left or px > right or py < top or py > bottom then inside = false end
+        end
+        local middles = true
+        for _j, cell in ipairs(sorted) do
+            local mx, my = X9 + ((cell - 1) % 10) * c9 + c9 / 2, Y9 + math.floor((cell - 1) / 10) * c9 + c9 / 2
+            if not bb.px[mx .. "," .. my] then middles = false end
+        end
+        -- (the bow: right when it lies across, up when it lies down the sea; a submarine is round at its stern too)
+        local bow1, bow2, stern1
+        if down then bow1, bow2, stern1 = bb.px[(left + 2) .. "," .. (top + 2)], bb.px[(right - 2) .. "," .. (top + 2)], bb.px[(left + 2) .. "," .. (bottom - 2)]
+        else bow1, bow2, stern1 = bb.px[(right - 2) .. "," .. (top + 2)], bb.px[(right - 2) .. "," .. (bottom - 2)], bb.px[(left + 2) .. "," .. (top + 2)] end
+        if any and inside and middles and bow1 == nil and bow2 == nil and stern1 == nil then drawn9[#drawn9 + 1] = id end
+    end
+    check(table.concat(drawn9, " ") == "1 2 3 4 5", "each ship is drawn inside its own squares, over the middle of each, with its corners clear (drawn right: " .. table.concat(drawn9, " ") .. ")")
+    local afloat9, sunk9, tiny9 = canvas9(), canvas9(), canvas9()
+    BSp.drawShip(afloat9, 0, 0, c9, 2, { 1, 2, 3, 4 }, false)
+    BSp.drawShip(sunk9, 0, 0, c9, 2, { 1, 2, 3, 4 }, true)
+    BSp.drawShip(tiny9, 0, 0, 10, 2, { 1, 2, 3, 4 }, false)
+    local greys9, blacks9, kinds9 = 0, 0, {}
+    for _k, colour in pairs(afloat9.px) do if colour == "grey 0.36" then greys9 = greys9 + 1 end end
+    for _k, colour in pairs(sunk9.px) do if colour == "black" then blacks9 = blacks9 + 1 end end
+    for _k, colour in pairs(tiny9.px) do kinds9[colour] = true end
+    local n_kinds9 = 0
+    for _k in pairs(kinds9) do n_kinds9 = n_kinds9 + 1 end
+    check(greys9 > c9 * c9 and blacks9 > greys9 and sunk9.px["20,20"] ~= nil and afloat9.px["20,20"] ~= nil and n_kinds9 == 2,
+        "afloat a ship is grey inside a black edge, with its turrets; sunk it's black; on squares too small for turrets it's just the hull")
+    BBm9.gray, BBm9.COLOR_BLACK, BBm9.COLOR_WHITE = was9[1], was9[2], was9[3]
+    package.loaded["gzreader_battleshipscreen"] = BS
 end
 
 print("== five letters")

@@ -316,6 +316,36 @@ def main():
         # Battleship: both put their fleets to sea; Will fires
         gid = start("battleship")
         w.click("button:has-text('Shuffle')")
+        # the fleet is drawn as five ships, each lying over its own squares, with the squares under it left as sea
+        ships_fit = """() => {
+          const names = {1: 'Carrier', 2: 'Battleship', 3: 'Cruiser', 4: 'Submarine', 5: 'Destroyer'};
+          const sizes = {1: 5, 2: 4, 3: 3, 4: 3, 5: 2};
+          const seas = [...document.querySelectorAll('figure.sea')].filter(f => f.querySelector('.bsship'));
+          return seas.length > 0 && seas.every(f => [...f.querySelectorAll('.bsship')].every(s => {
+            const id = s.dataset.ship, b = s.getBoundingClientRect();
+            const sqs = [...f.querySelectorAll('.sq.under')].filter(q => (q.getAttribute('aria-label') || '').includes(names[id]));
+            if (sqs.length !== sizes[id] || !s.querySelector('svg .hull')) return false;
+            const r = sqs.map(q => q.getBoundingClientRect());
+            const near = (a, c) => Math.abs(a - c) < 1.5;
+            return near(b.left, Math.min(...r.map(x => x.left))) && near(b.right, Math.max(...r.map(x => x.right)))
+              && near(b.top, Math.min(...r.map(x => x.top))) && near(b.bottom, Math.max(...r.map(x => x.bottom)));
+          }));
+        }"""
+        w.wait_for_selector(".bsship")
+        check(w.locator(".bsship").count() == 5 and sorted(w.locator(".bsship").evaluate_all("l => l.map(e => e.dataset.ship)")) == ["1", "2", "3", "4", "5"]
+              and w.locator(".sq.ship").count() == 17 and w.locator(".sq.ship.under").count() == 17 and w.evaluate(ships_fit),
+              "placing a fleet: five ships drawn, each over its own squares (17 in all)")
+        check(w.locator(".sq.ship").first.evaluate("e => getComputedStyle(e).backgroundColor") == w.locator(".sq:not(.ship)").first.evaluate("e => getComputedStyle(e).backgroundColor")
+              and "your " in w.locator(".sq.ship").first.get_attribute("aria-label"), "the squares under a ship are sea, and say which ship is there")
+        before = w.locator(".bsship").evaluate_all("l => l.map(e => e.style.gridRow + '|' + e.style.gridColumn).join(';')")
+        for _try in range(4):
+            w.click("button:has-text('Shuffle')")
+            if w.locator(".bsship").evaluate_all("l => l.map(e => e.style.gridRow + '|' + e.style.gridColumn).join(';')") != before:
+                break
+        check(w.locator(".bsship").evaluate_all("l => l.map(e => e.style.gridRow + '|' + e.style.gridColumn).join(';')") != before and w.evaluate(ships_fit),
+              "Shuffle moves the ships")
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-battleship-placing-desktop.png"), full_page=True)
         w.click("button:has-text('Put to sea')")
         w.wait_for_selector("text=Waiting for someone to join", timeout=30000)
         join(gid)
@@ -326,11 +356,50 @@ def main():
         w.wait_for_selector("text=Maya's turn.")
         m.wait_for_selector("text=will fired at E5", timeout=30000)
         check(m.locator("figure.sea:nth-child(2) .sq[data-at='45']").inner_text() in ("○", "✕"), "Maya's fleet shows Will's shot")
+        # each page draws its own fleet as ships; of the other's sea nothing is drawn till a ship is sunk
+        hers = {int(c): ship for c, ship in hub.games.keep_of(gid, maya).items()}
+        his = {int(c): ship for c, ship in hub.games.keep_of(gid, hub.db.user_by_name("will")["id"]).items()}
+        hit = 45 in hers
+        check(m.locator("figure.sea:nth-child(2) .bsship").count() == 5 and m.locator("figure.sea:nth-child(1) .bsship").count() == 0
+              and w.locator("figure.sea:nth-child(2) .bsship").count() == 5 and w.locator("figure.sea:nth-child(1) .bsship").count() == 0
+              and m.evaluate(ships_fit) and w.evaluate(ships_fit), "each sees their own fleet as ships, and none of the other's")
+        check(m.locator("figure.sea:nth-child(2) .bsship .burn").count() == (1 if hit else 0)
+              and (not hit or m.locator("figure.sea:nth-child(2) .bsship[data-ship='%d'] .burn" % hers.get(45, 0)).count() == 1),
+              "a hit is a cross on the ship's deck (Will's first shot was %s)" % ("a hit" if hit else "a miss"))
         if SHOTS:
             w.screenshot(path=os.path.join(SHOTS, "play-battleship-desktop.png"), full_page=True)
             m.screenshot(path=os.path.join(SHOTS, "play-battleship-phone.png"), full_page=True)
         width = m.locator("html").evaluate("e => e.scrollWidth")
         check(width <= 391, "Battleship fits a phone: %d" % width)
+        # Will sinks Maya's Destroyer (she fires at water in between): it's drawn where it lay, sunk, on both pages
+        destroyer = sorted(c for c, ship in hers.items() if ship == 5)
+        water = [c for c in range(1, 101) if c not in his]
+        for n, target in enumerate(c for c in destroyer if c != 45):
+            m.wait_for_selector("text=Your turn: fire", timeout=30000)
+            m.locator("figure.sea:first-child button.sq[data-at='%d']" % water[n]).tap()
+            w.wait_for_selector("text=Your turn: fire", timeout=30000)
+            w.click("figure.sea:first-child button.sq[data-at='%d']" % target)
+        w.wait_for_selector("figure.sea:first-child .bsship.sunk[data-ship='5']", timeout=30000)
+        m.wait_for_selector("figure.sea:nth-child(2) .bsship.sunk[data-ship='5']", timeout=30000)
+        check(w.locator("figure.sea:first-child .bsship").count() == 1 and w.locator("figure.sea:first-child .bsship.sunk .burn").count() == 2
+              and w.locator("figure.sea:first-child .sq.hit.sunk.under").count() == 2 and "1 of 5 sunk" in w.locator("figure.sea:first-child figcaption").inner_text()
+              and "their Destroyer, sunk" in w.locator("figure.sea:first-child .sq.sunk").first.get_attribute("aria-label") and w.evaluate(ships_fit),
+              "a sunk ship is drawn where it lay in their sea, with a cross on each of its squares")
+        check(m.locator("figure.sea:nth-child(2) .bsship.sunk").count() == 1 and m.locator("figure.sea:nth-child(2) .bsship:not(.sunk)").count() == 4
+              and m.locator("figure.sea:nth-child(2) .bsship.sunk .burn").count() == 2 and m.evaluate(ships_fit), "and on her own page it's her sunk ship among the four afloat")
+        check(m.locator("html").evaluate("e => e.scrollWidth") <= 391, "Battleship with a ship sunk fits a phone")
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-battleship-sunk-desktop.png"), full_page=True)
+            m.screenshot(path=os.path.join(SHOTS, "play-battleship-sunk-phone.png"), full_page=True)
+        # the game given up: the hub shows what was left of the other's fleet, as ships too
+        m.wait_for_selector("text=Your turn: fire", timeout=30000)
+        m.once("dialog", lambda d: d.accept())
+        m.click("button:has-text('Give up')")
+        w.wait_for_selector("figure.sea:first-child .bsship:not(.sunk)", timeout=30000)
+        check(w.locator("figure.sea:first-child .bsship").count() == 5 and w.locator("figure.sea:first-child .bsship.sunk").count() == 1
+              and w.locator("figure.sea:first-child button.sq").count() == 0 and w.evaluate(ships_fit), "over: the rest of Maya's fleet is shown as ships; nothing left to fire at")
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-battleship-over-desktop.png"), full_page=True)
 
         step_is("Bingo")
         # Bingo: Will sets the call time; both press Ready, and the hub starts calling once both are
