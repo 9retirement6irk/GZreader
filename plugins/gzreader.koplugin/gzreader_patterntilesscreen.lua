@@ -259,27 +259,9 @@ local function pageClass()
             self.ges_events = { PtTap = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } } }
         end
         self.widgets = {}
-        local k = select(2, self:state())
+        local k = select(2, G().state(self.plugin))
         self:lay(k)
         self.note = k.over and Screen_.overText(k) or (k.moves == 0 and _("Choose a tile, then another that shares its ground, frame or heart.") or "")
-    end
-
-    --- The kept game and its tray: the board's own, or a challenge's (self.challenge: gzreader_challenge.lua).
-    function Page:state()
-        if self.challenge then return self.challenge, self.challenge.game end
-        return G().state(self.plugin)
-    end
-
-    --- Choose a tile: the board's game (P.play) or a challenge's (its time to the hub once the tray is clear).
-    function Page:take(i)
-        if not self.challenge then return G().play(self.plugin, i) end
-        local k = self.challenge.game
-        local out, why = G().choose(k, i)
-        if not out then return nil, why end
-        k.began = k.began or os.time()
-        if self.plugin.saveSoon then self.plugin:saveSoon() else self.plugin:save() end
-        if out.won then pcall(function() require("gzreader_challenge").patternDone(self.plugin, self.challenge.id, k) end) end
-        return out
     end
 
     --- (the tray's places and the buttons: what a tap or the 5-way reaches)
@@ -309,15 +291,14 @@ local function pageClass()
         self.dimen.x, self.dimen.y = x, y
         self:freeWidgets()
         local GC = require("gzreader_gamecolour")
-        local m, k = self:state()
+        local m, k = G().state(self.plugin)
         local L = self.L
         local W = self.dimen.w
         bb:paintRect(x, y, W, self.dimen.h, white)
         bb:paintRect(x, y, W, L.banner_h, black)
         local title = self:text(_("PATTERN TILES"), Font:getFace("smallinfofontbold", 16), W - S(80), white)
         title:paintTo(bb, x + L.margin, y + math.floor((L.banner_h - title:getSize().h) / 2))
-        local sub = self:text(self.challenge and _("Challenge \u{00B7} everyone has this tray") or T(_("Tray %1 \u{00B7} %2 cleared"), m.played or 1, m.wins or 0),
-            Font:getFace("smallinfofont", 12), W - S(190) - title:getSize().w, white)
+        local sub = self:text(T(_("Tray %1 \u{00B7} %2 cleared"), m.played or 1, m.wins or 0), Font:getFace("smallinfofont", 12), W - S(190) - title:getSize().w, white)
         sub:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((L.banner_h - sub:getSize().h) / 2))
         if self.touch then
             local d = S(30)
@@ -386,15 +367,14 @@ local function pageClass()
     end
 
     function Page:choose(i)
-        local out, why = self:take(i)
+        local out, why = G().play(self.plugin, i)
         self.hinted = nil
-        local k = select(2, self:state())
+        local k = select(2, G().state(self.plugin))
         if not out then
             self.note = Screen_.whyText(why)
             return self:redraw()
         end
         self.note = Screen_.choseText(out, k)
-        if out.won and self.challenge then self.note = self.note .. " " .. _("Your time goes to the hub.") end
         self:redraw(out.won)
         if type(out.unlocked) == "table" and #out.unlocked > 0 then pcall(function() require("gzreader_puzzlescreen").unlocked(out.unlocked) end) end
         return true
@@ -405,22 +385,13 @@ local function pageClass()
             UIManager:show(require("ui/widget/textviewer"):new{ title = _("Pattern Tiles: the rules"), text = Screen_.rules(), justified = false })
             return true
         elseif id == "hint" then
-            local k = select(2, self:state())
+            local k = select(2, G().state(self.plugin))
             if k.over then self.note = Screen_.whyText("over")
             elseif k.at == 0 or G().bare(k.cells[k.at]) then self.note = _("Choose any tile to go on from.")
             else
                 self.hinted = G().hint(k)
                 self.note = self.hinted and _("The marked tile shares something with yours.") or _("Nothing matches this tile: the next one ends the run.")
-                -- (a challenge: a hint is help, 30 seconds on your time)
-                if self.challenge and self.hinted then
-                    k.hints = (tonumber(k.hints) or 0) + 1
-                    if self.plugin.saveSoon then self.plugin:saveSoon() else self.plugin:save() end
-                end
             end
-            return self:redraw()
-        end
-        if self.challenge then
-            self.note = _("This is a challenge: everyone plays this same tray. Close it to stop; a hint counts as help.")
             return self:redraw()
         end
         local k = select(2, G().deal(self.plugin))
@@ -473,13 +444,12 @@ local function pageClass()
 end
 
 --- Open Pattern Tiles. opts.on_close: called when it closes (the game board draws itself again).
---- opts.challenge { id, game }: a challenge's tray (gzreader_challenge.lua), the same for everyone asked.
 function Screen_.show(plugin, opts)
     if Screen_.instance and not Screen_.instance.closed then return Screen_.instance end
-    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close, challenge = opts and opts.challenge }
+    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close }
     Screen_.instance = self
     UIManager:show(self, "full")
-    require("gzreader_log").info("game board: pattern tiles opened", self.challenge and "(a challenge)" or "")
+    require("gzreader_log").info("game board: pattern tiles opened")
     return self
 end
 

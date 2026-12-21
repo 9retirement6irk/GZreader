@@ -725,11 +725,6 @@ do
         "a puzzle on a hub: Challenge friends…, Your challenges, Leaderboard (" .. rows() .. ")")
     GS.cardMenu(plugin, "mahjong", page)
     check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil, "Mahjong too: a challenge, not a game with turns")
-    for _i, kind in ipairs({ "sudoku", "pattern", "triangles" }) do
-        GS.cardMenu(plugin, kind, page)
-        check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("Your challenges", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil,
-            GS.gameName(kind) .. " on a hub: Challenge friends… (" .. rows() .. ")")
-    end
     UIM.show, UIM.close = saved.show, saved.close
     package.loaded["ui/widget/buttondialog"], package.loaded["gzreader_hubgames"] = saved.bd, saved.hg
     package.loaded["gzreader_mancalaroom"], package.loaded["gzreader_puzzlescreen"] = saved.room, saved.pzs
@@ -793,63 +788,6 @@ do
     local same = #m1.mj.tiles == #m2.mj.tiles
     for i, t in ipairs(m1.mj.tiles) do if t.s ~= m2.mj.tiles[i].s or t.n ~= m2.mj.tiles[i].n then same = false end end
     check(same and #m1.mj.tiles > 0 and m1.mj.plan ~= nil, "Mahjong's challenge: the same deal from the same seed")
-    -- Sudoku, Pattern Tiles and Triangles as challenges (the owner, 2026-12-21)
-    check(Ch.GAMES.sudoku and Ch.GAMES.pattern and Ch.GAMES.triangles and table.concat(Ch.ORDER, ",") == "cross,words,scramble,maze,mahjong,sudoku,pattern,triangles",
-        "a sudoku, a Pattern Tiles tray and a Triangles picture can be challenges too")
-    local su = Ch.setup("sudoku", Ch.spec(plugin, "sudoku", 100, 5), 1)
-    local s1, s2 = Ch.make(6, su), Ch.make(6, su)
-    local sd1, sd2 = P.daySudoku(P.forSet(plugin, s1.set)), P.daySudoku(P.forSet(plugin, s2.set))
-    local printed = select(2, sd1.given:gsub("[1-9]", ""))
-    check(su.v == 2 and su.title == "Sudoku" and s1.set.kinds[1] == "sudoku" and s1.set.challenge == 6 and sd1.given == sd2.given and sd1.answer == sd2.answer
-        and s1.set.level == nil and printed >= 30 and printed <= 40, "a sudoku's challenge: the same one on every Kindle, Normal (" .. printed .. " printed)")
-    local other = P.daySudoku(P.forSet(plugin, Ch.make(7, Ch.setup("sudoku", Ch.spec(plugin, "sudoku", 100, 6), 1)).set))
-    check(other.given ~= sd1.given, "…and another seed, another sudoku")
-    local pa = Ch.setup("pattern", Ch.spec(plugin, "pattern", 100, 7), 2)
-    local p1, p2 = Ch.make(8, pa), Ch.make(8, pa)
-    check(pa.v == 2 and pa.seats == 3 and #p1.pt.cells == 30 and table.concat(p1.pt.cells, ",") == table.concat(p2.pt.cells, ",") and p1.pt.at == 0,
-        "Pattern Tiles' challenge: the same tray from the same seed")
-    local Tr = require("gzreader_triangles")
-    local ts = Ch.spec(plugin, "triangles", 100, 8)
-    local tr = Ch.setup("triangles", ts, 1)
-    local t1 = Ch.make(11, tr)
-    check(tr.v == 2 and tr.title == "Triangles" and Tr.picture(ts.pic) ~= nil and ts.pic == Ch.spec(plugin, "triangles", 100, 8).pic and t1.tr.pic == ts.pic
-        and #t1.tr.drawn == 0 and t1.tr.misses == 0, "Triangles' challenge: one picture for everyone, not named till it's finished")
-    check(select(2, Ch.make(1, { game = "triangles", spec = { pic = "a-picture-not-here" }, v = 2 })) == "rules_newer"
-        and select(2, Ch.make(1, { game = "sudoku", spec = { seed = "x" }, v = 1 })) == "rules_older"
-        and select(2, Ch.make(1, { game = "a-game-not-here", spec = {}, v = 2 })) == "rules_newer"
-        and select(2, Ch.new({ id = 3, setup = { game = "sudoku", v = 2 } }, 1)) == nil and Ch.new({ id = 3, setup = { game = "sudoku", v = 2 } }, 1).id == 3,
-        "a picture or a puzzle only a newer GZreader has: update; these three carry v 2, so a GZreader from before them says update too")
-    -- a tray cleared and a picture finished in a challenge: the time and the hints to the hub
-    do
-        local PT = require("gzreader_patterntiles")
-        local pgame = { id = 12, setup = pa, players = { 1, 2 }, invited = {}, state = "playing" }
-        local pk = Ch.mine(plugin, pgame)
-        answer["/api/v1/games/12/events"] = { 200, { seq = 3, state = "playing" } }
-        pk.pt.began, pk.pt.hints = os.time() - 90, 2
-        -- (cleared the plain way: from each tile, one that shares something, else any tile left)
-        local guard = 0
-        while not pk.pt.over and guard < 2000 do
-            guard = guard + 1
-            local to = PT.hint(pk.pt)
-            if not to then for i, c in ipairs(pk.pt.cells) do if i ~= pk.pt.at and not PT.bare(c) then to = i; break end end end
-            PT.choose(pk.pt, to)
-        end
-        Ch.patternDone(plugin, 12, pk.pt)
-        local preq = requests[#requests]
-        check(pk.pt.over and preq.path == "/api/v1/games/12/events" and preq.body.kind == "result" and preq.body.body.done and math.abs(preq.body.body.d - 90) <= 1
-            and preq.body.body.h == 2 and pk.sent, "a challenge's tray cleared: the time to the hub, each hint a help")
-        local tgame = { id = 13, setup = tr, players = { 1, 2 }, invited = {}, state = "playing" }
-        local tk = Ch.mine(plugin, tgame)
-        answer["/api/v1/games/13/events"] = { 200, { seq = 3, state = "playing" } }
-        tk.tr.began = os.time() - 45
-        for _i, l in ipairs(Tr.build(Tr.picture(tk.tr.pic)).lines) do Tr.join(tk.tr, l.a, l.b) end
-        Ch.trianglesDone(plugin, 13, tk.tr)
-        local treq = requests[#requests]
-        check(tk.tr.over and treq.path == "/api/v1/games/13/events" and treq.body.body.done and math.abs(treq.body.body.d - 45) <= 1 and treq.body.body.h == 0 and tk.sent,
-            "a challenge's picture finished: the time to the hub")
-        local hist = B.store(plugin).history
-        check(hist[1].k == "triangles" and hist[2].k == "pattern", "…and both in the board's history (" .. tostring(hist[1] and hist[1].k) .. ", " .. tostring(hist[2] and hist[2].k) .. ")")
-    end
     check(select(2, Ch.make(1, { game = "words", spec = spec, v = Ch.V + 1 })) == "rules_newer" and select(2, Ch.make(1, { game = "bingo", spec = {} })) == "bad",
         "made by a newer GZreader: update; not a puzzle: no")
     -- finishing: the result kept, sent, and said

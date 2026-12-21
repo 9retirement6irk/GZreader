@@ -15,20 +15,14 @@ The puzzle is made from what the challenge's setup carries
 - a crossword, a word search or a scramble: the theme's words and clues as
   you had them (Board.playing), and a seed;
 - a maze: a seed, and its size (MAZE, the same on every screen);
-- Mahjong: a seed and the table (each Kindle deals it with the seed);
-- a sudoku or a Pattern Tiles tray: a seed (the sudoku is Normal);
-- Triangles: which picture (its dots are the same on every Kindle).
-(The last three: the owner, 2026-12-21, "build all of those", of Sudoku,
-Pattern Tiles and Triangles as challenges.)
+- Mahjong: a seed and the table (each Kindle deals it with the seed).
 A challenge started by a GZreader that makes them differently (setup.v
-not the game's own: Ch.vOf) can't be played: it says to update. The three
-added later carry v 2, so a GZreader from before them says to update too.
+not V) can't be played: it says to update.
 
 Kept on this Kindle: HG.roomStore(plugin).challenges = { [id] = { kind,
-set (a word game's, a maze's or a sudoku's set, as the puzzles' page keeps
-it) or mj (the Mahjong game), pt (the Pattern Tiles tray) or tr (the
-Triangles picture), sent (the result has gone to the hub), result } }, the
-newest KEEP of them.
+set (a word game's or a maze's set, as the puzzles' page keeps it) or mj
+(the Mahjong game), sent (the result has gone to the hub), result } },
+the newest KEEP of them.
 
 It's a game module as gzreader_gamefriends.lua opens them: KIND, new,
 keep, kept, open (Room) and show (the screen): Your online games lists
@@ -50,9 +44,8 @@ local function Pz() return require("gzreader_puzzles") end
 local Ch = {
     KIND = "challenge",
     V = 1,                -- how a challenge's puzzle is made from its spec; another V: update
-    V_OF = { sudoku = 2, pattern = 2, triangles = 2 }, -- (the games added later: a GZreader from before them reads "newer")
-    GAMES = { cross = true, words = true, scramble = true, maze = true, mahjong = true, sudoku = true, pattern = true, triangles = true },
-    ORDER = { "cross", "words", "scramble", "maze", "mahjong", "sudoku", "pattern", "triangles" },
+    GAMES = { cross = true, words = true, scramble = true, maze = true, mahjong = true },
+    ORDER = { "cross", "words", "scramble", "maze", "mahjong" },
     MAX = 7,              -- friends asked
     ENTRIES = 24,         -- a word game's words sent
     CLUE = 110,           -- bytes of a clue sent
@@ -73,9 +66,6 @@ end
 --- A puzzle's name: "Crossword", "Mahjong".
 function Ch.gameName(kind) return require("gzreader_gameboardscreen").gameName(kind) end
 
---- How a challenge of `kind` is made (its setup's v).
-function Ch.vOf(kind) return Ch.V_OF[kind] or Ch.V end
-
 ---------------------------------------------------------------- the puzzle
 
 --- What makes a challenge of `kind` the same everywhere (setup.spec), from
@@ -85,12 +75,6 @@ function Ch.spec(plugin, kind, now, salt)
     now = now or os.time()
     local seed = tostring(now) .. ":" .. tostring(salt or math.random(1, 999999))
     if kind == "maze" then return { seed = seed, cols = Ch.MAZE.cols, rows = Ch.MAZE.rows } end
-    if kind == "sudoku" or kind == "pattern" then return { seed = seed } end
-    if kind == "triangles" then
-        -- (a picture: its name is told only when it's finished, so the challenge isn't titled with it)
-        local Tr = require("gzreader_triangles")
-        return { seed = seed, pic = Tr.PICTURES[Pz().rng("challenge:" .. seed).pick(#Tr.PICTURES)].id }
-    end
     if kind == "mahjong" then
         local Mj = require("gzreader_mahjong")
         local m = Board().store(plugin).mahjong
@@ -119,29 +103,19 @@ end
 
 --- The hub's setup for a challenge of `kind` with `n` friends asked.
 function Ch.setup(kind, spec, n)
-    return { game = kind, title = spec.title or Ch.gameName(kind), spec = spec, v = Ch.vOf(kind), seats = math.max(2, (n or 1) + 1) }
+    return { game = kind, title = spec.title or Ch.gameName(kind), spec = spec, v = Ch.V, seats = math.max(2, (n or 1) + 1) }
 end
 
 --- The puzzle a challenge's setup makes, for this Kindle to keep: { kind,
---- set } (a word game, the maze or a sudoku: a set as the puzzles' page plays it),
---- { kind, mj } (Mahjong), { kind, pt } (Pattern Tiles) or { kind, tr } (Triangles).
---- nil and why ("rules_newer", "rules_older", "bad").
+--- set } (a word game or the maze: a set as the puzzles' page plays it) or
+--- { kind, mj } (Mahjong). nil and why ("rules_newer", "rules_older", "bad").
 function Ch.make(id, setup)
-    if type(setup) ~= "table" or type(setup.spec) ~= "table" then return nil, "bad" end
+    if type(setup) ~= "table" or not Ch.GAMES[setup.game] or type(setup.spec) ~= "table" then return nil, "bad" end
     local v = tonumber(setup.v) or 0
-    if not Ch.GAMES[setup.game] then return nil, v > Ch.V and "rules_newer" or "bad" end -- (a puzzle a newer GZreader has)
-    if v > Ch.vOf(setup.game) then return nil, "rules_newer" end
-    if v < Ch.vOf(setup.game) then return nil, "rules_older" end
+    if v > Ch.V then return nil, "rules_newer" end
+    if v < Ch.V then return nil, "rules_older" end
     local kind, spec = setup.game, setup.spec
     local seed = tostring(spec.seed or id)
-    if kind == "pattern" then
-        return { kind = kind, pt = require("gzreader_patterntiles").make(Pz().rng("pattern:challenge:" .. seed)), title = setup.title }
-    end
-    if kind == "triangles" then
-        -- (a picture this GZreader hasn't got: a newer one's)
-        if type(spec.pic) ~= "string" or not require("gzreader_triangles").picture(spec.pic) then return nil, "rules_newer" end
-        return { kind = kind, tr = { pic = spec.pic, drawn = {}, misses = 0, hints = 0 }, title = setup.title }
-    end
     if kind == "mahjong" then
         local R = Pz().rng("mahjong:" .. seed)
         local mj = require("gzreader_mahjong").new(spec.layout, R.pick)
@@ -151,7 +125,7 @@ function Ch.make(id, setup)
     for _i, e in ipairs(type(spec.entries) == "table" and spec.entries or {}) do
         if type(e) == "table" and type(e.word) == "string" then entries[#entries + 1] = { word = e.word, clue = type(e.clue) == "string" and e.clue or nil } end
     end
-    if kind ~= "maze" and kind ~= "sudoku" and #entries == 0 then return nil, "bad" end
+    if kind ~= "maze" and #entries == 0 then return nil, "bad" end
     local set = { fixed = true, day = "challenge:" .. seed, kinds = { kind }, title = tostring(setup.title or Ch.gameName(kind)),
         src = { kind = "challenge" }, entries = entries, own = spec.own or nil, challenge = id }
     if kind == "maze" then
@@ -330,22 +304,6 @@ function Ch.mahjongDone(plugin, id, g)
     Ch.finish(plugin, id, g.began and (os.time() - g.began) or 0, h)
 end
 
---- A Pattern Tiles challenge's tray cleared (`k`, the kept tray): the hints taken are its help.
-function Ch.patternDone(plugin, id, k)
-    local h = tonumber(k.hints) or 0
-    Board().record(plugin, { kind = "pattern", set = { title = require("gzreader_patterntiles").result(k), src = { kind = "challenge" } },
-        began = k.began, helped = h > 0 or nil })
-    Ch.finish(plugin, id, k.began and (os.time() - k.began) or 0, h)
-end
-
---- A Triangles challenge's picture finished (`k`, the kept picture): the lines drawn for you are its help.
-function Ch.trianglesDone(plugin, id, k)
-    local h = tonumber(k.hints) or 0
-    Board().record(plugin, { kind = "triangles", set = { title = require("gzreader_triangles").picture(k.pic).title, src = { kind = "challenge" } },
-        began = k.began, helped = h > 0 or nil })
-    Ch.finish(plugin, id, k.began and (os.time() - k.began) or 0, h)
-end
-
 ---------------------------------------------------------------- playing
 
 --- Play challenge `game` (as the hub sent it; `me`): its puzzle, or its results when you've finished.
@@ -357,12 +315,6 @@ function Ch.play(plugin, game, on_close)
     Log.info("challenge:", kept.kind, "opened")
     if kept.kind == "mahjong" then
         return require("gzreader_mahjongscreen").show(plugin, { challenge = { id = id, game = kept.mj, title = kept.title }, on_close = on_close })
-    end
-    if kept.kind == "pattern" then
-        return require("gzreader_patterntilesscreen").show(plugin, { challenge = { id = id, game = kept.pt }, on_close = on_close })
-    end
-    if kept.kind == "triangles" then
-        return require("gzreader_trianglesscreen").show(plugin, { challenge = { id = id, game = kept.tr }, on_close = on_close })
     end
     local page = require("gzreader_puzzlescreen").show(plugin, kept.kind, { set = kept.set, kinds = { kept.kind } })
     if page and on_close then
@@ -376,7 +328,7 @@ end
 function Ch.new(game, me)
     if type(game) ~= "table" then return nil, "not_found" end
     local setup = game.setup
-    if type(setup) == "table" and (tonumber(setup.v) or 0) > Ch.vOf(setup.game) then return nil, "rules_newer" end
+    if type(setup) == "table" and (tonumber(setup.v) or 0) > Ch.V then return nil, "rules_newer" end
     return { id = tonumber(game.id), game = game, me = me }
 end
 function Ch.keep() end
