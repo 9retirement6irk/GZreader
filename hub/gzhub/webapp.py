@@ -60,6 +60,11 @@ def head(config, guest=False):
             % (prefix, "/join" if guest else "", THEME, prefix, prefix, title))
 
 
+def for_guest(config, html):
+    """A page for people without a Kindle (/join, a guest's): its head names the guest's manifest, which opens at /join."""
+    return html.replace(head(config), head(config, guest=True), 1)
+
+
 def static_file(name):
     with open(os.path.join(HERE, "static", name), "rb") as handle:
         return handle.read()

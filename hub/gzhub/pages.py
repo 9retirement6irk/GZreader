@@ -330,10 +330,8 @@ def avatar(person, size=44):
             % (size, size, max(12, size * 2 // 5), back, ink, escape(name[:1].upper() or "?")))
 
 
-def page(config, title, body, user=None, csrf=None, tab=None, lock=False, guest_app=False):
-    """`tab`: "users", "devices", "games" (or "play"), "activity", or one of CUSTOMIZATION's, the one that's on. `lock`: the padlock's place (the vault's script fills it).
-    `guest_app`: a page for people without a Kindle (/join, a guest's): added to a home screen it opens at /join (gzhub/webapp.py)."""
-    from . import webapp
+def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
+    """`tab`: "users", "devices", "games" (or "play"), "activity", or one of CUSTOMIZATION's, the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
     top = ""
     if user is not None:
         # (Games: playing in the browser first, the rooms and scores a sub-tab beside it)
@@ -350,12 +348,14 @@ def page(config, title, body, user=None, csrf=None, tab=None, lock=False, guest_
         top += ('<span class="note who" title="Signed in">%s</span><form method="post" action="%s/logout">%s'
                 '<button class="iconbtn" aria-label="Sign out" title="Sign out">%s</button></form>'
                 % (escape(user["display_name"] or user["username"]), escape(config.prefix), hidden(csrf), icon("out")))
-    # (the head says the pages can be an app on a phone's home screen: the manifest, the icons: gzhub/webapp.py)
+    # (the head says the pages can be an app on a phone's home screen: the manifest, the icons: gzhub/webapp.py; a page
+    # for people without a Kindle names the guest's manifest instead: webapp.for_guest)
+    from . import webapp
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             "<meta name=\"robots\" content=\"noindex\"><title>%s · %s</title>%s<style>%s</style></head>"
             "<body><header class=\"top\"><a class=\"brand\" href=\"%s/\"><span class=\"logo\">GZ</span><span class=\"t\">%s</span></a>%s</header><main>%s%s</main></body></html>"
-            % (escape(title), escape(getattr(config, "name", "") or "GZreader hub"), webapp.head(config, guest_app), STYLE.replace("{P}", escape(config.prefix)), escape(config.prefix),
+            % (escape(title), escape(getattr(config, "name", "") or "GZreader hub"), webapp.head(config), STYLE.replace("{P}", escape(config.prefix)), escape(config.prefix),
                ("<b>%s</b><i>GZreader hub</i>" % escape(config.name)) if getattr(config, "name", "") else "<b>GZreader hub</b>", top, body,
                ('<p class="note" id="build" style="margin-top:32px">Test build %s</p>' % escape(config.build)) if getattr(config, "build", "") else ""))
 
