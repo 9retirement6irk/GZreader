@@ -216,6 +216,10 @@ The **AI** tab shows what was used this month, in the last 30 days, or for every
 
 What was asked and answered is never kept. The cost comes from the prices on the page: Claude's are Anthropic's list prices from December 2026, and you can change them or add another model's. Check them against your bill.
 
+**The service's models**: with a key saved, the hub asks the service for its list of models, and the **Model** picker offers them with what a million tokens cost, in and out. For Claude, the prices are Anthropic's list prices, matched by each model's name; an OpenAI-style service's are its own when it gives them (OpenRouter does), and otherwise **price not known** (add one under **Prices**). The list is looked up again when the service, its address or the key changes, once a day when Settings is opened, and with **Look up its models again**. Models the service is retiring are grouped as **Older**. A price set under **Prices** is used instead of the list's.
+
+**Model for the paper** (under **Daily paper summaries**) is the model everything the hub's AI writes for the [daily paper](Daily-Paper) uses: the summaries, the order, the stories it picks and its own sections. Pick one from the same list, or keep **The hub's model**; a cheaper one is usually enough. The same picker is on **Customization → Daily paper** under **The AI editor**.
+
 **Monthly limits** (in dollars): one for the household (everyone together) and one for each person. Past the household's, every Kindle says so; past a person's, their Kindles do, until the month changes (UTC). With the box ticked, the Activity tab notes it once a month when someone, or the household, reaches 80% of their limit (the hub doesn't send email). Members see their own use on the AI tab, but not the settings.
 
 ## The daily paper and the game board, the same everywhere

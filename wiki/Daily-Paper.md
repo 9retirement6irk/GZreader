@@ -71,7 +71,7 @@ If the hub can't be reached or can't make it, the Kindle makes the paper itself,
 - **The AI editor**: **Notes for the editor** are added to what the AI is asked when it picks the stories and when it puts a paper in order ("Lead with local news. Keep sports near the end.", say), with **Good news near the front** on or off. For the AI edition, the summaries' length (1–2, 2–4 or 4–6 sentences), how they're written (neutral, plain words, or for young readers) and **Notes for the summaries**. A summary written another way is a new one. **What the AI is asked** shows the instructions as they're sent. Putting the paper in order never drops a story: to drop some, let it pick the stories or use Leave out;
 - **Preview the household's paper**: the sources that are on, GZreader's own and the household's.
 
-The AI's part is under **AI → Settings → Daily paper summaries**: on or off, and a model of its own (a cheaper one is usually enough).
+The AI's part is under **AI → Settings → Daily paper summaries**: on or off, and a model of its own (a cheaper one is usually enough). **The AI editor** on this page has the same **Model for the paper** picker: the service's models, each with what a million tokens cost, or **The hub's model**.
 
 ## Without Wi‑Fi
 

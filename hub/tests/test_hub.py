@@ -2676,15 +2676,28 @@ class GameServer(HubCase):
 
 
 class AiService:
-    """A stand-in AI service: Claude's Messages API and OpenAI's Chat Completions, answering what it's told to."""
+    """A stand-in AI service: Claude's Messages API and OpenAI's Chat Completions, answering what it's told to; and the
+    lists of models in `pages` (path → answer; none: 404), each GET kept in `gets` (not in `seen`)."""
 
     def __init__(self):
-        self.seen, self.next = [], []
+        self.seen, self.next, self.gets, self.pages = [], [], [], {}
         service = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_a):
                 pass
+
+            def do_GET(self):
+                service.gets.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}})
+                status, answer = (200, service.pages[self.path]) if self.path in service.pages else (404, {"error": {"message": "not found"}})
+                if isinstance(answer, tuple):
+                    status, answer = answer
+                raw = json.dumps(answer).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
@@ -2711,6 +2724,207 @@ class AiService:
     def stop(self):
         self.server.shutdown()
         self.server.server_close()
+
+
+class AiModels(HubCase):
+    """The service's own list of models, with prices (gzhub/aigateway.py: fetch_models, look_up): on AI → Settings for
+    the household's model and the daily paper's own, and on Customization → Daily paper (owner, 2026-12-20: "enable using
+    a separate ai model for generating the daily paper on the hub", "can the hub pull a list of models from the ai
+    connection? with prices?")."""
+
+    CLAUDE = {
+        "/v1/models?limit=1000": {"data": [
+            {"type": "model", "id": "claude-fable-5-2", "display_name": "Claude Fable 5.2", "lifecycle": "active"},
+            {"type": "model", "id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5", "lifecycle": "active"}],
+            "has_more": True, "first_id": "claude-fable-5-2", "last_id": "claude-haiku-5-5"},
+        "/v1/models?limit=1000&after_id=claude-haiku-5-5": {"data": [
+            {"type": "model", "id": "claude-sonnet-4-5-20250929", "display_name": "Claude Sonnet 4.5", "lifecycle": "deprecated"},
+            {"type": "model", "id": "claude-next-6", "display_name": "Claude Next 6", "lifecycle": "active"}],
+            "has_more": False, "first_id": "claude-sonnet-4-5-20250929", "last_id": "claude-next-6"},
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.service = AiService()
+        self.addCleanup(self.service.stop)
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.hub.db.user_by_name("will")["id"])})
+        self.token = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1))[1]["token"]
+
+    def settings(self, path="/ai/settings", **fields):
+        form = {"csrf": self.web.csrf(), "service": "claude", "model": "", "url": "", "limit": "", "paper_on": "1"}
+        form.update(fields)
+        status, text, _h = self.web.post(path, form)
+        return status, html.unescape(text)
+
+    def ask(self, what):
+        status, text, _h = Client(self.port).request("POST", "/api/v1/ai/ask", body={"text": "Hello", "what": what},
+                                                     headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
+        return status, json.loads(text)
+
+    def last_cost(self):
+        return self.hub.db.one("SELECT cost FROM ai_usage ORDER BY id DESC LIMIT 1")["cost"]
+
+    def test_claudes_models_with_anthropics_list_prices(self):
+        self.service.pages = self.CLAUDE
+        status, text = self.settings(on="1", key="sk-secret-for-tests")
+        self.assertIn("Saved. 4 models from the service, with Anthropic's list prices.", text)
+        # each page of the list in turn, with the key
+        self.assertEqual([g["path"] for g in self.service.gets], ["/v1/models?limit=1000", "/v1/models?limit=1000&after_id=claude-haiku-5-5"])
+        self.assertEqual({(g["headers"].get("x-api-key"), g["headers"].get("anthropic-version")) for g in self.service.gets}, {("sk-secret-for-tests", "2023-06-01")})
+        kept = self.hub.ai.models()
+        self.assertEqual([(m["id"], m["price"], m["old"]) for m in kept["models"]],
+                         [("claude-fable-5-2", [8.0, 40.0], None), ("claude-haiku-5-5", [0.1, 0.5], None),
+                          ("claude-sonnet-4-5-20250929", [3.0, 15.0], True), ("claude-next-6", None, None)])
+        # never the key in what's kept, nor on the page
+        self.assertFalse([r for r in self.hub.db.all("SELECT value FROM hub_settings") if "sk-secret" in r["value"]])
+        page = html.unescape(self.web.get("/ai/settings")[1])
+        self.assertNotIn("sk-secret", page)
+        for part in ('<option value="claude-haiku-5-5" selected>Claude Haiku 5.5 · $0.10 in, $0.50 out</option>', "Claude Fable 5.2 · $8.00 in, $40.00 out",
+                     "Claude Next 6 · price not known", '<optgroup label="Older (the service is retiring them)"><option value="claude-sonnet-4-5-20250929">'
+                     "Claude Sonnet 4.5 · $3.00 in, $15.00 out", "4 models from Claude, looked up just now.", "Anthropic's list prices (December 2026)"):
+            self.assertIn(part, page)
+        # the paper's own model, from the same list: the hub's own first
+        paper = page[page.index('id="ai-paper"'):]
+        self.assertIn('<option value="" selected>The hub\'s model (claude-haiku-5-5)</option>', paper)
+        self.assertIn("Claude Sonnet 4.5 · $3.00 in, $15.00 out", paper)
+        self.settings(on="1", model="claude-haiku-5-5", paper_model="claude-sonnet-4-5-20250929")
+        s = self.hub.ai.settings()
+        self.assertEqual((s["model"], s["paper_model"]), ("claude-haiku-5-5", "claude-sonnet-4-5-20250929"))
+        self.assertEqual(len(self.service.gets), 2)   # (nothing changed that needs the list again)
+        # the paper asks with it, and its cost is the list's price (Sonnet 4.5: $3 in, $15 out a million); anything else the hub's
+        self.assertEqual(self.ask("paper")[0], 200)
+        self.assertEqual(self.service.seen[-1]["body"]["model"], "claude-sonnet-4-5-20250929")
+        self.assertAlmostEqual(self.last_cost(), (1000 * 3 + 200 * 15) / 1e6)
+        self.ask("explain")
+        self.assertEqual(self.service.seen[-1]["body"]["model"], "claude-haiku-5-5")
+        # Another model…: what's typed (also when it isn't on the list); with nothing typed, the paper has no model of its own
+        self.settings(on="1", model="claude-haiku-5-5", paper_model="*", paper_model_other="claude-typed-1")
+        self.assertEqual(self.hub.ai.settings()["paper_model"], "claude-typed-1")
+        self.assertIn('<option value="*" selected>Another model…</option></select><input type="text" name="paper_model_other" value="claude-typed-1"',
+                      self.web.get("/ai/settings")[1])
+        self.settings(on="1", model="claude-haiku-5-5", paper_model="*")
+        self.assertEqual(self.hub.ai.settings()["paper_model"], "")
+        self.settings(on="1", model="*")
+        self.assertEqual(self.hub.ai.model(), "claude-haiku-5-5")  # (Claude's own when none is set)
+        # a model on the list without a price: its tokens counted at $0 (the AI tab asks for one); the list's prices aren't the page's own
+        self.settings(on="1", model="claude-next-6")
+        self.ask("explain")
+        self.assertEqual(self.last_cost(), 0)
+        self.assertIn("No price is set for claude-next-6", html.unescape(self.web.get("/ai")[1]))
+        self.assertNotIn("claude-sonnet-4-5-20250929", self.hub.ai.settings()["prices"])
+        self.assertIn("ai: the service's models were looked up (4)", "\n".join(self.log))
+
+    def test_an_openai_style_services_list_and_its_prices(self):
+        port = self.service.port
+        self.service.pages = {
+            "/api/v1/models": {"data": [
+                {"id": "openai/gpt-test", "name": "OpenAI: GPT Test", "pricing": {"prompt": "0.000002", "completion": "0.000008"}},
+                {"id": "free/model:free", "name": "A free one", "pricing": {"prompt": "0", "completion": "0"}},
+                {"id": "openrouter/auto", "name": "Auto Router", "pricing": {"prompt": "-1", "completion": "-1"}},
+                {"id": "bad\nname"}, "together/one"],
+                "links": {"next": "/api/v1/models?page=2"}},
+            "/api/v1/models?page=2": {"data": [
+                {"id": "anthropic/claude-haiku-5-5", "name": "Anthropic: Claude Haiku 5.5", "pricing": {"prompt": "0.0000001", "completion": "0.0000005"}},
+                {"id": "together/two", "pricing": {"input": 0.2, "output": 0.6}}],
+                "links": {"next": "https://elsewhere.example.com/api/v1/models?page=3"}},
+        }
+        url = "http://127.0.0.1:%d/api/v1" % port
+        status, text = self.settings(on="1", service="openai", url=url, model="openai/gpt-test", key="sk-or-test")
+        self.assertIn("Saved. 6 models from the service, with its prices for 4.", text)
+        # (a next page only on the service's own address)
+        self.assertEqual([g["path"] for g in self.service.gets], ["/api/v1/models", "/api/v1/models?page=2"])
+        self.assertEqual(self.service.gets[0]["headers"].get("authorization"), "Bearer sk-or-test")
+        self.assertEqual([(m["id"], m["price"]) for m in self.hub.ai.models()["models"]],
+                         [("anthropic/claude-haiku-5-5", [0.1, 0.5]), ("free/model:free", [0.0, 0.0]), ("openai/gpt-test", [2.0, 8.0]),
+                          ("openrouter/auto", None), ("together/one", None), ("together/two", [0.2, 0.6])])
+        page = html.unescape(self.web.get("/ai/settings")[1])
+        for part in ('<option value="openai/gpt-test" selected>OpenAI: GPT Test · $2.00 in, $8.00 out</option>', "A free one · free",
+                     "Auto Router · price not known", "together/two · $0.20 in, $0.60 out", "6 models from the service, looked up just now.",
+                     "Prices: the service's own, for 4 of them."):
+            self.assertIn(part, page)
+        # a request costs what the service says (3000 in, 500 out, at $2 and $8 a million)
+        self.assertEqual(self.ask("explain")[0], 200)
+        self.assertAlmostEqual(self.last_cost(), (3000 * 2 + 500 * 8) / 1e6)
+        # a price set on the AI page wins over the list's
+        self.settings(on="1", service="openai", url=url, model="openai/gpt-test", price_model="openai/gpt-test", price_in="1", price_out="1")
+        self.ask("explain")
+        self.assertAlmostEqual(self.last_cost(), 3500 / 1e6)
+        # an address ending in /chat/completions: the list from beside it
+        self.service.gets.clear()
+        self.settings(path="/ai/models", on="1", service="openai", url=url + "/chat/completions", model="openai/gpt-test")
+        self.assertEqual(self.service.gets[0]["path"], "/api/v1/models")
+
+    def test_look_up_its_models(self):
+        # none yet, and no key: nothing to look up
+        page = html.unescape(self.web.get("/ai/settings")[1])
+        self.assertIn("With a key saved, the hub looks up the service's models and their prices.", page)
+        self.assertEqual(self.service.gets, [])
+        # the service won't list them: said so, and the pickers offer the models with a price on the page
+        self.service.pages = {"/v1/models?limit=1000": (401, {"error": {"message": "invalid x-api-key"}})}
+        status, text = self.settings(on="1", key="sk-wrong")
+        self.assertIn("Saved. Kindles take it at their next check-in.", text)
+        status, text = self.settings(path="/ai/models", on="1")
+        self.assertIn("Saved, but the service didn't give its models: invalid x-api-key (401).", text)
+        self.assertIn("The service's models haven't been looked up.", text)
+        self.assertIn('<option value="claude-fable-5-2">claude-fable-5-2 · $8.00 in, $40.00 out</option>', text)
+        self.assertIsNone(self.hub.ai.models())
+        # (not tried again in the background straight after)
+        gets = len(self.service.gets)
+        self.web.get("/ai/settings")
+        self.assertEqual(len(self.service.gets), gets)
+        # Look up its models: the list, now
+        self.service.pages = self.CLAUDE
+        status, text = self.settings(path="/ai/models", on="1")
+        self.assertIn("Saved. 4 models from the service, with Anthropic's list prices.", text)
+        self.assertIn("4 models from Claude, looked up just now.", text)
+        # a day later, the page looks them up again in the background
+        kept = json.loads(self.hub.db.one("SELECT value FROM hub_settings WHERE key = 'ai_models'")["value"])
+        kept["at"] -= 2 * 86400
+        kept["models"] = kept["models"][:1]
+        self.hub.db.run("UPDATE hub_settings SET value = ? WHERE key = 'ai_models'", (json.dumps(kept),))
+        self.assertIn("1 model from Claude, looked up 2 days ago.", html.unescape(self.web.get("/ai/settings")[1]))
+        for _i in range(100):
+            if len(self.hub.ai.models()["models"]) == 4:
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(self.hub.ai.models()["models"]), 4)
+        # another service: Claude's list isn't its own
+        self.hub.ai.looking.acquire()  # (none looked up for this step)
+        try:
+            s = self.hub.ai.settings()
+            s.update(service="openai", url="http://127.0.0.1:%d/v1" % self.service.port)
+            self.hub.ai.save(s)
+            self.assertIsNone(self.hub.ai.models())
+            self.assertIn("Looking up the service's models: reload in a moment.", html.unescape(self.web.get("/ai/settings")[1]))
+        finally:
+            self.hub.ai.looking.release()
+
+    def test_the_papers_model_on_the_daily_paper_page(self):
+        self.service.pages = self.CLAUDE
+        # the hub's AI not set up: no picker
+        self.assertNotIn('id="dp-paper-model"', self.web.get("/dailypaper")[1])
+        self.settings(on="1", key="sk-test")
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        part = page[page.index("The AI editor"):]
+        self.assertIn('<select id="dp-paper-model" name="paper_model"><option value="" selected>The hub\'s model (claude-haiku-5-5)</option>', part)
+        self.assertIn("Claude Haiku 5.5 · $0.10 in, $0.50 out", part)
+        # saved with the page's form: the AI settings' own
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "on": "1", "paper_model_form": "1", "paper_model": "claude-fable-5-2"})
+        self.assertEqual(self.hub.ai.settings()["paper_model"], "claude-fable-5-2")
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn("puts papers in order (claude-fable-5-2).", page)
+        self.assertIn('<option value="claude-fable-5-2" selected>', page)
+        self.assertIn("set the daily paper's AI model (claude-fable-5-2).", "\n".join(r["text"] for r in self.hub.db.activity()))
+        # the AI settings show the same
+        self.assertIn('<select id="ai-paper-model" name="paper_model"><option value="">The hub\'s model (claude-haiku-5-5)</option>',
+                      html.unescape(self.web.get("/ai/settings")[1]))
+        # a form without the picker leaves it as it was
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "on": "1"})
+        self.assertEqual(self.hub.ai.settings()["paper_model"], "claude-fable-5-2")
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "on": "1", "paper_model_form": "1", "paper_model": ""})
+        self.assertEqual(self.hub.ai.settings()["paper_model"], "")
 
 
 class AiGateway(HubCase):
