@@ -477,6 +477,27 @@ do
     check(W.set("eth0", false) and power_off and calls[2].req == 0x8B2C and calls[2].name == "eth0" and calls[2].disabled == 1,
         "switched off: SIOCSIWPOWER on eth0 with disabled = 1 (iwconfig eth0 power off)")
     check(W.get("eth0") == "off", "…and reads back off")
+    -- a Kindle's driver that describes "on" as a mode, and wants that back (gzreader_wifips.lua)
+    local written = {}
+    W.C = setmetatable({
+        socket = function() return 7 end,
+        close = function() return 0 end,
+        strerror = function() return ffi.cast("char *", "nope") end,
+        ioctl = function(fd, req, r)
+            if req == 0x8B2D then r.u.power.disabled = 0; r.u.power.value = 2; r.u.power.flags = 0x1004 end
+            if req == 0x8B2C then written[#written + 1] = { disabled = r.u.power.disabled, value = r.u.power.value, flags = r.u.power.flags } end
+            return 0
+        end,
+    }, { __index = real })
+    local st, why, how = W.get("wlan0")
+    check(st == "on" and why == nil and type(how) == "table" and how.value == 2 and how.flags == 0x1004 and how.fixed == 0,
+        "get also answers how the driver describes \"on\" (its value and flags)")
+    W.set("wlan0", true, how)
+    check(written[1].disabled == 0 and written[1].value == 2 and written[1].flags == 0x1004, "\"on\" can be given back as the driver described it")
+    W.set("wlan0", false, how)
+    check(written[2].disabled == 1 and written[2].value == 0 and written[2].flags == 0, "\"off\" is disabled = 1 and nothing else")
+    W.set("wlan0", true)
+    check(written[3].disabled == 0 and written[3].value == 0 and written[3].flags == 0, "a plain \"on\" as before")
     W.C = setmetatable({ ioctl = function() return -1 end, socket = function() return 7 end, close = function() return 0 end,
         strerror = function() return ffi.cast("char *", "Operation not supported") end }, { __index = real })
     local st, err = W.get("eth0")
