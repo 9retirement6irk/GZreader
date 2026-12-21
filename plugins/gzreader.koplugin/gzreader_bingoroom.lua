@@ -315,6 +315,7 @@ function Room.readyUp(plugin, room, done)
     -- (a field in the body: an empty table would go as a JSON list, which the hub refuses)
     HG().request(plugin, "POST", "/api/v1/games/" .. room.id .. "/events", { kind = "ready", body = { ready = true } }, function(code, data)
         room.drawing = false
+        require("gzreader_log").info("bingo: Ready in room", room.id, "->", code)
         if code == 200 then
             room.ready[room.me] = true
             return done("")
@@ -327,6 +328,7 @@ end
 --- Whoever made the room: a ball every `every` seconds from now (before it starts or while it's on). done(note).
 function Room.setEvery(plugin, room, every, done)
     HG().request(plugin, "POST", "/api/v1/games/" .. room.id .. "/settings", { every = every }, function(code, data)
+        require("gzreader_log").info("bingo: call time", every, "s in room", room.id, "->", code)
         if code == 200 then
             room.every = every
             return done(T(_("A ball every %1 seconds now."), every))

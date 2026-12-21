@@ -67,7 +67,7 @@ add({ fn = function(E)
 end, after = 8 })
 add({ fn = function(E)
     local Room = require("gzreader_bingoroom")
-    local _open, label = Room.callButton(E.room)
+    local label = select(2, Room.callButton(E.room))
     check(E, #E.room.calls == 0 and hall().note == "Maya is ready." and label == "Ready" and Room.mayPace(E.room),
         "Maya's Ready: the hall says so; no ball till Will's ready too; his Ready, and his room's call time (" .. tostring(hall().note) .. ")")
 end, after = 1 })
