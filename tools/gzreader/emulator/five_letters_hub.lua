@@ -21,6 +21,18 @@ local function top() local st = UIM()._window_stack; return st[#st] and st[#st].
 local function WR() return require("gzreader_wordguessroom") end
 local function desk() return require("gzreader_wordguessscreen").instance end
 local function maya(method, path, body) return require("gzreader_hubgames").raw(HUB, _G.GZ_MAYA_TOKEN, method, path, body) end
+local function GF() return require("gzreader_gamefriends") end
+local function find(name) for _i, w in ipairs(UIM()._window_stack) do if w.widget.name == name then return w.widget end end end
+-- (what Your online games' cards say: gzreader_gamefriendsscreen.lua)
+local function cardTexts(w)
+    local t = {}
+    for _i, d in ipairs(w and w.draw or {}) do
+        for _j, k in ipairs({ "label", "name", "line", "score", "pill", "lines" }) do
+            if type(d[k]) == "table" and d[k].text then t[#t + 1] = d[k].text end
+        end
+    end
+    return table.concat(t, " | ")
+end
 local function closeAwards()
     for i = #UIM()._window_stack, 1, -1 do
         local w = UIM()._window_stack[i].widget
@@ -145,6 +157,16 @@ add({ fn = function(E)
     local v = b:view()
     check(E, #v.their_rows == 2 and v.their_rows[1].marks == "gg..y" and v.their_rows[2].marks == "..g.g" and (b.lines[#b.lines] or ""):find("Maya guessed PLATE: 2 in place", 1, true) ~= nil,
         "Maya's guesses at Will's word show beside his own as the hub marks them (" .. tostring(b.lines[#b.lines]) .. ")")
+    -- Your online games, over the board: the game is Will's to play (he has guesses left), though it has no turns
+    GF().showGames(plugin(), "wordguess")
+end, after = 6 })
+add({ shot = "five-hub-5b-your-games" })
+add({ fn = function(E)
+    local m = find("gz_friends")
+    local said = cardTexts(m)
+    check(E, m ~= nil and m.tab == "yours" and said:find("YOUR TURN", 1, true) ~= nil and said:find("Maya", 1, true) ~= nil,
+        "Your online games, Your turn: the game with Maya, yours while you have guesses left (" .. said .. ")")
+    if m then UIM():close(m) end
     typeWord("TOOTH")
 end, after = 6 })
 add({ shot = "five-hub-6-got-it" })
@@ -157,9 +179,17 @@ add({ fn = function(E)
     check(E, E.room.done[E.room.me] == "won" and v.typing == nil and v.status == "You got it in 3 guesses. Maya is still guessing your word." and not WR().over(E.room)
         and type(glance) == "table" and #glance.wait == 1 and glance.wait[1] == _G.GZ_MAYA_ID,
         "TOOTH in three: Will waits; the hub's lists say the game waits on Maya (" .. tostring(v.status) .. ")")
+    GF().showGames(plugin(), "wordguess")
+end, after = 6 })
+add({ fn = function(E)
+    local m = find("gz_friends")
+    if m then m.tab = "theirs"; m:rebuild() end
+    local said = cardTexts(m)
+    check(E, m ~= nil and said:find("WAITING FOR MAYA", 1, true) ~= nil, "…and once Will has finished it's under Their turn, waiting for Maya (" .. said .. ")")
+    if m then UIM():close(m) end
     mayaGuesses(E, "GRADE")
     mayaGuesses(E, "CRANE")
-    b:fetch()
+    desk():fetch()
 end, after = 8 })
 add({ wait = 4 })
 add({ shot = "five-hub-7-again" })

@@ -926,10 +926,15 @@ class FiveLettersWithTwo(PlayCase):
         self.assertEqual((card.get("solo"), card.get("with_people"), card["rooms"], card["href"]), (True, True, [], "/play/solo/wordguess"))
         gid = self.start()
         mine = next(c for c in self.will.ask("/play/api/board")[1]["games"] if c["kind"] == "wordguess")
-        self.assertEqual([(r["id"], r["who"], r["my_turn"]) for r in mine["rooms"]], [(gid, "Maya", True)])
+        self.assertEqual([(r["id"], r["who"], r["my_turn"], r["no_turns"]) for r in mine["rooms"]], [(gid, "Maya", True, True)])
         self.assertEqual(mine["badge"], "Your turn")
         board = self.will.ask("/play/api/board")[1]
         self.assertEqual(board["friends"]["waiting"], 1)
+        # (a game with turns says so: the lists say Their turn for it, Going for one without)
+        mancala = self.will.ask("/play/api/start", {"kind": "mancala"})[1]["id"]
+        self.maya.ask("/play/api/%d/join" % mancala, {})
+        rooms = next(c for c in self.maya.ask("/play/api/board")[1]["games"] if c["kind"] == "mancala")["rooms"]
+        self.assertEqual([(r["id"], r["my_turn"], r["no_turns"]) for r in rooms], [(mancala, False, False)])
         # played with people it's among the games offered again to two
         self.guess(self.will, gid, "robot")
         self.guess(self.maya, gid, "crane")
@@ -1384,7 +1389,10 @@ class BoardGames(PlayCase):
         state = self.will.ask("/play/api/solo/sudoku/new", {"level": "hard"})[1]
         su = self.games()["play"]["sudoku"]["sudoku"]
         self.assertEqual(state["set_level"], "hard")
-        self.assertTrue(26 <= 81 - su["given"].count("0") <= 32, su["given"])  # (Hard: 26 printed, or a few more where one answer needs them)
+        # (Hard asks for 26 printed. They come off two at a time from 81, so it's 25 unless the middle one went by
+        # itself, or more where one answer needs them: of 4000 made, 139 had 25 and 4 had 33 or 34. The check said
+        # 26 to 32 and failed about one run in thirty.)
+        self.assertTrue(25 <= 81 - su["given"].count("0") <= 36, su["given"])
         printed = su["given"].index("1") + 1 if "1" in su["given"] else [i for i in range(81) if su["given"][i] != "0"][0] + 1
         self.assertEqual(self.will.ask("/play/api/solo/sudoku/set", {"i": printed, "v": 5})[1]["error"], "given")
         blanks = [i + 1 for i in range(81) if su["given"][i] == "0"]

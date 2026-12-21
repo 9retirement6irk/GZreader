@@ -1996,6 +1996,9 @@ do
     check(GF.gameLine(list5[1], 1, now5) == "Five Letters with Maya · your go · 1 min ago" and GF.gameLine(list5[2], 1, now5) == "Five Letters with Maya · waiting for Maya · 2 min ago"
         and GF.gameLine(list5[4], 1, now5) == "Five Letters with Maya · just now",
         "a line each: " .. GF.gameLine(list5[1], 1, now5) .. " / " .. GF.gameLine(list5[2], 1, now5))
+    check(GF.waitsOn(s5.yours[1], 1) and not GF.waitsOn(s5.theirs[3], 1) and GF.waitingFor(s5.theirs[3], 1) == "Maya" and GF.waitingFor(s5.yours[1], 1) == "Maya"
+        and not GF.waitsOn({ turn = 2, glance = { wait = { 1 } } }, 1) and GF.waitingFor({ turn = 2, glance = { wait = { 2 } } }, 1) == "" and not GF.waitsOn({}, 1),
+        "who a game without turns waits on comes from its glance; a game with turns goes by its turn alone")
     local Again = require("gzreader_gameagain")
     local in_kinds = false
     for _i, k in ipairs(Again.KINDS) do if k == "wordguess" then in_kinds = true end end

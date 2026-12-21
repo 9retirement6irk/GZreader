@@ -80,6 +80,18 @@ function Friends.ago(t, now)
     return T(_("%1 days ago"), math.floor(d / 86400))
 end
 
+--- A game without turns says who it waits on in its glance (`wait`: people's numbers; Five Letters with two:
+--- whoever has a word to choose or guesses left). Is `who` one of them? `g`: a game as Friends.sort keeps it.
+function Friends.waitsOn(g, who)
+    return g.turn == nil and type(g.glance) == "table" and type(g.glance.wait) == "table" and has(g.glance.wait, who)
+end
+
+--- …and the others it waits on, by name ("" when none, or when it has turns).
+function Friends.waitingFor(g, me)
+    if g.turn ~= nil or type(g.glance) ~= "table" or type(g.glance.wait) ~= "table" then return "" end
+    return HG().namesOf(g.glance.wait, me)
+end
+
 --- The games from GET /api/v1/games sorted for `me` (only `kind`'s when given, and only
 --- the games that can be played with people here): { invites (asked to, not joined),
 --- sent (yours, someone still asked), yours (your turn), theirs (theirs, or waiting for
@@ -108,8 +120,7 @@ function Friends.sort(games, me, kind)
                 -- (yours to play once someone's there: nobody's joined yet, it waits on them)
                 local alone = #item.players < 2
                 -- (a game without turns says who it waits on in its glance, `wait`: Five Letters with two)
-                local waits = item.turn == nil and item.glance and type(item.glance.wait) == "table" and has(item.glance.wait, me)
-                if (item.turn == me or waits) and not alone then out.yours[#out.yours + 1] = item else out.theirs[#out.theirs + 1] = item end
+                if (item.turn == me or Friends.waitsOn(item, me)) and not alone then out.yours[#out.yours + 1] = item else out.theirs[#out.theirs + 1] = item end
                 -- (sent: your invites, and your code for people without a Kindle while it works and a seat is free)
                 if (item.by == me and #item.invited > 0) or item.code then out.sent[#out.sent + 1] = item end
             end
@@ -219,10 +230,11 @@ function Friends.gameLine(g, me, now)
     if g.state == "over" then state = _("finished")
     elseif g.turn == me then state = _("your turn")
     elseif g.turn then state = T(_("%1's turn"), HG().name(g.turn))
-    elseif g.glance and type(g.glance.wait) == "table" and #g.players > 1 then
+    elseif #g.players > 1 then
         -- (a game without turns: who it waits on)
-        if has(g.glance.wait, me) then state = _("your go")
-        elseif #g.glance.wait > 0 then state = T(_("waiting for %1"), HG().namesOf(g.glance.wait)) end
+        local them = Friends.waitingFor(g, me)
+        if Friends.waitsOn(g, me) then state = _("your go")
+        elseif them ~= "" then state = T(_("waiting for %1"), them) end
     end
     local parts = { name .. (who ~= "" and (" " .. who) or "") }
     if state then parts[#parts + 1] = state end

@@ -614,8 +614,8 @@
       a.href = prefix + "/play/" + g.id;
       a.setAttribute("data-room", g.id);
       li.appendChild(a);
-      // (a game without turns, such as Five Letters with two: it's just going)
-      li.appendChild(el("span", g.my_turn ? "gbturn" : "note", g.my_turn ? "Your turn" : g.can_join || g.invited ? "Join" : key ? "Their turn" : "Going"));
+      // (a game without turns, such as Bingo or Five Letters with two: it's just going)
+      li.appendChild(el("span", g.my_turn ? "gbturn" : "note", g.my_turn ? "Your turn" : g.can_join || g.invited ? "Join" : g.no_turns ? "Going" : "Their turn"));
       list.appendChild(li);
     });
     box.appendChild(list);
@@ -758,7 +758,7 @@
         var a = el("a", null, c.title + " · " + (g.can_join ? "join " + g.by + "'s game" : g.invited ? g.by + " invited you" : "with " + g.who));
         a.href = prefix + "/play/" + g.id;
         li.appendChild(a);
-        li.appendChild(el("span", g.my_turn ? "gbturn" : "note", g.my_turn ? "Your turn" : g.can_join || g.invited ? "Join" : "Their turn"));
+        li.appendChild(el("span", g.my_turn ? "gbturn" : "note", g.my_turn ? "Your turn" : g.can_join || g.invited ? "Join" : g.no_turns ? "Going" : "Their turn"));
         list.appendChild(li);
       });
     });

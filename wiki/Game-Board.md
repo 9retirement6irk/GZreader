@@ -212,7 +212,7 @@ On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosai
 **Friends** is the strip under Achievements on the game board (on a device joined to a hub). It says how many games are waiting on you and how many invites you have. Tap it to see:
 
 - **Invites**: the ones to you (tap: **Play** joins the game; **Not now** says no) and the ones you sent (tap to take them back);
-- **Friends**: everyone on your hub (guests are marked with a dashed circle), with the games waiting on you with them, the games waiting on them, how many games you've played together and your wins against them ("You 3 – 2"). Tap someone, or **Invite**, to invite them to Word Tiles, Mancala, Mosaic or Bingo.
+- **Friends**: everyone on your hub (guests are marked with a dashed circle), with the games waiting on you with them, the games waiting on them, how many games you've played together and your wins against them ("You 3 – 2"). Tap someone, or **Invite**, to invite them to Word Tiles, Mancala, Mosaic, Bingo, Hangman, Battleship or Five Letters.
 
 The trophy cabinet has a **With friends** shelf: **First invite** (send or accept one), **Five on the go** (five online games at once), **Rivals** (ten games with one friend) and **Full table** (win a four-player Word Tiles game).
 

@@ -277,7 +277,9 @@ local function screenClass()
                 self.cards[#self.cards + 1] = { d = d, run = run }
             elseif r.kind == "game" then
                 local g = r.g
-                d.mine = g.turn == me and g.state ~= "over"
+                -- (yours to play: your turn, or a game without turns that waits on you: gzreader_gamefriends.lua)
+                local waits = #g.players >= 2 and GF().waitsOn(g, me)
+                d.mine = (g.turn == me or waits) and g.state ~= "over"
                 d.board = GF().board(g)
                 local others = HG().namesOf(g.players, me)
                 if others == "" and #g.invited > 0 then others = HG().namesOf(g.invited) end
@@ -290,8 +292,10 @@ local function screenClass()
                     state = o == "won" and _("Won") or o == "lost" and _("Lost") or o == "draw" and _("A draw") or _("Over")
                 elseif #g.invited > 0 and g.by == me then state = _("Invited")
                 elseif g.turn == me and #g.players >= 2 then state = _("Your turn")
+                elseif waits then state = _("Your turn")
                 elseif #g.players < 2 then state = _("Waiting")
-                elseif g.turn then state = T(_("%1's turn"), HG().name(g.turn)) end
+                elseif g.turn then state = T(_("%1's turn"), HG().name(g.turn))
+                elseif GF().waitingFor(g, me) ~= "" then state = T(_("Waiting for %1"), GF().waitingFor(g, me)) end
                 if g.challenge and g.state ~= "over" then
                     -- (no turns: your go till your time's in)
                     local c = g.challenge
@@ -515,7 +519,7 @@ local function screenClass()
         local ButtonDialog = require("ui/widget/buttondialog")
         local d
         local buttons = {}
-        for _k, kind in ipairs({ "wordtiles", "mancala", "mosaic", "bingo", "hangman", "battleship" }) do
+        for _k, kind in ipairs({ "wordtiles", "mancala", "mosaic", "bingo", "hangman", "battleship", "wordguess" }) do
             buttons[#buttons + 1] = { { text = T(_("Invite to %1"), Board().gameName(kind)), callback = function()
                 UIManager:close(d)
                 GF().newGame(self.plugin, kind, { [p.id] = true }, function(room)

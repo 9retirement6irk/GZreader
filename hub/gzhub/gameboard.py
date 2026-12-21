@@ -159,7 +159,8 @@ def week(games, now):
 
 # ---------------------------------------------------------------- the board
 def rooms_of(g, me, names):
-    """The table games' rooms this person is in or asked to: { kind: [ {id, who, my_turn, invited, can_join} ] }."""
+    """The table games' rooms this person is in or asked to: { kind: [ {id, who, my_turn, invited, can_join, no_turns} ] }
+    (`no_turns`: nobody's turn is set, a game without turns or one not begun: the lists say "Going", not "Their turn")."""
     out = {}
     for game in g.mine(me):
         if (game["kind"] not in ROOMS and game["kind"] not in BOTH) or game["state"] == "over":
@@ -175,7 +176,8 @@ def rooms_of(g, me, names):
         out.setdefault(game["kind"], []).append({
             "id": game["id"], "who": ", ".join(others) or "waiting for someone to join",
             "my_turn": mine and (game["turn"] == me or (game["turn"] is None and isinstance(wait, list) and me in wait and len(game["players"]) > 1)),
-            "invited": invited, "can_join": can_join, "by": names.get(game["by"], "someone"), "updated": game["updated"]})
+            "invited": invited, "can_join": can_join, "by": names.get(game["by"], "someone"), "updated": game["updated"],
+            "no_turns": game["turn"] is None})
     return out
 
 
