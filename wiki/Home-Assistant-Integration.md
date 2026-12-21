@@ -48,6 +48,7 @@ What to know:
 - **A notification arrives at the Kindle's next check-in.** A Kindle checks in when its Wi-Fi comes on and every half hour while it's awake and in use. An asleep Kindle, or one with Wi-Fi off, shows it once it wakes up and connects. Each Kindle's **Waiting for check-in** sensor counts the notifications and actions it hasn't picked up yet.
 - The Kindle's card on the hub lists each notification as **Notification**: waiting, sent to it, or done ("shown") once the Kindle reports back. The activity log says that a notification was sent, but never its words.
 - A Kindle needs this GZreader or newer to show notifications. An older one reports "this GZreader doesn't know how".
+- **On a touch screen** a notification that fits on one line shows on the bar across the top, as "Title · message", and the page under it stays in use. **OK** or a tap puts it away; one sent with a time goes after it. A longer one shows in the middle of the screen, as on a Kindle with keys.
 
 ## Privacy
 

@@ -21412,6 +21412,33 @@ print("Messages on the bar across the top (gzreader_noticebar.lua): waits, notic
     check(NB.ask(string.rep("a long question ", 5), { { text = "Yes" }, { text = "No" } }) == nil and NB.ask("Short?", {}) == nil,
         "notice bar: …a question too long to fit beside its keys isn't asked on the bar (the caller asks in a window)")
 
+    -- a notice that stays, with its own words for the bar
+    fresh()
+    local long_words = string.rep("a long message ", 6)
+    local stays = NB.message(IM, { text = "Front door\n\nSomeone is at the door", notice = true, bar = "Front door \u{00B7} Someone is at the door" })
+    UIM:show(stays)
+    local stays_long = NB.message(IM, { text = "Front door\n\n" .. long_words, notice = true, bar = "Front door \u{00B7} " .. long_words })
+    check(stays.name == "notice banner" and stays.done and stays.ok and stays.text == "Front door \u{00B7} Someone is at the door" and stays.gz_asks == true
+        and not stays.no_shift and timers() == "" and stays_long.is_message == true and stays_long.text == "Front door\n\n" .. long_words
+        and stays_long.notice == nil and stays_long.bar == nil,
+        "notice bar: a notice without a time stays until it's tapped away, with its own words for the bar; one whose words don't fit is the message it was")
+    -- a notification from the device hub (Home Assistant's, gzreader_hubnotices.lua)
+    local HN = require("gzreader_hubnotices")
+    local hub_plugin = { store = { hub = { server = "https://hub.example.com", id = 1 } }, saveSoon = function() end }
+    local message_was = package.loaded["ui/widget/infomessage"]
+    package.loaded["ui/widget/infomessage"] = IM
+    fresh()
+    local took = HN.take(hub_plugin, { { id = 21, title = "Dinner", message = "Dinner's ready!", timeout = 30 }, { id = 22, message = "Bedtime" },
+        { id = 23, title = "A long one", message = string.rep("words and more words ", 5) } })
+    package.loaded["ui/widget/infomessage"] = message_was
+    check(took == 3 and #shown == 3 and shown[1].name == "notice banner" and shown[1].text == "Dinner \u{00B7} Dinner's ready!" and shown[1].done and timers() == "30"
+        and shown[2].name == "notice banner" and shown[2].text == "Bedtime" and shown[2].gz_asks == true
+        and shown[3].is_message == true and shown[3].text:find("^A long one\n\nwords and more words") ~= nil
+        and table.concat(HN.report(hub_plugin), ",") == "21,22,23",
+        "hub notifications: one that fits on a line is on the bar (its title, a dot, its words; for its seconds, or until it's tapped away); a longer one is in the middle; each is said to be shown")
+    check(HN.line({ title = "Front door", message = "Someone is\nat the door " }) == "Front door \u{00B7} Someone is at the door" and HN.line({ message = "Bedtime" }) == "Bedtime"
+        and HN.line({ title = "only a title" }) == nil, "hub notifications: on one line for the bar: the title, a dot, the words")
+
     -- where a book is on the server (gzreader_sync.lua)
     local Sync = require("gzreader_sync")
     local saves, sent_on, jumped = 0, nil, nil
