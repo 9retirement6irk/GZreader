@@ -49,6 +49,39 @@ local black, white = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
 -- (a grey: 0 is white, 1 is black)
 local function shade(v) return Blitbuffer.gray(v) end
 
+--- The colours of the two sides' pieces on a colour screen (the dark ones, the light ones), and of a frame.
+Screen_.TONES = { "#e03131", "#fcc419" }
+Screen_.FRAME = "#1c7ed6"
+
+--- A piece of a side (`tone` 0: the dark ones; 1: the light ones; nil: an empty place) at (cx, cy), `rad` across
+--- its half. On a grey screen the dark are black and the light white in a heavy ring with a second ring inside, so
+--- neither is taken for an empty place (white in a thin ring). `mark`: "last" (the last one played: a dot in its
+--- middle), "win" (one of a winning line: a ring inside it and a big dot), "drop" (an empty place a piece of
+--- `mine` would come to: a small one of that side in it).
+function Screen_.piece(bb, cx, cy, rad, tone, mark, mine)
+    local ring = math.max(2, math.floor(rad * 0.16))
+    local thin = math.max(1, math.floor(rad * 0.07))
+    if tone ~= 0 and tone ~= 1 then
+        GC().disc(bb, cx, cy, rad, white)
+        GC().disc(bb, cx, cy, rad, shade(0.75), thin)
+        if mark == "drop" and (mine == 0 or mine == 1) then Screen_.piece(bb, cx, cy, math.max(3, math.floor(rad * 0.42)), mine) end
+        return
+    end
+    local colour = GC().ink(Screen_.TONES[tone + 1])
+    GC().disc(bb, cx, cy, rad, colour or (tone == 0 and black or white))
+    GC().disc(bb, cx, cy, rad, black, ring)
+    -- (what's drawn on a piece is white on a black one, black on any other)
+    local ink = (tone == 0 and not colour) and white or black
+    if mark == "win" then
+        -- (a winning piece: a ring inside it and a big dot in its middle)
+        GC().disc(bb, cx, cy, math.floor(rad * 0.7), ink, math.max(2, math.floor(rad * 0.13)))
+        GC().disc(bb, cx, cy, math.max(2, math.floor(rad * 0.3)), ink)
+        return
+    end
+    if tone == 1 and not colour and rad >= 8 then GC().disc(bb, cx, cy, math.floor(rad * 0.62), black, thin) end
+    if mark == "last" then GC().disc(bb, cx, cy, math.max(2, math.floor(rad * 0.2)), ink) end
+end
+
 --- Where a die's pips are, on a grid of three by three (1 the top left, 9 the bottom right).
 Screen_.PIPS = { { 5 }, { 1, 9 }, { 1, 5, 9 }, { 1, 3, 7, 9 }, { 1, 3, 5, 7, 9 }, { 1, 3, 4, 6, 7, 9 } }
 
@@ -331,6 +364,55 @@ local function pageClass()
         end,
     }
 
+    -- A board of places in rows. "holes": a frame the discs drop into. A column with something to do is pressed
+    -- anywhere in it (col_acts); a place with something to do of its own is pressed itself.
+    AREAS.grid = {
+        want = function(_page, a, w)
+            local cols, rows = math.max(1, tonumber(a.cols) or 1), math.max(1, tonumber(a.rows) or 1)
+            local cell = math.min(S(104), math.floor((w - S(16)) / cols))
+            return { want = cell * rows + S(22), min = math.max(S(20), math.floor(cell * 0.4)) * rows + S(22) }
+        end,
+        draw = function(page, bb, a, x, y, w, h)
+            local cols, rows = math.max(1, tonumber(a.cols) or 1), math.max(1, tonumber(a.rows) or 1)
+            local cells = type(a.cells) == "table" and a.cells or {}
+            local pad = S(8)
+            local cell = math.max(S(10), math.min(math.floor((w - pad * 2) / cols), math.floor((h - pad * 2 - S(6)) / rows)))
+            local gw, gh = cell * cols + pad * 2, cell * rows + pad * 2
+            local gx, gy = x + math.floor((w - gw) / 2), y + math.floor((h - gh) / 2)
+            local r = S(12)
+            -- the frame: grey, blue on a colour screen
+            bb:paintRoundedRect(gx + S(3), gy + S(4), gw, gh, shade(0.6), r)
+            bb:paintRoundedRect(gx, gy, gw, gh, shade(0.28), r)
+            GC().rounded(bb, gx, gy, gw, gh, Screen_.FRAME, nil, r)
+            bb:paintBorder(gx, gy, gw, gh, math.max(2, S(2)), black, r)
+            local rad = math.max(3, math.floor(cell * 0.41))
+            local mine = tonumber(a.mine)
+            for row = 1, rows do
+                local line = type(cells[row]) == "table" and cells[row] or {}
+                for col = 1, cols do
+                    local c = type(line[col]) == "table" and line[col] or {}
+                    local cx, cy = gx + pad + (col - 1) * cell + math.floor(cell / 2), gy + pad + (row - 1) * cell + math.floor(cell / 2)
+                    Screen_.piece(bb, cx, cy, rad, tonumber(c.p), c.m, mine)
+                    if type(c.act) == "string" and not (type(a.col_acts) == "table" and a.col_acts[col]) then
+                        local act = c.act
+                        page:target("at:" .. row .. "," .. col, cx - math.floor(cell / 2), cy - math.floor(cell / 2), cell, cell, function() return page:act(act) end)
+                    end
+                end
+            end
+            -- a column to press: all of it. The 5-way starts on the one nearest the middle
+            local best, best_d
+            for col = 1, cols do
+                local act = type(a.col_acts) == "table" and a.col_acts[col]
+                if type(act) == "string" then
+                    page:target("col:" .. col, gx + pad + (col - 1) * cell, gy + pad, cell, cell * rows, function() return page:act(act) end)
+                    local d = math.abs(col - (cols + 1) / 2)
+                    if not best_d or d < best_d then best, best_d = "col:" .. col, d end
+                end
+            end
+            if best then page.prefer_key = page.prefer_key or best end
+        end,
+    }
+
     -- A line or two of words.
     AREAS.text = {
         want = function(page, a, w)
@@ -353,6 +435,7 @@ local function pageClass()
         self.dimen.x, self.dimen.y = x, y
         self:freeWidgets()
         self.targets = {}
+        self.prefer_key = nil
         local view = self:view()
         local W, H = self.dimen.w, self.dimen.h
         local margin, gap = S(12), S(8)
@@ -384,7 +467,14 @@ local function pageClass()
             local sx = x + margin
             for i, name in ipairs(seats) do
                 local t = self:text(name, face, W - margin * 2)
-                if sx + t:getSize().w > x + W - margin and sx > x + margin then break end
+                -- (a game with pieces: one of this seat's side before its name)
+                local tone = tonumber(view.seats[i] and view.seats[i].tone)
+                local disc = tone and math.floor(t:getSize().h * 0.36) or 0
+                if sx + disc * 2 + t:getSize().w > x + W - margin and sx > x + margin then break end
+                if tone then
+                    Screen_.piece(bb, sx + disc, y + top + math.floor(t:getSize().h / 2), disc, tone)
+                    sx = sx + disc * 2 + S(5)
+                end
                 t:paintTo(bb, sx, y + top)
                 if i == turn then bb:paintRect(sx, y + top + t:getSize().h, t:getSize().w, math.max(2, S(2)), black) end
                 sx = sx + t:getSize().w + S(8)
@@ -455,6 +545,13 @@ local function pageClass()
         end
         local heights = Screen_.share(wants, room, gap)
         local ay = top
+        -- (a board with room to spare sits a little down the page, not hard under the words)
+        local used, board = gap * math.max(0, #drawn - 1), false
+        for i, a in ipairs(drawn) do
+            used = used + heights[i]
+            if a.type == "grid" then board = true end
+        end
+        if board and used < room then ay = top + math.floor((room - used) / 3) end
         for i, a in ipairs(drawn) do
             AREAS[a.type].draw(self, bb, a, x + margin, y + ay, W - margin * 2, heights[i])
             ay = ay + heights[i] + gap
@@ -462,14 +559,16 @@ local function pageClass()
         -- keys: the thing the 5-way is on (the one it was on, while that's still there; else the table's main button, or the first)
         if self.keys and #self.targets > 0 then
             -- (a button of the table's that wasn't there a moment ago, your turn come round: the 5-way goes to it)
+            -- (a table with no button to press says where its board would have the 5-way start: prefer_key)
             local main
             for _i, t in ipairs(self.targets) do if t.key:sub(1, 4) == "btn:" then main = main or t.key end end
+            main = main or self.prefer_key
             if main and main ~= self.main_was then self.focus_key = main end
             self.main_was = main
             local at
             for i, t in ipairs(self.targets) do if t.key == self.focus_key then at = i end end
             if not at then
-                for i, t in ipairs(self.targets) do if t.key:sub(1, 4) == "btn:" then at = at or i end end
+                for i, t in ipairs(self.targets) do if t.key:sub(1, 4) == "btn:" or t.key == self.prefer_key then at = at or i end end
                 at = at or 1
                 self.focus_key = self.targets[at].key
             end
@@ -676,6 +775,24 @@ function Screen_.picture(bb, x, y, d, kind)
             for _k, at in ipairs(Screen_.PIPS[die[3]]) do
                 local col, row = (at - 1) % 3, math.floor((at - 1) / 3)
                 GC().disc(bb, dx + math.floor(s / 4 * (col + 1)), dy + math.floor(s / 4 * (row + 1)), math.max(2, math.floor(s * 0.085)), black)
+            end
+        end
+    elseif kind == "fourinarow" then
+        -- a frame five across and four high, as a game just won: four of the dark discs on a slant
+        local cols, rows = 5, 4
+        local cell = math.floor(d / cols)
+        local pad = math.max(1, math.floor(cell * 0.12))
+        local gw, gh = cell * cols + pad * 2, cell * rows + pad * 2
+        local gx, gy = x + math.floor((d - gw) / 2), y + math.floor((d - gh) / 2)
+        local r = math.floor(cell * 0.3)
+        bb:paintRoundedRect(gx, gy, gw, gh, shade(0.28), r)
+        GC().rounded(bb, gx, gy, gw, gh, Screen_.FRAME, nil, r)
+        bb:paintBorder(gx, gy, gw, gh, math.max(1, thin), black, r)
+        local discs = { ["4,1"] = 1, ["4,2"] = 0, ["4,3"] = 1, ["3,3"] = 0, ["4,4"] = 0, ["3,4"] = 1, ["2,4"] = 0, ["4,5"] = 1, ["3,5"] = 0, ["2,5"] = 1, ["1,5"] = 0 }
+        for row = 1, rows do
+            for col = 1, cols do
+                Screen_.piece(bb, gx + pad + (col - 1) * cell + math.floor(cell / 2), gy + pad + (row - 1) * cell + math.floor(cell / 2),
+                    math.max(2, math.floor(cell * 0.38)), discs[row .. "," .. col])
             end
         end
     end

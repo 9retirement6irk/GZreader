@@ -29,11 +29,12 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local Tables = {
-    VIEW = 1, -- how the hub lays a table out for drawing (a hub that sends a newer one: this GZreader says to update)
+    VIEW = 2, -- how the hub lays a table out for drawing (a hub that sends a newer one: this GZreader says to update)
     --- the games, in the board's order
-    ORDER = { "fivedice" },
+    ORDER = { "fivedice", "fourinarow" },
     GAMES = {
         fivedice = { min = 2, max = 6, seats = { 2, 3, 4 } },
+        fourinarow = { min = 2, max = 2, seats = { 2 } },
     },
 }
 
@@ -48,12 +49,14 @@ function Tables.is(kind) return Tables.GAMES[kind] ~= nil end
 --- A game's name.
 function Tables.title(kind)
     if kind == "fivedice" then return _("Five Dice") end
+    if kind == "fourinarow" then return _("Four in a Row") end
     return nil
 end
 
 --- A line on what a game is (the menu's sheet, Play again).
 function Tables.note(kind)
     if kind == "fivedice" then return _("Roll for the best boxes") end
+    if kind == "fourinarow" then return _("Four in a line wins") end
     return nil
 end
 
@@ -69,7 +72,8 @@ function Tables.room(kind)
     if rooms[kind] then return rooms[kind] end
     local spec = Tables.GAMES[kind]
     if not spec then return nil end
-    local Room = { KIND = kind, RULES = 1, SEATS = spec.max, TURNS = false, SEAT_CHOICES = spec.seats, TABLE = true }
+    -- (a game for one number of players only doesn't ask how many: "Start a game")
+    local Room = { KIND = kind, RULES = 1, SEATS = spec.max, TURNS = false, SEAT_CHOICES = #spec.seats > 1 and spec.seats or nil, TABLE = true }
 
     --- (the rules and their number are the hub's: it's asked for the seats only)
     function Room.setup(seats)

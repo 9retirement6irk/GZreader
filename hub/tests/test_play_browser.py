@@ -161,7 +161,7 @@ def main():
         # the end of a game with people: each page asks; Will plays again, and Maya's page, following, asks her
         w.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
         m.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
-        check(w.locator(".again button").count() == 8 and "With Maya" in w.locator(".again .note").inner_text(),
+        check(w.locator(".again button").count() == len(play_rules.AGAIN_ORDER) and "With Maya" in w.locator(".again .note").inner_text(),
               "Will's page asks: Play again, or another game for two")
         if SHOTS:
             w.screenshot(path=os.path.join(SHOTS, "play-again-desktop.png"), full_page=True)
@@ -969,6 +969,75 @@ def main():
               "the end: who won, and the totals on the sheet: %r %r" % (said, totals))
         check(w.locator(".again button").first.inner_text().lower().startswith("play again"), "and it asks to play again")
         shot(w, "play-fivedice-over-desktop")
+
+        step_is("Four in a Row")
+        # A table with a board: Will starts Four in a Row from its card, Maya joins on her phone. The hub says who goes
+        # first (their discs are the red ones); a column is pressed anywhere in it
+        hub.table_rng = random.Random(3)
+        w.goto(base + "/play#fourinarow")
+        w.wait_for_selector(".gbsheet button[data-kind=fourinarow]")
+        check(tables.GAMES["fourinarow"].WHAT in w.locator(".gbsheet .gbwhat").inner_text() and w.locator(".gbsheet button[data-kind=fourinarow]").count() == 1
+              and w.locator(".gbsheet button[data-kind=fourinarow] b").inner_text() == "Open game", "its card: what the game is, and one open game (it's for two)")
+        w.click(".gbsheet button[data-kind=fourinarow]")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None and not u.endswith("/play/%d" % dice_id))
+        four_id = int(w.url.rsplit("/", 1)[1])
+        w.wait_for_selector(".playboard.ttable")
+        check("Waiting for 1 more to join" in w.locator(".status").inner_text() and w.locator(".tgrid").count() == 0, "its lobby: " + w.locator(".status").inner_text())
+        m.goto(base + "/play/%d" % four_id)
+        m.wait_for_selector("text=Join this game")
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector(".tgrid.holes")
+        w.wait_for_selector(".tgrid.holes", timeout=30000)
+        state, _rev, seats = tables.load(hub.db, four_id)
+        first, other = (w, m) if seats[state["first"]] == will_id else (m, w)
+        names = ("will", "Maya") if first is w else ("Maya", "will")
+
+        def press(page, selector):
+            (page.locator(selector).first.tap if page is m else page.locator(selector).first.click)()
+        first.wait_for_selector(".tgrid button.tcell.drop")
+        check(first.locator(".tcell").count() == 42 and first.locator("button.tcell").count() == 42 and first.locator(".tcell.drop").count() == 7
+              and first.locator(".status").inner_text() == "Your turn: choose a column for your disc." and "mine0" in first.locator(".tgrid").get_attribute("class"),
+              "whoever is first: an empty frame of 42 places, a place a disc would land in each column, every place of a column to press")
+        check(other.locator("button.tcell").count() == 0 and other.locator(".tcell.drop").count() == 0 and other.locator(".status").inner_text() == "%s's turn." % names[0]
+              and "mine1" in other.locator(".tgrid").get_attribute("class"), "the other: the frame, and nothing to press")
+        check(first.locator(".tseat").count() == 2 and first.locator(".tseat.turn").inner_text() == "You" and first.locator(".tseat.turn .tdisc.dark").count() == 1
+              and other.locator(".tseat.turn").inner_text() == names[0] and other.locator(".tseat:not(.turn) .tdisc.light").count() == 1,
+              "who has which discs, by their names; whose turn it is underlined")
+        fits(m, "Four in a Row")
+        # the top place of column 4 pressed: the disc falls to the bottom, and is marked as the last one played
+        press(first, ".tcell[data-at='0,3']")
+        first.wait_for_selector(".tcell.dark.last[data-at='5,3']")
+        other.wait_for_selector(".tcell.dark.last[data-at='5,3']", timeout=30000)
+        other.wait_for_selector("button.tcell.drop")
+        check(first.locator("button.tcell").count() == 0 and "You dropped a disc in column 4." in first.locator(".tnote").inner_text()
+              and "%s dropped a disc in column 4." % names[0] in other.locator(".tnote").inner_text() and other.locator(".tcell.drop[data-at='4,3']").count() == 1,
+              "the disc fell to the bottom of column 4 on both pages; the other's next would land on top of it")
+        check("your disc" in first.locator(".tcell[data-at='5,3']").get_attribute("aria-label") and "their disc" in other.locator(".tcell[data-at='5,3']").get_attribute("aria-label")
+              and "Press to drop your disc in column 1" in other.locator(".tcell[data-at='5,0']").get_attribute("aria-label"), "each place says what's in it")
+        # the other answers beside it; then three more each, the first's on column 4: four up and down
+        press(other, ".tcell.drop[data-at='5,4']")
+        first.wait_for_selector("button.tcell.drop", timeout=30000)
+        shot(m, "play-fourinarow-phone")
+        for n in range(2):
+            press(first, ".tcell.drop[data-at='%d,3']" % (4 - n))
+            other.wait_for_selector("button.tcell.drop", timeout=30000)
+            press(other, ".tcell.drop[data-at='%d,4']" % (4 - n))
+            first.wait_for_selector("button.tcell.drop", timeout=30000)
+        shot(w, "play-fourinarow-desktop")
+        press(first, ".tcell.drop[data-at='2,3']")
+        first.wait_for_selector(".again")
+        other.wait_for_selector(".again", timeout=30000)
+        check(first.locator(".status").inner_text() == "You won!" and other.locator(".status").inner_text() == "%s won." % names[0]
+              and first.locator(".tcell.win").count() == 4 and other.locator(".tcell.dark.win").count() == 4 and other.locator("button.tcell").count() == 0
+              and first.locator(".tcell.last").count() == 0, "four up and down: both pages say who won and mark the line; nothing left to press")
+        check(hub.games.game(four_id)["result"] == {"winner": will_id if first is w else maya_id}, "the hub has the winner")
+        fits(m, "Four in a Row at the end")
+        shot(m, "play-fourinarow-over-phone")
+        shot(w, "play-fourinarow-over-desktop")
+        m.locator(".tools button", has_text="Rules").tap()
+        m.wait_for_selector(".gbsheet .trules")
+        check(m.locator(".gbsheet .trules").count() == 4 and "WHO GOES FIRST" in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
+        m.keyboard.press("Escape")
 
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share

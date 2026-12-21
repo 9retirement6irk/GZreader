@@ -23,7 +23,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_hub import Client, HubCase  # noqa: E402
-from gzhub import gameboard, play, puzzles, solo, tilegames  # noqa: E402
+from gzhub import gameboard, games as hub_games, play, puzzles, solo, tilegames  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.join(HERE, "..", "..", "plugins", "gzreader.koplugin")
@@ -615,7 +615,8 @@ class Tables(PlayCase):
         self.assertTrue(status == 200 and all(1 <= v <= 6 for v in dice) and his["areas"][0]["pick"] and len(self.acts(his)) == 13, his)
         # (a view says the newest layout its own areas need, so a Kindle that knows only this one plays on when others come;
         # an area of a kind the hub has no number for would be the newest there is)
-        self.assertEqual((his["v"], sorted(set(a["type"] for a in his["areas"])), tables.VIEW, sorted(tables.AREA_V)), (1, ["dice", "sheet"], 1, ["dice", "sheet", "text"]))
+        self.assertEqual((his["v"], sorted(set(a["type"] for a in his["areas"])), [tables.AREA_V[k] for k in ("dice", "sheet", "text")], tables.VIEW >= 2),
+                         (1, ["dice", "sheet"], [1, 1, 1], True))
         with mock.patch.object(tables, "VIEW", 3), mock.patch.dict(tables.AREA_V, {"dice": 2}):
             self.assertEqual(kindle("/api/v1/games/%d/table" % gid)[1]["table"]["v"], 2)
         with mock.patch.object(tables, "VIEW", 3), mock.patch.dict(tables.AREA_V, clear=True):
@@ -717,6 +718,150 @@ class Tables(PlayCase):
         self.maya.ask("/play/api/%d/join" % gid, {})
         self.hub.db.run("UPDATE games SET updated_at = updated_at - 3 * 86400 WHERE id = ?", (gid,))
         self.assertEqual((self.hub.games.game(gid)["late"], self.hub.games.skip(gid, self.maya_id)), (False, (None, "not_late")))
+
+    def fours(self, grid):
+        """Every line of four of one seat's discs in a frame, found by looking at each place: {(seat, places)}."""
+        out = set()
+        for r in range(6):
+            for c in range(7):
+                for dr, dc in ((0, 1), (1, 0), (1, 1), (1, -1)):
+                    places = [(r + dr * i, c + dc * i) for i in range(4)]
+                    if all(0 <= rr < 6 and 0 <= cc < 7 for rr, cc in places):
+                        seats = {grid[rr][cc] for rr, cc in places}
+                        if len(seats) == 1 and None not in seats:
+                            out.add((grid[r][c], tuple(places)))
+        return out
+
+    def test_four_in_a_row_by_the_rules(self):
+        """Many games played through by chance: each ends in 42 discs at most; a win is four of the winner's own in
+        a line and nobody else's; a draw is a full frame with no four; no disc hangs over an empty place."""
+        from gzhub import tables, tables_fourinarow as four
+        rules, rng = tables.GAMES["fourinarow"], random.Random(4)
+        ends = {"win": 0, "draw": 0}
+        for _game in range(1500):
+            state = rules.new(2, rules.setup(2), rng)
+            self.assertEqual((state["turn"], state["moves"]), (state["first"], 0))
+            while rules.result(state) is None:
+                seat = rules.turn(state)
+                view, theirs = rules.view(state, seat, ["a", "b"]), rules.view(state, 1 - seat, ["a", "b"])
+                area = view["areas"][0]
+                acts = [a for a in area["col_acts"] if a]
+                self.assertEqual(sorted(acts), sorted(c["act"] for row in area["cells"] for c in row if c.get("act")))
+                self.assertTrue(theirs["areas"][0]["col_acts"] is None and not any(c.get("act") for row in theirs["areas"][0]["cells"] for c in row))
+                self.assertRaises(tables.Refused, rules.act, state, 1 - seat, acts[0], None, rng)
+                rules.act(state, seat, rng.choice(acts), None, rng)
+                self.assertTrue(state["moves"] <= 42)
+            found, result = self.fours(state["grid"]), rules.result(state)
+            if result["winner"] is None:
+                self.assertTrue(not found and state["moves"] == 42 and state["win"] is None)
+                ends["draw"] += 1
+            else:
+                self.assertTrue(found and all(seat == result["winner"] for seat, _p in found))
+                self.assertEqual([tuple(p) for p in state["win"]], sorted({p for _s, places in found for p in places}))
+                ends["win"] += 1
+            for col in range(7):
+                column = [state["grid"][row][col] for row in range(6)]
+                self.assertEqual(column, sorted(column, key=lambda v: v is not None), "a disc over an empty place")
+            self.assertEqual(rules.turn(state), None)
+        self.assertTrue(ends["win"] > 1000 and ends["draw"] > 0, ends)
+        # the lines, each way; a full column takes no more; nonsense is refused
+        for drops, line in (((0, 1, 0, 1, 0, 1, 0), [[2, 0], [3, 0], [4, 0], [5, 0]]),                 # up and down
+                            ((0, 0, 1, 1, 2, 2, 3), [[5, 0], [5, 1], [5, 2], [5, 3]]),                 # across
+                            ((0, 1, 1, 2, 2, 3, 2, 3, 3, 6, 3), [[2, 3], [3, 2], [4, 1], [5, 0]]),     # a slant up to the right
+                            ((6, 5, 5, 4, 4, 3, 4, 3, 3, 0, 3), [[2, 3], [3, 4], [4, 5], [5, 6]])):    # and to the left
+            state = rules.new(2, rules.setup(2), random.Random(1))
+            first = state["first"]
+            for col in drops:
+                rules.act(state, rules.turn(state), "drop:%d" % col, None, rng)
+            self.assertEqual((state["win"], rules.result(state), four.lowest(state["grid"], drops[-1]) is not None), (line, {"winner": first}, True), drops)
+        state = rules.new(2, rules.setup(2), random.Random(1))
+        for _n in range(6):
+            rules.act(state, rules.turn(state), "drop:3", None, rng)
+        for bad in ("drop:3", "drop:7", "drop:-1", "drop:x", "drop:", "drop:03", "roll", "score:chance"):
+            self.assertRaises(tables.Refused, rules.act, state, rules.turn(state), bad, None, rng)
+        self.assertEqual((rules.view(state, rules.turn(state), ["a", "b"])["areas"][0]["col_acts"][3], state["moves"]), (None, 6))
+
+    def test_four_in_a_row_on_a_kindle_and_the_page(self):
+        from gzhub import tables
+        self.hub.table_rng = random.Random(2)
+        kindle = self.kindle(self.maya)
+        # Will starts one on the page; its card is on the Tables tab, for two only
+        status, lobby = self.will.ask("/play/api/start", {"kind": "fourinarow"})
+        gid = lobby["id"]
+        card = next(c for c in self.maya.ask("/play/api/board")[1]["games"] if c["kind"] == "fourinarow")
+        self.assertEqual((status, lobby["table"]["state"], card["tab"], card["title"], card.get("seat_choices"), card["what"]),
+                         (200, "lobby", "tables", "Four in a Row", None, tables.GAMES["fourinarow"].WHAT))
+        # Maya joins from her Kindle: the hub deals, and chooses who goes first (their discs are the dark ones)
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        hers, his = kindle("/api/v1/games/%d/table" % gid)[1]["table"], self.will.ask("/play/api/%d" % gid)[1]["table"]
+        self.assertEqual((hers["v"], hers["state"], hers["my_turn"] != his["my_turn"], [a["type"] for a in hers["areas"]], hers["buttons"]), (2, "playing", True, ["grid"], []))
+        first_is_will = his["my_turn"]
+        self.assertEqual([s["tone"] for s in his["seats"]], [0, 1] if first_is_will else [1, 0])
+        self.assertEqual((his["areas"][0]["mine"], hers["areas"][0]["mine"]), (0, 1) if first_is_will else (1, 0))
+        self.assertEqual(self.hub.games.game(gid)["turn"], self.will_id if first_is_will else self.maya_id)
+
+        def drop(will, col, rev=None):
+            body = {"act": "drop:%d" % col}
+            if rev is not None:
+                body["rev"] = rev
+            if will:
+                status, got = self.will.ask("/play/api/%d/act" % gid, body)
+                return status, (got["table"] if status == 200 else got)
+            status, got = kindle("/api/v1/games/%d/table" % gid, body)
+            return status, (got["table"] if status == 200 else got)
+        # whoever is first sees where a disc would land in each column; the other sees nothing to press, and can't drop
+        first, second = (his, hers) if first_is_will else (hers, his)
+        grid = first["areas"][0]
+        self.assertEqual((first["status"], grid["look"], grid["cols"], grid["rows"], grid["col_acts"], [c.get("m") for c in grid["cells"][5]], grid["cells"][4][0]),
+                         ("Your turn: choose a column for your disc.", "holes", 7, 6, ["drop:%d" % c for c in range(7)], ["drop"] * 7, {}))
+        self.assertEqual((second["status"], second["areas"][0]["col_acts"], second["areas"][0]["cells"][5][0]),
+                         ("%s's turn." % ("will" if first_is_will else "Maya"), None, {}))
+        self.assertEqual(drop(not first_is_will, 3)[1]["error"], "not_your_turn")
+        # four in the first column for the first, three in the second for the other: the last disc is marked, then the line
+        status, view = drop(first_is_will, 0, first["rev"])
+        self.assertEqual((status, view["areas"][0]["cells"][5][0], view["my_turn"], view["note"]), (200, {"p": 0, "m": "last"}, False, "You dropped a disc in column 1."))
+        self.assertEqual(drop(first_is_will, 0, first["rev"])[1]["error"], "stale")  # (a double tap)
+        for turn in range(5):
+            status, view = drop(first_is_will if turn % 2 else not first_is_will, 0 if turn % 2 else 1)
+            self.assertEqual(status, 200, view)
+        self.assertEqual((view["areas"][0]["cells"][3][0], view["areas"][0]["cells"][4][0], view["areas"][0]["cells"][3][1], self.hub.games.game(gid)["glance"]["text"]),
+                         ({"p": 0}, {"p": 0}, {"p": 1, "m": "last"}, "6 discs in"))
+        # (the other has three in a line too: the first drops the fourth and wins)
+        status, won = drop(first_is_will, 0)
+        over = self.hub.games.game(gid)
+        winner = self.will_id if first_is_will else self.maya_id
+        self.assertEqual((status, won["state"], won["status"], won["winner"], won["my_turn"], [won["areas"][0]["cells"][r][0] for r in (2, 3, 4, 5)], won["areas"][0]["col_acts"]),
+                         (200, "over", "You won!", 0 if first_is_will else 1, False, [{"p": 0, "m": "win"}] * 4, None))
+        self.assertEqual((over["state"], over["result"], over["glance"], over["turn"]),
+                         ("over", {"winner": winner}, {"text": "Four in a line in 7 moves", "winner": winner}, None))
+        lost = kindle("/api/v1/games/%d/table" % gid)[1]["table"] if first_is_will else self.will.ask("/play/api/%d" % gid)[1]["table"]
+        self.assertEqual((lost["status"], lost["note"], drop(not first_is_will, 4)[1]["error"]),
+                         ("%s won." % ("will" if first_is_will else "Maya"), "%s dropped a disc in column 1." % ("will" if first_is_will else "Maya"), "over"))
+        # the page asks to play again, and the portal's page of the game says what happened
+        again = self.will.ask("/play/api/%d" % gid)[1]["again"]
+        self.assertEqual((again["kinds"][0], "fivedice" in [k["kind"] for k in again["kinds"]]), ({"kind": "fourinarow", "title": "Four in a Row"}, True))
+        page = self.web.get("/games/%d" % gid)[1]
+        self.assertTrue("dropped a disc in column 1." in page and "The game began." in page and "Four in a Row" in page, "the portal's page of the game")
+        # a frame that fills with no four: nobody wins, and both are told so
+        self.hub.table_rng = random.Random(4)
+        rules, rng = tables.GAMES["fourinarow"], random.Random(4)
+        drawn = None
+        while drawn is None:
+            state, moves = rules.new(2, rules.setup(2), rng), []
+            while rules.result(state) is None:
+                col = rng.choice([c for c in range(7) if state["grid"][0][c] is None])
+                moves.append(col)
+                rules.act(state, rules.turn(state), "drop:%d" % col, None, rng)
+            drawn = moves if rules.result(state)["winner"] is None else None
+        gid = self.will.ask("/play/api/start", {"kind": "fourinarow"})[1]["id"]
+        kindle("/api/v1/games/%d/join" % gid, {})
+        first_is_will = self.will.ask("/play/api/%d" % gid)[1]["table"]["my_turn"]
+        for n, col in enumerate(drawn):
+            status, view = drop(first_is_will if n % 2 == 0 else not first_is_will, col)
+            self.assertEqual(status, 200, view)
+        over = self.hub.games.game(gid)
+        self.assertEqual((view["state"], view["status"], view["winner"], over["result"], over["glance"]),
+                         ("over", "The frame is full with no four in a line: a draw.", None, {"winner": 0}, {"text": "The frame filled: a draw", "winner": 0}))
 
     def test_someone_without_a_kindle_at_the_table(self):
         """A guest with a link plays a table like anyone: the hub referees, so their page needs nothing more."""
@@ -909,7 +1054,7 @@ class GuestLinks(PlayCase):
         # a whole Word Tiles game isn't needed: Will gives up; his page offers Play again, or another game for two
         self.will.ask("/play/api/%d/resign" % gid, {"after": self.hub.games.game(gid)["seq"]})
         mine = self.will.ask("/play/api/%d" % gid)[1]["again"]
-        self.assertEqual([k["kind"] for k in mine["kinds"]], ["wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess", "fivedice"])
+        self.assertEqual([k["kind"] for k in mine["kinds"]], ["wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess"] + list(hub_games.TABLE_KINDS))
         status, next_game = self.will.ask("/play/api/%d/again" % gid, {"kind": "battleship"})
         self.assertEqual((status, next_game["kind"], self.hub.games.game(next_game["id"])["invited"]), (200, "battleship", [self.hub.games.game(gid)["players"][1]]))
         # Pat, on her page, is asked; she presses Play again at the same moment: it's Will's game she's asked to
@@ -1989,7 +2134,7 @@ class BoardGames(PlayCase):
     def test_the_board(self):
         b, cards = self.board()
         self.assertEqual([c["kind"] for c in b["games"]], gameboard.GAMES)
-        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", 4)])
+        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", 3 + len(hub_games.TABLE_KINDS))])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
         self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["maze"]["note"], cards["mancala"]["note"]), ("none", "Choose a theme", None, None))
         self.assertEqual((b["going"], b["trophies"]["won"], b["trophies"]["of"], b["trophies"]["next"]["title"]), ([], 0, 54, "Ten down"))
         self.assertEqual((len(b["week"]["days"]), b["week"]["run"], b["friends"]), (7, 0, {"waiting": 0, "invites": 0, "open": 0, "names": []}))

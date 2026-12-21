@@ -227,6 +227,15 @@
       pips[d[2]].forEach(function (q) { svg("circle", { cx: d[0] + 13 + q[0] * 7, cy: d[1] + 13 + q[1] * 7, r: 2.4, fill: "#111" }, g); });
     });
   };
+  PIC.fourinarow = function (g) {
+    svg("rect", { x: 17, y: 10, width: 66, height: 60, rx: 6, fill: "#1c5fa8", stroke: "#111", "stroke-width": 1.4 }, g);
+    // (as a game just won: four of the red discs on a slant)
+    var R = "#e03131", Y = "#ffd43b";
+    var discs = { "3,0": Y, "3,1": R, "3,2": Y, "2,2": R, "3,3": R, "2,3": Y, "1,3": R, "3,4": Y, "2,4": R, "1,4": Y, "0,4": R };
+    for (var r = 0; r < 4; r++) for (var c = 0; c < 5; c++) {
+      svg("circle", { cx: 26 + c * 12, cy: 19 + r * 14, r: 4.6, fill: discs[r + "," + c] || "#fffdf8", stroke: "#111", "stroke-width": 0.9 }, g);
+    }
+  };
   function picture(kind, cls) {
     var s = svg("svg", { viewBox: "0 0 100 80", "class": cls || "gbpic", "aria-hidden": "true", focusable: "false" });
     (PIC[kind] || function () {})(svg("g", {}, s));
@@ -1242,10 +1251,50 @@
     board.appendChild(wrap);
   };
   AREAS.text = function (t, a, board) { board.appendChild(el("p", "note", a.t)); };
+  // A board of places in rows: "holes", a frame the discs drop into. A place with something to do is a button, and
+  // so is every place of a column that has something to do (col_acts).
+  var TONES = ["dark", "light"];
+  AREAS.grid = function (t, a, board) {
+    var grid = el("div", "tgrid " + (a.look === "holes" ? "holes" : "squares") + (a.mine === 0 || a.mine === 1 ? " mine" + a.mine : ""));
+    grid.style.setProperty("--cols", a.cols);
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-label", t.title + ": the board");
+    (a.cells || []).forEach(function (row, r) {
+      row.forEach(function (c, col) {
+        var act = c.act || (a.col_acts && a.col_acts[col]) || null;
+        var cell = el(act ? "button" : "span", "tcell" + (TONES[c.p] ? " " + TONES[c.p] : "") + (c.m ? " " + c.m : ""));
+        var what = TONES[c.p] ? (c.p === a.mine ? "your disc" : a.mine === 0 || a.mine === 1 ? "their disc" : "a " + TONES[c.p] + " disc") : "empty";
+        if (c.m === "win") what += ", in the winning line";
+        if (c.m === "last") what += ", the last one played";
+        cell.setAttribute("aria-label", "Column " + (col + 1) + ", row " + (r + 1) + ": " + what + (act ? ". Press to drop your disc in column " + (col + 1) : ""));
+        cell.setAttribute("data-at", r + "," + col);
+        if (act) {
+          cell.type = "button";
+          cell.setAttribute("data-act", act);
+          cell.addEventListener("click", function () { tableSend(t, act); });
+        }
+        grid.appendChild(cell);
+      });
+    });
+    board.appendChild(grid);
+  };
+  // Who has which pieces, in a game with pieces: a disc of each seat's tone by its name; whose turn it is underlined.
+  function tableSeats(t, board) {
+    if (!(t.seats || []).some(function (s) { return s.tone === 0 || s.tone === 1; })) return;
+    var row = el("p", "tseats");
+    t.seats.forEach(function (s) {
+      var one = el("span", "tseat" + (s.turn ? " turn" : "") + (s.out ? " out" : ""));
+      one.appendChild(el("i", "tdisc " + (TONES[s.tone] || "")));
+      one.appendChild(document.createTextNode((s.me ? "You" : s.name) + (s.text ? " " + s.text : "") + (s.out ? " (gave up)" : "")));
+      row.appendChild(one);
+    });
+    board.appendChild(row);
+  }
   function tableBoard(s, board) {
     var t = s.table;
     board.classList.add("ttable");
     if (t.note && t.state !== "lobby") board.appendChild(el("p", "tnote", t.note));
+    if (t.state !== "lobby") tableSeats(t, board);
     (t.areas || []).forEach(function (a) { (AREAS[a.type] || function () {})(t, a, board); });
   }
   function tableButtons(t, tools) {

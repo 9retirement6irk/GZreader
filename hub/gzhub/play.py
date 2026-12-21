@@ -2006,7 +2006,9 @@ class Table:
 
     def __init__(self, rules):
         self.rules = rules
-        self.KIND, self.TITLE, self.SEATS, self.SEAT_CHOICES = rules.KIND, rules.TITLE, rules.MAX, tuple(rules.SEAT_CHOICES)
+        # (a game for one number of players only doesn't ask how many: "Open game")
+        self.KIND, self.TITLE, self.SEATS = rules.KIND, rules.TITLE, rules.MAX
+        self.SEAT_CHOICES = tuple(rules.SEAT_CHOICES) if len(rules.SEAT_CHOICES) > 1 else None
 
     def setup(self, seats=None):
         return self.rules.setup(seats)
