@@ -152,7 +152,12 @@ Press/Back answer), and the order things happen in on a first start.
 3. The mock Grimmory: `python3 mock_grimmory.py 18080` (test suite).
 4. Optional remote debugging: `python3 feed.py 18091 feed.log` and
    `GZ_REMOTE_FEED=http://127.0.0.1:18091/open/feed/test` in the environment
-   (and debug reports on: `GZ_EMU_DEBUG_REPORTS=1`).
+   (and debug reports on: `GZ_EMU_DEBUG_REPORTS=1`). `feed.py` also takes the
+   seconds to wait before each answer and a part to refuse: `report_bar.lua`
+   (`GZ_EMU_MODEL=scribe` or `pw3`) sends the diagnostic log to two such feeds
+   (`feed.py 18091 <log> 1.5` and `feed.py 18092 <log> 1 2`) for Send to the
+   developer's bar across the top: the parts, sent, Hide, a part refused.
+   Checks in `<out>/rb-checks.txt`.
 
 ## E-ink ghosting and the Kindle's Wi-Fi services
 

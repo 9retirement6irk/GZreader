@@ -18,7 +18,7 @@ It follows gzreader_tasks.lua's list (Tasks.changed and its tick call
 DB.update), so anything that list knows shows here. Touch screens only: its
 key is tapped. A Kindle with keys keeps the progress window, whose options a
 key opens. While another strip is up (a print's, Wi-Fi connecting, GZreader
-updating) it waits: one strip at a time.
+updating, a diagnostic log being sent) it waits: one strip at a time.
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -68,8 +68,9 @@ function DB.key(head)
     return _("Hide"), "hide"
 end
 
---- The other strips across the top: a print's, Wi-Fi connecting (gzreader_wifibar.lua), GZreader updating.
-DB.OTHERS = { ["print banner"] = true, ["wifi banner"] = true, ["update banner"] = true }
+--- The other strips across the top: a print's, Wi-Fi connecting (gzreader_wifibar.lua), GZreader updating, a
+--- diagnostic log being sent to the developer (gzreader_reportbar.lua).
+DB.OTHERS = { ["print banner"] = true, ["wifi banner"] = true, ["update banner"] = true, ["report banner"] = true }
 
 --- Is another strip at the top of the screen?
 function DB.otherStrip()

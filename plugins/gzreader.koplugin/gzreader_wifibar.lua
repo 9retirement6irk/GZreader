@@ -74,7 +74,8 @@ function WB.fits(text)
 end
 
 -- The strips across the top: never taken for a message.
-local STRIPS = { ["print banner"] = true, ["download banner"] = true, ["wifi banner"] = true, ["update banner"] = true }
+local STRIPS = { ["print banner"] = true, ["download banner"] = true, ["wifi banner"] = true, ["update banner"] = true,
+    ["report banner"] = true }
 
 --- A message (KOReader's InfoMessage, ZenOS's toast): words and nothing to choose.
 function WB.isMessage(w)

@@ -481,8 +481,9 @@ end
 --- is sent once more after RETRY_WAIT; one still refused is left out and the
 --- others go on (until the network is gone). Returns how many parts arrived (nil: none),
 --- why the others didn't (nil: all did), and how many there were.
---- `post(url, body)` → HTTP code (tests); else LuaSocket.
-function R.sendLogs(path, note, post)
+--- `post(url, body)` → HTTP code (tests); else LuaSocket. `progress(k, n)`: called as part k of n
+--- is about to go (the bar across the top says so: gzreader_reportbar.lua).
+function R.sendLogs(path, note, post, progress)
     local s = readFile(path)
     if not s or s == "" then return nil, "no log" end
     local version = R.version()
@@ -531,6 +532,7 @@ function R.sendLogs(path, note, post)
     local clean = require("gzreader_textclean") -- (valid UTF-8, no NUL bytes: else the feed answers 500)
     local sent, why = 0, nil
     for k, part in ipairs(parts) do
+        if progress then pcall(progress, k, #parts) end
         local body = JSON.encode({
             eventName = clean(string.format("Debug report from %s (%d/%d)%s", device, k, #parts,
                 (k == 1 and summary ~= "") and (": " .. summary) or "")),

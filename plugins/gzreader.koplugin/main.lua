@@ -1205,39 +1205,49 @@ function Grimmory:sendLogToDeveloper(comment)
     Log.probe_device = Device:isKindle()
     -- Built and sent in a background process: on a Paperwhite 3 building the
     -- log took 12 s and sending it 44 s, with the screen frozen. (Another
-    -- background job running: here, as before.)
-    local function build()
+    -- background job running: here, as before.) `progress(k, n)`: part k of n is about to go.
+    local function build(progress)
         local dest, err = Log.exportTo(tmp, DataStorage:getDataDir() .. "/crash.log")
         if not dest then return nil, err end
         local parts, total
-        parts, err, total = require("gzreader_remote").sendLogs(dest, comment)
+        parts, err, total = require("gzreader_remote").sendLogs(dest, comment, nil, progress)
         os.remove(dest)
         return parts, err, total
     end
+    -- Touch screens: said on the bar across the top, with the part it's at, as a download is
+    -- (gzreader_reportbar.lua); Kindles with keys keep the messages.
+    local Bar = require("gzreader_reportbar")
+    local bar = Bar.start()
     local Async = require("gzreader_async")
     if not Async.sync and Async.local_jobs == 0 then
         Log.flush() -- (the background process writes its own lines straight to the log)
         Net.hold("debug log")
         local returned, not_started = false, false
-        Async.background(build, function(parts, err, total)
+        -- (the background process notes each part for the bar)
+        Async.background(function() return build(bar and Bar.note or nil) end, function(parts, err, total)
             Net.release("debug log")
             if not returned and err == "busy" then not_started = true; return end -- (couldn't start it: here)
             self:reportSent(parts, err, total)
         end, "sending the debug log", { timeout = 300 })
         returned = true
         if not not_started then
-            UIManager:show(InfoMessage:new{
-                text = _("Sending the diagnostic log to the developer… You can carry on; GZreader says when it's sent."), timeout = 4 })
+            if not bar then
+                UIManager:show(InfoMessage:new{
+                    text = _("Sending the diagnostic log to the developer… You can carry on; GZreader says when it's sent."), timeout = 4 })
+            end
             return
         end
     end
-    local busy = InfoMessage:new{ text = _("Sending the diagnostic log to the developer…"), timeout = 0 }
-    UIManager:show(busy)
+    local busy
+    if not bar then
+        busy = InfoMessage:new{ text = _("Sending the diagnostic log to the developer…"), timeout = 0 }
+        UIManager:show(busy)
+    end
     UIManager:forceRePaint()
     Net.hold("debug log")
-    local parts, err, total = build()
+    local parts, err, total = build(bar and Bar.now or nil)
     Net.release("debug log")
-    UIManager:close(busy)
+    if busy then UIManager:close(busy) end
     self:reportSent(parts, err, total)
 end
 
@@ -1245,25 +1255,29 @@ end
 --- none) of `total`; `err`, why the others didn't. Wi-Fi is blamed only when
 --- the feed couldn't be reached: a refusal is an answer, so Wi-Fi worked.
 function Grimmory:reportSent(parts, err, total)
+    local text, sent
     if parts and not err then
-        UIManager:show(InfoMessage:new{ text = _("Diagnostic log sent to the developer. Thank you!"), timeout = 4 })
+        text, sent = _("Diagnostic log sent to the developer. Thank you!"), true
     elseif parts and err == "unreachable" then
         Log.warn("debug log: sent", parts, "of", total, "part(s), then the connection was lost")
-        UIManager:show(InfoMessage:new{ text = T(_("Sent %1 of the %2 parts of the diagnostic log to the developer, then the connection was lost. Check Wi-Fi and send it again, or save it to the Kindle."),
-            parts, total or "?") })
+        text = T(_("Sent %1 of the %2 parts of the diagnostic log to the developer, then the connection was lost. Check Wi-Fi and send it again, or save it to the Kindle."),
+            parts, total or "?")
     elseif parts then
         Log.warn("debug log: sent", parts, "of", total, "part(s); the others refused:", err)
-        UIManager:show(InfoMessage:new{ text = T(_("Sent %1 of the %2 parts of the diagnostic log to the developer; the report server refused the others (%3). Thank you!"),
-            parts, total or "?", tostring(err)) })
+        text = T(_("Sent %1 of the %2 parts of the diagnostic log to the developer; the report server refused the others (%3). Thank you!"),
+            parts, total or "?", tostring(err))
     elseif tostring(err):match("^http_") then
         Log.warn("debug log not sent:", err)
-        UIManager:show(InfoMessage:new{ text = T(_("The report server refused the diagnostic log (%1). Wi-Fi is working: try again later, or save it to the Kindle."),
-            tostring(err)) })
+        text = T(_("The report server refused the diagnostic log (%1). Wi-Fi is working: try again later, or save it to the Kindle."),
+            tostring(err))
     else
         Log.warn("debug log not sent:", err)
-        UIManager:show(InfoMessage:new{ text = T(_("Couldn't send the log (%1). Check Wi-Fi and try again, or save it to the Kindle."),
-            tostring(err)) })
+        text = T(_("Couldn't send the log (%1). Check Wi-Fi and try again, or save it to the Kindle."),
+            tostring(err))
     end
+    -- (touch screens: on the bar across the top; one too long for the bar, in the middle as before)
+    if require("gzreader_reportbar").finish(text, sent) then return end
+    UIManager:show(InfoMessage:new{ text = text, timeout = sent and 4 or nil })
 end
 
 --- Kindle 2/DX (no Wi-Fi): the report waits on the Kindle for the sync page

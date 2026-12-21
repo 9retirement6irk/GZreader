@@ -855,9 +855,10 @@ function Update.barWords(info, got)
     return text, nil
 end
 
---- The windows across the top of the screen (a print's, a download's, Wi-Fi's, this): over any screen, so left out
---- when looking at what's on it.
-Update.STRIPS = { ["print banner"] = true, ["download banner"] = true, ["wifi banner"] = true, ["update banner"] = true }
+--- The windows across the top of the screen (a print's, a download's, Wi-Fi's, a report's, this): over any screen,
+--- so left out when looking at what's on it.
+Update.STRIPS = { ["print banner"] = true, ["download banner"] = true, ["wifi banner"] = true, ["update banner"] = true,
+    ["report banner"] = true }
 
 --- Update.idlePlace() with the strips across the top left out of the screen's windows while it looks.
 function Update.idleUnderStrips()

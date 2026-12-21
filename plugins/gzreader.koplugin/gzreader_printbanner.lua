@@ -26,6 +26,7 @@ key runs `on_button` (Open) before it goes. So do Wi-Fi connecting
 (gzreader_wifibar.lua) and GZreader updating (gzreader_update.lua): `no_key`
 draws no key (installing can't be stopped), and a problem given `after` goes
 by itself after that many seconds (a Wi-Fi problem, as ZenOS's own notice did).
+And a diagnostic log being sent to the developer (gzreader_reportbar.lua).
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
