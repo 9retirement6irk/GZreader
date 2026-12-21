@@ -148,9 +148,45 @@ local function pageClass()
         end
         self.widgets = {}
         self.L = Screen_.layout(self.dimen.w, self.dimen.h, S, self.keys)
-        local k = select(2, G().state(self.plugin))
+        local k = select(2, self:state())
         self:lay(k)
         self.note = k.over and Screen_.overText(k) or (#k.drawn == 0 and _("Choose a dot, then the dot to join it to. The number: lines still to draw there.") or "")
+    end
+
+    --- The kept game and its picture: the board's own, or a challenge's (self.challenge: gzreader_challenge.lua).
+    function Page:state()
+        if self.challenge then return self.challenge, self.challenge.game end
+        return G().state(self.plugin)
+    end
+
+    --- (a challenge's picture changed: kept, and its time to the hub once it's finished)
+    function Page:challengeMoved(k, out)
+        k.began = k.began or os.time()
+        if self.plugin.saveSoon then self.plugin:saveSoon() else self.plugin:save() end
+        if out.won then pcall(function() require("gzreader_challenge").trianglesDone(self.plugin, self.challenge.id, k) end) end
+        return out
+    end
+
+    --- Join two dots: the board's game (T.play) or a challenge's.
+    function Page:join(a, b)
+        if not self.challenge then return G().play(self.plugin, a, b) end
+        local k = self.challenge.game
+        local out, why = G().join(k, a, b)
+        if not out then return nil, why end
+        return self:challengeMoved(k, out)
+    end
+
+    --- A line drawn for you: the board's game (T.hint) or a challenge's (help: 30 seconds on your time).
+    function Page:giveHint(from)
+        if not self.challenge then return G().hint(self.plugin, from) end
+        local k = self.challenge.game
+        if k.over then return nil, "over" end
+        local a, b = G().undrawn(k, from)
+        if not a then return nil, "over" end
+        k.hints = (tonumber(k.hints) or 0) + 1
+        local out = G().join(k, a, b)
+        out.a, out.b = a, b
+        return self:challengeMoved(k, out)
     end
 
     --- (where the picture's dots are, and the buttons: what a tap or the 5-way reaches)
@@ -186,14 +222,15 @@ local function pageClass()
         local GC = require("gzreader_gamecolour")
         local line = require("gzreader_lettersquarescreen").line
         local Gm = G()
-        local m, k = Gm.state(self.plugin)
+        local m, k = self:state()
         local L = self.L
         local W = self.dimen.w
         bb:paintRect(x, y, W, self.dimen.h, white)
         bb:paintRect(x, y, W, L.banner_h, black)
         local title = self:text(_("TRIANGLES"), Font:getFace("smallinfofontbold", 16), W - S(80), white)
         title:paintTo(bb, x + L.margin, y + math.floor((L.banner_h - title:getSize().h) / 2))
-        local sub = self:text(T(_("Picture %1 \u{00B7} %2 finished"), m.played or 1, m.wins or 0), Font:getFace("smallinfofont", 12), W - S(190) - title:getSize().w, white)
+        local sub = self:text(self.challenge and _("Challenge \u{00B7} everyone has this picture") or T(_("Picture %1 \u{00B7} %2 finished"), m.played or 1, m.wins or 0),
+            Font:getFace("smallinfofont", 12), W - S(190) - title:getSize().w, white)
         sub:paintTo(bb, x + L.margin + title:getSize().w + S(14), y + math.floor((L.banner_h - sub:getSize().h) / 2))
         if self.touch then
             local d = S(30)
@@ -277,7 +314,7 @@ local function pageClass()
     end
 
     function Page:said(out, k)
-        if out.won then return Screen_.overText(k) end
+        if out.won then return Screen_.overText(k) .. (self.challenge and (" " .. _("Your time goes to the hub.")) or "") end
         if out.miss then return _("No line joins those two.") end
         if (out.filled or 0) >= 2 then return T(_("%1 triangles!"), out.filled) end
         if out.filled == 1 then return _("A triangle!") end
@@ -292,7 +329,7 @@ local function pageClass()
     --- A dot chosen: the first of two, or the one to join the first to.
     function Page:dot(i)
         local Gm = G()
-        local k = select(2, Gm.state(self.plugin))
+        local k = select(2, self:state())
         if k.over then
             self.note = Screen_.whyText("over")
             return self:redraw()
@@ -309,7 +346,7 @@ local function pageClass()
             self.from, self.note = nil, ""
             return self:redraw()
         end
-        local out, why = Gm.play(self.plugin, self.from, i)
+        local out, why = self:join(self.from, i)
         if not out then
             self.note = Screen_.whyText(why)
             self.from = nil
@@ -328,16 +365,20 @@ local function pageClass()
             UIManager:show(require("ui/widget/textviewer"):new{ title = _("Triangles: the rules"), text = Screen_.rules(), justified = false })
             return true
         elseif id == "hint" then
-            local k = select(2, Gm.state(self.plugin))
-            local out, why = Gm.hint(self.plugin, self.from)
+            local k = select(2, self:state())
+            local out, why = self:giveHint(self.from)
             if not out then
                 self.note = Screen_.whyText(why)
                 return self:redraw()
             end
-            self.note = out.won and Screen_.overText(k) or _("A line drawn for you.")
+            self.note = out.won and self:said(out, k) or _("A line drawn for you.")
             self.from = nil
             self:redraw(out.won)
             return self:after(out)
+        end
+        if self.challenge then
+            self.note = _("This is a challenge: everyone draws this same picture. Close it to stop; a hint counts as help.")
+            return self:redraw()
         end
         local k = select(2, Gm.deal(self.plugin))
         self:lay(k)
@@ -398,12 +439,13 @@ local function pageClass()
 end
 
 --- Open Triangles. opts.on_close: called when it closes (the game board draws itself again).
+--- opts.challenge { id, game }: a challenge's picture (gzreader_challenge.lua), the same for everyone asked.
 function Screen_.show(plugin, opts)
     if Screen_.instance and not Screen_.instance.closed then return Screen_.instance end
-    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close }
+    local self = pageClass():new{ plugin = plugin, on_close = opts and opts.on_close, challenge = opts and opts.challenge }
     Screen_.instance = self
     UIManager:show(self, "full")
-    require("gzreader_log").info("game board: triangles opened")
+    require("gzreader_log").info("game board: triangles opened", self.challenge and "(a challenge)" or "")
     return self
 end
 
