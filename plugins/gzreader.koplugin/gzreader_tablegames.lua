@@ -37,8 +37,11 @@ local Tables = {
     },
 }
 
+local Log = require("gzreader_log")
+
 local function HG() return require("gzreader_hubgames") end
 local function Board() return require("gzreader_gameboard") end
+local function kind_of(room) return "(" .. tostring(room.kind) .. ")" end
 
 function Tables.is(kind) return Tables.GAMES[kind] ~= nil end
 
@@ -128,7 +131,16 @@ end
 function Tables.fetch(plugin, room, done)
     HG().request(plugin, "GET", "/api/v1/games/" .. room.id .. "/table", nil, function(code, data)
         local view = code == 200 and type(data) == "table" and type(data.table) == "table" and data.table or nil
-        if view then room.view = view end
+        if view then
+            -- (logged when the table changes its state, not at every roll: lobby, playing, over)
+            if room.logged_state ~= view.state then
+                room.logged_state = view.state
+                Log.info("tables: game", room.id, kind_of(room), "is", tostring(view.state), "at", tostring(view.rev), "layout", tostring(view.v))
+            end
+            room.view = view
+        else
+            Log.info("tables: game", room.id, kind_of(room), "table not fetched:", tostring(code), type(data) == "table" and tostring(data.error) or "")
+        end
         done(view, code)
     end)
 end
@@ -142,8 +154,11 @@ function Tables.act(plugin, room, act, pick, done)
         room.sending = false
         if code == 200 and type(data) == "table" and type(data.table) == "table" then
             room.view = data.table
+            Log.info("tables: game", room.id, "did", tostring(act), "now at", tostring(room.view.rev))
             return done("")
         end
+        -- (what was pressed and why not, by its name: nothing of the table itself)
+        Log.info("tables: game", room.id, "couldn't", tostring(act), "at", tostring(body.rev), ":", tostring(code), type(data) == "table" and tostring(data.error) or "")
         if type(code) ~= "number" then return done(_("Couldn't reach your hub. Try again."), true) end
         done(Tables.whyText(type(data) == "table" and data.error or nil, type(data) == "table" and data.why or nil), true)
     end)

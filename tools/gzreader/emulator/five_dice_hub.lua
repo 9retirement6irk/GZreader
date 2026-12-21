@@ -266,8 +266,11 @@ add({ fn = function(E)
     local f = io.open(require("gzreader_places").app() .. "/gzreader.log", "rb")
     local logged = f and f:read("*a") or ""
     if f then f:close() end
-    check(E, logged:find("fivedice table opened (game " .. E.id .. ")", 1, true) ~= nil and not logged:find("Maya", 1, true),
-        "the log has the table by its game's number, and no one's name")
+    local game = "tables: game " .. E.id .. " "
+    check(E, logged:find("fivedice table opened (game " .. E.id .. ")", 1, true) ~= nil and not logged:find("Maya", 1, true)
+        and logged:find(game .. "(fivedice) is playing at", 1, true) ~= nil and logged:find(game .. "(fivedice) is over at", 1, true) ~= nil
+        and logged:find(game .. "did roll now at", 1, true) ~= nil and logged:find(game .. "did score:chance now at", 1, true) ~= nil,
+        "the log has the table by its game's number, what was pressed and when it began and ended, and no one's name")
     if desk() then UIM():close(desk()) end
     local out = io.open(E.out .. "/five-dice-hub-checks.txt", "w")
     if out then out:write(table.concat(checks, "\n") .. "\n"); out:close() end

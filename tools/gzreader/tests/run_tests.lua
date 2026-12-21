@@ -29353,6 +29353,14 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             and require("gzreader_gameagain").note("fivedice") == "Roll for the best boxes",
             "it has a card on the board's Tables tab, and nothing of it is kept on the Kindle")
         local rw, rm
+        -- (what the Kindle logs of a table, kept to look at afterwards)
+        local Log5, logged5 = require("gzreader_log"), {}
+        local info5 = Log5.info
+        Log5.info = function(...)
+            local parts5 = {}
+            for i5 = 1, select("#", ...) do parts5[#parts5 + 1] = tostring((select(i5, ...))) end
+            logged5[#logged5 + 1] = table.concat(parts5, " ")
+        end
         Room5.start(will, function(r) rw = r end, 2)
         local lobby5
         Tables.fetch(will, rw, function(v) lobby5 = v end)
@@ -29437,6 +29445,16 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         end
         Room5.keep(will, rw)
         check(Room5.kept(will) == nil, "a finished table isn't kept for coming back to")
+        -- the log: the table by its game's number, when it began and ended, what was pressed and what was refused;
+        -- nobody's name, and nothing of the dice
+        Log5.info = info5
+        local all5 = "\n" .. table.concat(logged5, "\n") .. "\n"
+        local game5 = "\ntables: game " .. rw.id .. " "
+        check(all5:find(game5 .. "(fivedice) is lobby at 0 layout 1\n", 1, true) and all5:find(game5 .. "(fivedice) is playing at ", 1, true)
+            and all5:find(game5 .. "(fivedice) is over at ", 1, true) and all5:find(game5 .. "did roll now at 2\n", 1, true)
+            and all5:find(game5 .. "couldn't roll at 0 : 409 not_started\n", 1, true) and all5:find(game5 .. "did score:", 1, true)
+            and not all5:find("Maya", 1, true) and not all5:find("will", 1, true) and not all5:find("rolled", 1, true),
+            "the log says when a table began and ended and what was pressed, by the game's number: no names, no dice")
         -- what the screen makes of a table, without drawing it
         local TS = require("gzreader_tablescreen")
         local parts, whose = TS.seatsText({ seats = { { name = "will", me = true, text = "63" }, { name = "Maya", turn = true, text = "48", out = true } } })
