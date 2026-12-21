@@ -1,0 +1,12 @@
+{
+  "domain": "gzreader",
+  "name": "GZreader",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/9retirement6irk/GZreader/wiki/Home-Assistant-Integration",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/9retirement6irk/GZreader/issues",
+  "requirements": [],
+  "version": "2026.12.18"
+}
