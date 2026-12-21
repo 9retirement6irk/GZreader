@@ -17,7 +17,8 @@ bar says what's coming, how far it is, and how many more wait.
 It follows gzreader_tasks.lua's list (Tasks.changed and its tick call
 DB.update), so anything that list knows shows here. Touch screens only: its
 key is tapped. A Kindle with keys keeps the progress window, whose options a
-key opens. While a print's banner is up it waits (one strip at a time).
+key opens. While another strip is up (a print's, Wi-Fi connecting, GZreader
+updating) it waits: one strip at a time.
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -67,11 +68,14 @@ function DB.key(head)
     return _("Hide"), "hide"
 end
 
---- Is another strip (a print's) at the top of the screen?
+--- The other strips across the top: a print's, Wi-Fi connecting (gzreader_wifibar.lua), GZreader updating.
+DB.OTHERS = { ["print banner"] = true, ["wifi banner"] = true, ["update banner"] = true }
+
+--- Is another strip at the top of the screen?
 function DB.otherStrip()
     for _i, win in ipairs(UIManager._window_stack or {}) do
         local w = win.widget
-        if type(w) == "table" and w.name == "print banner" and not w.closed then return true end
+        if type(w) == "table" and DB.OTHERS[w.name] and not w.closed then return true end
     end
     return false
 end

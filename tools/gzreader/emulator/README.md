@@ -169,7 +169,12 @@ Press/Back answer), and the order things happen in on a first start.
   (what libopenlipclua reaches on a Kindle): two networks in range, "Home"
   saved. The calls made print as `[emu] wifid: …` (the network page
   connects in a subprocess). `wifi_tour.lua` opens the Wi-Fi networks page
-  and joins "Home".
+  and joins "Home". `wifi_update_bar.lua` (`GZ_EMU_MODEL=scribe` or `pw3`,
+  `GZ_EMU_BOOK` an EPUB) — connecting to Wi-Fi and updating GZreader on the
+  bar across the top: GZreader connecting for something asked for (connected,
+  then not), the quick panel's tile, ZenOS's notices, checking for an update,
+  a stand-in download, "ready" over an open book, Install (nothing is
+  installed). Checks in `<out>/wub-checks.txt`.
 
 ## Scripts
 

@@ -177,8 +177,12 @@ function Net.run(fn, opts)
     if Net.connected() then return go() end
     local mode = Net.mode()
     if opts.quiet and mode == "off" then return end -- you turned it off: background work waits
+    -- (touch screens: connecting is said on the bar across the top, gzreader_wifibar.lua)
+    local bar = not opts.quiet and Net.bar()
     if Net.connecting then
         table.insert(Net.connecting, go)
+        -- (a background connection going on: what you asked for waits for it, the bar says so)
+        if bar and bar.state ~= "connecting" then pcall(bar.connecting, nil, "gz") end
         return
     end
     local attempt = { go }
@@ -189,6 +193,7 @@ function Net.run(fn, opts)
     local function run_waiting()
         local list = Net.connecting or {}
         Net.connecting = nil
+        Net.toBar("done") -- (connected: the bar goes, what you asked for carries on)
         for _i, f in ipairs(list) do pcall(f) end
         if Net.ours then schedule() end
     end
@@ -213,6 +218,7 @@ function Net.run(fn, opts)
     Net.automatic = true -- (no scan popups: see wrapScan)
     local ok, res = pcall(function()
         if opts.quiet then return NetworkMgr:enableWifi(done) end
+        if bar then return bar.turnOn(function() return NetworkMgr:turnOnWifiAndWaitForConnection(done) end) end
         return NetworkMgr:turnOnWifiAndWaitForConnection(done)
     end)
     Net.automatic = false
@@ -221,6 +227,7 @@ function Net.run(fn, opts)
     if r == false then
         Net.connecting = nil
         Log.warn("wifi: couldn't connect for", opts.reason or "?")
+        if bar then pcall(bar.gaveUp) end -- (given up on at once: the bar says so)
     end
     -- give up waiting after 90 s (no network in range): drop the callbacks
     UIManager:scheduleIn(90, function()
@@ -229,9 +236,23 @@ function Net.run(fn, opts)
         if Net.connecting == attempt then
             Log.warn("wifi: no connection after 90 s for", opts.reason or "?")
             Net.connecting = nil
+            Net.toBar("gaveUp")
             if Net.ours and not busy() then Net.ours = false; NetworkMgr:disableWifi() end
         end
     end)
+end
+
+--- Wi-Fi's bar (gzreader_wifibar.lua) when it's used here (a touch screen), else nil.
+function Net.bar()
+    local ok, WB = pcall(require, "gzreader_wifibar")
+    if ok and type(WB) == "table" and WB.on() then return WB end
+    return nil
+end
+
+--- Tell the bar, if it's saying something (nothing is loaded for it otherwise): "done" (connected), "gaveUp".
+function Net.toBar(what)
+    local WB = package.loaded["gzreader_wifibar"]
+    if type(WB) == "table" and WB.state ~= nil and type(WB[what]) == "function" then pcall(WB[what]) end
 end
 
 --- Asked for something that needs the network on a Kindle syncing through
@@ -433,6 +454,15 @@ local function wrapToggles()
         end
         NetworkMgr.enableWifi = Net._enable
     end
+    -- ZenOS's Wi-Fi notices on the bar across the top (touch screens; gzreader_wifibar.lua), and KOReader's connectivity
+    -- check's "Error connecting to the network" while the bar says GZreader is connecting
+    if require("device"):isTouchDevice() then
+        pcall(function()
+            local WB = require("gzreader_wifibar")
+            WB.wrapNotices()
+            WB.wrapCheck()
+        end)
+    end
 end
 
 --- Switch Wi-Fi on or off the way the quick panel always has (KOReader's
@@ -453,7 +483,12 @@ function Net.setMode(m)
     UIManager:unschedule(check)
     local on = NetworkMgr:isWifiOn()
     if m == "on" and not on or m == "off" and on then
-        local ok, err = pcall(Net._switch)
+        -- (turning it on: KOReader's messages on the bar across the top, gzreader_wifibar.lua)
+        local bar = not on and Net.bar()
+        local ok, err = pcall(function()
+            if bar then return bar.switchOn(Net._switch) end
+            return Net._switch()
+        end)
         if not ok then Log.warn("wifi: switching failed:", tostring(err)) end
         return true
     end

@@ -780,22 +780,163 @@ function Update.apply(zip, opts)
     return true
 end
 
+--[[ Updating's bar (touch screens). The owner, 2026-12-21: "make connecting to WiFi and updating GZreader show as a
+bar at the top like printing and downloading does". Checking, downloading, installing and restarting say so on the strip
+across the top of the screen that printing and downloads have (gzreader_printbanner.lua), in place of messages and a
+window that had to be waited out:
+
+  Checking for GZreader updates…
+  Updating to GZreader 2026.12.21 · 34% of 9.1 MB                      [ Stop ]
+  GZreader 2026.12.21 is ready · it installs at Home                   [ Install ]
+  Installing GZreader 2026.12.21…
+  GZreader 2026.12.21 installed. Restarting…
+
+The Kindle can be used while it downloads, as while a book downloads; Stop stops it. Installing restarts GZreader, so
+it's done once nothing's open (Home or the Downloads tab on screen, as an automatic install waits for), never under an
+open book or note: till then the bar says it's ready (a tap beside its key puts it away), and its Install installs at
+once (an open book is closed the usual way first). Kindles without a touch screen keep the window. ]]
+
+--- Is the bar used here? A touch screen (its keys are tapped), as the download bar.
+function Update.barOn()
+    local ok, touch = pcall(function() return require("gzreader_touch").on() end)
+    return ok and touch == true
+end
+
+--- Put the bar away.
+function Update.closeBar()
+    local b = Update.bar
+    Update.bar = nil
+    if b and not b.closed then UIManager:close(b) end
+end
+
+--- A new bar saying `text`; `opts`: the banner's (button, on_cancel, cancel_text, on_tap, no_key, frac).
+function Update.newBar(text, opts)
+    Update.closeBar()
+    opts = opts or {}
+    opts.name, opts.text = "update banner", text
+    local b = require("gzreader_printbanner"):new(opts)
+    Update.bar = b
+    UIManager:show(b)
+    return b
+end
+
+--- The bar says `text` at once: what comes next keeps the screen from being drawn for a while (checking, installing).
+function Update.barNow(text)
+    local b = Update.newBar(text, { no_key = true })
+    UIManager:forceRePaint()
+    return b
+end
+
+--- `text` said on the bar: for `after` seconds when `ok`, else until it's tapped. A message instead when it's too long
+--- for the bar (the reason in it would be cut off).
+function Update.barSay(text, ok, after)
+    text = tostring(text):gsub("\n", " ")
+    local B = require("gzreader_printbanner")
+    if type(B.fits) == "function" and not B.fits(text) then
+        Update.closeBar()
+        UIManager:show(InfoMessage:new{ text = text, timeout = ok and after or nil })
+        return
+    end
+    local b = Update.newBar(text, {})
+    b:finish(text, ok, ok and after or nil)
+    return b
+end
+
+--- What the bar says while an update downloads, `got` bytes of `info.size` (when known), and how far (0 to 1, or nil).
+function Update.barWords(info, got)
+    local text = T(_("Updating to GZreader %1"), info.version)
+    local total, size = tonumber(info.size) or 0, require("gzreader_progress").size
+    got = tonumber(got) or 0
+    if total > 0 then
+        local frac = math.min(1, got / total)
+        return text .. " \u{00B7} " .. T(_("%1% of %2"), math.floor(frac * 100), size(total)), frac
+    end
+    if got > 0 then text = text .. " \u{00B7} " .. T(_("%1 so far"), size(got)) end
+    return text, nil
+end
+
+--- The windows across the top of the screen (a print's, a download's, Wi-Fi's, this): over any screen, so left out
+--- when looking at what's on it.
+Update.STRIPS = { ["print banner"] = true, ["download banner"] = true, ["wifi banner"] = true, ["update banner"] = true }
+
+--- Update.idlePlace() with the strips across the top left out of the screen's windows while it looks.
+function Update.idleUnderStrips()
+    local stack = UIManager._window_stack
+    if type(stack) ~= "table" then return Update.idlePlace() end
+    local held = {}
+    for i = #stack, 1, -1 do
+        local w = stack[i] and stack[i].widget
+        if type(w) == "table" and Update.STRIPS[w.name] then held[#held + 1] = { at = i, win = table.remove(stack, i) } end
+    end
+    local ok, place = pcall(Update.idlePlace)
+    for j = #held, 1, -1 do table.insert(stack, held[j].at, held[j].win) end
+    return ok and place or nil
+end
+
+Update.READY_LOOK = 5 -- (s) downloaded with something open: how often it looks for Home again (not while asleep)
+
+--- Downloaded, the bar up: `install()` now when nothing's open, else once Home or Downloads is on screen again (looked
+--- for every READY_LOOK s) or the bar's Install is tapped. A tap beside the key puts the bar away (it still installs at
+--- Home); Update.run brings it back.
+function Update.installWhenQuiet(info, install)
+    if Update.idleUnderStrips() then return install() end
+    Log.info("update: downloaded", info.version, "; it installs once nothing's open")
+    local function look()
+        if Update._ready ~= look then return end
+        if Update.idleUnderStrips() then
+            Update._ready = nil
+            return install()
+        end
+        UIManager:scheduleIn(Update.READY_LOOK, look)
+    end
+    Update._ready = look
+    Update.readyBar = function()
+        Update.newBar(T(_("GZreader %1 is ready \u{00B7} it installs at Home"), info.version), {
+            button = _("Install"), cancel_text = _("Installing…"),
+            on_cancel = function()
+                Update._ready = nil
+                Log.info("update: Install tapped")
+                UIManager:nextTick(install)
+            end,
+            on_tap = Update.closeBar,
+        })
+    end
+    Update.readyBar()
+    UIManager:scheduleIn(Update.READY_LOOK, look)
+end
+
 --- Full flow from the menu: check, confirm, download (background), install, restart.
 function Update.run()
+    -- (one at a time: one's downloading, its bar up; one that's ready brings its bar back)
+    if Update.installing then
+        if Update._ready and Update.readyBar and not (Update.bar and not Update.bar.closed) then Update.readyBar() end
+        return
+    end
     require("gzreader_net").run(function()
-        local busy = InfoMessage:new{ text = _("Checking for GZreader updates…"), timeout = 0 }
-        UIManager:show(busy)
-        UIManager:forceRePaint()
+        local bar = Update.barOn()
+        local busy
+        if bar then
+            Update.barNow(_("Checking for GZreader updates…"))
+        else
+            busy = InfoMessage:new{ text = _("Checking for GZreader updates…"), timeout = 0 }
+            UIManager:show(busy)
+            UIManager:forceRePaint()
+        end
         local info, err = Update.check()
-        UIManager:close(busy)
+        if busy then UIManager:close(busy) end
         if not info then
-            UIManager:show(InfoMessage:new{ text = T(_("Couldn't check for updates:\n%1"), tostring(err)) })
+            local text = T(_("Couldn't check for updates:\n%1"), tostring(err))
+            if bar then return Update.barSay(text, false) end
+            UIManager:show(InfoMessage:new{ text = text })
             return
         end
         if not Update.isNewer(info) then
-            UIManager:show(InfoMessage:new{ text = T(_("GZreader %1 is up to date."), Update.currentVersion()), timeout = 4 })
+            local text = T(_("GZreader %1 is up to date."), Update.currentVersion())
+            if bar then return Update.barSay(text, true, 4) end
+            UIManager:show(InfoMessage:new{ text = text, timeout = 4 })
             return
         end
+        if bar then Update.closeBar() end
         local notes = info.notes ~= "" and ("\n\n" .. info.notes:sub(1, 600)) or ""
         UIManager:show(ConfirmBox:new{
             text = T(info.beta and _("Test build %1 is available (installed: %2).%3\n\nYour settings, books and reading progress are kept.")
@@ -803,6 +944,7 @@ function Update.run()
                 info.version, Update.currentVersion(), notes),
             ok_text = _("Update"),
             ok_callback = function()
+                if Update.installing then return end -- (started meanwhile: automatically, from the hub)
                 -- Wi-Fi may have gone idle while the question was open
                 require("gzreader_net").run(function() Update.download(info) end, { reason = "update" })
             end,
@@ -849,6 +991,11 @@ end
 function Update.download(info)
     local ProgressbarDialog = require("gzreader_progress")
     local Net = require("gzreader_net")
+    local bar = Update.barOn() -- (touch screens: the bar across the top, the Kindle usable meanwhile)
+    local function say(text, ok, after)
+        if bar then return Update.barSay(text, ok, after) end
+        return UIManager:show(InfoMessage:new{ text = text, timeout = ok and after or nil })
+    end
     -- (the download, and what it unpacks to: about three times its size)
     -- (and a copy of the parts it replaces when they're on another disk)
     local work, elsewhere = Update.workDir((info.size or (12 * 1024 * 1024)) * 5)
@@ -860,12 +1007,17 @@ function Update.download(info)
         local code, _, err = Update.get(info.url, zip)
         ffiutil.writeToFD(wfd, code == 200 and "ok" or ("err " .. tostring(code or err)), true)
     end, true)
-    if not pid then return UIManager:show(InfoMessage:new{ text = _("Couldn't start the download.") }) end
+    if not pid then
+        Update.installing = nil -- (an automatic install marked it)
+        return say(_("Couldn't start the download."), false)
+    end
+    Update.installing = true -- (one at a time: Update.run, an automatic install and the hub wait for this one)
     Net.hold("update")
     Update.holdOthers()
     -- No sleeping until GZreader restarts (the download, then installing):
     -- the dialog below swallows every tap, so nothing else tells the Kindle
     -- someone is there, and a Scribe went to sleep mid-update (2026-11-16).
+    -- (With the bar: while it downloads and installs; not while it waits for Home, which can be hours of reading.)
     local Awake = require("gzreader_awake")
     local finished = false
     Awake.hold("update", { what = "update", still = function() return not finished end })
@@ -874,56 +1026,63 @@ function Update.download(info)
         Update.installing = nil
         Awake.release("update")
     end
-    -- Can't be closed (unlike book downloads): the update installs and
-    -- restarts GZreader as soon as it's downloaded. Modal: keys don't reach
-    -- the screens behind it either.
-    local dialog = ProgressbarDialog:new{
-        title = T(_("Downloading GZreader %1…"), info.version),
-        subtitle = _("GZreader restarts when it's installed. Please wait."),
-        progress_max = info.size or (12 * 1024 * 1024), refresh_time_seconds = 2, -- source zips: ~9 MB
-        dismissable = false,
-        modal = true,
-    }
-    -- swallow every key and tap, so shortcuts can't act behind it either
-    local Input = require("device").input
-    local GestureRange = require("ui/gesturerange")
-    dialog.key_events = { Swallow = { { Input.group.Any } } }
-    dialog.ges_events = { Swallow = { GestureRange:new{ ges = "tap", range = dialog.dimen } } }
-    dialog.onSwallow = function() return true end
-    dialog:show()
-    local function poll()
-        local size = lfs.attributes(zip, "size") or 0
-        dialog:reportProgress(math.min(size, info.size or (12 * 1024 * 1024)))
-        if not ffiutil.isSubProcessDone(pid) then return UIManager:scheduleIn(1, poll) end
-        UIManager:close(dialog)
-        Net.release("update")
-        Update.releaseOthers() -- (installing needs no network; a restart waits for them, 20 s at most)
-        local res = ffiutil.readAllFromFD(fd)
-        if res ~= "ok" then
-            ended()
-            os.remove(zip)
-            return UIManager:show(InfoMessage:new{ text = T(_("Download failed: %1"), res) })
+    local dialog, stopped
+    if bar then
+        local words, frac = Update.barWords(info, 0)
+        Update.newBar(words, { frac = frac, button = _("Stop"), cancel_text = _("Stopping…"),
+            on_cancel = function()
+                stopped = true
+                Log.info("update: download stopped")
+                ffiutil.terminateSubProcess(pid)
+            end })
+    else
+        -- Can't be closed (unlike book downloads): the update installs and
+        -- restarts GZreader as soon as it's downloaded. Modal: keys don't reach
+        -- the screens behind it either.
+        dialog = ProgressbarDialog:new{
+            title = T(_("Downloading GZreader %1…"), info.version),
+            subtitle = _("GZreader restarts when it's installed. Please wait."),
+            progress_max = info.size or (12 * 1024 * 1024), refresh_time_seconds = 2, -- source zips: ~9 MB
+            dismissable = false,
+            modal = true,
+        }
+        -- swallow every key and tap, so shortcuts can't act behind it either
+        local Input = require("device").input
+        local GestureRange = require("ui/gesturerange")
+        dialog.key_events = { Swallow = { { Input.group.Any } } }
+        dialog.ges_events = { Swallow = { GestureRange:new{ ges = "tap", range = dialog.dimen } } }
+        dialog.onSwallow = function() return true end
+        dialog:show()
+    end
+    -- installs what's downloaded, then restarts GZreader
+    local installing_now = false
+    local function install()
+        if installing_now then return end
+        installing_now = true
+        Update._ready, Update.readyBar = nil, nil
+        if finished then -- (it waited for Home: awake again till the restart)
+            finished = false
+            Awake.hold("update", { what = "update", still = function() return not finished end })
         end
-        local final_size = lfs.attributes(zip, "size") or 0
-        if info.size and final_size ~= info.size then
-            ended()
-            os.remove(zip)
-            Log.warn("update download size", final_size, "expected", info.size)
-            return UIManager:show(InfoMessage:new{ text = _("The download was incomplete. Try again.") })
+        local busy
+        if bar then
+            Update.barNow(T(_("Installing GZreader %1…"), info.version))
+        else
+            busy = InfoMessage:new{ text = _("Installing… Please wait."), timeout = 0, dismissable = false, modal = true }
+            UIManager:show(busy)
+            UIManager:forceRePaint()
         end
-        local busy = InfoMessage:new{ text = _("Installing… Please wait."), timeout = 0, dismissable = false, modal = true }
-        UIManager:show(busy)
-        UIManager:forceRePaint()
         local ok, err = Update.apply(zip, { source = info.source, version = info.version, stage = elsewhere and work or nil })
         os.remove(zip)
-        UIManager:close(busy)
+        if busy then UIManager:close(busy) end
         if not ok then
             ended()
             Log.err("update failed:", err)
-            return UIManager:show(InfoMessage:new{ text = T(_("Update failed, nothing was changed:\n%1"), tostring(err)) })
+            return say(T(_("Update failed, nothing was changed:\n%1"), tostring(err)), false)
         end
         Update.state = { has_update = false, latest = info.version }
-        UIManager:show(InfoMessage:new{ text = T(_("GZreader %1 installed. Restarting…"), info.version), timeout = 2 })
+        -- (the bar: till the restart, 23 s at most below)
+        say(T(_("GZreader %1 installed. Restarting…"), info.version), true, bar and 30 or 2)
         -- (not in the middle of a request to Grimmory: a new login it brings
         -- back would be lost; 20 s at most)
         local waited, book_closed = 0, false
@@ -940,6 +1099,41 @@ function Update.download(info)
             UIManager:restartKOReader()
         end
         UIManager:scheduleIn(2, restart)
+    end
+    local function poll()
+        local size = lfs.attributes(zip, "size") or 0
+        if dialog then
+            dialog:reportProgress(math.min(size, info.size or (12 * 1024 * 1024)))
+        elseif not stopped and Update.bar and not Update.bar.closed then
+            Update.bar:set(Update.barWords(info, size))
+        end
+        if not ffiutil.isSubProcessDone(pid) then return UIManager:scheduleIn(1, poll) end
+        if dialog then UIManager:close(dialog) end
+        Net.release("update")
+        Update.releaseOthers() -- (installing needs no network; a restart waits for them, 20 s at most)
+        local res = ffiutil.readAllFromFD(fd)
+        if stopped then
+            ended()
+            os.remove(zip)
+            return Update.closeBar()
+        end
+        if res ~= "ok" then
+            ended()
+            os.remove(zip)
+            return say(T(_("Download failed: %1"), res), false)
+        end
+        local final_size = lfs.attributes(zip, "size") or 0
+        if info.size and final_size ~= info.size then
+            ended()
+            os.remove(zip)
+            Log.warn("update download size", final_size, "expected", info.size)
+            return say(_("The download was incomplete. Try again."), false)
+        end
+        if not bar then return install() end
+        -- (downloaded: the Kindle may sleep while it waits for Home; Update.installing stays, so no second one starts)
+        finished = true
+        Awake.release("update")
+        Update.installWhenQuiet(info, install)
     end
     UIManager:scheduleIn(1, poll)
 end

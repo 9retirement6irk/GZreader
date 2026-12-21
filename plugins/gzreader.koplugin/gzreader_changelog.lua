@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Connecting to Wi-Fi and updating GZreader show on the bar across the top, as printing and downloads do", text = "On touch Kindles, Connecting to Wi-Fi, Turning on Wi-Fi from the quick panel and its network, and whether it connected or not show on the thin bar across the top of the screen instead of messages in the middle (Hide connection alerts still hides the everyday ones). Checking for updates, downloading one (with Stop) and installing show there too: you can keep reading while it downloads, and it installs and restarts once nothing's open, or straight away with Install on the bar. Kindles with keys are as before." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },
