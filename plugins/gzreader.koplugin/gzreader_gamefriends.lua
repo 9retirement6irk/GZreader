@@ -57,7 +57,12 @@ local function Screen() return require("gzreader_gameboardscreen") end
 
 local Friends = {
     --- the friends a game may be started with (its seats less you)
-    MAX = { wordtiles = 3, mancala = 1, mosaic = 1, bingo = 7, hangman = 3, battleship = 1, wordguess = 1 },
+    MAX = setmetatable({ wordtiles = 3, mancala = 1, mosaic = 1, bingo = 7, hangman = 3, battleship = 1, wordguess = 1 }, {
+        -- (a table the hub referees takes as many as its game does: gzreader_tablegames.lua)
+        __index = function(_t, kind)
+            local spec = require("gzreader_tablegames").GAMES[kind]
+            return spec and spec.max - 1 or nil
+        end }),
     --- a turn limit (days; the hub's setup.pace), for the games taken in turns that can skip one (Word Tiles)
     PACES = { 1, 3, 7, false },
     PACE_KINDS = { wordtiles = true },
@@ -194,6 +199,8 @@ function Friends.scoresText(g, me)
         end
         return #said > 0 and table.concat(said, " · ") or nil
     end
+    -- (a table the hub referees: the hub's own line of how it stands)
+    if g.glance and type(g.glance.text) == "string" and g.glance.text ~= "" and require("gzreader_tablegames").is(g.kind) then return g.glance.text end
     local sc = g.glance and type(g.glance.scores) == "table" and g.glance.scores
     if not sc then return nil end
     local parts = {}

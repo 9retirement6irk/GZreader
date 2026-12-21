@@ -14,7 +14,8 @@ it shows the ones won and how near the next one is from the same totals.
 """
 import time
 
-from . import challenges, puzzles, solo, tilegames
+from . import challenges, puzzles, solo, tables, tilegames
+from .games import TABLE_KINDS
 
 GAMES = ["cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship",
          "wordguess", "groups", "hive", "square", "pattern", "triangles"]
@@ -27,7 +28,12 @@ NAMES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "
          "mosaic": "Mosaic", "mancala": "Mancala", "wordtiles": "Word Tiles", "mahjong": "Mahjong", "hangman": "Hangman",
          "battleship": "Battleship", "wordguess": "Five Letters", "groups": "Groups of Four", "hive": "Spelling Hive",
          "square": "Letter Square", "pattern": "Pattern Tiles", "triangles": "Triangles"}
-ROOMS = ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship")
+ROOMS = ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship") + TABLE_KINDS
+# (the tables the hub referees, gzhub/tables.py: with people only, after the others on the Tables tab)
+for _kind in TABLE_KINDS:
+    GAMES.append(_kind)
+    TAB_OF[_kind] = "tables"
+    NAMES[_kind] = tables.GAMES[_kind].TITLE
 # (played on your own and with people too: the card is the game on your own, with the hub's games of it besides)
 BOTH = ("wordguess",)
 KEEP = 2
@@ -229,7 +235,8 @@ def board(hub, me, now=None, manager=False):
             joinable = [r for r in rooms.get(kind, []) if r["can_join"]]
             yours = [r for r in mine if r["my_turn"]]
             how = "started" if mine else "none"
-            card.update(how=how, note="Started" if mine else None, room=True, off=kind in off,
+            card.update(how=how, note="Started" if mine else None, room=True, off=kind in off, table=kind in TABLE_KINDS,
+                        what=tables.GAMES[kind].WHAT if kind in TABLE_KINDS else None,
                         rooms=sorted(rooms.get(kind, []), key=lambda r: (not r["my_turn"], not r["invited"], r["can_join"], -r["updated"])))
             if asked:
                 card["badge"] = "Invite + turn" if yours else "Invite"

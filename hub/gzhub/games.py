@@ -144,8 +144,9 @@ MAX_WAITERS = 64          # held requests at once (each is a thread)
 KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
-RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed", "settled")  # event kinds only the hub puts on a list
-KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "wordguess", "challenge")  # the games GZreader plays online (the household's settings turn each on or off)
+RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed", "settled", "table")  # event kinds only the hub puts on a list
+TABLE_KINDS = ("fivedice",)  # the table games the hub referees (gzhub/tables.py: `setup.table`, the rules' number)
+KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "wordguess", "challenge") + TABLE_KINDS  # the games GZreader plays online (the household's settings turn each on or off)
 EVERY = (3, 120)  # seconds between the hub's own draws (setup.every), at least and at most
 GLANCE_LIMIT = 2048  # a game's glance, bytes of JSON
 PACE_DAYS = (1, 14)  # setup.pace: days a turn may take, at least and at most
@@ -381,8 +382,10 @@ class Games:
 
     def is_late(self, row, now=None):
         """Has the turn of a game with a turn limit not moved for longer than it?"""
-        days = self.pace(json.loads(row["setup"]))
-        if not days or row["state"] != "playing" or row["turn"] is None:
+        setup = json.loads(row["setup"])
+        days = self.pace(setup)
+        # (a table the hub referees: its turn is the rules' to move, so a late one isn't skipped from outside them)
+        if not days or row["state"] != "playing" or row["turn"] is None or setup.get("table"):
             return False
         return (now or time.time()) - row["updated_at"] > days * 86400
 
@@ -938,7 +941,7 @@ class Games:
                         return None, "not_in_hand"
                     held.remove(item)
             new_turn = game["turn"]
-            if set_turn and (kind == "move" or (hub and kind == "skip")):
+            if set_turn and (kind == "move" or (hub and kind in ("skip", "table"))):
                 if turn is not None and turn not in game["players"]:
                     return None, "bad_turn"
                 new_turn = turn

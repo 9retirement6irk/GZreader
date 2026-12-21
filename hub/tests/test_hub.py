@@ -2148,7 +2148,8 @@ class GameServer(HubCase):
         csrf = self.web.csrf()
         status, text, _h = self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "bingo_every": "12", "pace": "3"})
         self.assertEqual(status, 200)
-        self.assertEqual(self.hub.games.household(), {"off": ["wordtiles", "mosaic", "hangman", "battleship", "wordguess", "challenge"], "bingo_every": 12, "pace": 3})
+        from gzhub import games as hub_games
+        self.assertEqual(self.hub.games.household(), {"off": [k for k in hub_games.KINDS if k not in ("bingo", "mancala")], "bingo_every": 12, "pace": 3})
         self.assertEqual(self.call("maya", "/api/v1/games", {"kind": "wordtiles", "setup": {"rules": 1}}), (409, {"error": "kind_off"}))
         room = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}, "every": 8}})[1]["game"]
         self.assertEqual(self.hub.games.game(room["id"])["setup"]["every"], 12)
@@ -2157,8 +2158,7 @@ class GameServer(HubCase):
         # a member can't change them; nonsense is ignored
         member = self.maya_web()
         self.assertNotEqual(member.post("/games/settings", {"csrf": member.csrf(), "on_bingo": "1"})[0], 200)
-        self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "on_wordtiles": "1", "on_mosaic": "1", "on_challenge": "1",
-                                          "on_hangman": "1", "on_battleship": "1", "on_wordguess": "1", "bingo_every": "1", "pace": "x"})
+        self.web.post("/games/settings", dict({"on_" + k: "1" for k in hub_games.KINDS}, csrf=csrf, bingo_every="1", pace="x"))
         self.assertEqual(self.hub.games.household(), {"off": [], "bingo_every": None, "pace": None})
 
     def test_totals_at_check_in(self):

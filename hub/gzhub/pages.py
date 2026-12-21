@@ -4,7 +4,7 @@ import re
 import time
 from html import escape
 
-from . import paper
+from . import paper, tables
 
 STYLE = """
 @font-face { font-family: "Lora"; font-weight: 400; font-style: normal; font-display: swap; src: url("{P}/static/fonts/lora-400.woff2") format("woff2"); }
@@ -958,6 +958,13 @@ GAME_ICONS = {
 }
 
 
+# (the tables the hub referees, gzhub/tables.py: each names itself and has its own little picture)
+for _kind, _rules in tables.GAMES.items():
+    GAME_NAMES[_kind] = _rules.TITLE
+    GAME_ICONS[_kind] = _rules.ICON
+GAME_KINDS = GAME_KINDS + tuple(tables.GAMES)
+
+
 def game_name(kind):
     return GAME_NAMES.get(kind, (kind or "game").replace("_", " ").capitalize())
 
@@ -1042,6 +1049,10 @@ def event_words(event, names, kind=None):
         return "%s changed the settings: %s." % (who, ", ".join(said) or "nothing")
     if k == "closed":
         return "%s closed the game." % who
+    if k == "table":
+        # (a table the hub referees: what was done, as its rules said it for everyone)
+        said = body.get("t")
+        return "The game began." if said == "begin" else "%s %s." % (who, str(said or "played")[:300])
     if k == "claim":
         return "%s called Bingo!" % who
     if k == "ready":
