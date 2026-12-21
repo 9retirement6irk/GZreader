@@ -252,7 +252,8 @@ add({ fn = function(E)
         and ((winner == me and said:find("^You won!") ~= nil) or (winner == E.maya and said:find("^Maya won%.") ~= nil) or (winner == 0 and said:find("tie", 1, true) ~= nil)),
         "thirteen boxes each: the table says who won (" .. said .. ")")
     local history = plugin().store.games.history or {}
-    check(E, winner ~= me or (history[1] and history[1].k == "fivedice" and history[1].s == "against Maya"), "a win of Will's is in his board's history")
+    local kept = history[1] ~= nil and history[1].k == "fivedice" and history[1].s == "against Maya"
+    check(E, kept == (winner == me), "Will's board's history has the game if he won it, and not otherwise (" .. tostring(kept) .. ")")
     -- and it asks to play again (gzreader_gameagain.lua), Five Dice first
     local d = top()
     local texts = {}
