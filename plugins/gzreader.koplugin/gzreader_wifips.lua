@@ -40,6 +40,21 @@ plain "on" if that isn't taken, and "back on" is logged only once it reads on.
 Where neither takes, power saving isn't turned off again until GZreader
 restarts: never turn off what can't be turned back on.
 
+Why it came back on with every new connection, and why "off" has to be
+looked at again during a transfer: the Kindle's own Wi-Fi service works the
+same switch. Read out of the Scribe's and the Colorsoft's firmware (5.20.3;
+agents/device-facts.md has the detail): the service turns power saving off
+when the Kindle has joined a network and on again each time its network
+thread reports back with one of its events, and the driver keeps one
+request for the two of us, so whoever asked last wins. The Colorsoft's log
+shows it: off for a transfer 2 s before "connected", and back on three times
+in the next 17 s (2026-12-21). Auto Wi-Fi connects for a transfer, so most
+transfers start inside those seconds. While something is held it's looked at
+every PS.WATCH seconds therefore, and turned off again where it reads on.
+The same firmware says what "on" is there: the driver reads the request's
+value (0 off, 1 the deepest saving, 2 the lighter one the Kindle uses) even
+when it isn't marked disabled, so a plain "on" (value 0) asked for off.
+
 It's put back before GZreader closes or restarts as well (PS.leaving, from
 UIManager.quit). An update's install restarts GZreader a few seconds after
 its download, sooner than PS.LINGER, so the put-back that was waiting never
@@ -51,6 +66,7 @@ its first use of the network.
 ]]
 
 local Log = require("gzreader_log")
+local bit = require("bit")
 local io_open = io.open -- (io() below is the ioctl module)
 
 local PS = {
@@ -76,6 +92,12 @@ local PS = {
     MARK = "/tmp/gzreader-wifips",
     adopted = false,  -- the last run's mark was looked at
     hooked = false,   -- closing GZreader puts it back (UIManager.quit)
+    -- the Kindle's own Wi-Fi service turns it back on after connecting (see
+    -- above): looked at again this often while something transfers (0: never)
+    WATCH = 5,
+    watching = nil,       -- the look that is scheduled (its token)
+    watchSchedule = nil,  -- tests: fn(seconds, callback)
+    again = 0,            -- times it was found back on since the first transfer began
 }
 
 local function model()
@@ -223,27 +245,21 @@ local function adopt(starting)
     if not starting then later(PS.restoreIdle) end
 end
 
---- Net.hold(key): the first transfer turns power saving off (if it was on).
-function PS.hold(key)
-    local transfer = PS.transfer(key)
-    adopt(transfer)
-    if not transfer or PS.holding[key] then return end
-    local first = next(PS.holding) == nil
-    PS.holding[key] = true
-    PS.waiting = nil -- (a put-back that was waiting is called off)
-    if not first then return end
-    if PS.SKIP_MODELS[model() or ""] or PS.ignored then return end
-    if PS.restore then
-        -- we turned it off a moment ago and hadn't put it back yet: still off, nothing to do
-        -- (unless Wi-Fi went off and on meanwhile, which starts it "on" again: then as usual)
-        if PS.get() ~= "on" then return end
-        PS.restore, PS.how = false, nil
-        unmark()
-    end
+-- Off, if it reads on. `key`: who transfers (for the log). `again`: found on
+-- in the middle of a transfer, after it was off or couldn't be read.
+local function turnOff(key, again)
     local state, why, how = PS.get()
     if state ~= "on" then
-        if not state then Log.info("wifi: power saving unknown, left as it is (" .. tostring(why) .. ")") end
+        -- off already: ours and still owed, the Kindle's own doing, or the user's choice
+        if not state and not again and not PS.restore then
+            Log.info("wifi: power saving unknown, left as it is (" .. tostring(why) .. ")")
+        end
         return
+    end
+    -- (it reads on: what we owed is settled, by a new connection or the Kindle's service)
+    if PS.restore then
+        PS.restore, PS.how = false, nil
+        unmark()
     end
     local ok, err = set(false)
     if ok and PS.get() ~= "off" then
@@ -256,12 +272,59 @@ function PS.hold(key)
         PS.restore, PS.how = true, how
         mark(how)
         hookQuit()
-        -- (the driver's numbers for "on", where it has any: what a put-back has to give back)
-        Log.info("wifi: power saving off while transferring (" .. key .. ")"
-            .. (plain(how) and "" or string.format(" · it was on as value %d, flags %d", tonumber(how.value) or 0, tonumber(how.flags) or 0)))
-    else
+        if again then
+            -- (a Kindle that keeps doing it would fill the log: the 1st, 2nd, 4th, 8th… time)
+            PS.again = PS.again + 1
+            if bit.band(PS.again, PS.again - 1) == 0 then
+                Log.info(string.format("wifi: power saving was back on during a transfer (the Kindle's Wi-Fi service): off again · time %d", PS.again))
+            end
+        else
+            -- (the driver's numbers for "on", where it has any: what a put-back has to give back)
+            Log.info("wifi: power saving off while transferring (" .. tostring(key) .. ")"
+                .. (plain(how) and "" or string.format(" · it was on as value %d, flags %d", tonumber(how.value) or 0, tonumber(how.flags) or 0)))
+        end
+    elseif not again then
         Log.warn("wifi: couldn't turn power saving off:", tostring(err))
     end
+end
+
+-- While something transfers: a look every PS.WATCH seconds, and off again
+-- where the Kindle's own Wi-Fi service turned it on meanwhile. Also the first
+-- "off" of a transfer that began before Wi-Fi was up (nothing to read yet).
+local function watch()
+    if PS.WATCH <= 0 or PS.watching then return end
+    local schedule = PS.watchSchedule
+    if not schedule then
+        local ok, UIManager = pcall(require, "ui/uimanager")
+        if ok and type(UIManager) == "table" and UIManager.scheduleIn then
+            schedule = function(secs, cb) UIManager:scheduleIn(secs, cb) end
+        end
+    end
+    if not schedule then return end
+    local token = {}
+    PS.watching = token
+    schedule(PS.WATCH, function()
+        if PS.watching ~= token then return end -- (the transfers ended, or a later watch took over)
+        PS.watching = nil
+        if next(PS.holding) == nil or PS.ignored then return end
+        turnOff(nil, true)
+        watch()
+    end)
+end
+
+--- Net.hold(key): the first transfer turns power saving off (if it was on).
+function PS.hold(key)
+    local transfer = PS.transfer(key)
+    adopt(transfer)
+    if not transfer or PS.holding[key] then return end
+    local first = next(PS.holding) == nil
+    PS.holding[key] = true
+    PS.waiting = nil -- (a put-back that was waiting is called off)
+    if not first then return end
+    if PS.SKIP_MODELS[model() or ""] or PS.ignored then return end
+    PS.again = 0
+    turnOff(key)
+    if not PS.ignored then watch() end
 end
 
 --- Flush a pending restore before sleep. Leave active transfers and a radio
@@ -278,7 +341,7 @@ end
 function PS.leaving()
     adopt(true)
     if not PS.restore then return end
-    PS.waiting = nil
+    PS.waiting, PS.watching = nil, nil
     PS.holding = {}
     putBack("GZreader is closing")
 end
@@ -288,7 +351,9 @@ function PS.release(key)
     adopt()
     if not PS.holding[key] then return end
     PS.holding[key] = nil
-    if next(PS.holding) ~= nil or not PS.restore then return end
+    if next(PS.holding) ~= nil then return end
+    PS.watching = nil -- (nothing transfers any more: the watch ends)
+    if not PS.restore then return end
     later(PS.restoreIdle)
 end
 

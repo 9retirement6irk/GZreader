@@ -210,6 +210,127 @@ print("== put back the way the driver itself described it, and looked at afterwa
     stub.set = take
 end)()
 
+print("== looked at again while something transfers: the Kindle's own Wi-Fi service turns it back on")
+;(function()
+    -- (what the Scribe's and the Colorsoft's firmware does: off when the Kindle has joined a
+    -- network, on again when the connection is set up, through the same switch in the driver)
+    local due = {}
+    PS.watchSchedule = function(secs, fn) due[#due + 1] = { secs = secs, fn = fn } end
+    local function said(text)
+        local c = 0
+        for _i, l in ipairs(lines) do if l:find(text, 1, true) then c = c + 1 end end
+        return c
+    end
+    local function look() local d = table.remove(due, 1); if d then d.fn() end; return d end
+    local function start(s) reset(s); due, PS.watching, PS.again = {}, nil, 0 end
+    on_how = { value = 2, flags = 4100, fixed = 0 }
+
+    start("on")
+    PS.hold("download")
+    check(sets[1] == false and #due == 1 and due[1].secs == PS.WATCH and PS.WATCH == 5,
+        "a transfer turns it off, and it's looked at again 5 s later")
+    look()
+    check(#sets == 1 and #due == 1, "still off: nothing done, and the next look is set")
+    state = "on" -- (the Kindle's Wi-Fi service: the connection is set up)
+    look()
+    check(#sets == 2 and sets[2] == false and state == "off", "back on in the middle of the transfer: off again")
+    check(said("power saving was back on during a transfer (the Kindle's Wi-Fi service): off again · time 1") == 1, "and the log says so")
+    state = "on"; look()
+    state = "on"; look()
+    state = "on"; look()
+    check(#sets == 5 and state == "off", "as often as it comes back")
+    check(said("off again · time 2") == 1 and said("off again · time 3") == 0 and said("off again · time 4") == 1,
+        "the log has the 1st, 2nd and 4th time, not every one")
+    PS.release("download")
+    check(sets[6] == true and state == "on" and type(hows[6]) == "table" and hows[6].value == 2 and hows[6].flags == 4100,
+        "after the transfer it's put back as the driver described it")
+    local left = #due
+    state = "on"
+    look()
+    check(left == 1 and #sets == 6 and #due == 0, "the look that was still set does nothing after the last transfer, and sets no other")
+
+    -- joined a moment ago: the Kindle's service has it off itself, and turns it on a few seconds into the transfer
+    start("off")
+    PS.hold("update")
+    check(#sets == 0 and not PS.restore and #due == 1, "off already when the transfer starts: left alone, but looked at again")
+    state = "on"
+    look()
+    check(#sets == 1 and sets[1] == false and PS.restore == true and PS.how.value == 2, "turned on under the transfer: off, and now ours to put back")
+    PS.release("update")
+    check(sets[2] == true and hows[2].value == 2 and state == "on", "which the end of the transfer does")
+
+    -- a transfer that starts before Wi-Fi is up
+    start("on")
+    fail_get = "No such device"
+    PS.hold("download")
+    check(#sets == 0 and said("power saving unknown") == 1 and #due == 1, "nothing to read yet: said once, looked at again")
+    look()
+    check(#sets == 0 and said("power saving unknown") == 1, "still nothing: not said again")
+    fail_get = nil
+    look()
+    check(sets[1] == false and state == "off" and said("off again · time 1") == 1, "Wi-Fi is up and it reads on: off for the rest of the transfer")
+    PS.release("download")
+    check(sets[2] == true, "and back on after it")
+
+    -- two transfers: one watch, which lasts until the last of them ends
+    start("on")
+    PS.hold("download"); PS.hold("async")
+    check(#due == 1, "a second transfer doesn't start a second watch")
+    PS.release("download")
+    state = "on"
+    look()
+    check(sets[#sets] == false and #due == 1, "the first one ended, the other still runs: still watched")
+    PS.release("async")
+
+    -- a put-back that can't be done is never asked for
+    start("on")
+    PS.hold("download")
+    fail_set = "Operation not permitted"
+    state = "on"
+    look()
+    check(said("couldn't turn power saving off") == 0 and #due == 1, "can't turn it off again: no line every 5 s, the watch goes on")
+    fail_set = nil
+    PS.release("download")
+
+    -- closing GZreader ends the watch
+    start("on")
+    PS.hold("update")
+    PS.leaving()
+    state = "on"
+    look()
+    check(sets[#sets] == true and state == "on" and #due == 0, "GZreader closing: put back, and the watch doesn't turn it off again")
+
+    -- where it's never touched, it isn't watched
+    start("on")
+    PS.model = "Kindle3"
+    PS.hold("download")
+    check(#due == 0 and #sets == 0, "Kindle 3: no watch")
+    PS.release("download")
+    PS.model = nil
+    start("on")
+    PS.WATCH = 0
+    PS.hold("download")
+    check(#due == 0 and sets[1] == false, "PS.WATCH = 0: turned off once, not watched")
+    PS.release("download")
+    PS.WATCH = 5
+
+    -- the real scheduler
+    start("on")
+    PS.watchSchedule = nil
+    local asked
+    UIManager.scheduleIn = function(_um, secs, fn) asked = { secs = secs, fn = fn } end
+    PS.hold("download")
+    check(asked and asked.secs == 5, "on the device the look is UIManager's (scheduleIn)")
+    state = "on"
+    asked.fn()
+    check(sets[#sets] == false and state == "off", "and does the same")
+    PS.release("download")
+    UIManager.scheduleIn = nil
+
+    on_how = { value = 0, flags = 0, fixed = 0 }
+    PS.watchSchedule, PS.watching, PS.again = nil, nil, 0
+end)()
+
 print("== left off by the last run (an update's restart, a crash): the next run puts it back")
 ;(function()
     local due = {}
