@@ -13350,8 +13350,8 @@ print("Remote debugging (debug reports on)")
     for k = 1, 3000 do big[#big + 1] = string.format("line %05d é a GZreader log line\n", k) end
     fh = io.open(logf, "wb"); fh:write(table.concat(big)); fh:close()
     local posts = {}
-    local was_part, was_max = R.PART, R.MAX_PARTS
-    R.PART, R.MAX_PARTS = 20000, 3
+    local was_part, was_max, was_wait = R.PART, R.MAX_PARTS, R.RETRY_WAIT
+    R.PART, R.MAX_PARTS, R.RETRY_WAIT = 20000, 3, 0
     local typed = "  The book froze when I turned the page, then the Kindle restarted. My token is Bearer abc123def  "
     local n = R.sendLogs(logf, typed, function(url, body) posts[#posts + 1] = { url = url, body = json.decode(body) }; return 201 end)
     local whole = ""
@@ -13374,9 +13374,30 @@ print("Remote debugging (debug reports on)")
         "a long log: its newest part (says so), never cut inside a character")
     local failed = { R.sendLogs(logf, nil, function() return 500 end) }
     local offline = { R.sendLogs(logf, nil, function() return nil end) }
-    check(failed[1] == nil and failed[2] == "http_500" and offline[2] == "unreachable" and R.sendLogs(WORK .. "/none.txt") == nil,
+    check(failed[1] == nil and failed[2] == "http_500" and failed[3] == 3 and offline[2] == "unreachable" and R.sendLogs(WORK .. "/none.txt") == nil,
         "not sent: says why")
-    R.PART, R.MAX_PARTS = was_part, was_max
+    -- a part refused: once more, then left out, and the parts after it still sent (on 2026-12-20 the firewall in
+    -- front of the feed refused one part in six sends of seven; the parts after it were never sent)
+    local function partOf(body) return json.decode(body).eventName:match("%((%d)/3%)") end
+    local tried = {}
+    local got = { R.sendLogs(logf, nil, function(_u, body) local k = partOf(body); tried[#tried + 1] = k; return k == "2" and 403 or 201 end) }
+    check(got[1] == 2 and got[2] == "http_403" and got[3] == 3 and table.concat(tried, " ") == "1 2 2 3",
+        "a refused part: sent once more, then left out; the parts after it still sent (" .. table.concat(tried, " ") .. ")")
+    tried = {}
+    local refused_once = false
+    got = { R.sendLogs(logf, nil, function(_u, body)
+        local k = partOf(body)
+        tried[#tried + 1] = k
+        if k == "2" and not refused_once then refused_once = true; return 403 end
+        return 201
+    end) }
+    check(got[1] == 3 and got[2] == nil and got[3] == 3 and table.concat(tried, " ") == "1 2 2 3",
+        "…refused once and taken the second time: all of it sent")
+    tried = {}
+    got = { R.sendLogs(logf, nil, function(_u, body) local k = partOf(body); tried[#tried + 1] = k; if k == "1" then return 201 end end) }
+    check(got[1] == 1 and got[2] == "unreachable" and got[3] == 3 and table.concat(tried, " ") == "1 2 2",
+        "the network gone after the first part: tried once more, then stops, and says how many got there")
+    R.PART, R.MAX_PARTS, R.RETRY_WAIT = was_part, was_max, was_wait
     os.remove(logf)
     R.on = false
     require("gzreader_log").on_line = nil
@@ -13439,6 +13460,40 @@ print("Remote debugging (debug reports on)")
     Async.local_jobs = 0
     check(texts[1] == "Sending the diagnostic log to the developer…" and texts[2] == "Diagnostic log sent to the developer. Thank you!"
         and not NetS.holders["debug log"], "another background job running: sent while the message shows, as before")
+    -- the Kindle's random ID: made and kept here, before the background process. With automatic reports off nothing
+    -- had made it, so each report made one in the background process that was never kept: a "new" Kindle each time.
+    local keep_id, keep_device = gsettings.gzreader_usage_id, R.device
+    gsettings.gzreader_usage_id, R.device = nil, nil
+    local names = WORK .. "/sent-as.txt"
+    os.remove(names)
+    R.sendLogs = function()
+        local nf = io.open(names, "ab")
+        nf:write(R.device or R.deviceName(), "\n")
+        nf:close()
+        return 1, nil, 1
+    end
+    for _i, note in ipairs({ "first", "second" }) do
+        texts = {}
+        plugin:sendLogToDeveloper(note)
+        runLoop(function() return #texts >= 2 end, 15)
+    end
+    local nf = io.open(names, "rb")
+    local as = nf and nf:read("*a") or ""
+    if nf then nf:close() end
+    local name1, name2 = as:match("^(%S+)\n(%S+)\n$")
+    check(name1 and name1 == name2 and name1 == R.deviceName() and type(gsettings.gzreader_usage_id) == "string",
+        "the Kindle's random ID made and kept before the background process: one name on every report (" .. as:gsub("\n", " ") .. ")")
+    gsettings.gzreader_usage_id, R.device = keep_id, keep_device
+    os.remove(names)
+    -- what it says: how much got there; Wi-Fi blamed only when the feed couldn't be reached
+    texts = {}
+    plugin:reportSent(6, "http_403", 8)
+    plugin:reportSent(nil, "http_403", 8)
+    plugin:reportSent(2, "unreachable", 8)
+    check(tostring(texts[1]):match("^Sent 6 of the 8 parts of the diagnostic log to the developer; the report server refused the others %(http_403%)%. Thank you!$")
+        and tostring(texts[2]):match("^The report server refused the diagnostic log %(http_403%)%. Wi%-Fi is working")
+        and tostring(texts[3]):match("^Sent 2 of the 8 parts of the diagnostic log to the developer, then the connection was lost%. Check Wi%-Fi"),
+        "most of it sent: says how much; a refusal isn't blamed on Wi-Fi (" .. tostring(texts[1]) .. ")")
     texts = {}
     R.sendLogs = function() return nil, "unreachable" end
     Async.sync = true

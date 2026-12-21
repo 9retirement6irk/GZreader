@@ -10,6 +10,7 @@ return {
         version = "next",
         changes = {
             { short = "Connecting to Wi-Fi and updating GZreader show on the bar across the top, as printing and downloads do", text = "On touch Kindles, Connecting to Wi-Fi, Turning on Wi-Fi from the quick panel and its network, and whether it connected or not show on the thin bar across the top of the screen instead of messages in the middle (Hide connection alerts still hides the everyday ones). Checking for updates, downloading one (with Stop) and installing show there too: you can keep reading while it downloads, and it installs and restarts once nothing's open, or straight away with Install on the bar. Kindles with keys are as before." },
+            { short = "Send to the developer: a refused part no longer stops the rest, and it says how much arrived instead of blaming Wi-Fi", text = "Diagnostics → Send to the developer sends the log in parts. When the report server refused one, GZreader stopped there, so the newest parts were never sent, and it said \"Couldn't send the log… Check Wi-Fi\" though Wi-Fi worked. Now a refused part is sent once more and then left out, the others still go, and the message says how many arrived; Wi-Fi is mentioned only when the server couldn't be reached. The sync page does the same, and keeps a report for the next sync only when none of it arrived. And a Kindle's reports now carry one name: with automatic debug reports off, each report had a new random name." },
         },
     },
     {
