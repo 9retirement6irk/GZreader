@@ -69,6 +69,8 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 
 **Rules that came out of merged work**
 - The dictionary is served from `docs/dictionary` only (and the hub, which copies it). Don't add it back as a release asset or on `updates`.
+- A board game played from somewhere other than its own kept place (a challenge's copy, the hub's word of the day) is lent to its rules with `gzreader_gameslot.lua`: the screens ask `state()` every time, so nothing in the screens changes. It works because the rules call `G.state` through their table, never a local copy: keep it that way in a new game.
+- Five Letters' word list is in two places: `gzreader_wordguess.lua` and `hub/gzhub/daily.py`. The hub's test compares them; change both.
 - Game word lists and the colour emoji font are downloaded on first need (`gzreader_assets.lua`). If they change, run `tools/gzreader/make_site_assets.py`.
 - Through ZenOS merges keep `common/ui/scale.lua` as GZreader's, keep GZreader's font sizes in clashing hunks, and keep `kindle_hid.lua`'s `GZ_ROOT_READ_ONLY`.
 - A new heading in the hub's `pages.CATEGORIES` needs its icon in `pages.ICONS`, or every hub page fails.

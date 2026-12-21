@@ -725,6 +725,22 @@ do
         "a puzzle on a hub: Challenge friends…, Your challenges, Leaderboard (" .. rows() .. ")")
     GS.cardMenu(plugin, "mahjong", page)
     check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil, "Mahjong too: a challenge, not a game with turns")
+    -- the board's own games on a hub: a challenge each; Five Letters also has the hub's word of the day
+    GS.cardMenu(plugin, "wordguess", page)
+    check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("Today's word (everyone on your hub)", 1, true) ~= nil,
+        "Five Letters on a hub: Challenge friends…, Today's word (" .. rows() .. ")")
+    do
+        local all = true
+        for _i, kind in ipairs({ "groups", "hive", "square", "pattern", "triangles" }) do
+            GS.cardMenu(plugin, kind, page)
+            if not rows():find("Challenge friends…", 1, true) or rows():find("Today's word", 1, true) then all = false end
+        end
+        check(all, "Groups of Four, Spelling Hive, Letter Square, Pattern Tiles, Triangles: a challenge each, no word of the day")
+    end
+    joined = false
+    GS.cardMenu(plugin, "wordguess", page)
+    check(rows():find("Challenge friends…", 1, true) == nil and rows():find("Today's word", 1, true) == nil, "not on a hub: neither")
+    joined = true
     UIM.show, UIM.close = saved.show, saved.close
     package.loaded["ui/widget/buttondialog"], package.loaded["gzreader_hubgames"] = saved.bd, saved.hg
     package.loaded["gzreader_mancalaroom"], package.loaded["gzreader_puzzlescreen"] = saved.room, saved.pzs
@@ -825,6 +841,184 @@ do
         "results so far: 100 s beats 90 s with a help (120); one each; who's still to finish")
     check(Ch.rowText({ who = 2, done = true, d = 3725, h = 2, place = 1 }, 1) == "1.  Maya · 1:02:05 · 2 helps" and Ch.rowText({ who = 1, done = false, place = 3 }, 1) == "3.  You · didn't finish",
         "a standing in words")
+    -- the board's own games as challenges (dealt from the seed), and today's word: each in a function of its own
+    -- (the block is near its limit of locals)
+    ;(function()
+        local Slot = require("gzreader_gameslot")
+        local function sameList(x, y)
+            if #x ~= #y then return false end
+            for i = 1, #x do if x[i] ~= y[i] then return false end end
+            return true
+        end
+        -- the same seed, the same game on every Kindle; another seed, (nearly always) another
+        local sp = Ch.spec(plugin, "wordguess", 100, 7)
+        check(sp.seed == "100:7" and sp.entries == nil and sp.sig == nil, "Five Letters' challenge: a seed is all it carries")
+        local wg1, wg2 = Ch.make(30, Ch.setup("wordguess", sp, 1)), Ch.make(31, Ch.setup("wordguess", sp, 1))
+        check(wg1.kind == "wordguess" and #wg1.m.game.answer == 5 and wg1.m.game.answer == wg2.m.game.answer and #wg1.m.game.guesses == 0 and wg1.m.game.tries == nil,
+            "Five Letters: the same word from the same seed, six guesses whatever Difficulty says")
+        local differ = 0
+        for i = 1, 12 do
+            if Ch.make(1, Ch.setup("wordguess", { seed = "s" .. i }, 1)).m.game.answer ~= wg1.m.game.answer then differ = differ + 1 end
+        end
+        check(differ >= 10, "other seeds, other words (" .. differ .. " of 12)")
+        local g1, g2 = Ch.make(1, Ch.setup("groups", { seed = "g" }, 1)).m.game, Ch.make(2, Ch.setup("groups", { seed = "g" }, 1)).m.game
+        check(#g1.words == 16 and sameList(g1.words, g2.words) and g1.groups[1].title == g2.groups[1].title, "Groups of Four: the same sixteen words in the same places")
+        local p1, p2 = Ch.make(1, Ch.setup("pattern", { seed = "p" }, 1)).m.game, Ch.make(2, Ch.setup("pattern", { seed = "p" }, 1)).m.game
+        check(#p1.cells > 0 and sameList(p1.cells, p2.cells), "Pattern Tiles: the same tray")
+        local tr1, tr2 = Ch.make(1, Ch.setup("triangles", { seed = "t" }, 1)).m.game, Ch.make(2, Ch.setup("triangles", { seed = "t" }, 1)).m.game
+        check(tr1.pic == tr2.pic and require("gzreader_triangles").picture(tr1.pic) ~= nil and #tr1.drawn == 0, "Triangles: the same picture")
+        -- Spelling Hive and Letter Square are made from the word list: not here, it says so; another list, it doesn't deal a different game
+        local hive_deal, hive_sig = Ch.DEALT.hive.deal, Ch.DEALT.hive.sig
+        Ch.DEALT.hive.deal = function() return nil end
+        check(select(2, Ch.spec(plugin, "hive", 100, 1)) == "lists" and select(2, Ch.make(1, Ch.setup("hive", { seed = "h", sig = "x" }, 1))) == "lists",
+            "Spelling Hive without its word list: no challenge made or played yet")
+        Ch.DEALT.hive.deal = function(seed) return { letters = "eabcdfg", total = #seed, words = { "bead" }, found = {}, score = 0 } end
+        local hs = Ch.spec(plugin, "hive", 100, 1)
+        check(hs.sig == hive_sig({ letters = "eabcdfg", total = 5 }) and Ch.make(1, Ch.setup("hive", hs, 1)).m.game.letters == "eabcdfg"
+            and select(2, Ch.make(1, Ch.setup("hive", { seed = hs.seed, sig = "other:1" }, 1))) == "lists_differ",
+            "Spelling Hive: the challenge says what the asker's list dealt; a Kindle whose list deals another refuses")
+        Ch.DEALT.hive.deal = hive_deal
+        check(Ch.DEALT.square.sig({ sides = { "abc", "def", "ghi", "jkl" } }) == "abc:def:ghi:jkl", "Letter Square: its sides are what's compared")
+        for _i, kind in ipairs(Ch.ORDER) do
+            if not Ch.GAMES[kind] or Ch.gameName(kind) == kind then check(false, "a challenge game without a name: " .. kind) end
+        end
+        check(#Ch.ORDER == 11, "eleven games can be a challenge")
+
+        -- playing one: the clock from the first move, the result when it's over (won: your time; lost: not finished)
+        local ckept = Ch.mine(plugin, { id = 40, setup = Ch.setup("wordguess", sp, 1), players = { 1, 2 }, invited = {}, state = "playing" })
+        answer["/api/v1/games/40/events"] = { 200, { seq = 3, state = "playing" } }
+        check(ckept.m and Ch.moved(plugin, 40, ckept, "play", {}, 1000) == nil and ckept.m.began == 1000 and not ckept.result, "a first move: the clock starts, nothing sent")
+        Ch.moved(plugin, 40, ckept, "play", {}, 1030)
+        check(ckept.m.began == 1000, "…and stays where it started")
+        ckept.m.game.over, ckept.m.game.won = true, true
+        check(Ch.moved(plugin, 40, ckept, "play", {}, 1095) == true, "the word found: finished")
+        local sent_req = requests[#requests]
+        check(sent_req.path == "/api/v1/games/40/events" and sent_req.body.body.done == true and sent_req.body.body.d == 95 and sent_req.body.body.h == 0 and ckept.sent,
+            "…your time to the hub, from your first move")
+        local n_req = #requests
+        Ch.moved(plugin, 40, ckept, nil, nil, 2000)
+        check(#requests == n_req, "…once (closing the screen sends nothing more)")
+        local lost = Ch.mine(plugin, { id = 41, setup = Ch.setup("groups", { seed = "g" }, 1), players = { 1, 2 }, invited = {}, state = "playing" })
+        answer["/api/v1/games/41/events"] = { 200, { seq = 3, state = "playing" } }
+        Ch.moved(plugin, 41, lost, "play", {}, 500)
+        lost.m.game.over, lost.m.game.won = true, false
+        Ch.moved(plugin, 41, lost, "play", {}, 560)
+        check(requests[#requests].body.body.done == false and shown[#shown].text:find("not finished", 1, true) ~= nil, "out of mistakes: it counts as not finished, and says so")
+        -- hints: Triangles counts its own; Pattern Tiles' are counted here
+        local pat = Ch.mine(plugin, { id = 42, setup = Ch.setup("pattern", { seed = "p" }, 1), players = { 1, 2 }, invited = {}, state = "playing" })
+        answer["/api/v1/games/42/events"] = { 200, { seq = 3, state = "playing" } }
+        Ch.moved(plugin, 42, pat, "hint", 4, 100)
+        Ch.moved(plugin, 42, pat, "hint", nil, 110)
+        Ch.moved(plugin, 42, pat, "hint", 7, 120)
+        pat.m.game.over = true
+        Ch.moved(plugin, 42, pat, "play", {}, 200)
+        check(requests[#requests].body.body.h == 2 and requests[#requests].body.body.d == 100 and requests[#requests].body.body.done == true, "Pattern Tiles: two hints shown, two helps")
+        local tri = Ch.mine(plugin, { id = 43, setup = Ch.setup("triangles", { seed = "t" }, 1), players = { 1, 2 }, invited = {}, state = "playing" })
+        answer["/api/v1/games/43/events"] = { 200, { seq = 3, state = "playing" } }
+        tri.m.game.hints = 3
+        Ch.moved(plugin, 43, tri, "hint", {}, 100)
+        tri.m.game.over = true
+        Ch.moved(plugin, 43, tri, "play", {}, 130)
+        check(requests[#requests].body.body.h == 3, "Triangles: its own count of hints, not counted twice")
+
+        -- a game lent to its rules (gzreader_gameslot.lua): state answers with it, deal deals nothing, a move tells; then given back
+        local own = { played = 5, wins = 2, game = { id = "own" } }
+        local rules = {
+            state = function() return own, own.game end,
+            deal = function() own.game = { id = "dealt" }; return own, own.game end,
+            play = function(_p, x) return { did = x }, "why" end,
+        }
+        rules.hint = function(k) return k.id end
+        local was = { state = rules.state, deal = rules.deal, play = rules.play, hint = rules.hint }
+        local slot = { played = 1, wins = 0, game = { id = "lent" } }
+        local moves, asked = {}, 0
+        check(Slot.lend(rules, slot, function(k, out, name) moves[#moves + 1] = name .. ":" .. k.id .. ":" .. tostring(type(out) == "table" and out.did or out) end,
+            function() asked = asked + 1 end) == true, "a game lent")
+        local m, k = rules.state()
+        local out, told = rules.play(nil, 9)
+        check(m == slot and k.id == "lent" and select(2, rules.deal()).id == "lent" and asked == 1 and own.game.id == "own"
+            and out.did == 9 and told == "why" and rules.hint(k) == "lent" and table.concat(moves, " ") == "play:lent:9 hint:lent:lent",
+            "lent: the rules answer with it, New game deals nothing, each move is told (" .. table.concat(moves, " ") .. ")")
+        check(Slot.lend(rules, { game = {} }) == false, "one at a time")
+        Slot.release()
+        check(rules.state == was.state and rules.deal == was.deal and rules.play == was.play and rules.hint == was.hint and select(2, rules.state()).id == "own" and Slot.active == nil,
+            "given back: the rules are their own again, your own game as it was")
+        Slot.release()
+    end)()
+    ;(function()
+        local Daily = require("gzreader_dailyword")
+        local WG = require("gzreader_wordguess")
+        local Slot = require("gzreader_gameslot")
+        plugin.store.games.wordguess = nil
+        local own = select(2, WG.state(plugin))
+        local own_answer = own.answer
+        check(Daily.cleanWord("crane") == "CRANE" and Daily.cleanWord("CRANES") == nil and Daily.cleanWord("CR4NE") == nil and Daily.cleanWord(5) == nil
+            and Daily.isDay("2026-12-16") and not Daily.isDay("16/12/2026") and not Daily.isDay(nil), "the hub's word and day, checked")
+        check(Daily.kept(plugin) == nil, "nothing kept yet")
+        local d, fresh = Daily.take(plugin, "2026-12-16", "CRANE")
+        check(fresh and d.day == "2026-12-16" and d.game.answer == "CRANE" and #d.game.guesses == 0 and d.played == 1 and B.store(plugin).wordguess.daily == d
+            and B.store(plugin).wordguess.game.answer == own_answer, "today's game kept beside your own, which stays")
+        check(select(2, Daily.take(plugin, "2026-12-16", "CRANE")) == false and Daily.take(plugin, "2026-12-16", "CRANE") == d and Daily.kept(plugin) == d, "asked again the same day: the kept one")
+        -- played through the rules, lent: six guesses, your own game untouched
+        Slot.lend(WG, d, function() Daily.moved(plugin, d) end)
+        local level = require("gzreader_gamelevel")
+        local r1 = WG.play(plugin, "ABOUT")
+        check(r1 and not r1.won and #d.game.guesses == 1 and #own.guesses == 0 and WG.tries(d.game) == 6 and level ~= nil and Daily.resultOf(d) == nil, "a guess goes to today's game, not yours")
+        answer[Daily.PATH] = { 200, { day = "2026-12-16", me = 1, results = { { id = 2, name = "Maya", tries = 3, won = true }, { id = 1, name = "Will", tries = 2, won = true } } } }
+        local n_req = #requests
+        local r2 = WG.play(plugin, "CRANE")
+        local sent_req = requests[#requests]
+        check(r2.won and d.game.over and #requests == n_req + 1 and sent_req.method == "POST" and sent_req.path == Daily.PATH and sent_req.body.day == "2026-12-16" and sent_req.body.tries == 2 and sent_req.body.won == true
+            and sent_req.body.word == nil and sent_req.body.guesses == nil and d.pending == nil,
+            "the word found: the day, the guesses it took and that it was found go to the hub; never a guess")
+        check(shown[#shown].text:find("You · 2 of 6", 1, true) and shown[#shown].text:find("Maya · 3 of 6", 1, true), "…and who has played so far is shown (" .. tostring(shown[#shown].text):gsub("\n", " / ") .. ")")
+        WG.play(plugin, "ABOUT")
+        check(#requests == n_req + 1, "…once")
+        Slot.release()
+        check(select(2, WG.state(plugin)) == own and #own.guesses == 0, "given back: your own game as you left it")
+        check(Daily.scoreText({ won = false, tries = 6 }) == "not found" and Daily.resultsText({}, 1) == "Nobody has played today's word yet."
+            and Daily.resultsText({ { id = 3, name = "Sam", tries = 6, won = false } }, 1) == "Sam · not found", "a result in words")
+        -- the next day: a new game; a result that couldn't be sent goes with it
+        local d2 = Daily.take(plugin, "2026-12-17", "BRAVE")
+        check(d2 ~= d and d2.played == 2 and d2.wins == 1 and #d2.game.guesses == 0, "the next day: a new word, the count goes on")
+        answer[Daily.PATH] = { nil, "unreachable" }
+        d2.game.guesses = { "ABOUT", "ABOVE", "ACTOR", "ADULT", "AFTER", "AGAIN" }
+        d2.game.over, d2.game.won = true, false
+        Daily.moved(plugin, d2)
+        check(d2.pending and d2.pending.day == "2026-12-17" and d2.pending.tries == 6 and d2.pending.won == false and shown[#shown].text:find("when the Kindle can reach it", 1, true),
+            "not found, and the hub out of reach: the result waits, and it says so")
+        d2.told = nil
+        local d3 = Daily.take(plugin, "2026-12-18", "CLOUD")
+        check(d3.pending == d2.pending and d3.played == 3, "the day after: the waiting result is carried over")
+        answer[Daily.PATH] = { 200, { results = {} } }
+        Daily.send(plugin, d3)
+        check(d3.pending == nil and requests[#requests].body.day == "2026-12-17", "…and sent for its own day")
+        -- opening it: the hub's word played on Five Letters' screen; out of reach, the Kindle's own today; else it says
+        local opened = {}
+        local slot_open = Slot.open
+        Slot.open = function(_p, kind, slot, opts) opened[#opened + 1] = { kind = kind, slot = slot, opts = opts, page = {} }; return opened[#opened].page end
+        answer[Daily.PATH] = { 200, { day = "2026-12-18", word = "cloud", tries = 6, me = 1, results = {} } }
+        Daily.open(plugin)
+        check(#opened == 1 and opened[1].kind == "wordguess" and opened[1].slot == d3 and type(opened[1].opts.deal_text) == "string" and opened[1].page.note:find("Today's word", 1, true),
+            "Today's word: the hub's word on Five Letters' screen, and it says what it is")
+        answer[Daily.PATH] = { nil, "unreachable" }
+        local was_today = Daily.today
+        Daily.today = function() return "2026-12-18" end
+        Daily.open(plugin)
+        check(#opened == 2 and opened[2].slot == d3, "the hub out of reach: today's game on the Kindle carries on")
+        Daily.today = function() return "2026-12-19" end
+        Daily.open(plugin)
+        check(#opened == 2 and shown[#shown].text:find("can't be reached", 1, true), "…yesterday's doesn't: it says the hub can't be reached")
+        Daily.today = was_today
+        answer[Daily.PATH] = { 404, {} }
+        Daily.open(plugin)
+        check(#opened == 2 and shown[#shown].text:find("needs updating", 1, true), "an older hub: it says to update it")
+        answer[Daily.PATH] = { 200, { day = "2026-12-19", word = "TOOLONG", results = {} } }
+        Daily.open(plugin)
+        check(#opened == 2, "a word that isn't five letters isn't played")
+        Slot.open = slot_open
+        package.loaded["gzreader_dailyword"] = nil
+    end)()
     -- in Your games: yours till your time's in; its line
     package.loaded["gzreader_gamefriends"] = nil
     local GF = require("gzreader_gamefriends")

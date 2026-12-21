@@ -285,6 +285,16 @@ CREATE TABLE IF NOT EXISTS hub_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- Today's word (gzhub/daily.py): how each person did with a day's word; one each a day
+CREATE TABLE IF NOT EXISTS daily_results (
+    game TEXT NOT NULL,
+    day TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tries INTEGER NOT NULL,
+    won INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (game, day, user_id)
+);
 -- Signed requests (server.py, GZH1): each request's nonce, so none can be sent twice.
 CREATE TABLE IF NOT EXISTS device_nonces (
     device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,

@@ -7,6 +7,8 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Library:** ticking single books across pages; a read tick on the cover; a count in the title; read / unread filter; the format and on-Kindle filters inside a Browse list; keys for the A–Z strip on Kindles without touch.
 - **Widget board:** swipes or page keys between pages; covers beside the Also reading rows; calendar dots in each calendar's colour; sub-parts of a card reachable with keys; wiki screenshots.
 - **Players:** the wheel is two tap zones; no "end of chapter" sleep timer; no streaming of podcasts; no subscribing or queue changes on the Kindle; Music Assistant is one speaker at a time.
+- **Today's word (Five Letters on a hub):** the hub picks the word by itself; a manager can't choose or see it. No streak or history of past days, and it isn't on the leaderboard. Only Five Letters has a word of the day. On a Kindle handed to a guest it isn't offered.
+- **Challenges for the board's own games:** a Kindle with an older GZreader asked to one says only that it can't be played. Spelling Hive and Letter Square have been dealt the same on two Kindles only in tests with a stand-in list, not with the real word list.
 - **Stickers:** the Stickers window draws every sticker of a pack when its tab opens; a pack of several hundred will be slow. Not measured.
 - **Journal:** the Kindle's settings don't edit causes (read-only from the Memos fork).
 - **Play again (gzreader_gameagain.lua, and the hub's Play page):** a challenge's end doesn't ask; a Kindle with an older GZreader gets the invite with its others, not at the finished game; the hub's page asks only while it's open.
