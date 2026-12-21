@@ -500,8 +500,69 @@ do
     check(written[3].disabled == 0 and written[3].value == 0 and written[3].flags == 0, "a plain \"on\" as before")
     W.C = setmetatable({ ioctl = function() return -1 end, socket = function() return 7 end, close = function() return 0 end,
         strerror = function() return ffi.cast("char *", "Operation not supported") end }, { __index = real })
+    local real_errno, real_exists, real_popen = W.errno, W.exists, W.popen
+    W.errno = function() return 95 end
+    W.exists = function() return false end
+    W.popen = function() error("no iw here: nothing is started") end
     local st, err = W.get("eth0")
     check(st == nil and err == "Operation not supported", "a driver that can't: says why")
+    check(W.set("eth0", false) == nil and next(W.via_iw) == nil, "…and can't be set (no iw on the device either)")
+
+    -- the Paperwhite 3: no wireless extensions for it in its cfg80211, nl80211 through the Kindle's own iw
+    local ran, ps, iw_says = {}, "on", nil
+    W.iw_bin = nil
+    W.exists = function(path) return path == "/usr/sbin/iw" end
+    W.popen = function(cmd, mode)
+        ran[#ran + 1] = cmd
+        local out = iw_says
+        if not out then
+            local to = cmd:match("set power_save (%a+)")
+            if to then ps = to; out = "" else out = "Power save: " .. ps .. "\n" end
+        end
+        return { read = function() return out end, close = function() return true end }
+    end
+    local st2, why2, how2 = W.get("wlan0")
+    check(st2 == "on" and why2 == nil and how2 == nil and ran[1] == "/usr/sbin/iw dev wlan0 get power_save 2>&1" and W.via_iw.wlan0 == true,
+        "Paperwhite 3: the ioctl isn't supported, so iw is asked (iw dev wlan0 get power_save)")
+    check(W.set("wlan0", false) == true and ps == "off" and ran[2] == "/usr/sbin/iw dev wlan0 set power_save off 2>&1",
+        "off through iw (iw dev wlan0 set power_save off)")
+    check(W.get("wlan0") == "off", "…and reads back off")
+    check(W.set("wlan0", true, { value = 2, flags = 4100 }) == true and ps == "on" and ran[4] == "/usr/sbin/iw dev wlan0 set power_save on 2>&1",
+        "back on (what a wireless-extensions driver would want back doesn't go to iw)")
+    iw_says = "command failed: Network is down (-100)\n"
+    local st3, why3 = W.get("wlan0")
+    check(st3 == nil and why3 == "iw: command failed: Network is down (-100)", "Wi-Fi off: unknown, with iw's own words")
+    local ok3, why4 = W.set("wlan0", false)
+    check(ok3 == nil and why4 == "iw: command failed: Network is down (-100)" and ps == "on", "…and nothing set")
+    iw_says = nil
+    local n = #ran
+    check(W.get("wlan0; reboot") == nil and W.set("wlan0; reboot", false) == nil and #ran == n, "only an interface's name ever goes into the command")
+    W.via_iw = {}
+    W.errno = function() return 19 end -- (ENODEV: Wi-Fi isn't up; nothing to do with wireless extensions)
+    n = #ran
+    check(W.get("wlan0") == nil and #ran == n and next(W.via_iw) == nil, "another error from the ioctl (no such device) doesn't go to iw")
+    W.errno = function() return 95 end
+    iw_says = "command failed: Operation not supported (-95)\n"
+    local st5, why5 = W.get("wlan0")
+    check(st5 == nil and why5 == "Operation not supported" and next(W.via_iw) == nil, "a driver that can't through nl80211 either: the ioctl's reason, and iw isn't the way from then on")
+    iw_says = nil
+    -- …and with a program really started (a stand-in iw that keeps its state in a file)
+    local fake = os.tmpname()
+    local f = io.open(fake, "w")
+    f:write("#!/bin/sh\n# dev <ifname> get|set power_save [on|off]\n"
+        .. "if [ \"$3\" = set ]; then echo \"$5\" > \"$0.state\"; exit 0; fi\n"
+        .. "echo \"Power save: $(cat \"$0.state\" 2>/dev/null || echo on)\"\n")
+    f:close()
+    os.execute("chmod +x " .. fake)
+    W.errno, W.exists, W.popen, W.iw_bin, W.via_iw = function() return 95 end, real_exists, real_popen, nil, {}
+    local real_iw = W.IW
+    W.IW = { "/nowhere/iw", fake }
+    check(W.get("wlan0") == "on" and W.iw_bin == fake and W.set("wlan0", false) == true and W.get("wlan0") == "off"
+        and W.set("wlan0", true) == true and W.get("wlan0") == "on",
+        "the same through a real program: read, off, read, on, read")
+    os.remove(fake); os.remove(fake .. ".state")
+    W.IW = real_iw
+    W.errno, W.exists, W.popen, W.iw_bin, W.via_iw = real_errno, real_exists, real_popen, nil, {}
     W.C = real
 end
 

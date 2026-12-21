@@ -22,6 +22,10 @@ Through the wireless extensions ioctl (`device/nook/wifi_power.lua`,
 SIOCGIWPOWER/SIOCSIWPOWER): it reads and writes only power saving's state,
 never the network's name. Where that ioctl isn't there (no Wi-Fi, a driver
 without it), nothing happens and the reason is logged once per transfer.
+The Paperwhite 3's driver is one without it ("Operation not supported", so
+the Kindle whose 30 KB/s started all this never had it turned off): there the
+same module asks nl80211 through the `iw` that is on the Kindle, which has no
+numbers to give back (PS.how is nil, "on" is plain).
 
 Not on the Kindle 3: its driver accepted "off" but still read "on", and the
 update it was downloading crawled at 1–8 KB/s with waits of up to 29 s and
