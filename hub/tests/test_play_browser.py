@@ -262,6 +262,39 @@ def main():
         check(gp.url == link, "back to her games from /join: " + gp.url)
         gctx.close()
 
+        step_is("New game with people")
+        # Will's Word Tiles sheet: With people…: Maya ticked, a seat for someone without a Kindle, a turn within a week
+        maya = hub.db.user_by_name("maya")["id"]
+        w.goto(base + "/play#wordtiles")
+        w.wait_for_selector(".gbsheet")
+        w.click("button[data-people=wordtiles]")
+        w.wait_for_selector(".gbsheet .gbperson")
+        check(w.inner_text(".gbsheet .gbstart") == "Choose who to invite" and w.locator(".gbsheet .gbstart").is_disabled()
+              and w.locator(".gbsheet .gbperson").all_inner_texts() == ["Maya", "Grandma · your guest"],
+              "With people…: the people on the hub and your guests, nobody chosen yet: %r" % w.locator(".gbsheet .gbperson").all_inner_texts())
+        w.check(".gbsheet input[data-person='%d']" % maya)
+        w.click(".gbsheet .gbstepper button[aria-label='One more']")
+        w.select_option("#gbpace", "7")
+        check(w.inner_text(".gbsheet .gbstart") == "Invite Maya and someone without a Kindle" and "Up to 3 · 2 chosen" in w.inner_text(".gbsheet .gbstanding"),
+              "…Maya and a seat for someone without a Kindle: " + w.inner_text(".gbsheet .gbstart"))
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-with-people-desktop.png"), full_page=True)
+        w.click(".gbsheet .gbstart")
+        w.wait_for_url(lambda url: re.search(r"/play/[0-9]+$", url) is not None)
+        w.wait_for_selector(".guestinvite .joincode")
+        gid = int(w.url.rsplit("/", 1)[1])
+        game = hub.games.game(gid)
+        check(game["invited"] == [maya] and game["seats"] == 3 and game["setup"].get("pace") == 7 and not game["open"]
+              and re.fullmatch(r"[0-9]{3} [0-9]{3}", w.inner_text(".guestinvite .joincode")) is not None,
+              "…the game made with Maya asked, and its code made at once on its page")
+        if SHOTS:
+            w.screenshot(path=os.path.join(SHOTS, "play-with-people-code-desktop.png"), full_page=True)
+        m.goto(base + "/play/%d" % gid)
+        m.wait_for_selector("text=will asks you to play Word Tiles.")
+        m.click(".again button:text-is('Play'), button:text-is('Play')")
+        m.wait_for_function("() => !document.body.innerText.includes('asks you to play')", timeout=30000)
+        check(maya in hub.games.game(gid)["players"], "Maya says yes on her page (a phone's too)")
+
         step_is("Hangman")
         # Hangman: Will types the word; Maya guesses on her phone
         gid = start("hangman")

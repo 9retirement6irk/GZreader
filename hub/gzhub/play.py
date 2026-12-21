@@ -1703,6 +1703,9 @@ WHY = {
     "not_again": "That can't be played again here.", "next_taken": "Someone asked first: have a look.",
     "too_many_guests": "You have the most guests the hub keeps. A guest not played with for a month is forgotten; or use a name you've used before.",
     "bad_request": "That didn't work.",
+    "too_many_people": "That's more people than this game takes.",
+    "bad_players": "Someone you asked isn't on the hub any more.",
+    "nobody": "Choose who to invite.",
     "bad_code": "That code isn't right, or it has ended. Check it with whoever gave it to you.",
     "name_taken": "Someone already plays here by that name. If that's you, use the phone or the link you played with before; or add a letter to your name.",
     "too_many_tries": "Too many wrong codes. Wait a few minutes, then try again.",
@@ -1822,14 +1825,21 @@ def room_state(hub, game, me, guest=False):
     view = kind.view(dict(game, my_keep=g.keep_of(game["id"], me)), events, me, names, **extra(hub, kind))
     going = game["state"] != "over"
     status = view.get("status")
-    if going and game["invited"] and isinstance(status, str) and ANYONE in status:
-        # (the games say anyone can join; seats are kept for those asked: say who it waits for)
+    if going and (game["invited"] or not game["open"]) and isinstance(status, str) and ANYONE in status:
+        # (the games say anyone can join; seats are kept for those asked, and a game that isn't open takes the rest
+        # with a code only (people without a Kindle): say who it waits for)
         free = game["seats"] - len(game["players"]) - len(game["invited"])
+        more = "1 more" if free == 1 else "%d more" % free
         asked = [name_of(names, p) for p in game["invited"]]
-        asked = asked[0] if len(asked) == 1 else "%s and %s" % (", ".join(asked[:-1]), asked[-1])
-        view = dict(view, status=("Waiting for %s to join." % asked) if free <= 0 or not game["open"] else
-                    "Waiting for %s to join, and %s: anyone on the hub can join from their Kindle or this page." %
-                    (asked, "1 more player" if free == 1 else "%d more players" % free))
+        asked = (asked[0] if len(asked) == 1 else "%s and %s" % (", ".join(asked[:-1]), asked[-1])) if asked else None
+        if game["open"]:
+            said = ("Waiting for %s to join." % asked) if free <= 0 else \
+                "Waiting for %s to join, and %s: anyone on the hub can join from their Kindle or this page." % (asked, more + (" player" if free == 1 else " players"))
+        elif asked:
+            said = ("Waiting for %s to join." % asked) if free <= 0 else "Waiting for %s to join, and %s with the game's code." % (asked, more)
+        else:
+            said = "Waiting for %s to join with the game's code." % more
+        view = dict(view, status=said)
     elif going and isinstance(status, str) and status == "You can join this game." and not may_join(game, me):
         view = dict(view, status="You're watching this game.")
     return dict(view, id=game["id"], kind=game["kind"], title=kind.TITLE, seq=game["seq"], state=game["state"], me=me,
@@ -1927,6 +1937,38 @@ def join(handler, path, get):
     hub.join_tries.passed(where)
     handler.note("game_code_used", "%s joined %s's %s game with a code." % (handler.who(out["guest"]), host, title), out["guest"], out["guest"])
     return handler.json(200, {"joined": True, "token": out["token"], "game": game["id"], "title": title, "host": host})
+
+
+PACE_KINDS = ("wordtiles",)  # (a turn limit to choose, as a Kindle's New game with friends has: gzreader_gamefriends.lua)
+
+
+def start_with_people(handler, kind, me, invite, extra, pace):
+    """New game with people, from a person's page (the owner, 2026-12-20: "invite people on the hub to a game and also
+    invite people [without a Kindle] to play on their phones"): those on the hub asked (`invite`: their ids; they answer
+    on their Kindle or on this page), and `extra` seats kept for people without a Kindle, who join with a code (the
+    page makes one next). The game takes as many as are chosen and you (Word Tiles, Hangman), or its own seats. Not open:
+    nobody else takes those seats."""
+    hub = handler.hub
+    if invite is None:
+        invite = []
+    if not isinstance(invite, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in invite) or me in invite \
+            or len(set(invite)) != len(invite) or not 0 <= extra <= kind.SEATS:
+        return refusal(handler, "bad_request")
+    if not invite and not extra:
+        return refusal(handler, "nobody")
+    n = 1 + len(invite) + extra
+    if n > kind.SEATS:
+        return refusal(handler, "too_many_people")
+    setup = kind.setup(n) if getattr(kind, "SEAT_CHOICES", None) else kind.setup()
+    if "seats" in setup and kind.SEATS > 2:
+        setup = dict(setup, seats=max(2, n))
+    if kind.KIND in PACE_KINDS and pace in (1, 3, 7):
+        setup = dict(setup, pace=pace)
+    game, why = hub.games.create(me, kind.KIND, None, setup, me if kind.TURNS else None, False, invite=invite or None)
+    if not game:
+        return refusal(handler, "too_many_people" if why == "bad_players" and n > hub.games.seats(setup) else why)
+    hub.log("play: %s started a game of %s on the hub's page with %d asked and %d seats for a code" % (me, kind.KIND, len(invite), extra))
+    return handler.json(200, room_state(hub, game, me))
 
 
 def refusal(handler, why, status=None):
@@ -2150,10 +2192,21 @@ def handle(handler, path, get, user, session):
             return refuse("not_found")
         games, _rev = solo.read(hub.db, me)
         return handler.json(200, solo_view(p, games, lists))
+    if path == "/play/api/people" and get:
+        # (New game with people: everyone on the hub but guests, and this person's own guests; how many a game takes)
+        kind = rules(handler.query.get("kind"))
+        own = {row["user_id"]: row["name"] for row in hub.db.all("SELECT user_id, name FROM guests WHERE host = ?", (me,))}
+        people = [{"id": p["id"], "name": own.get(p["id"], p["name"]), "guest": p.get("guest_of") is not None}
+                  for p in g.people(me) if p["id"] != me and p.get("guest_of") in (None, me)]
+        return handler.json(200, {"me": me, "people": people, "max": (kind.SEATS - 1) if kind else None,
+                                  "paces": [1, 3, 7] if kind and kind.KIND in PACE_KINDS else []})
     if path == "/play/api/start" and not get:
         kind = rules(data.get("kind"))
         if not kind:
             return refuse("bad_kind")
+        invite, extra = data.get("invite"), number(data.get("extra")) or 0
+        if invite is not None or extra:
+            return start_with_people(handler, kind, me, invite, extra, data.get("pace"))
         seats = number(data.get("seats"))
         game, why = g.create(me, kind.KIND, None, kind.setup(seats) if seats else kind.setup(), me if kind.TURNS else None, True)
         if not game:
