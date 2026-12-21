@@ -352,7 +352,7 @@ class Games:
                 "hands": self.hands(game_id) if row["state"] == "over" else None,
                 # (keeps: this hub can keep and look up; who has one; every one, once the game is over.
                 # matches: and keep a text that can only be guessed at)
-                "keeps": True, "matches": True, "keepers": self.keepers(game_id),
+                "keeps": True, "matches": True, "tables": True, "keepers": self.keepers(game_id),
                 "kept": self.kept(game_id) if row["state"] == "over" else None}
 
     def keepers(self, game_id):

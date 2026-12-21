@@ -29024,6 +29024,17 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             local gm = io.open(PLUGIN .. "/gzreader_gamemenu.lua"):read("*a")
             check(#src == 6 and gm:find("self.new_label or _(\"NEW GAME\")", 1, true) and gm:find("function GameMenu.gamePicture(", 1, true),
                 "each of the six games asks at its end and at New game on a finished game; the sheet has a heading of its own and each game's picture (" .. table.concat(src, ",") .. ")")
+            -- (every game the sheet can offer has a picture for its tile: Five Letters had none; a table the hub referees
+            -- has its card's own, drawn by its screen)
+            local missing5, ts5 = {}, io.open(PLUGIN .. "/gzreader_tablescreen.lua"):read("*a")
+            for _i, k in ipairs(require("gzreader_gameagain").KINDS) do
+                local drawn5
+                if require("gzreader_tablegames").is(k) then drawn5 = ts5:match("function Screen_%.picture.-kind == \"" .. k .. "\"") ~= nil
+                else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
+                if not drawn5 then missing5[#missing5 + 1] = k end
+            end
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 8 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+                "every game Play again can offer has a picture on its tile, Five Letters and Five Dice too (none for: " .. table.concat(missing5, ",") .. ")")
         end)()
         -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
         -- /join page (or scan), each then a guest of yours; codes and links shown, never logged
@@ -29325,10 +29336,17 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     do
         local Tables, GF5 = require("gzreader_tablegames"), require("gzreader_gamefriends")
         local Room5 = Tables.room("fivedice")
-        check(require("gzreader_table_fivedice") == Room5 and Room5.KIND == "fivedice" and Room5.TABLE == true and Room5.setup().table == 1
+        check(require("gzreader_table_fivedice") == Room5 and Room5.KIND == "fivedice" and Room5.TABLE == true and Room5.setup().table == nil
             and Room5.setup().seats == 2 and Room5.setup(3).seats == 3 and Room5.setup(9).seats == 6 and Tables.title("fivedice") == "Five Dice"
             and GF5.MAX.fivedice == 5 and GF5.MAX.mancala == 1 and GF5.MAX.chess == nil,
-            "Five Dice is a table game: its room by name, a table for two to six, five friends asked at most")
+            "Five Dice is a table game: its room by name, a table for two to six (the rules' number is the hub's to say), five friends asked at most")
+        -- (the rules are the hub's: a game with rules newer than any this Kindle heard of opens all the same; a hub from
+        -- before these games, which made the game without a table, is said to need updating)
+        local newer5, why_newer5 = Room5.new({ id = 3, by = 1, players = { 1, 2 }, setup = { table = 7, seats = 2 }, tables = true, state = "playing" }, 1)
+        local old5, why_old5 = Room5.new({ id = 3, by = 1, players = { 1 }, setup = { seats = 2 }, keeps = true, state = "playing" }, 1)
+        check(newer5 and newer5.id == 3 and why_newer5 == nil and old5 == nil and why_old5 == "hub_no_tables"
+            and require("gzreader_hubgames").whyText("hub_no_tables"):find("Your hub needs updating", 1, true) == 1,
+            "a table with newer rules opens; a hub that doesn't referee tables is said to need updating")
         local GS5 = require("gzreader_gameboardscreen")
         check(GS5.HUB_GAMES.fivedice.screen == "gzreader_tablescreen" and GS5.tabOf("fivedice") == 3 and GS5.gameName("fivedice") == "Five Dice"
             and GS5.standing(will, "fivedice") == "none" and require("gzreader_gameboard").kindName("fivedice") == "Five Dice"

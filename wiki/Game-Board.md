@@ -213,7 +213,7 @@ The dice game of thirteen boxes, for two to six people on your [Device hub](Devi
 - A table for three or more starts when everyone asked has answered and the seats are taken. Whoever made it can **Start** sooner with those who are there (two at least).
 - **Leave** keeps the game for later, or gives up. With two at the table giving up is the other's win; with more, the game goes on without you.
 - With keys: the 5-way goes to the nearest die, box or button in that direction, and Press does it.
-- It needs the hub updated to a version that has it, and this GZreader on every Kindle that plays.
+- It needs the hub updated to a version that has it (a Kindle on an older hub says so when you start one), and this GZreader on every Kindle that plays.
 
 ## Playing with people on your hub
 

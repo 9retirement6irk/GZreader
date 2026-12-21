@@ -564,6 +564,7 @@ class Tables(PlayCase):
                 self.assertEqual(result["winner"], ([s for s in playing if result["scores"][s] == best] + [None])[0] if [result["scores"][s] for s in playing].count(best) == 1 else None)
 
     def test_a_game_on_a_kindle_and_the_page(self):
+        from unittest import mock
         from gzhub import tables
         self.hub.table_rng = random.Random(5)
         kindle = self.kindle()
@@ -574,6 +575,8 @@ class Tables(PlayCase):
         lobby = kindle("/api/v1/games/%d/table" % gid)[1]["table"]
         self.assertEqual((lobby["state"], lobby["status"], lobby["buttons"], lobby["v"], lobby["rev"]),
                          ("lobby", "Waiting for 1 more to join. Anyone on the hub can join from their Kindle or the hub's page.", [], 1, 0))
+        # (the hub says it referees tables: a Kindle told nothing of them by an older hub says the hub needs updating)
+        self.assertEqual((made["game"]["tables"], made["game"]["setup"]), (True, {"table": 1, "seats": 2}))
         self.assertEqual(kindle("/api/v1/games/%d/table" % gid, {"act": "roll"}), (409, {"error": "not_started", "why": tables.WHY["not_started"]}))
         self.assertEqual(kindle("/api/v1/games/%d/table" % gid, {"act": "start"})[1]["error"], "too_few")
         # a table isn't any game: a Mancala has none
@@ -610,6 +613,13 @@ class Tables(PlayCase):
         his = rolled["table"]
         dice = [d["v"] for d in his["areas"][0]["dice"]]
         self.assertTrue(status == 200 and all(1 <= v <= 6 for v in dice) and his["areas"][0]["pick"] and len(self.acts(his)) == 13, his)
+        # (a view says the newest layout its own areas need, so a Kindle that knows only this one plays on when others come;
+        # an area of a kind the hub has no number for would be the newest there is)
+        self.assertEqual((his["v"], sorted(set(a["type"] for a in his["areas"])), tables.VIEW, sorted(tables.AREA_V)), (1, ["dice", "sheet"], 1, ["dice", "sheet", "text"]))
+        with mock.patch.object(tables, "VIEW", 3), mock.patch.dict(tables.AREA_V, {"dice": 2}):
+            self.assertEqual(kindle("/api/v1/games/%d/table" % gid)[1]["table"]["v"], 2)
+        with mock.patch.object(tables, "VIEW", 3), mock.patch.dict(tables.AREA_V, clear=True):
+            self.assertEqual(kindle("/api/v1/games/%d/table" % gid)[1]["table"]["v"], 3)
         self.assertEqual((his["status"], his["buttons"][0]["label"], his["note"]),
                          ("Your turn: keep the dice you like and roll again (2 left), or fill a box.", "Roll again (2 left)", "You rolled %s." % " ".join(map(str, dice))))
         # (a move on the table as it was, a double tap: refused, and nothing rolls twice)

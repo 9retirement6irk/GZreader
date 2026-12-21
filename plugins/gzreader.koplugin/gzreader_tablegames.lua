@@ -13,7 +13,8 @@ cards. One screen draws them all: gzreader_tablescreen.lua.
 
 A game here is a line in Tables.GAMES: its name, how many play, and what
 an open game is started for. Its rules, its words and its board come from
-the hub, so a new game needs a new hub and a line here.
+the hub, so a new game needs a new hub and a line here; a change to a
+game's rules needs only the hub.
 
 For gzreader_hubgames.lua and the game board each game has a room module
 of the usual shape (KIND, setup, new, keep, kept, open, start, choose),
@@ -32,7 +33,7 @@ local Tables = {
     --- the games, in the board's order
     ORDER = { "fivedice" },
     GAMES = {
-        fivedice = { v = 1, min = 2, max = 6, seats = { 2, 3, 4 } },
+        fivedice = { min = 2, max = 6, seats = { 2, 3, 4 } },
     },
 }
 
@@ -65,18 +66,20 @@ function Tables.room(kind)
     if rooms[kind] then return rooms[kind] end
     local spec = Tables.GAMES[kind]
     if not spec then return nil end
-    local Room = { KIND = kind, RULES = spec.v, SEATS = spec.max, TURNS = false, SEAT_CHOICES = spec.seats, TABLE = true }
+    local Room = { KIND = kind, RULES = 1, SEATS = spec.max, TURNS = false, SEAT_CHOICES = spec.seats, TABLE = true }
 
+    --- (the rules and their number are the hub's: it's asked for the seats only)
     function Room.setup(seats)
         seats = tonumber(seats) or spec.seats[1]
-        return { table = spec.v, seats = math.max(2, math.min(spec.max, seats)) }
+        return { seats = math.max(2, math.min(spec.max, seats)) }
     end
 
     --- A room from the hub's game, for person `me`. Returns room, or nil and why.
+    --- No rules are compared: they're the hub's, whatever their number, and this Kindle draws what the hub sends.
+    --- A hub from before these games made the game without a table (it says nothing of `tables`): "hub_no_tables".
     function Room.new(game, me)
         local setup = type(game.setup) == "table" and game.setup or {}
-        local v = tonumber(setup.table)
-        if v ~= spec.v then return nil, (v or 0) > spec.v and "rules_newer" or "rules_older" end
+        if game.tables ~= true or not tonumber(setup.table) then return nil, "hub_no_tables" end
         local room = { id = tonumber(game.id), kind = kind, me = me, by = tonumber(game.by), players = {}, seq = tonumber(game.seq) or 0,
             state = game.state, result = type(game.result) == "table" and game.result or nil }
         for _i, p in ipairs(type(game.players) == "table" and game.players or {}) do room.players[#room.players + 1] = tonumber(p) end

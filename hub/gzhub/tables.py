@@ -13,7 +13,7 @@ Close are what they are for every game.
 What a view says to draw is the same for every game, so one screen on a Kindle (gzreader_tablescreen.lua) and one
 function on the page (static/play.js's tableBoard) draw them all:
 
-    {v, kind, title, rev, state: "lobby"|"playing"|"over", status, note, me (seat or None), my_turn,
+    {v (the layout its areas need), kind, title, rev, state: "lobby"|"playing"|"over", status, note, me (seat or None), my_turn,
      seats: [{name, me, turn, text, out}], areas: [...], buttons: [{id, label, main, pick}], rules,
      winner (once it's over: the seat that won, or None)}
 
@@ -36,6 +36,7 @@ import random
 import time
 
 VIEW = 1  # how a view is laid out (a device that knows only an older one says to update)
+AREA_V = {"dice": 1, "sheet": 1, "text": 1}  # the layout each kind of area came with: a view says the newest its own areas need
 SAID = 6  # lines of what happened kept on a table
 GAMES = {}  # kind → its rules
 
@@ -319,7 +320,7 @@ def view(hub, game, me, now=None):
     rules, g = GAMES[game["kind"]], hub.games
     game, table = begin(hub, game, now)
     people = {p["id"]: p["name"] for p in g.people()}
-    out = {"v": VIEW, "kind": game["kind"], "title": rules.TITLE, "rules": rules.RULES, "rev": 0, "me": None, "my_turn": False,
+    out = {"v": 1, "kind": game["kind"], "title": rules.TITLE, "rules": rules.RULES, "rev": 0, "me": None, "my_turn": False,
            "areas": [], "buttons": [], "note": ""}
     over = game["state"] == "over"
     result = game["result"] if isinstance(game.get("result"), dict) else {}
@@ -363,6 +364,8 @@ def view(hub, game, me, now=None):
                my_turn=seat is not None and not over and seat in waits and seat not in outs,
                seats=[{"name": names[i], "me": i == seat, "turn": not over and i in waits, "text": str(texts[i]) if i < len(texts) else "",
                        "out": i in outs} for i in range(len(seats))])
+    # (a Kindle that knows only older layouts plays on what it can draw: Five Dice's table stays a 1 whatever comes later)
+    out["v"] = max([1] + [AREA_V.get(a.get("type"), VIEW) for a in out["areas"]])
     lines = said_lines(state, names, seat)
     out["note"] = lines[-1] if lines else ""
     out["said"] = lines
