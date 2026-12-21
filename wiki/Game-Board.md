@@ -201,7 +201,7 @@ Each side hides a fleet of five ships on a sea of ten squares by ten: a Carrier 
 
 ## Playing with people on your hub
 
-On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman**, **Battleship** and **Five Letters** also has:
+On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman** and **Battleship** also has:
 
 - **Your online games**: every game of that kind you have on the hub, as **Invites to you**, **Your turn**, **Their turn** and **Finished lately**. Tap one to open its table. You can have several going at once, with the same person or different people.
 - **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 7; Hangman: up to 3; Battleship: 1; Five Letters: 1), then **Invite**. In Word Tiles, **A turn within** sets how long each turn may take: a day, 3 days (the first choice), a week, or no limit. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
