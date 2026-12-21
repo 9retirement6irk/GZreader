@@ -572,7 +572,7 @@ function Screen_.generate(plugin, kind, wish, after)
     local B = Board()
     local InfoMessage = require("ui/widget/infomessage")
     local name = require("gzreader_ai").name(require("gzreader_ai").provider(plugin))
-    local waiting = InfoMessage:new{ text = wish and T(_("Asking %1 for a theme: %2…"), name, wish) or T(_("Asking %1 for a theme your books share…"), name) }
+    local waiting = require("gzreader_noticebar").message(InfoMessage, { text = wish and T(_("Asking %1 for a theme: %2…"), name, wish) or T(_("Asking %1 for a theme your books share…"), name) })
     UIManager:show(waiting)
     B.askAI(plugin, function(set, why, said)
         UIManager:close(waiting)

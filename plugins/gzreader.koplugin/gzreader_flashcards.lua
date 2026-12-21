@@ -439,7 +439,7 @@ function Cards.make(plugin, ui, text, part, count, quiz, whole)
         if waiting then UIManager:close(waiting) end
         local what = quiz and T(_("Asking %1 for quiz questions…"), name) or T(_("Asking %1 for flashcards…"), name)
         if count > Cards.BATCH then what = what .. "\n" .. T(_("%1 of %2 so far"), #cards, count) end
-        waiting = InfoMessage:new{ text = what }
+        waiting = require("gzreader_noticebar").message(InfoMessage, { text = what })
         UIManager:show(waiting)
         local avoid = {}
         for _i, c in ipairs(cards) do avoid[#avoid + 1] = c.q end

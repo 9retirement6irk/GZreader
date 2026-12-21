@@ -697,8 +697,8 @@ function Player:offerRemote(ms, plex, on_done)
         -- nothing listened to here yet (just downloaded): Grimmory's place, no question
         Log.info("audiobook", self.book.id, plex and "starts at Plex's place" or "starts at Grimmory's place", ms)
         self.pos = ms
-        UIManager:show(InfoMessage:new{ text = plex and T(_("Continuing from %1 (Plex)."), Audiobook.fmt(ms))
-            or T(_("Continuing from %1 (Grimmory)."), Audiobook.fmt(ms)), timeout = 2 })
+        UIManager:show(require("gzreader_noticebar").message(InfoMessage, { text = plex and T(_("Continuing from %1 (Plex)."), Audiobook.fmt(ms))
+            or T(_("Continuing from %1 (Grimmory)."), Audiobook.fmt(ms)), timeout = 2 }))
         return on_done()
     end
     UIManager:show(ConfirmBox:new{
@@ -792,7 +792,7 @@ function Player:play()
     -- headphones unplugged: pause rather than play out loud
     pcall(function() require("gzreader_jack").watch("audiobook", function()
         self:pause()
-        UIManager:show(InfoMessage:new{ text = _("Headphones unplugged: audiobook paused."), timeout = 3 })
+        UIManager:show(require("gzreader_noticebar").message(InfoMessage, { text = _("Headphones unplugged: audiobook paused."), timeout = 3 }))
         if self.screen then self.screen:refresh() end
     end) end)
     self:keepAwake(true)
@@ -929,7 +929,7 @@ function Player:tick()
             self.pos = 0
             self:stop()
             Log.info("audiobook finished", self.book.id)
-            UIManager:show(InfoMessage:new{ text = _("The end of the audiobook."), timeout = 4 })
+            UIManager:show(require("gzreader_noticebar").message(InfoMessage, { text = _("The end of the audiobook."), timeout = 4 }))
             if self.screen then self.screen:refresh() end
             return
         end
@@ -937,14 +937,14 @@ function Player:tick()
     if self.sleep_at and os.time() >= self.sleep_at then
         self.sleep_at = nil
         self:pause()
-        UIManager:show(InfoMessage:new{ text = _("Sleep timer: paused."), timeout = 4 })
+        UIManager:show(require("gzreader_noticebar").message(InfoMessage, { text = _("Sleep timer: paused."), timeout = 4 }))
     elseif self.sleep_end_of_chapter then
         -- (past it: an MP3 started at a chapter can begin a 4 KB block before it)
         local idx = Audiobook.chapterAt(self.book, self:globalPos())
         if idx > self.sleep_end_of_chapter then
             self.sleep_end_of_chapter = nil
             self:pause()
-            UIManager:show(InfoMessage:new{ text = _("Sleep timer: paused at the end of the chapter."), timeout = 4 })
+            UIManager:show(require("gzreader_noticebar").message(InfoMessage, { text = _("Sleep timer: paused at the end of the chapter."), timeout = 4 }))
         end
     end
     if os.time() - (self.last_save or 0) >= Audiobook.SAVE_EVERY then

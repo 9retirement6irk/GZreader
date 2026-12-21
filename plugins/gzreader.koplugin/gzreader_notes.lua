@@ -3501,9 +3501,10 @@ function Notes.withAttachment(plugin, att, fn)
         pcall(lfs.touch, path) -- used now: kept longest when space runs short
         return fn(path)
     end
-    local busy = InfoMessage:new{ text = T(_("Downloading %1…"), att.filename or ""), timeout = 0 }
-    UIManager:show(busy)
     require("gzreader_net").run(function()
+        -- (said until it's here: with a timeout of 0 it was put away the moment it was shown)
+        local busy = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Downloading %1…"), att.filename or "") })
+        UIManager:show(busy)
         require("gzreader_async").run(Notes.client(plugin), function(c) return c:download(att, path) end, function(got, err)
             UIManager:close(busy)
             if got then Notes.pruneFiles(plugin, path); fn(path) else info(describe(err)) end
@@ -4259,7 +4260,7 @@ end
 --- (Show these notes: the search by meaning on the board).
 function Notes.askNotes(plugin, question)
     local client = Notes.client(plugin)
-    local wait = InfoMessage:new{ text = _("Looking through your notes…") }
+    local wait = require("gzreader_noticebar").message(InfoMessage, { text = _("Looking through your notes…") })
     UIManager:show(wait)
     require("gzreader_net").run(function()
         require("gzreader_async").run(client, function(c) return c:searchMeaning(question, Notes.ASK_NOTES) end, function(notes, err)

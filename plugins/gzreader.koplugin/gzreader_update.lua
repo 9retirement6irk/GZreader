@@ -866,7 +866,8 @@ function Update.idleUnderStrips()
     local held = {}
     for i = #stack, 1, -1 do
         local w = stack[i] and stack[i].widget
-        if type(w) == "table" and Update.STRIPS[w.name] then held[#held + 1] = { at = i, win = table.remove(stack, i) } end
+        -- (or any other strip, whatever it's called: gzreader_noticebar.lua's)
+        if type(w) == "table" and (Update.STRIPS[w.name] or w.gz_strip == true) then held[#held + 1] = { at = i, win = table.remove(stack, i) } end
     end
     local ok, place = pcall(Update.idlePlace)
     for j = #held, 1, -1 do table.insert(stack, held[j].at, held[j].win) end

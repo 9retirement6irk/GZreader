@@ -234,7 +234,7 @@ function Open.listen(path)
     end
     local title, author = about(path)
     local InfoMessage = require("ui/widget/infomessage")
-    local wait = InfoMessage:new{ text = _("Getting the narration ready…") }
+    local wait = require("gzreader_noticebar").message(InfoMessage, { text = _("Getting the narration ready…"), held = true })
     UIManager():show(wait)
     UIManager():forceRePaint()
     local book, why = Open.make(p, path, title, author)
@@ -454,7 +454,7 @@ function Open.startSlim(p, path, opts)
     pcall(Awake.hold, "narration-beside", { what = "a book's narration being moved beside it", still = function() return Open.slimming == state end })
     local dialog
     if opts.dialog then
-        dialog = require("gzreader_progress"):new{
+        dialog = require("gzreader_noticebar").progress{
             title = T(_("Moving the narration of “%1” beside the book…"), title or ""),
             subtitle = _("Done once per book: it opens quickly after this. Press any key to hide; it carries on."),
             progress_max = size > 0 and size or nil, refresh_time_seconds = 2,

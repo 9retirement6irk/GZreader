@@ -764,7 +764,7 @@ function Planner.create(plugin, id, arg)
     local InfoMessage = require("ui/widget/infomessage")
     local Log = require("gzreader_log")
     local Notes = require("gzreader_notes")
-    local busy = InfoMessage:new{ text = _("Making the planner…"), timeout = 0 }
+    local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Making the planner…"), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
     -- (in colour on every Kindle: a grey one shows it in greys, Memos in its colours)
@@ -781,9 +781,10 @@ function Planner.create(plugin, id, arg)
     Log.info("planner: made", id, pages, "pages,", size, "bytes")
     local content = "# " .. title .. "\n\n#planner"
     local space = Notes.newNoteSpace and Notes.newNoteSpace(plugin) or nil
-    local sending = InfoMessage:new{ text = T(_("Sending the planner to Memos (%1 pages)…"), pages), timeout = 0 }
-    UIManager:show(sending)
     require("gzreader_net").run(function()
+        -- (said until it's sent: with a timeout of 0 it was put away the moment it was shown)
+        local sending = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Sending the planner to Memos (%1 pages)…"), pages) })
+        UIManager:show(sending)
         require("gzreader_async").run(Notes.client(plugin), function(c)
             local memo, err = c:create(content, "PRIVATE", space)
             if not memo then return nil, err end

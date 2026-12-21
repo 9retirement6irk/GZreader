@@ -113,7 +113,7 @@ end
 --- Asks Immich for photos until the page shown is full (or there are no
 --- more), and fetches its thumbnails; then shows it.
 function Grid:load()
-    local busy = InfoMessage:new{ text = _("Loading photos…"), timeout = 0 }
+    local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Loading photos…"), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
     local err
@@ -296,7 +296,7 @@ function Grid:add()
     for _i, p in ipairs(self.photos) do by[p.id] = p end
     local list = {}
     for _i, id in ipairs(self.picked) do list[#list + 1] = by[id] end
-    local busy = InfoMessage:new{ text = T(_("Fetching %1 photo(s)…"), #list), timeout = 0 }
+    local busy = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Fetching %1 photo(s)…"), #list), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
     local files, err = Pick.fetchPreviews(self.source, list)

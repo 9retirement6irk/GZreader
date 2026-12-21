@@ -76,7 +76,9 @@ function DB.otherStrip()
     for _i, win in ipairs(UIManager._window_stack or {}) do
         local w = win.widget
         -- (`gz_asks`: a bar that only asks, an update that's there; nothing's going on under it, so this one comes over it)
-        if type(w) == "table" and DB.OTHERS[w.name] and not w.closed and not w.gz_asks then return true end
+        -- (and any other strip, whatever it's called: gzreader_noticebar.lua's)
+        local other = type(w) == "table" and (DB.OTHERS[w.name] or (w.gz_strip == true and w.name ~= "download banner"))
+        if other and not w.closed and not w.gz_asks then return true end
     end
     return false
 end

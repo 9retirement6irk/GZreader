@@ -977,7 +977,7 @@ function Reader:start()
     -- headphones unplugged: stop rather than read out loud (Bluetooth: no jack)
     if not self.ivona then pcall(function() require("gzreader_jack").watch("tts", function()
         self:stop()
-        UIManager:show(InfoMessage:new{ text = _("Headphones unplugged: read aloud stopped."), timeout = 3 })
+        UIManager:show(require("gzreader_noticebar").message(InfoMessage, { text = _("Headphones unplugged: read aloud stopped."), timeout = 3 }))
     end) end) end
 end
 

@@ -502,7 +502,7 @@ function Sync:applyRemote(book, interactive, err)
     local remote = self:remotePosition(book)
     local here = self:localPosition()
     if not remote or remote.pct <= 0 then
-        if interactive then UIManager:show(InfoMessage:new{ text = T(_("No reading progress on %1 yet."), server), timeout = 3 }) end
+        if interactive then UIManager:show(require("gzreader_noticebar").message(InfoMessage, { text = T(_("No reading progress on %1 yet."), server), timeout = 3 })) end
         return
     end
     -- compare on KOReader's scale: where the remote place is in this book
@@ -525,7 +525,7 @@ function Sync:applyRemote(book, interactive, err)
     Log.info("sync pull book", self.book_id, "remote", remote.pct .. "%", "(here " .. remote_local .. "%" .. (exact and ", from its CFI)" or ")"),
         remote.href or remote.cfi or "", "local", here.pct .. "%")
     if math.abs(diff) < SAME_POSITION_PCT then
-        if interactive then UIManager:show(InfoMessage:new{ text = T(_("Already in sync with %1."), server), timeout = 2 }) end
+        if interactive then UIManager:show(require("gzreader_noticebar").message(InfoMessage, { text = T(_("Already in sync with %1."), server), timeout = 2 })) end
         return
     end
     local last = num(self.entry.last_pushed_pct)
@@ -535,30 +535,49 @@ function Sync:applyRemote(book, interactive, err)
         self:jumpTo(remote)
         self.entry.last_pushed_pct = remote.pct -- now in agreement
         self.plugin:save()
-        UIManager:show(InfoMessage:new{ text = T(_("Jumped to %1% from %2."), round1(remote_local), server), timeout = 2 })
+        UIManager:show(require("gzreader_noticebar").message(InfoMessage, { text = T(_("Jumped to %1% from %2."), round1(remote_local), server), timeout = 2 }))
     elseif diff < 0 and not interactive and Sync.notReachedYet(self.plugin, self.book_id, remote, self.entry) then
         -- (the server is behind only because this Kindle's own newer position hasn't
         -- reached it, or you said Stay here to this very position: not asked again)
         Log.info("sync pull book", self.book_id, "the server's earlier position not asked about (this Kindle's own is still to be sent, or Stay here was chosen)")
     elseif diff < 0 and (not is_our_echo or interactive) then
+        -- (asked on the bar, the book can be read on and closed before it's answered: only while it's still this book)
+        local function go_back()
+            if not self.ui.document or self.plugin.sync ~= self then return end
+            self:jumpTo(remote)
+            self.entry.last_pushed_pct = remote.pct
+            self.plugin:save()
+        end
+        local function stay_here()
+            if not self.ui.document or self.plugin.sync ~= self then return end
+            -- (that position isn't asked about again, even if it stays on the server)
+            self.entry.stayed_from = Sync.positionKey(remote)
+            self.plugin:save()
+            self:push(true)
+        end
+        -- Touch screens: asked on the bar across the top (gzreader_noticebar.lua), with the book readable under it,
+        -- until one of its keys is tapped or the book is left.
+        self:closeAsked()
+        self.asked = require("gzreader_noticebar").ask(
+            T(_("%3 is at %1%, this Kindle at %2%"), round1(remote_local), round1(here.pct), server),
+            { { text = _("Go back"), callback = go_back }, { text = _("Stay here"), callback = stay_here } })
+        if self.asked then return end
         UIManager:show(ConfirmBox:new{
             text = T(_("%3 has an earlier position (%1%) than this Kindle (%2%), probably from another device. Go back to it?"),
                 round1(remote_local), round1(here.pct), server),
             ok_text = _("Go back"),
             cancel_text = _("Stay here"),
-            ok_callback = function()
-                self:jumpTo(remote)
-                self.entry.last_pushed_pct = remote.pct
-                self.plugin:save()
-            end,
-            cancel_callback = function()
-                -- (that position isn't asked about again, even if it stays on the server)
-                self.entry.stayed_from = Sync.positionKey(remote)
-                self.plugin:save()
-                self:push(true)
-            end,
+            ok_callback = go_back,
+            cancel_callback = stay_here,
         })
     end
+end
+
+--- The question about the server's earlier position, if it's still on the bar: put away.
+function Sync:closeAsked()
+    local bar = self.asked
+    self.asked = nil
+    if bar and not bar.closed then UIManager:close(bar) end
 end
 
 --- A server position as a key: its exact place when it has one, else its percentage.
@@ -729,6 +748,7 @@ end
 
 --- closing: the book is closing (not just the Kindle going to sleep).
 function Sync:onLeave(closing)
+    self:closeAsked()
     if self.plugin:syncEnabled() and self:leftUnread() then
         if closing and self.opening.saved and type(self.entry) == "table" and not self.entry.grimmory_progress then
             -- for the next opening (the same book reopened with its new layout)

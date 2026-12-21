@@ -1495,7 +1495,7 @@ function Editor:putInText(files)
     local Notes = require("gzreader_notes")
     local InfoMessage = require("ui/widget/infomessage")
     local c = Notes.client(self.immich)
-    local busy = InfoMessage:new{ text = T(_("Sending %1 photo(s)…"), #files), timeout = 0 }
+    local busy = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Sending %1 photo(s)…"), #files), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
     local lines, failed = {}, {}

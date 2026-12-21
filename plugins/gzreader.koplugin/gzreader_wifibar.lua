@@ -79,7 +79,7 @@ local STRIPS = { ["print banner"] = true, ["download banner"] = true, ["wifi ban
 --- A message (KOReader's InfoMessage, ZenOS's toast): words and nothing to choose.
 function WB.isMessage(w)
     return type(w) == "table" and type(w.text) == "string" and not w.buttons and not w.ok_callback
-        and not STRIPS[w.name or ""]
+        and not STRIPS[w.name or ""] and not w.gz_strip -- (any strip, whatever it's called: gzreader_noticebar.lua's too)
 end
 
 local function after_close()

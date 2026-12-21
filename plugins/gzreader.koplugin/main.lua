@@ -1133,7 +1133,7 @@ function Grimmory:exportLog()
     local dest_dir = lib:match("^(.+)/[^/]+$") or lib -- next to the library, not in it
     -- On a Kindle, include a read-only audio / text-to-speech survey.
     Log.probe_device = Device:isKindle()
-    local busy = InfoMessage:new{ text = _("Saving diagnostic log…"), timeout = 0 }
+    local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Saving diagnostic log…"), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
     local dest, err = Log.exportTo(dest_dir, DataStorage:getDataDir() .. "/crash.log")
@@ -1307,7 +1307,7 @@ function Grimmory:shareLog()
     local lib = self:libraryDir()
     local dest_dir = lib:match("^(.+)/[^/]+$") or lib
     Log.probe_device = Device:isKindle()
-    local busy = InfoMessage:new{ text = _("Preparing the diagnostic log…"), timeout = 0 }
+    local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Preparing the diagnostic log…"), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
     -- built in the cache and deleted there: the browser gets the copy in memory
@@ -2593,6 +2593,11 @@ function Grimmory:usbSyncItems()
             checked_func = function() return Usb.active() end,
             callback = function()
                 Usb.setActive(not Usb.active())
+                -- (touch screens: asked on the bar across the top)
+                if require("gzreader_noticebar").ask(_("GZreader needs to restart for this"), {
+                        { text = _("Restart"), strong = true, callback = function() dispatch("restart") end }, { text = _("Later") } }) then
+                    return
+                end
                 UIManager:show(ConfirmBox:new{
                     text = _("GZreader needs to restart for this. Restart now?"),
                     ok_text = _("Restart"),

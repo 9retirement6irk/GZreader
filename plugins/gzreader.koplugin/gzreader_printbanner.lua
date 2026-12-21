@@ -111,6 +111,8 @@ end
 
 --- Draw what's under the banner lower by its height. True when anything moved.
 function Banner:shift()
+    -- (`no_shift`: a passing notice, or a wait while the Kindle is held: nothing under it is moved for those moments)
+    if self.no_shift then return false end
     local list = Banner.toShift(UIManager._window_stack, self, Device.screen:getHeight(), self.dimen.h)
     for _i, win in ipairs(list) do
         win.gz_print_shift = self.dimen.h
@@ -340,6 +342,7 @@ end
 
 function Banner:onCloseWidget()
     self.closed = true
+    if self.no_shift then return UIManager:setDirty(nil, "ui", self.dimen) end -- (it moved nothing: nothing to put back)
     if Banner.unshift(UIManager._window_stack) > 0 then
         UIManager:setDirty("all", "ui")
     else
