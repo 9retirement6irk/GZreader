@@ -11,6 +11,13 @@
    for the Kindle's window. A PNG that is a page's size already is sent as it
    is. Nothing is sent anywhere but to the hub.
 
+   Ornaments have a season: when one stands on the Kindles' shelves (the
+   owner, 2026-12-20: "Allow changing the date for seasonal ornaments in the
+   hub and enable adding new seasonal ornaments with dates"). Its chip under
+   its name opens the season's editor (all year, or from a day to a day, which
+   may run over New Year); new ones are uploaded with the season chosen above
+   the sheet.
+
    Every change is sent at once and the hub answers with the library as it is
    now. No markup is ever built from data: the page is made with
    createElement and textContent. */
@@ -29,11 +36,14 @@
   var FIT = (root.dataset.fit || "1113x1440").split("x").map(Number);
   var JPEG = root.dataset.format === "jpeg";   // (wallpapers: a JPEG in colour, a screen's size; papers: a PNG in few shades)
   var ORNAMENT = root.dataset.format === "ornament";  // (ornaments: a PNG in greys with its transparency, FIT at most; its colour picture as its tile)
-  var options = { fit: "cover", pale: false, colour: JPEG };
+  var options = { fit: "cover", pale: false, colour: JPEG, season: null };  // (season: the one new ornaments are uploaded with)
   var state = null;      // the library, as the hub last sent it
   var current = null;    // the pack shown (its id)
   var said = { text: "", bad: false };
   var dragged = null;    // { kind: "picture" | "pack", id }
+  var editing = null;    // (ornaments) the one whose season is being changed (its id)
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  var DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -210,7 +220,8 @@
       if (!out) { refused.push(file.name + ": this browser can't open that picture."); continue; }
       if (out.tooBig) { refused.push(file.name + ": still too big after making it fit." + (JPEG ? "" : " Try it without “In colour”, or with “Pale”.")); continue; }
       say("Uploading " + file.name + "…");
-      var data = await send(BASE + "/upload?pack=" + encodeURIComponent(to) + "&file=" + encodeURIComponent(file.name), out.page);
+      var data = await send(BASE + "/upload?pack=" + encodeURIComponent(to) + "&file=" + encodeURIComponent(file.name)
+        + (ORNAMENT && options.season ? "&season=" + options.season.join("-") : ""), out.page);
       if (!data) { refused.push(file.name + ": " + said.text); continue; }
       state = data; done += 1;
       if (out.tile) {
@@ -253,6 +264,104 @@
       label: "The " + NOUN + "'s name",
       save: async function (name) { take(await post(BASE + "/rename", { picture: item.id, name: name }), "Renamed."); },
     });
+  }
+
+  // ------------------------------------------------------------ an ornament's season
+  function shortSeason(season) {
+    function day(m, d) { return d + " " + MONTHS[m - 1].slice(0, 3); }
+    if (season[0] === season[2] && season[1] === season[3]) { return day(season[0], season[1]); }
+    return day(season[0], season[1]) + " – " + day(season[2], season[3]);
+  }
+
+  /* A day of the year to choose: a month and its days. onChange() after each change; .get(): [month, day]. */
+  function dayPicker(md, id, label, onChange) {
+    var box = el("span", "daypick");
+    var month = el("select");
+    month.id = id + "-month";
+    month.setAttribute("aria-label", label + ": month");
+    MONTHS.forEach(function (name, i) {
+      var o = el("option", "", name);
+      o.value = String(i + 1);
+      o.selected = i + 1 === md[0];
+      month.appendChild(o);
+    });
+    var day = el("select");
+    day.id = id + "-day";
+    day.setAttribute("aria-label", label + ": day");
+    function days(keep) {
+      day.textContent = "";
+      var last = DAYS[Number(month.value) - 1];
+      for (var d = 1; d <= last; d += 1) {
+        var o = el("option", "", String(d));
+        o.value = String(d);
+        o.selected = d === Math.min(keep, last);
+        day.appendChild(o);
+      }
+    }
+    days(md[1]);
+    month.addEventListener("change", function () { days(Number(day.value)); onChange(); });
+    day.addEventListener("change", onChange);
+    box.appendChild(day);
+    box.appendChild(month);
+    box.get = function () { return [Number(month.value), Number(day.value)]; };
+    return box;
+  }
+
+  /* A season to choose: All year, or from a day to a day. `value`: null or [month, day, month, day]; onChange(value). */
+  function seasonPicker(value, id, onChange) {
+    var box = el("span", "seasonpick");
+    var mode = el("select");
+    mode.id = id + "-mode";
+    mode.setAttribute("aria-label", "When it stands");
+    [["", "All year"], ["dates", "Between two dates"]].forEach(function (one) {
+      var o = el("option", "", one[1]);
+      o.value = one[0];
+      o.selected = (one[0] === "dates") === !!value;
+      mode.appendChild(o);
+    });
+    var dates = el("span", "dates");
+    function now() { return mode.value ? from.get().concat(to.get()) : null; }
+    function changed() { onChange(now()); }
+    var from = dayPicker(value ? [value[0], value[1]] : [12, 1], id + "-from", "From", changed);
+    var to = dayPicker(value ? [value[2], value[3]] : [12, 31], id + "-to", "To", changed);
+    dates.appendChild(el("span", "", "from"));
+    dates.appendChild(from);
+    dates.appendChild(el("span", "", "to"));
+    dates.appendChild(to);
+    dates.hidden = !value;
+    mode.addEventListener("change", function () { dates.hidden = !mode.value; changed(); });
+    box.appendChild(mode);
+    box.appendChild(dates);
+    return box;
+  }
+
+  /* The season of ornament `item`, to change: above the pack's ornaments. */
+  function seasonEditor(item) {
+    var box = el("div", "seasonedit");
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "When " + item.name + " stands");
+    box.appendChild(el("h2", "", "When “" + item.name + "” stands on the shelves"));
+    var value = item.season || null;
+    box.appendChild(seasonPicker(value, "season-" + item.id, function (v) { value = v; }));
+    var row = el("div", "bar");
+    var save = el("button", "b", "Save");
+    save.type = "button";
+    save.addEventListener("click", async function () {
+      var data = await post(BASE + "/season", { picture: item.id, season: value });
+      if (!data) { return; }
+      editing = null;
+      var now = null;
+      data.packs.forEach(function (one) { one.items.forEach(function (it) { if (it.id === item.id) { now = it; } }); });
+      take(data, now && now.when ? "“" + item.name + "” stands " + now.when + ", every year." : "“" + item.name + "” stands all year.");
+    });
+    var cancel = el("button", "b", "Cancel");
+    cancel.type = "button";
+    cancel.addEventListener("click", function () { editing = null; draw(); });
+    row.appendChild(save);
+    row.appendChild(cancel);
+    box.appendChild(row);
+    box.appendChild(el("p", "hint", "A season may run over New Year (20 November to 6 January). The Kindles take it at their next check-in; one ticked or unticked by hand on a Kindle stays so."));
+    return box;
   }
 
   async function removePicture(item) {
@@ -412,6 +521,22 @@
     name.title = "Click to rename";
     name.addEventListener("click", function () { renamePicture(name, item); });
     cell.appendChild(name);
+    if (ORNAMENT) {
+      // (when it stands: a click to change it)
+      var when = el("button", "season" + (item.season ? " on" : "") + (editing === item.id ? " editing" : ""), item.season ? shortSeason(item.season) : "All year");
+      when.type = "button";
+      when.title = item.season ? "Stands " + (item.when || shortSeason(item.season)) + ". Click to change its season." : "Stands all year. Click to give it a season.";
+      when.addEventListener("click", function () {
+        editing = editing === item.id ? null : item.id;
+        draw();
+        var panel = root.querySelector(".seasonedit");
+        if (panel) {
+          panel.scrollIntoView({ block: "nearest" });
+          panel.querySelector("select").focus();
+        }
+      });
+      cell.appendChild(when);
+    }
     var cross = el("button", "x", "×");
     cross.type = "button";
     cross.title = "Remove this " + NOUN;
@@ -522,9 +647,17 @@
         opts.appendChild(label);
       });
       if (ORNAMENT) {
-        // (an ornament is made the one way: greys with its transparency kept, and its colour picture for colour Kindles)
+        // (an ornament is made the one way: greys with its transparency kept, and its colour picture for colour Kindles;
+        // uploaded with the season chosen here)
         sheet.appendChild(el("p", "opts", "A photo of one thing works best, on a clear background (a PNG with transparency). Each is made " + FIT[0]
           + " pixels at most, in greys, with its colour picture for colour Kindles; its bottom edge stands on the shelf."));
+        var upseason = el("div", "opts upseason");
+        upseason.appendChild(el("span", "", "New ones stand:"));
+        upseason.appendChild(seasonPicker(options.season, "pic-season", function (v) { options.season = v; }));
+        sheet.appendChild(upseason);
+        var shown = null;
+        p.items.forEach(function (it) { if (it.id === editing) { shown = it; } });
+        if (shown) { sheet.appendChild(seasonEditor(shown)); } else { editing = null; }
       } else {
         sheet.appendChild(opts);
       }

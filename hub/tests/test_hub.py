@@ -4066,6 +4066,57 @@ class Ornaments(HubCase):
         _s, index = self.index()
         self.assertEqual([len(p["items"]) for p in index["packs"] if p["slug"] == "seasonal"], [2])
 
+    def test_seasons_changed_and_new_ones_with_dates(self):
+        """An ornament's season (the owner, 2026-12-20: "Allow changing the date for seasonal ornaments in the hub and
+        enable adding new seasonal ornaments with dates"): changed on the page, or all year; new ones uploaded with
+        one; its words made from the dates; the Kindles read it from the index."""
+        def item(slug, n, index=None):
+            index = index or self.index()[1]
+            return [pack for pack in index["packs"] if pack["slug"] == slug][0]["items"][n]
+        state = self.call("/ornaments/data")[1]
+        tree = [pack for pack in state["packs"] if pack["slug"] == "seasonal"][0]["items"][1]
+        plant = [pack for pack in state["packs"] if pack["slug"] == "plants"][0]["items"][0]
+        # the page shows each one's season and its words (none: all year)
+        self.assertEqual((tree["name"], tree["season"], tree["when"]), ("Christmas tree", [11, 20, 1, 6], "20 November to 6 January"))
+        self.assertNotIn("season", plant)
+        rev = self.index()[1]["rev"]
+        # the tree from 1 December to Twelfth Night: its height and key stay; the Kindles see a new rev
+        status, out = self.call("/ornaments/season", {"picture": tree["id"], "season": [12, 1, 1, 6]})
+        self.assertEqual(status, 200)
+        self.assertEqual([it for p in out["packs"] for it in p["items"] if it["id"] == tree["id"]][0]["when"], "1 December to 6 January")
+        index = self.index()[1]
+        self.assertEqual([(it["season"], it["when"], it["tall"], it["key"]) for it in [item("seasonal", 1, index)]],
+                         [([12, 1, 1, 6], "1 December to 6 January", 0.95, "ornament-photo-christmas-tree.png")])
+        self.assertGreater(index["rev"], rev)
+        # a plant for the spring, then all year again
+        self.call("/ornaments/season", {"picture": plant["id"], "season": [3, 1, 5, 31]})
+        self.assertEqual((item("plants", 0)["season"], item("plants", 0)["when"]), ([3, 1, 5, 31], "March to May"))
+        self.assertEqual(self.call("/ornaments/season", {"picture": plant["id"], "season": None})[0], 200)
+        self.assertFalse({"season", "when"} & set(item("plants", 0)))
+        self.assertEqual(self.call("/ornaments/season", {"picture": plant["id"], "season": [12, 25, 12, 25]})[0], 200)
+        self.assertEqual(item("plants", 0)["when"], "25 December")
+        # what isn't a season; and the papers have none
+        for bad in ([2, 30, 3, 1], [4, 31, 5, 1], [13, 1, 1, 1], [1, 1, 1], ["12", 1, 1, 6], [12, 0, 1, 6], "winter", [True, 1, 1, 1]):
+            status, said = self.call("/ornaments/season", {"picture": tree["id"], "season": bad})
+            self.assertEqual((status, said["why"]), (400, "That isn't a season: a day it starts and a day it ends."), bad)
+        self.assertEqual(self.call("/ornaments/season", {"picture": 999999, "season": None})[1]["why"], "That ornament is gone.")
+        page = self.call("/papers/data")[1]["packs"][0]["items"][0]
+        self.assertEqual(self.call("/papers/season", {"picture": page["id"], "season": [1, 1, 1, 2]})[1]["why"], "Only ornaments have seasons.")
+        # a new seasonal ornament: uploaded with its dates (29 February is a day)
+        made = self.call("/ornaments/pack/add", {"name": "Our seasons"})[1]["made"]
+        status, out = self.call("/ornaments/upload?pack=%d&file=lantern.png&season=12-14-12-22" % made, raw=self.png(120, 200), ctype="image/png")
+        self.assertEqual(status, 200)
+        self.assertEqual([(it["name"], it["season"], it["when"]) for p in out["packs"] if p["id"] == made for it in p["items"]],
+                         [("Lantern", [12, 14, 12, 22], "14 December to 22 December")])
+        self.assertEqual(self.call("/ornaments/upload?pack=%d&file=leap.png&season=2-29-2-29" % made, raw=self.png(60, 80), ctype="image/png")[0], 200)
+        ours = [pack for pack in self.index()[1]["packs"] if pack["name"] == "Our seasons"][0]["items"]
+        self.assertEqual([(it["season"], it["when"]) for it in ours], [([12, 14, 12, 22], "14 December to 22 December"), ([2, 29, 2, 29], "29 February")])
+        self.assertEqual(self.call("/ornaments/upload?pack=%d&file=x.png&season=2-30-3-1" % made, raw=self.png(60, 80), ctype="image/png")[0], 400)
+        self.assertEqual(self.call("/ornaments/upload?pack=%d&file=x.png&season=spring" % made, raw=self.png(60, 80), ctype="image/png")[0], 400)
+        self.assertEqual(len(ours), 2)
+        # (the page's token is needed, as for any change)
+        self.assertEqual(self.call("/ornaments/season", {"picture": tree["id"], "season": None}, csrf="wrong")[0], 403)
+
 
 class Wallpapers(Papers):
     """The hub's wallpaper packs: the same library as the papers', for JPEG and PNG pictures (gzhub/pictures.py)."""
@@ -4670,6 +4721,21 @@ class PersonalPacks(HubCase):
 
     def slugs(self, kind, token):
         return [pack["slug"] for pack in self.device("/api/v1/%s/index.json" % kind, token)[1]["packs"]]
+
+    def test_a_members_ornament_seasons(self):
+        # her own ornaments' seasons, not the household's; uploaded with one
+        made = self.call("/ornaments/pack/add", {"name": "Maya's holidays"}, client=self.maya_web)[1]["made"]
+        status, state = self.call("/ornaments/upload?pack=%d&file=dreidel.png&season=12-14-12-22" % made, raw=Papers.png(80, 100), client=self.maya_web,
+                                  ctype="image/png")
+        self.assertEqual(status, 200)
+        hers = state["packs"][0]["items"][0]
+        self.assertEqual((hers["season"], hers["when"]), ([12, 14, 12, 22], "14 December to 22 December"))
+        self.assertEqual(self.call("/ornaments/season", {"picture": hers["id"], "season": [12, 1, 12, 31]}, client=self.maya_web)[0], 200)
+        tree = [it for p in self.call("/ornaments/data")[1]["packs"] if p["slug"] == "seasonal" for it in p["items"]][1]
+        self.assertEqual(self.call("/ornaments/season", {"picture": tree["id"], "season": None}, client=self.maya_web)[1]["why"], "That ornament is gone.")
+        index = self.device("/api/v1/ornaments/index.json", self.hers)[1]
+        self.assertEqual([(it["season"], it["when"]) for p in index["packs"] if p["name"] == "Maya's holidays" for it in p["items"]], [([12, 1, 12, 31], "December")])
+        self.assertEqual([it["season"] for p in index["packs"] if p["slug"] == "seasonal" for it in p["items"]][1], [11, 20, 1, 6])
 
     def test_a_members_own_sticker_packs(self):
         household = [pack["slug"] for pack in self.call("/stickers/data")[1]["packs"]]

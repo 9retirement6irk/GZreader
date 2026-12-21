@@ -5,6 +5,9 @@ wallpaper packs (pictures behind Home and the tabs) and the ornament packs
 `tile` its colour picture, and `tall`, `season`, `when` and `key` as GZreader's
 own have them, kept in the picture's `meta`).
 
+An ornament's season (when it stands on the shelves, unless ticked by hand on the Kindle) is changed on the
+Ornaments page, and new ones are uploaded with one (`set_season`, `season_of`, `season_words`).
+
 A manager edits them on the portal's Papers and Wallpapers pages (static/pictures.js), as the
 Stickers page edits the stickers (gzhub/stickers.py, whose words and checks
 this follows): new packs, pictures uploaded, names, the order of the pictures
@@ -76,6 +79,34 @@ def extras(item):
     if isinstance(item.get("key"), str) and SAFE_KEY.fullmatch(item["key"]):
         out["key"] = item["key"]
     return out
+# an ornament's season (the owner, 2026-12-20: "Allow changing the date for seasonal ornaments in the hub and enable
+# adding new seasonal ornaments with dates"): from a day to a day, inclusive, as a Kindle reads it
+# (gzreader_shelftheme.lua's inSeason: it may run over New Year); its words made from the dates
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+
+def season_of(value):
+    """A season as sent: [from month, day, to month, day] (each a real day; 29 February is one), or None for all year
+    (None, or an empty list). Raises Refused for anything else."""
+    if value is None or value == []:
+        return None
+    if (isinstance(value, list) and len(value) == 4 and all(isinstance(n, int) and not isinstance(n, bool) for n in value)
+            and 1 <= value[0] <= 12 and 1 <= value[2] <= 12 and 1 <= value[1] <= DAYS[value[0] - 1] and 1 <= value[3] <= DAYS[value[2] - 1]):
+        return list(value)
+    raise Refused("That isn't a season: a day it starts and a day it ends.")
+
+
+def season_words(season):
+    """A season in words: "20 November to 6 January", "25 December", "October", "June to August"."""
+    m1, d1, m2, d2 = season
+    if (m1, d1) == (m2, d2):
+        return "%d %s" % (d1, MONTHS[m1 - 1])
+    if d1 == 1 and d2 == DAYS[m2 - 1]:
+        return MONTHS[m1 - 1] if m1 == m2 else "%s to %s" % (MONTHS[m1 - 1], MONTHS[m2 - 1])
+    return "%d %s to %d %s" % (d1, MONTHS[m1 - 1], d2, MONTHS[m2 - 1])
+
+
 TYPES = {"png": "image/png", "jpg": "image/jpeg"}
 OWN_SHARE = 4  # one person's own pictures of a kind can be a quarter of what the hub keeps of it
 JPEG = b"\xff\xd8\xff"
@@ -292,9 +323,12 @@ class Library:
             return {"rev": self.rev(), "packs": [
                 {"id": pack["id"], "slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "own": pack["origin"] in ("gzreader", "gzreader-builtin"),
                  "owner": pack["owner"], "groups": self.groups.for_page(pack["id"]),
-                 "items": [{"id": item["id"], "file": "%s.%s" % (item["tile_file"] or item["file"], "png" if item["tile_file"] else item["type"]),
-                            "name": item["name"], "group": item["grp"], "builtin": item["type"] == "builtin",
-                            "book": item["type"] == "builtin" and bytes(item["ref"]).startswith(b"planner:")} for item in self.items(pack["id"])],
+                 "items": [dict({"id": item["id"], "file": "%s.%s" % (item["tile_file"] or item["file"], "png" if item["tile_file"] else item["type"]),
+                                 "name": item["name"], "group": item["grp"], "builtin": item["type"] == "builtin",
+                                 "book": item["type"] == "builtin" and bytes(item["ref"]).startswith(b"planner:")},
+                                # (an ornament's season and its words: the page shows them and changes them)
+                                **({k: v for k, v in self.meta_of(item).items() if k in ("season", "when")} if self.what.get("extras") else {}))
+                           for item in self.items(pack["id"])],
                  "left_out": [{"ref": one["ref"], "name": one["name"], "group": one["group"], "book": one["ref"].startswith("planner:")}
                               for one in left_out.get(pack["slug"], [])]}
                 for pack in self.packs(scope)],
@@ -449,6 +483,23 @@ class Library:
             raise Refused("Give the %s a name." % self.what["noun"])
         self.db.run("UPDATE pictures SET name = ? WHERE id = ?", (name, picture_id))
         self.bump()
+
+    def set_season(self, picture_id, season, scope=None):
+        """Ornament `picture_id`'s season: [from month, day, to month, day] (it may run over New Year), or None to stand
+        all year. Its words (`when`) are made from the dates; its height and key stay. A Kindle takes the change at its
+        next check-in, as any other (the index's rev)."""
+        if not self.what.get("extras"):
+            raise Refused("Only ornaments have seasons.")
+        season = season_of(season)
+        with self.db.lock:
+            if not self.picture(picture_id, scope):
+                raise Refused("That %s is gone." % self.what["noun"])
+            row = self.db.one("SELECT meta FROM pictures WHERE id = ?", (picture_id,))
+            meta = {k: v for k, v in self.meta_of(row).items() if k not in ("season", "when")}
+            if season:
+                meta.update(season=season, when=season_words(season))
+            self.db.run("UPDATE pictures SET meta = ? WHERE id = ?", (json.dumps(meta) if meta else None, picture_id))
+            self.bump()
 
     def remove_picture(self, picture_id, scope=None):
         if not self.picture(picture_id, scope):

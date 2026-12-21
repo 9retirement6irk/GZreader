@@ -331,6 +331,9 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 
 - **GZreader's own packs** come first: Plants, Clocks and lights, Vases and jugs, Curios (with the sub-packs Figures and Seaside) and Seasonal. Rename, reorder, sort into sub-packs, move to other packs or remove; **Put GZreader's packs back** adds a removed one again. The pumpkin and the Christmas tree keep their seasons wherever you move them.
 - **Your own**: make a pack with **+ New pack**, then **Upload ornaments…**. A photo of one thing on a clear background (a PNG with transparency) works best. The page cuts away the clear edges, makes it 400 pixels at most, in greys, and keeps its colour picture for colour Kindles. Its bottom edge stands on the shelf.
+- **Seasons**: under each ornament is when it stands: **All year**, or its dates (**20 Nov – 6 Jan**). Click them to change them: **All year**, or **Between two dates**, a day and a month for each, then **Save**. A season may run over New Year. Any ornament can have one, GZreader's or your own.
+- **New seasonal ornaments**: above the sheet, **New ones stand** sets the season the next uploads get. Choose **Between two dates** and the dates, then **Upload ornaments…**.
+- On a Kindle, an ornament with a season stands on the shelves only in its season, unless you ticked or unticked it by hand in **Which ornaments**.
 - A Kindle keeps the packs it downloaded as they are here, from its next check-in.
 
 ## Your own packs

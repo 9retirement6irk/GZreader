@@ -1549,6 +1549,17 @@ PICTURES_STYLE = """
 .stk.pages[data-kind="ornaments"] .cell img { object-fit: contain; background: #f4efe6; border-color: #d8cfbf; }
 .stk .opts { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 0 0 14px; font-size: 14px; color: #444; }
 .stk .opts select { font: 14px var(--serif); padding: 3px 6px; }
+.stk .cell .season { display: inline-block; min-height: 0; margin-top: 4px; font: 12px/1.5 var(--sans, sans-serif); color: #777; background: none; border: 1px dashed #c9c1b2;
+  border-radius: 10px; padding: 1px 8px; box-shadow: none; cursor: pointer; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.stk .cell .season.on { color: #7a2e0c; border: 1px solid #e2b9a3; background: #fce6dc; }
+.stk .cell .season.editing { outline: 2px solid var(--terra); outline-offset: 1px; }
+.stk .seasonedit { border: 1.5px solid #d8cfbf; background: #fbf8f2; border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; }
+.stk .seasonedit h2 { font-size: 16px; margin: 0 0 10px; }
+.stk .seasonedit .bar { margin: 12px 0 6px; }
+.stk .seasonedit .hint { margin: 0; }
+.stk .seasonpick, .stk .seasonpick .dates, .stk .seasonpick .daypick { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.stk .seasonpick { gap: 10px; }
+.stk .seasonpick select { font: 14px var(--serif); padding: 3px 6px; }
 """
 
 # what the page's script says and takes for each kind (gzhub/pictures.py)
@@ -1565,6 +1576,7 @@ PICTURES_WORDS = {
         "note": "The ornament packs Kindles joined to this hub can download: things standing on the bookshelves (Settings → Downloads → Appearance → "
                 "Bookshelf theme → Ornament packs). GZreader's own come first; make a pack of your own for your own ornaments: a photo of a thing on its own, "
                 "best with a clear background (a PNG with transparency). Each is made 400 pixels at most here, in greys, with its colour picture for colour Kindles. "
+                "Each stands all year or in a season: click the dates under one to change them, and choose the season new ones are uploaded with. "
                 "A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
     },
     "wallpapers": {
@@ -1586,6 +1598,7 @@ MEMBER_NOTES = {
                   "Home background → Choose a wallpaper, + Packs). A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
     "ornaments": "Your own ornament packs: things standing on your bookshelves that only your Kindles can download (Settings → Downloads → Appearance → "
                  "Bookshelf theme → Ornament packs). A photo of one thing works best, on a clear background (a PNG with transparency). "
+                 "Each stands all year or in a season: click the dates under one to change them. "
                  "A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
 }
 
