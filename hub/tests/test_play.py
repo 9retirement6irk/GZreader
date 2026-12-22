@@ -569,6 +569,91 @@ class LeavingGames(PlayCase):
         self.assertEqual(self.maya.ask("/play/api/%d/leave" % gid, {})[1]["left"], "forfeit")
         self.assertEqual(self.hub.games.game(gid)["result"]["winner"], self.sam_id)
 
+    def test_every_game_from_every_seat(self):
+        """Each game with people, with two and (where it takes them) three in it, left by each player in turn: what
+        the hub says leaving would be is what happens, the game is whole afterwards for everyone still in it, its
+        maker is one of its players, and it's never the turn of someone who's gone."""
+        self.hub.play_words = {"words": frozenset(WORDS), "src": None}
+        words = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
+        words.write("\n".join(WORDS) + "\n")
+        words.close()
+        self.addCleanup(os.unlink, words.name)
+        people = [(self.will, self.will_id), (self.maya, self.maya_id), (self.sam, self.sam_id)]
+        g, tried = self.hub.games, 0
+        for kind, n in (("mancala", 2), ("mosaic", 2), ("battleship", 2), ("wordguess", 2), ("hangman", 2), ("hangman", 3), ("wordtiles", 2), ("wordtiles", 3),
+                        ("bingo", 2), ("bingo", 3), ("fivedice", 2), ("fivedice", 3), ("fourinarow", 2)):
+            for begun in (False, True):
+                for leaver in range(n):
+                    gid = self.will.ask("/play/api/start", {"kind": kind, "invite": [p[1] for p in people[1:n]]})[1]["id"]
+                    for who, _id in people[1:n]:
+                        self.assertEqual(who.ask("/play/api/%d/join" % gid, {})[0], 200, kind)
+                    if begun:
+                        # (as far as a game gets by being looked at, and a little further: a word chosen, everyone
+                        # ready, a first go taken)
+                        if kind == "hangman":
+                            self.will.ask("/play/api/%d/word" % gid, {"after": g.game(gid)["seq"], "word": "teapot"})
+                        if kind == "wordguess":
+                            for who, word in ((self.will, "crane"), (self.maya, "robot")):
+                                who.ask("/play/api/%d/word" % gid, {"after": who.ask("/play/api/%d" % gid)[1]["seq"], "word": word})
+                        if kind == "bingo":
+                            for who, _id in people[:n]:
+                                who.ask("/play/api/%d/ready" % gid, {"after": who.ask("/play/api/%d" % gid)[1]["seq"]})
+                        for who, _id in people[:n]:
+                            who.ask("/play/api/%d" % gid)
+                        if kind == "wordtiles":
+                            self.assertEqual(self.will.ask("/play/api/%d/pass" % gid, {"after": g.game(gid)["seq"]})[0], 200)
+                        if kind == "hangman":
+                            first = next(who for who, uid in people if uid == g.game(gid)["turn"])
+                            self.assertEqual(first.ask("/play/api/%d/move" % gid, {"after": g.game(gid)["seq"], "letter": "Z"})[0], 200)
+                    who, me = people[leaver]
+                    game = g.game(gid)
+                    plan = play.leave_plan(self.hub, game, me)
+                    label = "%s with %d, %s, seat %d: %r" % (kind, n, "begun" if begun else "just joined", leaver, plan)
+                    self.assertIsNotNone(plan, label)
+                    if kind == "bingo":
+                        expected = "out" if begun else "room"
+                    elif kind == "hangman":
+                        expected = "end" if leaver == 0 else "forfeit" if n == 2 else "out" if begun else "room"
+                    else:
+                        expected = "forfeit" if n == 2 else "out"
+                    self.assertEqual(plan["how"], expected, label)
+                    self.assertEqual(who.ask("/play/api/%d" % gid)[1]["leave"]["how"], plan["how"], label)
+                    status, said = who.ask("/play/api/%d/leave" % gid, {})
+                    self.assertEqual((status, said.get("left")), (200, plan["how"]), label)
+                    after, how = g.game(gid), plan["how"]
+                    rest = [uid for uid in game["players"] if uid != me]
+                    if how == "forfeit":
+                        self.assertEqual((after["state"], after["result"].get("winner")), ("over", plan["to"]), label)
+                        self.assertIn(plan["to"], rest, label)
+                    elif how == "end":
+                        self.assertEqual((after["state"], after["result"].get("winner"), kind), ("over", 0, "hangman"), label)
+                    elif how in ("out", "room"):
+                        self.assertEqual(after["state"], "playing", label)
+                        self.assertTrue(me not in after["players"] or gid in g.hidden(me), label)
+                        self.assertFalse(any(x["id"] == gid and me in x["players"] for x in g.mine(me)), label)
+                    else:
+                        self.fail(label)
+                    # whoever's left: the maker is one of them, it isn't the turn of whoever went, and the game is whole
+                    self.assertIn(after["by"], after["players"], label)
+                    self.assertEqual(after["by"], plan.get("heir") if plan.get("heir") is not None else game["by"], label)
+                    if after["state"] != "over":
+                        self.assertNotEqual(after["turn"], me, label)
+                        self.assertTrue(after["turn"] is None or after["turn"] in after["players"], label)
+                    for other, uid in people[:n]:
+                        if uid == me:
+                            continue
+                        status, state = other.ask("/play/api/%d" % gid)
+                        self.assertEqual((status, state.get("broken", False)), (200, False), label)
+                        self.assertEqual(state["leave"] is None, after["state"] == "over", label)
+                        if kind in ("mancala", "mosaic", "battleship", "wordguess", "hangman", "wordtiles", "bingo"):
+                            seen = self.sees(kind, uid, gid, words.name if kind == "wordtiles" else None)[0]
+                            self.assertEqual(seen["broken"], "false", label)
+                    # (out of the way of the next one: a person may have only so many games going)
+                    if after["state"] != "over":
+                        g.close(gid, after["by"])
+                    tried += 1
+        self.assertEqual(tried, 2 * (9 * 2 + 4 * 3))
+
     def test_who_can_from_where_and_what_the_hub_notes(self):
         mine = self.kindle()
         gid = self.will.ask("/play/api/start", {"kind": "mancala", "invite": [self.maya_id]})[1]["id"]

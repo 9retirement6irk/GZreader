@@ -2305,14 +2305,16 @@ def leave(hub, game, me, now=None):
         return None, "not_found"
     game_id = game["id"]
     with tables.Whole(hub.db) as whole:
-        game = g.game(game_id)
-        if game and game["state"] != "over" and me in game["players"] and game["kind"] in KIND_RULES:
-            # (a game won that the hub hasn't been told is over yet: told now, as it is when a player looks at it)
-            follow(g, game_id, me)
-            game = g.game(game_id)
+        game = g.game(game_id)  # (asked again with the lock held)
         plan = leave_plan(hub, game, me)
         if plan is None:
-            return None, "over" if game and game["state"] == "over" and me in game["players"] else "not_found"
+            if not game or me not in game["players"] or game["kind"] not in KIND_RULES:
+                return None, "not_found"
+            if game["state"] != "over" and game_id not in g.hidden(me):
+                # (won already, and the hub not told yet: told now, as it is when one of its players looks at it)
+                follow(g, game_id, me)
+                game = g.game(game_id)
+            return None, "over" if game["state"] == "over" else "not_found"
         why = leave_do(hub, game, me, plan, int(now if now is not None else time.time()))
         if why:
             whole.undo = True

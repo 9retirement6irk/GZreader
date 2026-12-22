@@ -29750,10 +29750,12 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         dialog.buttons[2][1].callback()
         check(confirm and confirm.text == "Close Mancala with will?\n\nIt ends for everyone, and nobody wins. It can't be opened again." and hubGame(hers.id).state == "playing",
             "…Close it for everyone asks as Close game does, and closes nothing yet")
+        local kept_before = maya.store.games.mancala_room and maya.store.games.mancala_room.id
         dialog.buttons[1][1].callback()
         local g3 = hubGame(hers.id)
         check(left_n == 2 and g3.state == "over" and tonumber(g3.result.winner) == me and tonumber(g3.result.resigned) == maya_id and g3.result.closed == nil,
             "…Leave the game forfeits it: Will wins, and it isn't a closed game")
+        check(kept_before == hers.id and maya.store.games.mancala_room == nil, "…and her Kindle no longer keeps it as the Mancala game to go back to")
         -- a Bingo room: Will made it and leaves before a ball is called. It passes to Maya, on her Kindle too
         local saved_pace = Room.EVERY
         Room.EVERY = 8

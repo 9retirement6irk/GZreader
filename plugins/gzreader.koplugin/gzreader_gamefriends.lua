@@ -451,6 +451,16 @@ function Friends.cardKey(g)
     return g.may_close and "close" or nil
 end
 
+--- This Kindle's own note of game `g` as the one to come back to (its room's `<kind>_room`): gone with the game.
+function Friends.forget(plugin, g)
+    local store = HG().roomStore(plugin)
+    local key = tostring(g.kind) .. "_room"
+    if type(store) ~= "table" or type(store[key]) ~= "table" or tonumber(store[key].id) ~= g.id then return false end
+    store[key] = nil
+    if plugin.saveSoon then plugin:saveSoon() elseif plugin.save then plugin:save() end
+    return true
+end
+
 --- Leave game `g` at the hub. done(true) once it's left (or was over already), done(false) when it couldn't be,
 --- having said why.
 function Friends.leaveGame(plugin, g, done)
@@ -459,6 +469,7 @@ function Friends.leaveGame(plugin, g, done)
         local how = type(data) == "table" and data.left or nil
         Log.info("friends: leaving game", g.id, "->", tostring(code), tostring(how or why or ""))
         if code == 200 then
+            Friends.forget(plugin, g) -- (the game board no longer offers to go back to it)
             say(Friends.leftText(g, how))
             return done(true)
         end
