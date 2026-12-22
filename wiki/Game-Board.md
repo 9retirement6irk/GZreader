@@ -194,9 +194,9 @@ There are nine pictures (a sailboat, a house, a heart, mountains, a fish, a pine
 
 Each side hides a fleet of five ships on a sea of ten squares by ten: a Carrier (5 squares), a Battleship (4), a Cruiser (3), a Submarine (3) and a Destroyer (2). Against the computer on your own.
 
-1. **Your fleet** is placed for you (the small sea at the bottom). **Move my fleet** tries another arrangement, until the first shot.
-2. **Tap a square of the top sea** to fire at it (with a 5-way: move to it and press). A ring is a miss, a cross a hit.
-3. **A ship with every square hit is sunk**, and you're told which ship it was.
+1. **Your fleet** is placed for you (the small sea at the bottom). Each ship is drawn as a ship, seen from above and lying across its own squares: the Carrier with its flight deck, the Battleship and the Cruiser with their turrets, the Submarine round at both ends, the Destroyer. **Move my fleet** tries another arrangement, until the first shot.
+2. **Tap a square of the top sea** to fire at it (with a 5-way: move to it and press). A ring is a miss, a cross a hit. A hit on one of your own ships is a cross in a disc on its deck (red on a colour Kindle).
+3. **A ship with every square hit is sunk**, and you're told which ship it was. A sunk ship is drawn where it lay, black, with a white cross on each of its squares: yours in your fleet, the other side's in the top sea. Their ships that were still afloat are drawn too once the game is over.
 4. The computer fires back, one shot each turn. Sink the whole fleet first to win.
 
 ## Five Dice
