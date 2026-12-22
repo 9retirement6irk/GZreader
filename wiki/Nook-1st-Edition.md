@@ -18,6 +18,12 @@ Nothing on the Nook's system is changed for good: exiting GZreader or restarting
 
 GZreader uses the networks saved in the Nook's own settings, and turns Wi‑Fi on for you while it runs.
 
+## Speed
+
+While GZreader runs, the Nook's processor goes to full speed as soon as there's work (a page turn, a menu) and slows down again when there's none. The Nook's own software speeds it up only step by step, so short bursts of work were done at its slowest; its setting comes back when you leave GZreader. The same is done on the Simple Touch.
+
+To keep it at full speed all the time (quicker still for short things, a little more battery), run `adb shell "echo performance > /data/gzreader/cpu-governor"` and start GZreader again; `echo keep` there leaves the Nook's own setting, and `adb shell rm /data/gzreader/cpu-governor` goes back to GZreader's choice. The `CPU:` line in `/data/gzreader/gzreader-start.log` says what was set.
+
 ## Not yet
 
 Audiobooks and read aloud, and switching Wi‑Fi on and off from GZreader's menus.

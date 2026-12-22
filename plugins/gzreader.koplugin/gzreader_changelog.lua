@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Nooks: the processor goes to full speed as soon as there's work; page turns and starting ran at its slowest", text = "Both Nooks' own software lets the processor speed up only slowly, to save battery: one step for every 0.3 s of solid work on the 1st Edition (133, 266, 532 MHz), some four seconds from 300 to 800 MHz on the Simple Touch, and back down as slowly. Reading is a pause and then a burst of work, so page turns, menus and most of starting ran at the lowest speed. While GZreader runs, the kernel's other way is used (full speed at once when there's work, the lowest when there's none); the Nook's own setting comes back when GZreader closes. A file /data/gzreader/cpu-governor with the word performance keeps full speed all the time, and keep leaves the Nook's setting. This is read from the Nooks' own software (1.0.0 and 1.2.2): the CPU line in gzreader-start.log says what a Nook really had." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

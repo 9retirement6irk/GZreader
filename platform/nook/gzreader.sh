@@ -45,6 +45,66 @@ if [ ! -x "$GZ/koreader/luajit" ] && [ ! -f "$GZ/koreader/luajit" ]; then
     exit 1
 fi
 
+# --- 0. the processor's speed ------------------------------------------------
+# Both Nooks' kernels change it with the work there is, and both are set to
+# do it slowly, to save the battery (the governor "conservative": the 1st
+# Edition's kernel's own choice, one step up, 133 → 266 → 532 MHz, for every
+# 0.3 s of solid work; a Simple Touch's init.rc asks for it, 300 → 600 → 800
+# MHz over some four seconds). They step down as slowly, so reading, which is
+# a pause and then a burst of work for each page, was done at the lowest
+# speed, and so was most of starting. Both kernels also have "ondemand": full
+# speed as soon as there's work, the lowest again when there's none. GZreader
+# runs with that, looking as often as the kernel lets it, from here on; the
+# Nook's own setting comes back when this script ends, however it ends. A
+# file $GZ/cpu-governor with one word chooses otherwise: another governor of
+# the kernel's (performance: full speed all the time), or keep (the Nook's).
+# (begin cpu: tools/gzreader/tests/nook_cpu_test.py runs this part)
+CPUFREQ=${GZ_CPUFREQ:-/sys/devices/system/cpu/cpu0/cpufreq}
+CPU_OLD=
+cpu_speed() {
+    if [ ! -w "$CPUFREQ/scaling_governor" ]; then
+        log "CPU: this Nook's kernel doesn't change its speed"
+        return 0
+    fi
+    was=$(cat "$CPUFREQ/scaling_governor" 2>/dev/null)
+    have=$(cat "$CPUFREQ/scaling_available_governors" 2>/dev/null)
+    speeds=$(cat "$CPUFREQ/scaling_available_frequencies" 2>/dev/null)
+    want=
+    [ -f "$GZ/cpu-governor" ] && want=$(sed -n '1{s/[^a-z_]//g;p;}' "$GZ/cpu-governor")
+    if [ -z "$want" ]; then
+        # (only the two slow ones are replaced: a kernel set up otherwise is left as it is)
+        case "$was" in conservative|powersave) want=ondemand ;; *) want=keep ;; esac
+    fi
+    if [ "$want" = keep ] || [ "$want" = "$was" ]; then
+        log "CPU: $was, as the Nook has it (kHz: ${speeds:-?})"
+        return 0
+    fi
+    case " $have " in
+        *" $want "*) ;;
+        *) log "CPU: no $want in this kernel ($have): $was stays"; return 0 ;;
+    esac
+    echo "$want" > "$CPUFREQ/scaling_governor" 2>/dev/null
+    if [ "$(cat "$CPUFREQ/scaling_governor" 2>/dev/null)" != "$want" ]; then
+        log "CPU: couldn't set $want: $was stays"
+        return 0
+    fi
+    CPU_OLD=$was
+    # (ondemand looks at the load every so often: as often as it allows)
+    if [ "$want" = ondemand ] && [ -r "$CPUFREQ/ondemand/sampling_rate_min" ] && [ -w "$CPUFREQ/ondemand/sampling_rate" ]; then
+        cat "$CPUFREQ/ondemand/sampling_rate_min" > "$CPUFREQ/ondemand/sampling_rate" 2>/dev/null
+    fi
+    every=$(cat "$CPUFREQ/$want/sampling_rate" 2>/dev/null)
+    log "CPU: $was -> $want while GZreader runs (kHz: ${speeds:-?}${every:+; looks every $every us})"
+}
+restore_cpu() {
+    [ -n "$CPU_OLD" ] || return 0
+    echo "$CPU_OLD" > "$CPUFREQ/scaling_governor" 2>/dev/null && log "CPU: $CPU_OLD again"
+    CPU_OLD=
+}
+# (end cpu)
+cpu_speed
+trap restore_cpu EXIT
+
 # --- 1. a Linux system's basics -------------------------------------------
 chmod 755 "$GZ/koreader/luajit" "$GZ/koreader/sdcv" "$GZ/koreader/tar" $RT/lib/* 2>/dev/null
 mount -o remount,rw / 2>/dev/null
