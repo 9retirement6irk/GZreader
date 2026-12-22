@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Play together from the puzzle you choose", text = "Open Word search, Spelling Hive, Crossword or Mahjong to find Word Search Race, Hive Together, Crossword Together or Mahjong Turns on a joined Kindle and on the hub’s Play page." },
             { short = "Make a theme for Property Lane", text = "Use AI theme before you start to name four districts. The hub gives the streets, stations and decks names to match." },
             { short = "Property Sets for two to six on your hub", text = "Pick one building from the shared market each turn. Build a home, a shop and a park in the same district for a bonus." },
             { short = "Last Card for two to six on your hub", text = "Play on the suit pile or number pile. A card that matches both earns another turn. Empty your hand first to win." },

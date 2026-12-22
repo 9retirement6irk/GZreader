@@ -429,7 +429,7 @@
     cards.setAttribute("role", "tabpanel");
     cards.setAttribute("aria-labelledby", "gbtab-" + gbTab);
     cards.setAttribute("data-tab", gbTab);
-    gb.games.filter(function (c) { return c.tab === gbTab; }).forEach(function (c) {
+    gb.games.filter(function (c) { return c.tab === gbTab && !c.parent; }).forEach(function (c) {
       var card = el("button", "gbcard" + (c.how === "started" ? " going" : "") + (c.how === "done" ? " done" : ""));
       card.type = "button";
       card.setAttribute("data-card", c.kind);
@@ -914,6 +914,18 @@
         cont.appendChild(playMark("gbcontmark"));
         cont.appendChild(el("span", null, "Continue"));
         box.appendChild(cont);
+      }
+      var mode = c.mode && cardOf(c.mode);
+      if (mode) {
+        var tiles = el("div", "gbtiles");
+        var play = el("button", "gbtilebtn gbchallengebtn");
+        play.type = "button";
+        play.setAttribute("data-mode", mode.kind);
+        play.appendChild(el("b", null, mode.title));
+        play.appendChild(el("span", null, mode.badge || mode.what));
+        play.addEventListener("click", function () { openSheet(mode); });
+        tiles.appendChild(play);
+        box.appendChild(tiles);
       }
       section(box, "New game");
       box.appendChild(newChoices({ kind: c.kind, themed: c.themed, levels: c.levels, level: c.level, themes: gb.themes, season: gb.season,

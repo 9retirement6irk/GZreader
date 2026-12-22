@@ -28,6 +28,7 @@ NAMES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "
          "mosaic": "Mosaic", "mancala": "Mancala", "wordtiles": "Word Tiles", "mahjong": "Mahjong", "hangman": "Hangman",
          "battleship": "Battleship", "wordguess": "Five Letters", "groups": "Groups of Four", "hive": "Spelling Hive",
          "square": "Letter Square", "pattern": "Pattern Tiles", "triangles": "Triangles"}
+MODES = {"words": "wordrace", "hive": "sharedhive", "cross": "sharedcross", "mahjong": "mahjongturns"}
 ROOMS = ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship") + TABLE_KINDS
 # (the tables the hub referees, gzhub/tables.py: with people only, after the others on the Tables tab)
 for _kind in TABLE_KINDS:
@@ -279,7 +280,14 @@ def board(hub, me, now=None, manager=False):
         if card["how"] == "started":
             going.append(kind)
         cards.append(card)
-    tabs = [dict(t, count=sum(1 for c in cards if c["tab"] == t["id"])) for t in TABS]
+    # Retain room cards for deep links and Keep playing, but group their launchers.
+    by_kind = {c["kind"]: c for c in cards}
+    for puzzle, mode in MODES.items():
+        by_kind[puzzle]["mode"] = mode
+        by_kind[mode]["parent"] = puzzle
+        if by_kind[mode].get("badge"):
+            by_kind[puzzle]["badge"] = by_kind[mode]["badge"]
+    tabs = [dict(t, count=sum(1 for c in cards if c["tab"] == t["id"] and not c.get("parent"))) for t in TABS]
     season = puzzles.season_now(now)
     tm = time.localtime(now)
     return {"date": "%s, %s %d" % (time.strftime("%A", tm), time.strftime("%B", tm), tm.tm_mday), "tabs": tabs, "games": cards, "going": going, "keep": KEEP,

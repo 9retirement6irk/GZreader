@@ -553,9 +553,9 @@ do
     local t2, n2 = GS.inTab(2)
     local t3, n3 = GS.inTab(3)
     check(#GS.TABS == 3 and GS.TABS[1].id == "words" and GS.TABS[2].id == "puzzles" and GS.TABS[3].id == "tables" and n1 == 1 and n2 == 2 and n3 == 3
-        and table.concat(t1, " ") == "cross words scramble wordtiles hangman wordguess groups hive square sharedhive wordrace sharedcross"
-        and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles mahjongturns" and table.concat(t3, " ") == "bingo mancala battleship fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights gofish rummy lastcard propertysets",
-        "three tabs: twelve word games, seven puzzles, 14 table games, each in the board's order")
+        and table.concat(t1, " ") == "cross words scramble wordtiles hangman wordguess groups hive square"
+        and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights gofish rummy lastcard propertysets",
+        "three tabs: nine word games, six puzzles, 14 table games, each in the board's order")
     local every, twice = 0, false
     local seen_kind = {}
     for n = 1, #GS.TABS do
@@ -564,6 +564,10 @@ do
             if seen_kind[k] then twice = true end
             seen_kind[k] = true
         end
+    end
+    for puzzle, mode in pairs(GS.MODES) do
+        check(seen_kind[puzzle] and not seen_kind[mode] and GS.tabOf(puzzle) == GS.tabOf(mode), mode .. " shares its puzzle card")
+        seen_kind[mode], every = true, every + 1
     end
     local tabbed = true
     for _i, k in ipairs(GS.GAMES) do if not GS.TAB_OF[k] or not seen_kind[k] then tabbed = false end end
@@ -725,10 +729,17 @@ do
     press("Open game (anyone on your hub can join)")
     check(type(chose) == "function", "an open game: the hub's rooms to choose from")
     GS.cardMenu(plugin, "cross", page)
-    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | Challenge friends… | Your challenges | Leaderboard | New game | Cancel",
+    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | Crossword Together | Challenge friends… | Your challenges | Leaderboard | New game | Cancel",
         "a puzzle on a hub: Challenge friends…, Your challenges, Leaderboard (" .. rows() .. ")")
+    for puzzle, mode in pairs(GS.MODES) do
+        local opened
+        function page:play(k) opened = k end
+        GS.cardMenu(plugin, puzzle, page)
+        press(GS.gameName(mode))
+        check(opened == mode, puzzle .. " opens " .. mode)
+    end
     GS.cardMenu(plugin, "mahjong", page)
-    check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil, "Mahjong too: a challenge, not a game with turns")
+    check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil, "Mahjong keeps its separate challenge option")
     GS.cardMenu(plugin, "sudoku", page)
     check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("Your challenges", 1, true) ~= nil, "the Sudoku on a hub: Challenge friends… (" .. rows() .. ")")
     -- the board's own games on a hub: a challenge each; Five Letters also has the hub's word of the day

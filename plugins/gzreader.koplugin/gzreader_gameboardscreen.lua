@@ -171,6 +171,10 @@ Screen_.TAB_OF.sharedhive = "words"
 Screen_.TAB_OF.wordrace = "words"
 Screen_.TAB_OF.sharedcross = "words"
 Screen_.TAB_OF.mahjongturns = "puzzles"
+-- Keep room kinds for invites and resume, but launch them from their puzzle.
+Screen_.MODES = { words = "wordrace", hive = "sharedhive", cross = "sharedcross", mahjong = "mahjongturns" }
+local parent = {}
+for puzzle, mode in pairs(Screen_.MODES) do parent[mode] = puzzle end
 Screen_.KEEP = 2 -- (how many games "Keep playing" shows)
 Screen_.tab_at = 1 -- (the tab showing: kept while GZreader runs, so coming back from a game shows the same one)
 
@@ -179,7 +183,7 @@ function Screen_.inTab(n)
     n = math.max(1, math.min(#Screen_.TABS, tonumber(n) or 1))
     local id, out = Screen_.TABS[n].id, {}
     for _i, kind in ipairs(Screen_.GAMES) do
-        if (Screen_.TAB_OF[kind] or Screen_.TABS[1].id) == id then out[#out + 1] = kind end
+        if not parent[kind] and (Screen_.TAB_OF[kind] or Screen_.TABS[1].id) == id then out[#out + 1] = kind end
     end
     return out, n
 end
@@ -709,6 +713,11 @@ function Screen_.gameMenu(plugin, kind, h)
     -- (a one-player puzzle with friends: the same one for each, fastest wins: gzreader_challenge.lua)
     local Ch = require("gzreader_challenge")
     local hub_on = HG.available(plugin)
+    if hub_on and h.mode then
+        local mode = Screen_.MODES[kind]
+        local tables = require("gzreader_tablegames")
+        buttons[#buttons + 1] = row(tables.title(mode), h.mode, { group = "new", id = "friends", note = tables.note(mode) })
+    end
     if hub_on and Ch.GAMES[kind] then
         buttons[#buttons + 1] = row(_("Challenge friends…"), function() Ch.ask(plugin, kind, h.after_challenge) end,
             { group = "new", id = "challenge", label = _("Challenge friends"), note = _("The same puzzle, fastest wins") })
@@ -790,6 +799,7 @@ function Screen_.cardMenu(plugin, kind, page)
     end
     return Screen_.gameMenu(plugin, kind, {
         how = how, theme = theme,
+        mode = Screen_.MODES[kind] and function() page:play(Screen_.MODES[kind]) end or nil,
         continue = (how == "started" or how == "chosen") and function() page:continue(kind) end or nil,
         pick = Board().WORD_GAMES[kind] and function() page:pickTheme(kind) end or nil,
         alone = not Tables.is(kind) and function() page:newGame(kind, true) end or nil,
@@ -1079,7 +1089,7 @@ local function pageClass()
             local c = { kind = kind, how = how, done = how == "done", began = how == "started", row = row + 1,
                 x = margin + col * (cw + cgap), y = y + row * (ch + cgap), w = cw, h = ch, run = function() return self:play(kind) end }
             c.name = self:text(Screen_.gameName(kind), card_face, cw - S(12))
-            local badge = notices and notices.badges[kind]
+            local badge = notices and (notices.badges[Screen_.MODES[kind]] or notices.badges[kind])
             if badge then
                 c.badge = self:text(badge, Font:getFace("smallinfofontbold", 11), math.floor(cw * 0.66) - S(12), white)
                 c.invited = badge ~= _("Your turn")
