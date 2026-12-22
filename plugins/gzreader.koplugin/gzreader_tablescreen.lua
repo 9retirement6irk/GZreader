@@ -2092,6 +2092,21 @@ function Screen_.picture(bb, x, y, d, kind)
             Screen_.piece(bb, cx, cy, rad, p[3])
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
         end
+    elseif kind == "crazyeights" then
+        local w, h, r = math.floor(d * 0.55), math.floor(d * 0.76), math.floor(d * 0.06)
+        for i = 0, 1 do
+            local cx, cy = x + math.floor(d * (0.08 + 0.28 * i)), y + math.floor(d * (0.03 + 0.16 * i))
+            bb:paintRoundedRect(cx, cy, w, h, i == 0 and shade(0.55) or white, r)
+            if i == 0 then GC().rounded(bb, cx, cy, w, h, GC().BLUE, nil, r) end
+            bb:paintBorder(cx, cy, w, h, thin * 2, black, r)
+            if i == 1 then
+                for _, pos in ipairs({ 0.33, 0.67 }) do
+                    local mx, my = cx + math.floor(w / 2), cy + math.floor(h * pos)
+                    GC().disc(bb, mx, my, math.floor(h * 0.19), black)
+                    GC().disc(bb, mx, my, math.floor(h * 0.12), white)
+                end
+            end
+        end
     elseif kind == "propertylane" then
         -- a corner of the board: spaces round its edge with their sets' bands, a house on one, and a die
         local side = math.floor(d * 0.86)
