@@ -26,9 +26,24 @@ function on the page (static/play.js's tableBoard) draw them all:
        where a disc would land), act}], col_acts: [an act a column, or None] (a tap anywhere in the column), mine
        (the viewer's tone)}                                                                            (layout 2)
 
+      {type: "form", id, key (a name for what's being filled in: a device drops what it kept of another), head (a
+       big letter or word over it), left (seconds the round has left, when it's timed), rows: [{t (what's asked),
+       v (what the player has put), act, press: true (a tap does the act: a choice that goes round its values) or
+       max (a text the player types, at most so long, sent as the act's `pick`)}]}. A button that names the form
+       (`pick`: its id) is sent with everything on it: a list, a text a row.                           (layout 3)
+      {type: "answers", head, rows: [{t (what was asked), cells: [{name, me, t (what they put), pts, why ("same",
+       "letter", "struck": why it scores nothing), act (the viewer may object, or take that back), on (the viewer
+       objects), n (how many object)}]}]}                                                             (layout 3)
+
 `act` on a cell or a button's `id` is what the device sends back: {act, rev, pick}. `rev` is the table's number as
 the device saw it (a move made on an older table is refused, `stale`: a double tap can't roll twice); `pick`, for a
 button that says so, is what the player chose in the area it names (the dice kept).
+
+A game where several write at once and unseen (Category Rush) is LOOSE: a move isn't refused for the table having
+moved on, and what a player writes down is kept quietly (`Quiet`: no line on the game's list, the table's number as
+it was), so nobody's Kindle is woken for another's answer. A game with a clock has `tick`: the hub looks at the
+clock whenever anyone looks at the table or does anything at it, and what the clock did (a round's time ran out) is
+a move like any other, the hub's own.
 
 A game starts when its seats are taken and nobody asked is still to answer; whoever made it can start it sooner
 with those who are there, once there are enough (`start`). Giving up is `resign`.
@@ -39,8 +54,8 @@ import json
 import random
 import time
 
-VIEW = 2  # how a view is laid out (a device that knows only an older one says to update)
-AREA_V = {"dice": 1, "sheet": 1, "text": 1, "grid": 2}  # the layout each kind of area came with: a view says the newest its own areas need
+VIEW = 3  # how a view is laid out (a device that knows only an older one says to update)
+AREA_V = {"dice": 1, "sheet": 1, "text": 1, "grid": 2, "form": 3, "answers": 3}  # the layout each kind of area came with: a view says the newest its own areas need
 SAID = 6  # lines of what happened kept on a table
 GAMES = {}  # kind → its rules
 
@@ -51,6 +66,11 @@ class Refused(Exception):
     def __init__(self, why):
         super().__init__(why)
         self.why = why
+
+
+class Quiet(str):
+    """What a player did that nobody else is told of, and that changes nothing the others see (an answer written
+    down, unseen till the round ends): the table is kept, with no line on the game's list and its number as it was."""
 
 
 WHY = {
@@ -73,6 +93,7 @@ class Rules:
     KIND, TITLE, V = "", "", 1
     MIN, MAX = 2, 2          # how many play
     SEAT_CHOICES = (2,)      # ...and what an open game is started for
+    LOOSE = False            # several act at once: a move isn't refused for the table having moved on since it was seen
     WHAT = ""                # a line on the game, for its card and its lobby
     ICON = "M4 4h16v16H4z"   # its little picture on the portal: one stroked path, 24 × 24
     RULES = ""               # the rules, as its screen shows them
@@ -94,8 +115,14 @@ class Rules:
         return [] if seat is None else [seat]
 
     def act(self, state, seat, name, pick, rng):
-        """Do it, or raise Refused. Returns what happened, said without its subject ("rolled 3 5 5 6 1")."""
+        """Do it, or raise Refused. Returns what happened, said without its subject ("rolled 3 5 5 6 1"); or a Quiet
+        (see above). While it's asked, and `resign` and `tick` too, `state["now"]` is the hub's clock."""
         raise NotImplementedError
+
+    def tick(self, state, now):
+        """What the clock did at this table, if anything (a round's time ran out): a whole line for the table
+        ("Time's up."), or None."""
+        return None
 
     def resign(self, state, seat):
         """`seat` gives up. With two at the table the other wins; with more the game goes on without them."""
@@ -272,6 +299,7 @@ def start(hub, game, now):
     seats = list(game["players"])
     state = rules.new(len(seats), game["setup"], dice_of(hub))
     state["n"] = len(seats)
+    state.pop("now", None)
     turn = rules.turn(state)
     seq = g.add_event(game["id"], game["by"], None, "table", {"rev": 1, "t": "begin"}, turn=seats[turn] if turn is not None else None,
                       set_turn=True, hub=True)[0]
@@ -323,6 +351,8 @@ def view(hub, game, me, now=None):
     now = int(now if now is not None else time.time())
     rules, g = GAMES[game["kind"]], hub.games
     game, table = begin(hub, game, now)
+    if table is not None and game["state"] != "over" and settle(hub, game["id"], now):
+        game, table = g.game(game["id"]), load(hub.db, game["id"])  # (the clock moved the table: as it is now)
     people = {p["id"]: p["name"] for p in g.people()}
     out = {"v": 1, "kind": game["kind"], "title": rules.TITLE, "rules": rules.RULES, "rev": 0, "me": None, "my_turn": False,
            "areas": [], "buttons": [], "note": ""}
@@ -359,7 +389,7 @@ def view(hub, game, me, now=None):
     names = [people.get(p, "Someone") for p in seats]
     seat = seats.index(me) if me in seats else None
     # (once it's over the table is drawn for its player still, with nothing left to do at it: `done`)
-    part = rules.view(dict(state, done=True) if over else state, seat, names)
+    part = rules.view(dict(state, done=True, now=now) if over else dict(state, now=now), seat, names)
     waits = [] if over else rules.waits(state)
     outs = state.get("out") or []
     texts = part.get("seats") or []
@@ -411,12 +441,68 @@ def act(hub, game_id, me, data, now=None):
     name = data.get("act")
     if not isinstance(name, str) or not name or len(name) > 64:
         return None, "bad_move"
+    settle(hub, game_id, now)  # (the clock first, in a move of its own: a round whose time ran out is closed whatever comes of this)
     with Whole(db) as whole:
         why = move(hub, game_id, me, name, data, now)
         if why:
             whole.undo = True
             return None, why
     return view(hub, g.game(game_id), me, now), None
+
+
+def settle(hub, game_id, now):
+    """The clock's own moves at a table (`tick`: a round whose time ran out), made when anyone looks at the table or
+    does anything at it. True when the clock did something."""
+    g, db = hub.games, hub.db
+    with Whole(db) as whole:
+        game = g.game(game_id)
+        if not game or game["state"] == "over" or not is_table(game["kind"]):
+            return False
+        rules = GAMES[game["kind"]]
+        table = load(db, game_id)
+        if table is None:
+            return False
+        state, rev, seats = table
+        state["now"] = now
+        text = rules.tick(state, now)
+        state.pop("now", None)
+        if not text:
+            return False
+        if commit(hub, game, rules, state, rev, seats, None, text, now):
+            whole.undo = True
+            return False
+    return True
+
+
+def commit(hub, game, rules, state, rev, seats, seat, text, now):
+    """A move made at a table: its line kept on the table and put on the game's list (`seat`'s; None: the clock's,
+    put there in the name of whoever made the game, with `clock` in it), the table kept one number on, the lists
+    of games told. None, or why not. Called inside a Whole."""
+    g, game_id = hub.games, game["id"]
+    said(state, seat, text)
+    result = rules.result(state)
+    if result is None and "gave_up" in state:
+        # (everyone else gave up: whoever is left wins, with the scores as they stand)
+        result = {"winner": state["gave_up"], "scores": rules.scores(state)}
+    rev += 1
+    turn = None if result is not None else rules.turn(state)
+    body = {"rev": rev, "seat": seat, "t": str(text)[:300]}
+    if seat is None:
+        body["clock"] = True
+    seq, why = g.add_event(game_id, seats[seat] if seat is not None else game["by"], None, "table", body,
+                           turn=seats[turn] if turn is not None else None, set_turn=True, hub=True,
+                           over=result_for(result, seats) if result is not None else None)[:2]
+    if seq is None:
+        return "too_long" if why == "full" else why
+    save(db_of(hub), game_id, state, rev, seats, now)
+    post_glance(hub, g.game(game_id), rules, state, seats)
+    if result is not None:
+        hub.log("tables: game %d (%s) is over" % (game_id, game["kind"]))
+    return None
+
+
+def db_of(hub):
+    return hub.db
 
 
 def move(hub, game_id, me, name, data, now):
@@ -442,11 +528,12 @@ def move(hub, game_id, me, name, data, now):
     if me not in seats:
         return "not_playing"
     asked = data.get("rev")
-    if isinstance(asked, int) and not isinstance(asked, bool) and asked != rev:
+    if not rules.LOOSE and isinstance(asked, int) and not isinstance(asked, bool) and asked != rev:
         return "stale"
     seat = seats.index(me)
     if seat in (state.get("out") or []):
         return "out"
+    state["now"] = now
     try:
         if name == "resign":
             text = rules.resign(state, seat)
@@ -454,24 +541,14 @@ def move(hub, game_id, me, name, data, now):
             text = rules.act(state, seat, name, data.get("pick"), dice_of(hub))
     except Refused as refused:
         return refused.why
-    said(state, seat, text)
-    result = rules.result(state)
-    if result is None and "gave_up" in state:
-        # (everyone else gave up: whoever is left wins, with the scores as they stand)
-        result = {"winner": state["gave_up"], "scores": rules.scores(state)}
-    rev += 1
-    turn = None if result is not None else rules.turn(state)
-    seq, why = g.add_event(game_id, me, None, "table", {"rev": rev, "seat": seat, "t": str(text)[:300]},
-                           turn=seats[turn] if turn is not None else None, set_turn=True, hub=True,
-                           over=result_for(result, seats) if result is not None else None)[:2]
-    if seq is None:
-        return "too_long" if why == "full" else why
-    save(db, game_id, state, rev, seats, now)
-    post_glance(hub, g.game(game_id), rules, state, seats)
-    if result is not None:
-        hub.log("tables: game %d (%s) is over" % (game_id, game["kind"]))
-    return None
+    finally:
+        state.pop("now", None)
+    if isinstance(text, Quiet):
+        # (kept, and nobody told: nothing the others see has changed)
+        save(db, game_id, state, rev, seats, now)
+        return None
+    return commit(hub, game, rules, state, rev, seats, seat, text, now)
 
 
 # ---------------------------------------------------------------- the games
-from . import tables_fivedice, tables_fourinarow  # noqa: E402,F401  (each registers itself)
+from . import tables_fivedice, tables_fourinarow, tables_categoryrush  # noqa: E402,F401  (each registers itself)
