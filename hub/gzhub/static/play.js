@@ -245,6 +245,17 @@
     svgText(g, 40, 34.5, "A", { "font-size": 12, "font-weight": 700, "text-anchor": "middle", fill: "#111" });
     for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) svg("circle", { cx: 30 + c * 20, cy: 20 + r * 20, r: 3.4, fill: "#111" }, g);
   };
+  PIC.checkers = function (g) {
+    // (a corner of the board: pieces of both sides on the dark squares, one of them a king)
+    svg("rect", { x: 18, y: 8, width: 64, height: 64, rx: 4, fill: "#efe6d5", stroke: "#111", "stroke-width": 1.4 }, g);
+    for (var r = 0; r < 4; r++) for (var c = 0; c < 4; c++) {
+      if ((r + c) % 2) svg("rect", { x: 18 + c * 16, y: 8 + r * 16, width: 16, height: 16, fill: "#4a5560" }, g);
+    }
+    [[0, 1, "#ffd43b"], [1, 2, "#ffd43b"], [2, 1, "#e03131"], [3, 0, "#e03131"], [3, 2, "#e03131"]].forEach(function (p) {
+      svg("circle", { cx: 26 + p[1] * 16, cy: 16 + p[0] * 16, r: 5.6, fill: p[2], stroke: "#111", "stroke-width": 1.2 }, g);
+    });
+    svg("path", { d: "M39.2 50.6 l-0.7 -4.6 l2.1 1.9 l1.4 -3 l1.4 3 l2.1 -1.9 l-0.7 4.6 Z", fill: "#111" }, g);
+  };
   PIC.categoryrush = function (g) {
     // (a list being filled in, and the round's letter on its tile)
     svg("rect", { x: 38, y: 9, width: 46, height: 62, rx: 5, fill: "#fff", stroke: "#111", "stroke-width": 1.4 }, g);
@@ -1574,6 +1585,72 @@
         if (c < a.cols) grid.appendChild(box(r, c));
       }
     }
+    board.appendChild(grid);
+  };
+  // A board of squares (tables.py's "board": Checkers), played on its dark ones. A piece that can be moved is a
+  // button: press it and the squares it can go to are buttons too (a dot; with a ring round it where it takes a piece); press one
+  // and the move goes to the hub. Which piece is picked is kept here while the table hasn't moved on, since the page
+  // is drawn again from nothing; with only one piece that can move (a jump to go on with) it's picked from the start.
+  var boardPick = { rev: -1, id: null, at: null };
+  function crown(into) {
+    var s = svg("svg", { viewBox: "0 0 24 24", "class": "tcrown", "aria-hidden": "true", focusable: "false" }, into);
+    svg("path", { d: "M5 17.5 L3.6 7.5 l4.9 4 l3.5 -6.5 l3.5 6.5 l4.9 -4 L19 17.5 Z" }, s);
+    return s;
+  }
+  AREAS.board = function (t, a, board) {
+    var cells = a.cells || [];
+    var movers = [];
+    cells.forEach(function (row, r) { row.forEach(function (c, col) { if (c.to && c.to.length) movers.push(r + "," + col); }); });
+    if (boardPick.rev !== t.rev || boardPick.id !== a.id || movers.indexOf(boardPick.at) < 0) {
+      boardPick = { rev: t.rev, id: a.id, at: movers.length === 1 ? movers[0] : null };
+    }
+    var picked = boardPick.at, goes = {};
+    if (picked) {
+      var from = picked.split(",");
+      cells[+from[0]][+from[1]].to.forEach(function (to) { goes[to.r + "," + to.c] = to; });
+    }
+    var mine = a.mine === 0 || a.mine === 1;
+    var grid = el("div", "tboard");
+    grid.style.setProperty("--cols", a.cols);
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-label", t.title + ": the board");
+    // (a square's name, as on a map: its column's letter and its row's number, from the top as this player sees it)
+    function square(r, c) { return "ABCDEFGHIJKL".charAt(c) + (r + 1); }
+    function pick(key) {
+      boardPick.at = key === boardPick.at && movers.length > 1 ? null : key;
+      draw();
+      var again = root.querySelector(".tboard [data-at='" + key + "']");
+      if (again && again.focus) again.focus();
+    }
+    cells.forEach(function (row, r) {
+      row.forEach(function (c, col) {
+        var key = r + "," + col, to = goes[key], can = !!(c.to && c.to.length), piece = TONES[c.p];
+        var sq = el(to || can ? "button" : "span", "tsq " + ((r + col) % 2 === (a.shade === 0 ? 0 : 1) ? "dk" : "lt") + (c.m ? " " + c.m : "")
+          + (can ? " can" : "") + (key === picked ? " picked" : "") + (to ? " to" + (to.x ? " takes" : "") : ""));
+        sq.setAttribute("data-at", key);
+        var what = piece ? (c.p === a.mine ? "your " : mine ? "their " : "a " + piece + " ") + (c.k ? "king" : "piece") : "";
+        if (piece) {
+          var disc = el("i", "tpiece " + piece + (c.k ? " king" : ""));
+          if (c.k) crown(disc);
+          sq.appendChild(disc);
+        }
+        if (to) {
+          sq.type = "button";
+          sq.setAttribute("data-act", to.act);
+          sq.setAttribute("aria-label", (to.x ? "Jump to " : "Move to ") + square(r, col) + (to.x ? ", taking a piece" : ""));
+          sq.addEventListener("click", function () { tableSend(t, to.act); });
+        } else if (can) {
+          sq.type = "button";
+          sq.setAttribute("aria-pressed", key === picked ? "true" : "false");
+          sq.setAttribute("aria-label", square(r, col) + ": " + what + (key === picked ? ", picked up. Choose a marked square for it" : ". Press to pick it up"));
+          sq.addEventListener("click", function () { pick(key); });
+        } else if (piece) {
+          sq.setAttribute("role", "img");
+          sq.setAttribute("aria-label", square(r, col) + ": " + what + (c.m === "last" ? ", the last one moved" : ""));
+        } else sq.setAttribute("aria-hidden", "true");
+        grid.appendChild(sq);
+      });
+    });
     board.appendChild(grid);
   };
   // Who's at the table: in a game with pieces, a disc of each seat's tone by its name; in one that keeps score with

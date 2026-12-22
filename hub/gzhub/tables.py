@@ -41,6 +41,13 @@ function on the page (static/play.js's tableBoard) draw them all:
        [rows lists of cols: {} or {s: the seat that took it, m: "new" (taken by the last line)}], marks: [what to
        write in a seat's boxes: a letter or two], mine (the viewer's seat)}                              (layout 4)
 
+      {type: "board", id, cols, rows, shade (1: the squares whose row + column is odd are the dark ones), cells:
+       [rows from the top, each a list of {p: 0|1 (a piece, by its tone), k: true (a king), m: "last" (the piece
+       that just moved) | "from" (the square it left) | "gone" (the square of a piece just taken), to: [{r, c, act,
+       x: true (it takes a piece)}] (a piece the viewer may move now, and where to: the squares as this viewer
+       sees them)}], mine (the viewer's tone)}. A piece is pressed, then one of its squares: the device keeps
+       which piece is picked.                                                                           (layout 5)
+
 `act` on a cell or a button's `id` is what the device sends back: {act, rev, pick}. `rev` is the table's number as
 the device saw it (a move made on an older table is refused, `stale`: a double tap can't roll twice); `pick`, for a
 button that says so, is what the player chose in the area it names (the dice kept).
@@ -60,8 +67,8 @@ import json
 import random
 import time
 
-VIEW = 4  # how a view is laid out (a device that knows only an older one says to update)
-AREA_V = {"dice": 1, "sheet": 1, "text": 1, "grid": 2, "form": 3, "answers": 3, "dots": 4}  # the layout each kind of area came with: a view says the newest its own areas need
+VIEW = 5  # how a view is laid out (a device that knows only an older one says to update)
+AREA_V = {"dice": 1, "sheet": 1, "text": 1, "grid": 2, "form": 3, "answers": 3, "dots": 4, "board": 5}  # the layout each kind of area came with: a view says the newest its own areas need
 SAID = 6  # lines of what happened kept on a table
 GAMES = {}  # kind → its rules
 
@@ -558,4 +565,4 @@ def move(hub, game_id, me, name, data, now):
 
 
 # ---------------------------------------------------------------- the games
-from . import tables_fivedice, tables_fourinarow, tables_categoryrush, tables_dotsandboxes  # noqa: E402,F401  (each registers itself)
+from . import tables_fivedice, tables_fourinarow, tables_categoryrush, tables_dotsandboxes, tables_checkers  # noqa: E402,F401  (each registers itself)

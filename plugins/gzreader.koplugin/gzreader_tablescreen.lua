@@ -1,12 +1,12 @@
 --[[--
 A table the device hub referees, drawn: Five Dice, Four in a Row, Category
-Rush, Dots and Boxes and the games after them (gzreader_tablegames.lua; the hub's
-gzhub/tables.py).
+Rush, Dots and Boxes, Checkers and the games after them
+(gzreader_tablegames.lua; the hub's gzhub/tables.py).
 
 One screen for all of them. The hub says what is on the table for this
 player (the view: a status line, what just happened, and `areas`: dice, a
 score sheet, a board, a form to fill in, a round's answers, a square of
-dots, text…) and
+dots, a board of squares with pieces on it, text…) and
 what they may do (an area's `act`s, the `buttons`). This screen draws that and sends back what was pressed, with
 the table's number as it was seen (`rev`), so a second press on a table
 that has moved on does nothing. What the player picks for a button that
@@ -17,7 +17,8 @@ underlined), the status and what just happened, the areas, and along the
 bottom the table's buttons, Rules and Leave.
 
 - Touch: tap a die to keep it, a box on the sheet to fill it, a line of a
-  form to write on it, a button. The X closes.
+  form to write on it, a button. On a board of squares (Checkers) tap a
+  piece, then the square it goes to. The X closes.
 - Keys: the 5-way goes to the nearest thing that can be pressed in that
   direction; Press does it. Back closes.
 
@@ -63,6 +64,8 @@ local function shade(v) return Blitbuffer.gray(v) end
 --- The colours of the two sides' pieces on a colour screen (the dark ones, the light ones), and of a frame.
 Screen_.TONES = { "#e03131", "#fcc419" }
 Screen_.FRAME = "#1c7ed6"
+--- The dark squares of a board of squares (Checkers) on a colour screen.
+Screen_.SQUARE = "#7b8fa1"
 --- The tints of the other players' boxes in Dots and Boxes on a colour screen, by seat (your own are pale yellow).
 Screen_.BOXES = { "#d0ebff", "#ffd8a8", "#d3f9d8", "#eebefa" }
 
@@ -274,6 +277,93 @@ function Screen_.dotsMove(free, cols, rows, key, side)
     return nil
 end
 
+--- Where the 5-way goes from a square of a board of squares (Checkers) among the squares that can be pressed
+--- (`keys`: a list of their names, "pc:<row>:<col>" a piece that can move and "to:<row>:<col>" a square the piece
+--- picked up can go to; `key`: the one it's on) in a direction: the name of the one it goes to, or nil when there's
+--- none that way on the board. Left and right go through them as they're read, a row after another, so every one of
+--- them can be reached. Up and down go to the nearest row that has one, and in it to the one nearest this column
+--- (the left one of two as near).
+function Screen_.boardMove(keys, key, side)
+    local function at(k)
+        local r, c = tostring(k):match("^%a+:(%d+):(%d+)$")
+        return tonumber(r), tonumber(c)
+    end
+    local r, c = at(key)
+    if not r then return nil end
+    local best, best_d
+    for _i, k in ipairs(keys) do
+        local kr, kc = at(k)
+        if kr and k ~= key then
+            local d
+            if side == "e" or side == "w" then
+                -- (how far on it is, read a row after another; back for left)
+                local on = (kr - r) * 100 + (kc - c)
+                if side == "w" then on = -on end
+                if on > 0 then d = on end
+            else
+                local rows = side == "s" and kr - r or r - kr
+                if rows > 0 then d = rows * 100 + math.abs(kc - c) * 2 + (kc > c and 1 or 0) end
+            end
+            if d and (not best_d or d < best_d) then best, best_d = k, d end
+        end
+    end
+    return best
+end
+
+--- The pieces of a board of squares (`a`, the hub's area) that can move now: { ["<row>:<col>"] = true } (rows and
+--- columns from 1, as the board is drawn), how many there are, and the last of them (the only one, when there's one).
+function Screen_.boardMovers(a)
+    local movers, count, only = {}, 0, nil
+    for r, row in ipairs(type(a) == "table" and type(a.cells) == "table" and a.cells or {}) do
+        for c, cell in ipairs(type(row) == "table" and row or {}) do
+            local to = type(cell) == "table" and cell.to
+            if type(to) == "table" and type(to[1]) == "table" then
+                only = r .. ":" .. c
+                movers[only] = true
+                count = count + 1
+            end
+        end
+    end
+    return movers, count, only
+end
+
+--- Where the piece on square `at` ("<row>:<col>", from 1) of board `a` can go: { ["<row>:<col>"] = { act (what's
+--- sent to the hub), takes (it jumps a piece on the way) } }, and the first of those squares as the board is read.
+--- (The hub counts a square's row and column from 0.)
+function Screen_.boardGoes(a, at)
+    local goes, first, first_n = {}, nil, nil
+    local r, c = tostring(at):match("^(%d+):(%d+)$")
+    local row = r and type(a) == "table" and type(a.cells) == "table" and a.cells[tonumber(r)]
+    local cell = type(row) == "table" and row[tonumber(c)]
+    for _i, to in ipairs(type(cell) == "table" and type(cell.to) == "table" and cell.to or {}) do
+        local tr, tc = type(to) == "table" and tonumber(to.r), type(to) == "table" and tonumber(to.c)
+        if tr and tc and type(to.act) == "string" then
+            local name = (tr + 1) .. ":" .. (tc + 1)
+            goes[name] = { act = to.act, takes = to.x == true }
+            if not first_n or tr * 100 + tc < first_n then first, first_n = name, tr * 100 + tc end
+        end
+    end
+    return goes, first
+end
+
+--- A crown on a piece that's a king, about (cx, cy): `hw` its half width, `hh` its half height. A band, and three
+--- points on it.
+function Screen_.crown(bb, cx, cy, hw, hh, ink)
+    hw, hh = math.max(3, math.floor(hw)), math.max(3, math.floor(hh))
+    local top, foot = cy - hh, cy + hh
+    local band = math.max(2, math.floor(hh * 0.6))
+    bb:paintRect(cx - hw, foot - band + 1, hw * 2 + 1, band, ink)
+    local rows = foot - band + 1 - top
+    for i = 0, rows - 1 do
+        -- (each point widens down to the band: the middle one both ways, the outer two inwards)
+        local wide = math.floor((i + 1) * (hw / 2) / rows)
+        local row = top + i
+        bb:paintRect(cx - wide, row, wide * 2 + 1, 1, ink)
+        bb:paintRect(cx - hw, row, wide + 1, 1, ink)
+        bb:paintRect(cx + hw - wide, row, wide + 1, 1, ink)
+    end
+end
+
 local Page
 
 local function pageClass()
@@ -361,6 +451,33 @@ local function pageClass()
             self.picks[id] = p
         end
         return p.set
+    end
+
+    --- The piece picked up on board `a` (its square's name, "<row>:<col>" from 1), kept while the table hasn't moved
+    --- on and that piece can still move. `movers`: the squares of the pieces that can move ({ [name] = true }), `n` of
+    --- them, `only` the one when there's just one: that one is picked up from the start (a jump to go on with).
+    --- Returns the pick itself: { rev, at, was (the piece last picked up or put down: where the 5-way stays) }.
+    function Page:boardPick(a, movers, n, only)
+        local view = self:view()
+        local id = tostring(a.id or a.type)
+        self.board_picks = self.board_picks or {}
+        local p = self.board_picks[id]
+        if not p or p.rev ~= view.rev then
+            p = { rev = view.rev }
+            self.board_picks[id] = p
+        end
+        if p.at and not movers[p.at] then p.at = nil end
+        if n == 1 then p.at = only end
+        return p
+    end
+
+    --- A piece that can move, pressed: it's picked up; pressed again it's put down, while there's another to choose
+    --- (`count`: how many can move). `pick`: Page:boardPick's.
+    function Page:boardPress(pick, name, count)
+        if pick.at == name and count > 1 then pick.at = nil else pick.at = name end
+        pick.was = name
+        self.note = ""
+        return self:redraw()
     end
 
     --- The form on the table that's typed into now (with `key`: only the one of that name), or nil.
@@ -795,6 +912,113 @@ local function pageClass()
         end,
     }
 
+    -- A board of squares (Checkers), played on its dark ones. A piece that can be moved is pressed, then the square
+    -- it goes to; which piece is picked up is kept by the page (Page:boardPick). A piece that can move has a white
+    -- ring round it; the one picked up sits on a white square in a heavy frame, and the squares it can go to have a
+    -- dot (with a ring round it where going there takes a piece). The piece that moved last has a frame in its square, and so
+    -- has every square it left; a cross is where a piece was taken. A king has a crown on it.
+    AREAS.board = {
+        want = function(_page, a, w)
+            local cols, rows = math.max(1, tonumber(a.cols) or 8), math.max(1, tonumber(a.rows) or 8)
+            local cell = math.min(S(92), math.floor((w - S(8)) / cols))
+            return { want = cell * rows + S(8), min = math.max(S(22), math.floor(cell * 0.45)) * rows + S(8) }
+        end,
+        draw = function(page, bb, a, x, y, w, h)
+            local cols, rows = math.max(1, tonumber(a.cols) or 8), math.max(1, tonumber(a.rows) or 8)
+            local cells = type(a.cells) == "table" and a.cells or {}
+            local edge = math.max(2, S(2))
+            local cell = math.max(S(12), math.min(math.floor((w - edge * 2) / cols), math.floor((h - edge * 2) / rows)))
+            local gx, gy = x + math.floor((w - cell * cols) / 2), y + math.floor((h - cell * rows) / 2)
+            local thin = math.max(1, S(1))
+            local function cellOf(r, c)
+                local row = type(cells[r]) == "table" and cells[r]
+                local one = row and row[c]
+                return type(one) == "table" and one or {}
+            end
+            -- which pieces can move, the one picked up, and where it can go
+            local movers, count, only = Screen_.boardMovers(a)
+            local pick = page:boardPick(a, movers, count, only)
+            local goes, first_to = {}, nil
+            if pick.at then goes, first_to = Screen_.boardGoes(a, pick.at) end
+            -- the board: a frame, the light squares white, the dark ones grey (slate on a colour screen)
+            bb:paintRect(gx - edge + S(3), gy - edge + S(4), cell * cols + edge * 2, cell * rows + edge * 2, shade(0.6))
+            bb:paintRect(gx - edge, gy - edge, cell * cols + edge * 2, cell * rows + edge * 2, black)
+            bb:paintRect(gx, gy, cell * cols, cell * rows, white)
+            local dark_odd = tonumber(a.shade) ~= 0
+            local rad = math.max(3, math.floor(cell * 0.37))
+            local frame = math.max(2, math.floor(cell * 0.06))
+            local near, near_d
+            for r = 1, rows do
+                for c = 1, cols do
+                    local one = cellOf(r, c)
+                    local sx, sy = gx + (c - 1) * cell, gy + (r - 1) * cell
+                    local cx, cy = sx + math.floor(cell / 2), sy + math.floor(cell / 2)
+                    local name = r .. ":" .. c
+                    local picked = pick.at == name
+                    -- (rows and columns from 0, as the hub counts them, say which squares are the dark ones)
+                    if ((r - 1 + c - 1) % 2 == 1) == dark_odd and not picked then
+                        bb:paintRect(sx, sy, cell, cell, shade(0.4))
+                        GC().rect(bb, sx, sy, cell, cell, Screen_.SQUARE, nil)
+                    end
+                    if picked then
+                        -- (the piece picked up: on a white square in a heavy frame)
+                        bb:paintBorder(sx + thin, sy + thin, cell - thin * 2, cell - thin * 2, frame + thin, black)
+                    elseif one.m == "last" or one.m == "from" then
+                        -- (where the piece that moved last is, and each square it left: a white frame inside the square)
+                        bb:paintBorder(sx + frame, sy + frame, cell - frame * 2, cell - frame * 2, math.max(2, math.floor(frame * 0.7)), white)
+                    end
+                    local tone = tonumber(one.p)
+                    if tone == 0 or tone == 1 then
+                        if movers[name] and not picked then GC().disc(bb, cx, cy, rad + math.max(2, math.floor(cell * 0.06)), white) end
+                        Screen_.piece(bb, cx, cy, rad, tone)
+                        if one.k == true then
+                            -- (white on a black piece, black on any other)
+                            local ink = (tone == 0 and not GC().on()) and white or black
+                            Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, ink)
+                        end
+                    elseif one.m == "gone" and not goes[name] then
+                        -- (a piece was taken here: a cross)
+                        local arm, dot = math.floor(cell * 0.2), math.max(2, math.floor(cell * 0.045))
+                        for k = -arm, arm do
+                            bb:paintRect(cx + k - math.floor(dot / 2), cy + k - math.floor(dot / 2), dot, dot, white)
+                            bb:paintRect(cx + k - math.floor(dot / 2), cy - k - math.floor(dot / 2), dot, dot, white)
+                        end
+                    end
+                    if goes[name] then
+                        -- (the piece picked up can go here: a dot; with a ring round it where it takes a piece on the
+                        -- way, which no piece looks like)
+                        local to = goes[name]
+                        local dot = math.max(3, math.floor(cell * 0.13))
+                        if to.takes then
+                            local ring = math.floor(cell * 0.3)
+                            GC().disc(bb, cx, cy, ring + math.max(2, thin * 2), white)
+                            GC().disc(bb, cx, cy, ring, black)
+                            GC().disc(bb, cx, cy, ring - math.max(2, math.floor(cell * 0.06)), white)
+                        else
+                            GC().disc(bb, cx, cy, dot + math.max(2, thin * 2), white)
+                        end
+                        GC().disc(bb, cx, cy, dot, black)
+                        page:target("to:" .. name, sx, sy, cell, cell, function() return page:act(to.act) end, a)
+                    elseif movers[name] then
+                        page:target("pc:" .. name, sx, sy, cell, cell, function() return page:boardPress(pick, name, count) end, a)
+                        -- (keys: the 5-way starts on the piece nearest the middle of the board)
+                        local d = math.abs(c - (cols + 1) / 2) + math.abs(r - (rows + 1) / 2)
+                        if not near_d or d < near_d then near, near_d = "pc:" .. name, d end
+                    end
+                end
+            end
+            -- (keys: with a piece picked up the 5-way goes to where it can go; put down again, it stays on that piece)
+            local start = (first_to and "to:" .. first_to) or (pick.was and movers[pick.was] and "pc:" .. pick.was) or near
+            if start then page.prefer_key = page.prefer_key or start end
+        end,
+        -- (keys: through the pieces and squares as the board is read, not to whatever is nearest)
+        move = function(page, a, key, side)
+            local keys = {}
+            for _i, t in ipairs(page.targets) do if t.area == a then keys[#keys + 1] = t.key end end
+            return Screen_.boardMove(keys, key, side)
+        end,
+    }
+
     -- A form to fill in (Category Rush): a line what's asked and what's put. A line with `press` is a choice that
     -- goes round its values at a press; one with `max` is typed: a press opens the keyboard for it. `head`: a big
     -- letter on a tile over the lines; `left`: the time the round has left, beside the tile.
@@ -1125,7 +1349,7 @@ local function pageClass()
         local used, board = gap * math.max(0, #drawn - 1), false
         for i, a in ipairs(drawn) do
             used = used + heights[i]
-            if a.type == "grid" then board = true end
+            if a.type == "grid" or a.type == "board" then board = true end
         end
         if board and used < room then ay = top + math.floor((room - used) / 3) end
         for i, a in ipairs(drawn) do
@@ -1330,7 +1554,8 @@ local function pageClass()
         local at
         for i, t in ipairs(self.targets) do if t.key == self.focus_key then at = i end end
         local to
-        -- (an area with a way of its own round its board: Dots and Boxes' lines. Off its board: the nearest thing)
+        -- (an area with a way of its own round its board: Dots and Boxes' lines, Checkers' squares. Off its board: the
+        -- nearest thing)
         local from = at and self.targets[at]
         local kind = from and type(from.area) == "table" and AREAS[from.area.type]
         if kind and kind.move then
@@ -1438,6 +1663,27 @@ function Screen_.picture(bb, x, y, d, kind)
         end
         for row = 0, 2 do
             for col = 0, 2 do GC().disc(bb, ox + col * step, oy + row * step, math.max(3, math.floor(d * 0.05)), black) end
+        end
+    elseif kind == "checkers" then
+        -- a corner of the board, four squares by four: pieces of both sides on the dark squares, one of them a king
+        local cell = math.floor(d * 0.23)
+        local ox, oy = x + math.floor((d - cell * 4) / 2), y + math.floor((d - cell * 4) / 2)
+        local frame = math.max(1, thin * 2)
+        bb:paintRect(ox - frame, oy - frame, cell * 4 + frame * 2, cell * 4 + frame * 2, black)
+        bb:paintRect(ox, oy, cell * 4, cell * 4, white)
+        for row = 0, 3 do
+            for col = 0, 3 do
+                if (row + col) % 2 == 1 then
+                    bb:paintRect(ox + col * cell, oy + row * cell, cell, cell, shade(0.4))
+                    GC().rect(bb, ox + col * cell, oy + row * cell, cell, cell, Screen_.SQUARE, nil)
+                end
+            end
+        end
+        local rad = math.max(2, math.floor(cell * 0.36))
+        for _i, p in ipairs({ { 0, 1, 1 }, { 1, 2, 1 }, { 2, 1, 0, true }, { 3, 0, 0 }, { 3, 2, 0 } }) do
+            local cx, cy = ox + p[2] * cell + math.floor(cell / 2), oy + p[1] * cell + math.floor(cell / 2)
+            Screen_.piece(bb, cx, cy, rad, p[3])
+            if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
         end
     elseif kind == "categoryrush" then
         -- a list being filled in, and the round's letter on its tile

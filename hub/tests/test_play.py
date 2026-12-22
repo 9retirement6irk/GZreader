@@ -1842,6 +1842,278 @@ class Tables(PlayCase):
         page = self.web.get("/games/%d" % gid)[1]
         self.assertIn("drew a line and took a box", page)
 
+    # ---------------------------------------------------------------- Checkers (gzhub/tables_checkers.py)
+    @staticmethod
+    def ck_offered(view):
+        """The acts a view offers, with the squares each is shown from and to: {act: ((row, col), (row, col), takes)}."""
+        area = next(a for a in view["areas"] if a["type"] == "board")
+        out = {}
+        for r, row in enumerate(area["cells"]):
+            for c, cell in enumerate(row):
+                for to in cell.get("to", []):
+                    out[to["act"]] = ((r, c), (to["r"], to["c"]), bool(to.get("x")))
+        return out
+
+    @staticmethod
+    def ck_moves(board, seat, first, must):
+        """Every move `seat` may make, found another way than the rules find them: {(from, to): the square taken, or None}.
+        A man goes forward only; with anything to take, only takes are moves; a piece that must jump again is the only one."""
+        plain, takes = {}, {}
+        for r in range(8):
+            for c in range(8):
+                piece = board[r][c]
+                if piece is None or piece[0] != seat or (must is not None and tuple(must) != (r, c)):
+                    continue
+                for dr in ((-1, 1) if piece[1] else ((-1,) if seat == first else (1,))):
+                    for dc in (-1, 1):
+                        r1, c1, r2, c2 = r + dr, c + dc, r + 2 * dr, c + 2 * dc
+                        if 0 <= r1 < 8 and 0 <= c1 < 8 and board[r1][c1] is None:
+                            plain[((r, c), (r1, c1))] = None
+                        elif 0 <= r2 < 8 and 0 <= c2 < 8 and board[r1][c1] is not None and board[r1][c1][0] != seat and board[r2][c2] is None:
+                            takes[((r, c), (r2, c2))] = (r1, c1)
+        return takes if takes or must is not None else plain
+
+    def test_checkers_by_the_rules(self):
+        """Many games played through by chance, each kept on a second board with its moves found a second way: only
+        whoever's turn it is moves; a jump must be made when there is one; a piece that can jump again must; a man
+        crowned stops there; whoever can't move loses."""
+        from gzhub import tables
+        rules, rng = tables.GAMES["checkers"], random.Random(31)
+        names = ["p0", "p1"]
+        crowned = doubles = 0
+        for _game in range(150):
+            state = rules.new(2, rules.setup(2), rng)
+            state["n"] = 2
+            first = state["first"]
+            shadow = [[None if p is None else list(p) for p in row] for row in state["board"]]
+            self.assertEqual((rules.left(state), state["turn"], sum(1 for row in shadow for p in row if p is not None),
+                              all(shadow[r][c] is None for r in range(8) for c in range(8) if (r + c) % 2 == 0)), ([12, 12], first, 24, True))
+            must, steps, way, gone = None, 0, [], []
+            while rules.result(state) is None:
+                steps += 1
+                self.assertTrue(steps < 1500, "it ends")
+                seat = rules.turn(state)
+                expected = self.ck_moves(shadow, seat, first, must)
+                self.assertTrue(expected, "whoever's turn it is has a move (else the game would be over)")
+                view = rules.view(state, seat, names)
+                offered = self.ck_offered(view)
+                self.assertEqual(sorted(offered), sorted("m:%d%d:%d%d" % (a + b) for a, b in expected), "the moves offered are the moves there are")
+                # (as its player sees the board: the light side's is turned round, and a move is shown between the same two squares)
+                turned = seat != first
+                for (a, b), taken in expected.items():
+                    came, went, takes = offered["m:%d%d:%d%d" % (a + b)]
+                    self.assertEqual((came, went, takes), ((7 - a[0], 7 - a[1]) if turned else a, (7 - b[0], 7 - b[1]) if turned else b, taken is not None))
+                self.assertEqual((self.ck_offered(rules.view(state, 1 - seat, names)), self.ck_offered(rules.view(state, None, names))), ({}, {}), "nobody else is offered a move")
+                self.assertRaises(tables.Refused, rules.act, state, 1 - seat, sorted(offered)[0], None, rng)
+                if any(t is not None for t in expected.values()):
+                    # (a jump to make: a plain move isn't one, even one that would be a move otherwise)
+                    for (a, b) in self.ck_moves([[p if p is None or p[0] == seat else None for p in row] for row in shadow], seat, first, None):
+                        if (a, b) not in expected:
+                            self.assertRaises(tables.Refused, rules.act, state, seat, "m:%d%d:%d%d" % (a + b), None, rng)
+                            break
+                (a, b), taken = rng.choice(sorted(expected.items()))
+                said = rules.act(state, seat, "m:%d%d:%d%d" % (a + b), None, rng)
+                piece = shadow[a[0]][a[1]]
+                shadow[a[0]][a[1]], shadow[b[0]][b[1]] = None, piece
+                if taken:
+                    shadow[taken[0]][taken[1]] = None
+                king = not piece[1] and b[0] == (0 if seat == first else 7)
+                if king:
+                    piece[1] = True
+                    crowned += 1
+                # (a turn's whole way is kept: where the piece came from, every square it landed on, everything it took)
+                way, gone = (way + [list(b)], gone) if must else ([list(a), list(b)], [])
+                gone = gone + ([list(taken)] if taken else [])
+                again = bool(taken) and not king and bool(self.ck_moves(shadow, seat, first, b))
+                doubles += 1 if again else 0
+                must = list(b) if again else None
+                self.assertEqual(state["board"], shadow)
+                self.assertEqual((state["must"], state["last"], state["taken"]), (must, way, gone))
+                theirs = [] if again else self.ck_moves(shadow, 1 - seat, first, None)
+                none_left = not any(p is not None and p[0] != seat for row in shadow for p in row)
+                did = "took a piece" if taken else "moved a piece"
+                self.assertEqual(said, did + ", with another jump to come" if again else "took the last piece" if none_left
+                                 else did + (", crowned a king" if king else "") + " and left the other side no move" if not theirs
+                                 else did + (" and crowned a king" if king else ""))
+                # what each sees of it: the piece where it is now, the squares it left, the squares of what it took
+                for viewer in (0, 1, None):
+                    turned = viewer is not None and viewer != first
+                    cells = rules.view(state, viewer, names)["areas"][0]["cells"]
+                    marks = {(r, c): cell["m"] for r, row in enumerate(cells) for c, cell in enumerate(row) if "m" in cell}
+                    want = {tuple(sq): "from" for sq in way[:-1] if shadow[sq[0]][sq[1]] is None}
+                    want.update({tuple(sq): "gone" for sq in gone})
+                    want[tuple(way[-1])] = "last"
+                    self.assertEqual(marks, {((7 - r, 7 - c) if turned else (r, c)): m for (r, c), m in want.items()})
+                    self.assertEqual([[(cell.get("p"), cell.get("k", False)) for cell in row] for row in cells],
+                                     [[(None, False) if p is None else (0 if p[0] == first else 1, p[1]) for p in (row[::-1] if turned else row)]
+                                      for row in (shadow[::-1] if turned else shadow)])
+                if rules.result(state) is None:
+                    self.assertEqual(rules.turn(state), seat if again else 1 - seat)
+            result = rules.result(state)
+            if "won" in state:
+                loser = 1 - state["won"]
+                self.assertEqual((result, self.ck_moves(shadow, loser, first, None)), ({"winner": state["won"]}, {}), "whoever can't move (or has nothing left) loses")
+            else:
+                self.assertEqual((result, state["quiet"] >= 80), ({"winner": None}, True))
+        self.assertTrue(crowned > 50 and doubles > 20, "the games had kings and double jumps in them: %d, %d" % (crowned, doubles))
+
+    def test_checkers_set_pieces(self):
+        """Positions set up by hand: a double jump, a man crowned in the middle of one, a side shut in, and the draw."""
+        from gzhub import tables
+        rules, rng = tables.GAMES["checkers"], random.Random(1)
+
+        def table(pieces, turn=0):
+            state = rules.new(2, rules.setup(2), rng)
+            state.update(n=2, first=0, turn=turn, board=[[None] * 8 for _r in range(8)])
+            for (r, c), piece in pieces.items():
+                state["board"][r][c] = list(piece)
+            return state
+        # with a jump to make, a plain move isn't one: the dark man at (5, 4) may not step aside
+        state = table({(5, 0): (0, False), (4, 1): (1, False), (2, 3): (1, False), (0, 7): (1, False), (5, 4): (0, False)})
+        view = rules.view(state, 0, ["a", "b"])
+        self.assertEqual((sorted(self.ck_offered(view)), view["status"]), (["m:50:32"], "Your turn: you must jump. Choose the piece, then where it lands."))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "m:54:43", None, rng)
+        self.assertEqual((rules.turn(state), state["must"], rules.left(state)), (0, None, [2, 3]))
+        # a double jump: the dark man at (5, 0) takes (4, 1), lands on (3, 2), and must take (2, 3) too
+        self.assertEqual(rules.act(state, 0, "m:50:32", None, rng), "took a piece, with another jump to come")
+        self.assertRaises(tables.Refused, rules.act, state, 0, "m:54:43", None, rng)   # (nor may another piece move in the middle of it)
+        view = rules.view(state, 0, ["a", "b"])
+        self.assertEqual((rules.turn(state), state["must"], view["status"], sorted(self.ck_offered(view)), view["areas"][0]["cells"][4][1], view["areas"][0]["cells"][5][0]),
+                         (0, [3, 2], "Your turn again: jump again with the same piece.", ["m:32:14"], {"m": "gone"}, {"m": "from"}))
+        self.assertEqual((rules.act(state, 0, "m:32:14", None, rng), rules.turn(state), rules.left(state), state["last"], state["taken"]),
+                         ("took a piece", 1, [2, 1], [[5, 0], [3, 2], [1, 4]], [[4, 1], [2, 3]]))
+        # the other side sees the whole of it, from their side of the board: where it came from and passed, what it took
+        cells = rules.view(state, 1, ["a", "b"])["areas"][0]["cells"]
+        self.assertEqual(({(r, c): cell["m"] for r, row in enumerate(cells) for c, cell in enumerate(row) if "m" in cell}, cells[6][3]),
+                         ({(2, 7): "from", (4, 5): "from", (3, 6): "gone", (5, 4): "gone", (6, 3): "last"}, {"p": 0, "m": "last"}))
+        # giving up in the middle of a jump that goes on: the other side wins, and nothing is left to press
+        state = table({(5, 0): (0, False), (4, 1): (1, False), (2, 3): (1, False), (0, 7): (1, False)})
+        rules.act(state, 0, "m:50:32", None, rng)
+        self.assertEqual((rules.resign(state, 0), state["gave_up"], self.ck_offered(rules.view(state, 0, ["a", "b"])), self.ck_offered(rules.view(state, 1, ["a", "b"]))),
+                         ("gave up", 1, {}, {}))
+        # a man that jumps into the far row is crowned and stops, though as a king it could jump again
+        state = table({(2, 1): (0, False), (1, 2): (1, False), (1, 4): (1, False), (7, 0): (1, False)})
+        self.assertEqual((rules.act(state, 0, "m:21:03", None, rng), state["board"][0][3], state["must"], rules.turn(state)), ("took a piece and crowned a king", [0, True], None, 1))
+        # a king goes backward as well; a man doesn't
+        state = table({(3, 2): (0, True), (5, 4): (0, False), (0, 1): (1, False)})
+        self.assertEqual(sorted(self.ck_offered(rules.view(state, 0, ["a", "b"]))), ["m:32:21", "m:32:23", "m:32:41", "m:32:43", "m:54:43", "m:54:45"])
+        # shut in: the light man at the edge has a dark one in front of it and no jump (the square beyond is off the
+        # board). Dark moves another piece, light has no move, and dark wins with pieces still on both sides
+        state = table({(6, 7): (1, False), (7, 6): (0, False), (5, 0): (0, False)})
+        self.assertEqual((rules.act(state, 0, "m:50:41", None, rng), rules.result(state), state.get("won"), rules.left(state), rules.turn(state)),
+                         ("moved a piece and left the other side no move", {"winner": 0}, 0, [2, 1], None))
+        # the last piece taken ends it too
+        state = table({(5, 0): (0, False), (4, 1): (1, False)})
+        self.assertEqual((rules.act(state, 0, "m:50:32", None, rng), rules.result(state), rules.left(state), rules.glance(state, ["a", "b"])),
+                         ("took the last piece", {"winner": 0}, [1, 0], "a 1 · b 0"))
+        # a move that isn't one, said every way it can be: never an error, always refused
+        for bad in ("m:50:4", "m:5:41", "m:50:411", "m:50", "m:50:41:1", "x:50:41", "m:5a:41", "m:58:41", "m:50:49", "m:\u00b2\u00b2:41", "m::", "", "m:50:50", "m:00:11", "m:27:16"):
+            fresh = table({(5, 0): (0, False), (2, 7): (1, False)})
+            self.assertRaises(tables.Refused, rules.act, fresh, 0, bad, None, rng)
+            self.assertEqual(fresh["board"][5][0], [0, False])
+        # forty moves each of kings going to and fro with nothing taken: a draw; a man's move in between starts the count again
+        state = table({(7, 0): (0, True), (0, 7): (1, True), (7, 6): (0, False)})
+        for n in range(79):
+            seat = rules.turn(state)
+            there = (n // 2) % 2 == 0
+            rules.act(state, seat, ("m:70:61" if there else "m:61:70") if seat == 0 else ("m:07:16" if there else "m:16:07"), None, rng)
+        self.assertEqual((state["quiet"], rules.result(state)), (79, None))
+        rules.act(state, rules.turn(state), "m:16:07", None, rng)
+        self.assertEqual((state["quiet"], rules.result(state), rules.view(state, 0, ["a", "b"])["over"], rules.glance(state, ["a", "b"])),
+                         (80, {"winner": None}, "A draw: forty moves each with nothing taken and no plain piece moved.", "a 2 · b 1 (a draw)"))
+        state = table({(7, 0): (0, True), (0, 7): (1, True), (7, 6): (0, False)})
+        state["quiet"] = 79
+        rules.act(state, 0, "m:76:65", None, rng)
+        self.assertEqual((state["quiet"], rules.result(state)), (0, None))
+
+    def test_checkers_on_a_kindle_and_the_page(self):
+        from gzhub import tables
+        self.hub.table_rng = random.Random(6)
+        kindle = self.kindle(self.maya)
+        g = self.hub.games
+        status, lobby = self.will.ask("/play/api/start", {"kind": "checkers", "invite": [self.maya_id]})
+        gid = lobby["id"]
+        card = next(c for c in self.will.ask("/play/api/board")[1]["games"] if c["kind"] == "checkers")
+        self.assertEqual((status, lobby["table"]["state"], card["tab"], card["title"], card.get("seat_choices"), card["what"]),
+                         (200, "lobby", "tables", "Checkers", None, tables.GAMES["checkers"].WHAT))
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+
+        def his():
+            return self.will.ask("/play/api/%d" % gid)[1]["table"]
+
+        def hers():
+            return kindle("/api/v1/games/%d/table" % gid)[1]["table"]
+
+        def move(will, act, rev=None):
+            body = {"act": act}
+            if rev is not None:
+                body["rev"] = rev
+            status, got = self.will.ask("/play/api/%d/act" % gid, body) if will else kindle("/api/v1/games/%d/table" % gid, body)
+            return got["table"] if status == 200 else (status, got["error"])
+        # dealt: the hub chose who goes first, with the dark pieces. Each sees their own twelve at the foot of the
+        # board; whoever is first is offered the seven moves a game can open with, the other nothing
+        a, b = his(), hers()
+        will_first = a["my_turn"]
+        first, other = (a, b) if will_first else (b, a)
+        board, theirs = first["areas"][0], other["areas"][0]
+        self.assertEqual((first["v"], board["type"], board["cols"], board["rows"], board["shade"], board["mine"], theirs["mine"], len(self.ck_offered(first)), self.ck_offered(other),
+                          first["status"], other["status"], [x["type"] for x in first["areas"]], first["buttons"]),
+                         (5, "board", 8, 8, 1, 0, 1, 7, {}, "Your turn: choose a piece, then the square it goes to.", "%s's turn." % ("will" if will_first else "Maya"), ["board"], []))
+        for view, tone in ((first, 0), (other, 1)):
+            cells = view["areas"][0]["cells"]
+            self.assertEqual(([[cell.get("p") for cell in row] for row in cells[5:]], [[cell.get("p") for cell in row] for row in cells[:3]], cells[3], cells[4]),
+                             ([[tone if (r + c) % 2 else None for c in range(8)] for r in (5, 6, 7)], [[1 - tone if (r + c) % 2 else None for c in range(8)] for r in (0, 1, 2)],
+                              [{}] * 8, [{}] * 8))
+        self.assertEqual(([(s["text"], s["tone"]) for s in a["seats"]], g.game(gid)["turn"], g.game(gid)["glance"]["text"]),
+                         ([("12", 0 if will_first else 1), ("12", 1 if will_first else 0)], self.will_id if will_first else self.maya_id, "will 12 · Maya 12"))
+        self.assertEqual(move(not will_first, sorted(self.ck_offered(first))[0]), (409, "not_your_turn"))
+        # the first move: the piece at the foot's left of the front row steps up. Its player and the other each see it
+        # from their own side
+        opening = next(act for act, (came, went, takes) in self.ck_offered(first).items() if (came, went, takes) == ((5, 0), (4, 1), False))
+        got = move(will_first, opening)
+        mover = "will" if will_first else "Maya"
+        self.assertEqual((got["my_turn"], got["note"], got["status"], got["areas"][0]["cells"][4][1], got["areas"][0]["cells"][5][0]),
+                         (False, "You moved a piece.", "%s's turn." % ("Maya" if will_first else "will"), {"p": 0, "m": "last"}, {"m": "from"}))
+        seen = hers() if will_first else his()
+        self.assertEqual((seen["my_turn"], seen["note"], seen["status"], seen["areas"][0]["cells"][3][6], seen["areas"][0]["cells"][2][7], len(self.ck_offered(seen))),
+                         (True, "%s moved a piece." % mover, "Your turn: choose a piece, then the square it goes to.", {"p": 0, "m": "last"}, {"m": "from"}, 7))
+        self.assertEqual(move(not will_first, sorted(self.ck_offered(seen))[0], seen["rev"] - 1), (409, "stale"))  # (a double tap: the table as it was)
+        self.assertEqual((move(not will_first, opening), move(not will_first, "m:99:00"), move(not will_first, "nothing")), ((409, "bad_move"),) * 3)
+        # the rest of the game, each taking one of the moves offered by chance: it ends, with a winner or as a draw
+        rng, moves, took = random.Random(8), 1, 0
+        while True:
+            a, b = his(), hers()
+            if a["state"] == "over":
+                break
+            mine = a if a["my_turn"] else b
+            self.assertTrue(a["my_turn"] != b["my_turn"] and moves < 1500)
+            offered = self.ck_offered(mine)
+            # (with a jump to make, nothing else is offered)
+            self.assertTrue(offered and len({takes for _came, _went, takes in offered.values()}) == 1)
+            act = rng.choice(sorted(offered))
+            took += 1 if offered[act][2] else 0
+            after = move(a["my_turn"], act)
+            self.assertEqual(after["rev"], mine["rev"] + 1)
+            moves += 1
+        a, b = his(), hers()
+        left = [int(s["text"]) for s in a["seats"]]
+        game = g.game(gid)
+        winner = game["result"]["winner"]
+        self.assertEqual((b["state"], sum(left), game["state"], game["glance"]["text"].split(" (")[0], self.ck_offered(a), self.ck_offered(b), [x["type"] for x in a["areas"]]),
+                         ("over", 24 - took, "over", "will %d · Maya %d" % tuple(left), {}, {}, ["board"]))
+        if winner:
+            self.assertEqual((a["status"], b["status"], a["winner"], game["glance"]["winner"]),
+                             ("You won!" if winner == self.will_id else "Maya won.", "You won!" if winner == self.maya_id else "will won.", 0 if winner == self.will_id else 1, winner))
+            self.assertTrue(left[1 if winner == self.will_id else 0] == 0 or a["note"].endswith("left the other side no move."))
+        else:
+            self.assertEqual((a["status"], a["winner"]), ("A draw: forty moves each with nothing taken and no plain piece moved.", None))
+        self.assertEqual(move(True, opening), (409, "over"))
+        again = self.will.ask("/play/api/%d" % gid)[1]["again"]
+        self.assertEqual((again["kinds"][0], "dotsandboxes" in [k["kind"] for k in again["kinds"]]), ({"kind": "checkers", "title": "Checkers"}, True))
+        page = self.web.get("/games/%d" % gid)[1]
+        self.assertIn("moved a piece", page)
+        self.assertTrue(took > 0 and "took a piece" in page)
+
     def test_someone_without_a_kindle_at_the_table(self):
         """A guest with a link plays a table like anyone: the hub referees, so their page needs nothing more."""
         self.hub.table_rng = random.Random(7)

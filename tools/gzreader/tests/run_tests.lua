@@ -29009,16 +29009,17 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
         ;(function()
             local Again = require("gzreader_gameagain")
-            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes"
-                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes"
-                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes"
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes,checkers"
+                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes,checkers"
+                and table.concat(Again.choices("checkers", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes"
                 and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes"
                 and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes"
                 and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush"
                 and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush" and table.concat(Again.choices("bingo", 6), ",") == "categoryrush"
                 and table.concat(Again.choices("categoryrush", 7), ",") == "bingo" and table.concat(Again.choices("bingo", 8), ",") == ""
                 and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
-                "Play again: the other games that take that many (with one other: all eleven; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes; up to five: Bingo, Five Dice, Category Rush; up to seven: Bingo, Category Rush; more: Bingo)")
+                "Play again: the other games that take that many (with one other: all twelve; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes; up to five: Bingo, Five Dice, Category Rush; up to seven: Bingo, Category Rush; more: Bingo)")
             check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
                 and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
             local saved = {}
@@ -29044,7 +29045,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 UI.scheduled[timer] = nil
                 timer()
                 check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
-                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Not now",
+                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Checkers with Maya|Not now",
                     "it asks: Play again, another game with Maya (each game for two), or Not now (" .. tostring(asked and asked.title) .. ")")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
@@ -29133,7 +29134,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
                 if not drawn5 then missing5[#missing5 + 1] = k end
             end
-            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 11 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 12 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
                 "every game Play again can offer has a picture on its tile, Five Letters and the table games too (none for: " .. table.concat(missing5, ",") .. ")")
         end)()
         -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
@@ -29925,6 +29926,202 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         TablesD.record(wdev_d, wroom_d)
         check(#wdev_d.store.games.history == before_d + 1 and wdev_d.store.games.history[1].k == "dotsandboxes" and wdev_d.store.games.stats.dotsandboxes_hub_wins == 1,
             "the winner's history has the game")
+    end)()
+    -- Checkers (the hub's gzhub/tables_checkers.py): a board of eight by eight; a piece is pressed, then the square it
+    -- goes to. Each Kindle gets the board from its own side, with the moves its pieces may make
+    ;(function()
+        local TablesK, GSK, GFK, TSK = require("gzreader_tablegames"), require("gzreader_gameboardscreen"), require("gzreader_gamefriends"), require("gzreader_tablescreen")
+        local RoomK = TablesK.room("checkers")
+        check(RoomK.KIND == "checkers" and RoomK.SEAT_CHOICES == nil and RoomK.setup().seats == 2 and RoomK.setup(9).seats == 2 and TablesK.VIEW >= 5
+            and GFK.MAX.checkers == 1 and GSK.gameName("checkers") == "Checkers" and GSK.tabOf("checkers") == 3
+            and require("gzreader_gameagain").note("checkers") == "Jump to take, reach the far row for a king" and TablesK.ORDER[5] == "checkers",
+            "Checkers is a table for two: one friend asked, a card on the Tables tab")
+        -- the 5-way on its board, without drawing it: through what can be pressed as the board is read
+        local front_k = { "pc:6:1", "pc:6:3", "pc:6:5", "pc:6:7" }
+        local with_k = { "to:5:6", "to:5:8", "pc:6:1", "pc:6:3", "pc:6:5", "pc:6:7" }
+        check(TSK.boardMove(front_k, "pc:6:5", "e") == "pc:6:7" and TSK.boardMove(front_k, "pc:6:5", "w") == "pc:6:3" and TSK.boardMove(front_k, "pc:6:7", "e") == nil
+            and TSK.boardMove(front_k, "pc:6:1", "w") == nil and TSK.boardMove(front_k, "pc:6:3", "n") == nil and TSK.boardMove(front_k, "pc:6:3", "s") == nil
+            and TSK.boardMove(front_k, "rules", "n") == nil,
+            "the 5-way on the board: left and right along the pieces that can move; off the board there's nothing that way (the nearest button is gone to instead)")
+        check(TSK.boardMove(with_k, "to:5:6", "e") == "to:5:8" and TSK.boardMove(with_k, "to:5:8", "e") == "pc:6:1" and TSK.boardMove(with_k, "pc:6:1", "w") == "to:5:8"
+            and TSK.boardMove(with_k, "to:5:6", "s") == "pc:6:5" and TSK.boardMove(with_k, "pc:6:7", "n") == "to:5:6" and TSK.boardMove(with_k, "pc:6:1", "n") == "to:5:6"
+            and TSK.boardMove(with_k, "to:5:8", "s") == "pc:6:7",
+            "…on from the end of a row to the row after; up and down to the nearest row with something to press, and in it to the nearest column")
+        -- (a hundred boards made by chance, with up to a dozen things to press on each)
+        local seed_k, all_k = 7, true
+        local function rnd_k(count_of) seed_k = (seed_k * 16807) % 2147483647; return seed_k % count_of end
+        for _n = 1, 100 do
+            local keys_k, has_k = {}, {}
+            for _i = 1, 1 + rnd_k(12) do
+                local sq_k = (1 + rnd_k(8)) .. ":" .. (1 + rnd_k(8))
+                if not has_k[sq_k] then has_k[sq_k] = true; keys_k[#keys_k + 1] = (rnd_k(2) == 0 and "pc:" or "to:") .. sq_k end
+            end
+            local reached_k, queue_k, count_k = { [keys_k[1]] = true }, { keys_k[1] }, 0
+            while #queue_k > 0 do
+                local from_k = table.remove(queue_k)
+                for _i, side_k in ipairs({ "n", "s", "w", "e" }) do
+                    local to_k = TSK.boardMove(keys_k, from_k, side_k)
+                    if to_k and not reached_k[to_k] then reached_k[to_k] = true; queue_k[#queue_k + 1] = to_k end
+                end
+            end
+            for _k in pairs(reached_k) do count_k = count_k + 1 end
+            if count_k ~= #keys_k then all_k = false end
+        end
+        check(all_k, "every piece and square that can be pressed is reached with the 5-way, whatever is on the board")
+        -- two Kindles on the hub
+        local wk, mk
+        RoomK.start(will, function(r) wk = r end, 2)
+        RoomK.open(maya, wk and wk.id or 0, true, function(r) mk = r end)
+        TablesK.fetch(will, wk, function() end)
+        TablesK.fetch(maya, mk, function() end)
+        local function boardK(view)
+            for _i, area_k in ipairs(type(view) == "table" and type(view.areas) == "table" and view.areas or {}) do if area_k.type == "board" then return area_k end end
+        end
+        -- (a move by the squares a Kindle shows it on, "<row>:<col>" from 1, as its screen reads them from the hub's table)
+        local function moveK(dev_k, room_k, from_k, to_k, done_k)
+            local go_k = TSK.boardGoes(boardK(room_k.view), from_k)[to_k]
+            if not go_k then return false end
+            TablesK.act(dev_k, room_k, go_k.act, nil, done_k or function() end)
+            return true
+        end
+        local function onBoard(view, tone_k)
+            local pieces_k, kings_k = 0, 0
+            for _i, row_k in ipairs(boardK(view).cells) do
+                for _j, cell_k in ipairs(row_k) do
+                    if cell_k.p == tone_k then pieces_k = pieces_k + 1; if cell_k.k == true then kings_k = kings_k + 1 end end
+                end
+            end
+            return pieces_k, kings_k
+        end
+        local first_k, other_k, fdev_k, odev_k = wk, mk, will, maya
+        if not wk.view.my_turn then first_k, other_k, fdev_k, odev_k = mk, wk, maya, will end
+        local bk, bo_k = boardK(first_k.view), boardK(other_k.view)
+        local fm_k, fcount_k = TSK.boardMovers(bk)
+        local ocount_k = select(2, TSK.boardMovers(bo_k))
+        check(first_k.view.v == 5 and bk and bk.cols == 8 and bk.rows == 8 and bk.mine == 0 and bo_k.mine == 1 and fcount_k == 4 and fm_k["6:1"] and fm_k["6:3"] and fm_k["6:5"]
+            and fm_k["6:7"] and ocount_k == 0 and first_k.view.status == "Your turn: choose a piece, then the square it goes to." and other_k.view.my_turn == false
+            and bk.cells[8][1].p == 0 and bk.cells[1][2].p == 1 and bo_k.cells[8][1].p == 1 and bo_k.cells[1][2].p == 0 and wk.view.seats[1].text == "12" and onBoard(first_k.view, 0) == 12,
+            "the hub chose who goes first, with the dark pieces: each Kindle has its own pieces at the foot of its board, and only the first has pieces to move")
+        local goes_k, first_to_k = TSK.boardGoes(bk, "6:3")
+        check(first_to_k == "5:2" and goes_k["5:2"] and goes_k["5:2"].takes == false and goes_k["5:2"].act == "m:52:41" and goes_k["5:4"] and goes_k["5:4"].act == "m:52:43"
+            and next((TSK.boardGoes(bk, "7:2"))) == nil and next((TSK.boardGoes(bk, "nowhere"))) == nil and select(2, TSK.boardMovers(nil)) == 0,
+            "a piece's squares are read from the hub's table (its rows and columns are from 0, the Kindle's from 1)")
+        -- the first moves a piece; the other answers with the same move from their side, which leaves a piece to be taken
+        local early_k
+        TablesK.act(odev_k, other_k, goes_k["5:4"].act, nil, function(sd) early_k = sd end)
+        moveK(fdev_k, first_k, "6:3", "5:4")
+        TablesK.fetch(odev_k, other_k, function() end)
+        local seen_k = boardK(other_k.view)
+        check(early_k == "It isn't your turn." and first_k.view.my_turn == false and first_k.view.note == "You moved a piece." and boardK(first_k.view).cells[5][4].m == "last"
+            and boardK(first_k.view).cells[6][3].m == "from" and other_k.view.my_turn == true and seen_k.cells[4][5].p == 0 and seen_k.cells[4][5].m == "last"
+            and seen_k.cells[3][6].m == "from" and tostring(other_k.view.note):find(" moved a piece.", 1, true) ~= nil,
+            "only whoever's turn it is moves: the piece has moved on both Kindles, each seeing it from its own side, with where it came from marked")
+        moveK(odev_k, other_k, "6:3", "5:4")
+        TablesK.fetch(fdev_k, first_k, function() end)
+        local jcount_k, jonly_k = select(2, TSK.boardMovers(boardK(first_k.view)))
+        local jgo_k, jfirst_k = TSK.boardGoes(boardK(first_k.view), "5:4")
+        check(first_k.view.status == "Your turn: you must jump. Choose the piece, then where it lands." and jcount_k == 1 and jonly_k == "5:4" and jfirst_k == "3:6"
+            and jgo_k["3:6"] and jgo_k["3:6"].takes == true and jgo_k["3:6"].act == "m:43:25",
+            "a jump must be made: the hub offers only the piece that can jump, and where it lands")
+        local plain_k
+        TablesK.act(fdev_k, first_k, "m:50:41", nil, function(sd) plain_k = sd end)
+        moveK(fdev_k, first_k, "5:4", "3:6")
+        TablesK.fetch(odev_k, other_k, function() end)
+        local om2_k, ocount2_k = TSK.boardMovers(boardK(other_k.view))
+        local back_k = TSK.boardGoes(boardK(other_k.view), "7:2")["5:4"]
+        check(plain_k == "That can't be done now." and first_k.view.note == "You took a piece." and boardK(first_k.view).cells[4][5].m == "gone" and boardK(first_k.view).cells[4][5].p == nil
+            and first_k.view.seats[other_k.view.me + 1].text == "11" and onBoard(first_k.view, 1) == 11 and ocount2_k == 2 and om2_k["7:2"] and om2_k["7:4"]
+            and boardK(other_k.view).cells[5][4].m == "gone" and back_k and back_k.takes == true
+            and other_k.view.status == "Your turn: you must jump. Choose the piece, then where it lands.",
+            "a plain move is refused while there's a jump to make; the piece jumped is off both boards, and the other must take it back, with either of two pieces")
+        -- Will's table on its screen (nothing is drawn here): which piece is picked up
+        local saved_k = { ges = package.loaded["ui/gesturerange"], text = package.loaded["ui/widget/textwidget"], box = package.loaded["ui/widget/container/inputcontainer"] }
+        local ok_k, err_k = pcall(function()
+            package.loaded["ui/widget/container/inputcontainer"] = widgetClass()
+            if type(saved_k.ges) ~= "table" then package.loaded["ui/gesturerange"] = magic() end
+            if type(saved_k.text) ~= "table" then package.loaded["ui/widget/textwidget"] = magic() end
+            local page_k = TSK.show(will, { room = wk, on_close = function() end })
+            package.loaded["ui/widget/container/inputcontainer"] = saved_k.box
+            local made_k = { id = "board", type = "board" }
+            local four_k = { ["6:1"] = true, ["6:3"] = true, ["6:5"] = true, ["6:7"] = true }
+            local p1_k = page_k:boardPick(made_k, four_k, 4, "6:7")
+            local none_k = p1_k.at == nil
+            page_k:boardPress(p1_k, "6:3", 4)
+            local picked_k = p1_k.at == "6:3" and p1_k.was == "6:3" and page_k:boardPick(made_k, four_k, 4, "6:7") == p1_k and p1_k.at == "6:3"
+            page_k:boardPress(p1_k, "6:5", 4)
+            local other_piece_k = p1_k.at == "6:5"
+            page_k:boardPress(p1_k, "6:5", 4)
+            check(page_k.room == wk and none_k and picked_k and other_piece_k and p1_k.at == nil and p1_k.was == "6:5",
+                "with several pieces to choose from none is picked up at first; a piece pressed is picked up, and stays so from one drawing to the next; another pressed is picked up instead; pressed again, it's put down")
+            -- (a jump to go on with: one piece, picked up from the start, and it can't be put down)
+            local p2_k = page_k:boardPick(made_k, { ["4:3"] = true }, 1, "4:3")
+            local from_start_k = p2_k.at == "4:3"
+            page_k:boardPress(p2_k, "4:3", 1)
+            check(from_start_k and p2_k.at == "4:3", "the only piece that can move is picked up from the start, and stays picked up")
+            -- (a pick doesn't outlast its piece's moves, or the table)
+            local p3_k = page_k:boardPick(made_k, four_k, 4, "6:7")
+            local dropped_k = p3_k.at == nil
+            page_k:boardPress(p3_k, "6:1", 4)
+            local real_k = wk.view
+            wk.view = setmetatable({ rev = real_k.rev + 1 }, { __index = real_k })
+            local p4_k = page_k:boardPick(made_k, four_k, 4, "6:7")
+            wk.view = real_k
+            check(dropped_k and p3_k.at == "6:1" and p4_k ~= p3_k and p4_k.at == nil and p4_k.was == nil,
+                "a piece that can't move any more isn't picked up, and nothing is once the table has moved on")
+            page_k:onCloseWidget()
+        end)
+        package.loaded["ui/gesturerange"], package.loaded["ui/widget/textwidget"] = saved_k.ges, saved_k.text
+        package.loaded["ui/widget/container/inputcontainer"] = saved_k.box
+        check(ok_k, "Checkers' table on its screen ran to its end " .. tostring(err_k))
+        -- the other takes the piece back; then the rest by chance, each move one of those the hub offers, to the end
+        moveK(odev_k, other_k, "7:2", "5:4")
+        local seed2_k = 5
+        local function rnd2_k(count_of) seed2_k = (seed2_k * 16807) % 2147483647; return seed2_k % count_of end
+        local moves_k, mixed_k, again_k, crowned_k = 4, false, 0, 0
+        while moves_k < 700 do
+            TablesK.fetch(will, wk, function() end)
+            TablesK.fetch(maya, mk, function() end)
+            if wk.view.state == "over" then break end
+            local dev_k, room_k = will, wk
+            if mk.view.my_turn then dev_k, room_k = maya, mk end
+            local now_k = boardK(room_k.view)
+            local acts_k, takes_k, plain_n_k = {}, 0, 0
+            local movers_k, count_now_k = TSK.boardMovers(now_k)
+            for at_k in pairs(movers_k) do
+                for _to, go_k in pairs((TSK.boardGoes(now_k, at_k))) do
+                    acts_k[#acts_k + 1] = go_k.act
+                    if go_k.takes then takes_k = takes_k + 1 else plain_n_k = plain_n_k + 1 end
+                end
+            end
+            if takes_k > 0 and plain_n_k > 0 then mixed_k = true end
+            if tostring(room_k.view.status):find("jump again", 1, true) then again_k = again_k + (count_now_k == 1 and 1 or -1000) end
+            if tostring(room_k.view.note):find("crowned a king", 1, true) then crowned_k = crowned_k + 1 end
+            if #acts_k == 0 then break end
+            table.sort(acts_k)
+            TablesK.act(dev_k, room_k, acts_k[1 + rnd2_k(#acts_k)], nil, function() end)
+            moves_k = moves_k + 1
+        end
+        local over_k = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. wk.id))
+        local won_k = tonumber(over_k.game.result.winner)
+        local dark_k, dark_kings_k = onBoard(wk.view, 0)
+        local light_k, light_kings_k = onBoard(wk.view, 1)
+        local tone_w_k = boardK(wk.view).mine
+        check(wk.view.state == "over" and mk.view.state == "over" and over_k.game.state == "over" and moves_k < 700 and not mixed_k and select(2, TSK.boardMovers(boardK(wk.view))) == 0
+            and tonumber(wk.view.seats[1].text) == (tone_w_k == 0 and dark_k or light_k) and tonumber(wk.view.seats[2].text) == (tone_w_k == 0 and light_k or dark_k)
+            and ((won_k == me and wk.view.winner == wk.view.me and tostring(wk.view.status):find("You won!", 1, true) == 1)
+                or (won_k == maya_id and mk.view.winner == mk.view.me and tostring(mk.view.status):find("You won!", 1, true) == 1)
+                or (won_k == 0 and tostring(wk.view.status):find("A draw", 1, true) == 1)),
+            "played out by chance (" .. moves_k .. " moves), with a jump always made when there was one, and it's over at the hub: " .. tostring(wk.view.status) .. " dark " .. dark_k
+            .. " (" .. dark_kings_k .. " kings), light " .. light_k .. " (" .. light_kings_k .. " kings)")
+        check(again_k >= 1 and crowned_k >= 1, "on the way a piece jumped again in the same turn, alone picked for it, and a piece was crowned (" .. again_k .. ", " .. crowned_k .. ")")
+        if won_k == me or won_k == maya_id then
+            local wdev_k, wroom_k = will, wk
+            if won_k == maya_id then wdev_k, wroom_k = maya, mk end
+            local before_k = #wdev_k.store.games.history
+            TablesK.record(wdev_k, wroom_k)
+            check(#wdev_k.store.games.history == before_k + 1 and wdev_k.store.games.history[1].k == "checkers" and wdev_k.store.games.stats.checkers_hub_wins == 1,
+                "the winner's history has the game")
+        end
     end)()
     -- closing a game from Your games (gzreader_gamefriends.lua): whoever started it, or a manager of the hub; the
     -- hub says which games those are, asks nothing itself, and ends the game for everyone with nobody winning

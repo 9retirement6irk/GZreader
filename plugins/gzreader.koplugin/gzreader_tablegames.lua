@@ -1,7 +1,7 @@
 --[[--
 The table games the device hub referees (the hub's gzhub/tables.py): Five
-Dice, Four in a Row, Category Rush, Dots and Boxes, and the games after
-them.
+Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, and the games
+after them.
 
 The games with people before these keep their rules here on the Kindle:
 every device plays each move again from the game's list of events. These
@@ -30,14 +30,15 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local Tables = {
-    VIEW = 4, -- how the hub lays a table out for drawing (a hub that sends a newer one: this GZreader says to update)
+    VIEW = 5, -- how the hub lays a table out for drawing (a hub that sends a newer one: this GZreader says to update)
     --- the games, in the board's order
-    ORDER = { "fivedice", "fourinarow", "categoryrush", "dotsandboxes" },
+    ORDER = { "fivedice", "fourinarow", "categoryrush", "dotsandboxes", "checkers" },
     GAMES = {
         fivedice = { min = 2, max = 6, seats = { 2, 3, 4 } },
         fourinarow = { min = 2, max = 2, seats = { 2 } },
         categoryrush = { min = 2, max = 8, seats = { 2, 3, 4, 5, 6 } },
         dotsandboxes = { min = 2, max = 4, seats = { 2, 3, 4 } },
+        checkers = { min = 2, max = 2, seats = { 2 } },
     },
 }
 
@@ -55,6 +56,7 @@ function Tables.title(kind)
     if kind == "fourinarow" then return _("Four in a Row") end
     if kind == "categoryrush" then return _("Category Rush") end
     if kind == "dotsandboxes" then return _("Dots and Boxes") end
+    if kind == "checkers" then return _("Checkers") end
     return nil
 end
 
@@ -64,6 +66,7 @@ function Tables.note(kind)
     if kind == "fourinarow" then return _("Four in a line wins") end
     if kind == "categoryrush" then return _("A letter, a list and a clock") end
     if kind == "dotsandboxes" then return _("Take the most boxes") end
+    if kind == "checkers" then return _("Jump to take, reach the far row for a king") end
     return nil
 end
 
