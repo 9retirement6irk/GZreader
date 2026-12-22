@@ -409,6 +409,9 @@ class Devices(HubCase):
         self.assertEqual(status, 200)
         self.assertEqual(got["device"], {"id": row["id"], "name": "Kitchen Kindle", "auto_update": False, "backup_every": "off"})
         self.assertAlmostEqual(got["time"], time.time(), delta=5)
+        self.assertEqual(got["owner"], "will")
+        self.hub.db.update_user(row["user_id"], display_name="Alex Rose")
+        self.assertEqual(kindle.api("/api/v1/checkin", {}, token)[1]["owner"], "Alex Rose")
         _s, text, _h = self.web.get("/")
         for want in ("just now", "GZreader 2026.11.27", "<em>64% · charging</em>", "Books: BookOrbit · will · books.example.com", "Photos: photos.example.com"):
             self.assertIn(want, text)

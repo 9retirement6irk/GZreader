@@ -19463,6 +19463,17 @@ print("Calendar tab")
         check(big.book.x == 24 and big.games.y + big.games.h <= 1233 - 24 and big.greet.h == 104, "on a Paperwhite's screen: in its own measure, all on the one page")
         check(HB.greeting(3) == "Good night" and HB.greeting(8) == "Good morning" and HB.greeting(13) == "Good afternoon" and HB.greeting(21) == "Good evening"
             and HB.greeting(nil) == "Good afternoon", "the greeting over the board, by the hour")
+        do
+            local hub = { server = "https://example.com", token = "test", owner = "  Zoë Rose ", name = "Kitchen Kindle" }
+            local reader = { store = { hub = hub } }
+            check(HB.greeting(21, reader) == "Good evening, Zoë", "Home uses the first name of the reader on the hub")
+            hub.owner = "reader@example.com"
+            check(HB.greeting(8, reader) == "Good morning", "no email address in the greeting")
+            hub.owner = "  "
+            check(HB.greeting(3, reader) == "Good night", "no comma for a blank name")
+            hub.owner, hub.token = "Alex", nil
+            check(HB.greeting(13, reader) == "Good afternoon", "no name after disconnecting")
+        end
         -- what things say
         check(HB.percent(0.38) == "38%" and HB.percent(38) == "38%" and HB.percent(1) == "100%" and HB.percent(0) == "0%"
             and HB.percent(nil) == nil and HB.percent(250) == "100%", "how far through a book, from a share or a number")
@@ -27232,6 +27243,8 @@ print("The device hub: joining with a code, checking in, the name and the update
             "the paper changed here while a check-in was on its way: the hub's isn't put over it, and the change goes with the next one")
         checkIn()
         check(paperPage():find('name="d_' .. Daily.DEFAULT_FEEDS[2].id .. '" value="1" checked', 1, true) and hs.paper_rev == 6, "…and does")
+        Hub.apply(plugin, { device = {}, owner = "Alex Rose" }, {})
+        check(hs.owner == "Alex Rose", "check-in refreshes the name for Home")
         -- the games waiting on this person and invites to them: kept for the game board's Friends card
         Hub.apply(plugin, { device = {}, games = { unread = 0, your_turn = 2, invites = "x" } }, {})
         check(hs.games and hs.games.your_turn == 2 and hs.games.invites == 0 and require("gzreader_gamefriends").counts(plugin).waiting == 2,

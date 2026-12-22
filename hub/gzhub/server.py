@@ -1710,7 +1710,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.hub.db.set_device_pubkey(dev["id"], data["pubkey"])
         dev = self.hub.db.device(dev["id"])
         last = self.hub.backups.last_of_device(dev["id"])
-        answer = {"device": {"id": dev["id"], "name": dev["name"], "auto_update": bool(dev["auto_update"]), "backup_every": dev["backup_every"]},
+        owner = self.hub.db.user(dev["user_id"])
+        answer = {"owner": owner["display_name"] or owner["username"],
+                  "device": {"id": dev["id"], "name": dev["name"], "auto_update": bool(dev["auto_update"]), "backup_every": dev["backup_every"]},
                   # (how long ago this Kindle's last backup was made, by the hub's clock: when the next is due)
                   "backup": {"ago": max(0, int(time.time()) - last["made_at"]) if last else None},
                   "vault": self.vault_summary(dev), "time": int(time.time())}

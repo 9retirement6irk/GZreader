@@ -54,6 +54,8 @@ Grimmory needs your user to be allowed to see statistics (Grimmory → user sett
 
 Home can show your day as cards, in place of the shelves, laid out like the Home of BookOrbit's own KOReader plugin. It's one of the views: open the quick panel → **View** → **Widget board** (listed after Bookshelf, on any tab). It brings the **Library** with it: Downloads and the Catalog as one tab (below). Choosing Bookshelf, a list or Tiles gives Home its shelves back and makes Downloads and the Catalog two tabs again. There is no separate Unified view: the Library is part of the widget board.
 
+If you use the device hub, the widget board greets you by the first name in your profile, for example **Good evening, Alex**. It remembers the name offline and updates it at check-in. If you have no display name, it uses your username unless it looks like an email address.
+
 Under a greeting and the day, each card says one thing and opens what it is:
 
 | Card | What it shows | A tap opens |
