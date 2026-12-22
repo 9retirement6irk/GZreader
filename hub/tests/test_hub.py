@@ -2436,7 +2436,7 @@ class GameServer(HubCase):
             self.assertEqual(self.call("will", "/api/v1/daily/wordguess", bad), (400, {"error": "bad_request"}))
         self.assertEqual(d.put(will, today, 3, True, now=time.time() + 3 * 86400), (None, "wrong_day"))
         # the Games page: who played and how; never the word. Ten of the 437 words are on the page whatever the day's
-        # word is ("LABEL" and "SOLID" in its styles, "board" and "table" in what it says), so looking for the word
+        # word is ("LABEL", "SOLID" and "TABLE" in its styles, "limit" and "start" in what it says), so looking for the word
         # among the page's words failed one run in forty-four. Instead the word is counted on the page, and counted
         # again on the same page of a hub with another key, whose word today is another one: a page that showed the
         # day's word would have it once more than that page has
