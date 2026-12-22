@@ -29771,8 +29771,9 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         GF.leaveGame(will, w_hall, function(left) out = left end)
         local g4 = hubGame(hall_w.id)
         Room.fetch(maya, hall_m, function(got) if got then Room.take(maya, hall_m, got) end end)
-        check(out == true and told == "You left the game." and g4 == nil and #hall_m.players == 1 and hall_m.players[1] == maya_id and hall_m.by == maya_id and Room.mayPace(hall_m),
-            "Will leaves the room: he's out of it (it's no longer his to see), and on Maya's Kindle the room is hers, call time and all")
+        check(out == true and told == "You left the game." and g4 and g4.state == "playing" and #g4.players == 1 and tonumber(g4.players[1]) == maya_id and tonumber(g4.by) == maya_id
+            and #hall_m.players == 1 and hall_m.players[1] == maya_id and hall_m.by == maya_id and Room.mayPace(hall_m) and inList(will, hall_w.id, "bingo") == nil,
+            "Will leaves the room: he's out of it at the hub and it's off his list; it goes on as Maya's, on her Kindle too, call time and all")
         local m_hall = inList(maya, hall_w.id, "bingo")
         check(m_hall and tonumber(m_hall.by) == maya_id and m_hall.may_close == true and m_hall.leave.how == "close" and GF.cardKey(m_hall) == "close",
             "…alone in it now, and hers: her card has Close game")

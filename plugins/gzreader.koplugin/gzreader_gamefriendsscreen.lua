@@ -172,8 +172,8 @@ local function screenClass()
                 hit(bx, H - foot_h + S(6), bw, foot_h - S(12), d[2])
             end
         else
-            -- (Press on a game that's yours to close asks: open it, or close it)
-            foot.hint = self:text(self.mode == "games" and _("Up/Down: choose · Press: open, or close a game of yours · Left/Right: pages · Back: close")
+            -- (Press on a game you're in asks: open it, leave it, or (yours to close) close it)
+            foot.hint = self:text(self.mode == "games" and _("Up/Down: choose · Press: open or leave a game · Left/Right: pages · Back: close")
                 or _("Up/Down: choose · Press: open · Left/Right: pages · Back: close"), small, W - m * 2)
         end
         add(foot)
