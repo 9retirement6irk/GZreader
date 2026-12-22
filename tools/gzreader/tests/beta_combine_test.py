@@ -76,6 +76,10 @@ def main():
             {"number": 6, "head": {"ref": "fix/d", "sha": sha["d"], "repo": {"full_name": repo}}, "labels": [{"name": "beta"}]},
             {"number": 7, "head": {"ref": "feat/e", "sha": sha["e"], "repo": {"full_name": repo}}, "labels": []},
         ]
+        # Newest first. The two conflicting PRs are on opposite pages.
+        pulls.extend(dict(pulls[4], number=i) for i in range(8, 105))
+        pulls.append(dict(pulls[4], number=105, labels=[{"name": "beta"}],
+                          head=dict(pulls[4]["head"], repo={"full_name": "another/fork"})))
         state = os.path.join(w, "gh-state")
         os.makedirs(state)
         with open(os.path.join(state, "pulls.json"), "w") as f:
@@ -103,7 +107,14 @@ if a[0] == "api":
         with open(os.path.join(st, "comments-%%s.json" %% n), "a") as f: f.write(json.dumps(body) + "\\n")
         sys.exit(0)
     if "/pulls" in path:
-        data = json.load(open(os.path.join(st, "pulls.json")))
+        data = sorted(json.load(open(os.path.join(st, "pulls.json"))), key=lambda p: -p["number"])
+        print(jq(data[:100], a[a.index("--jq")+1]))
+        if "--paginate" in a:
+            if os.getenv("FAIL_PAGE"):
+                sys.exit(1)
+            # Repeat the boundary item to simulate a new PR during pagination.
+            print(jq(data[99:], a[a.index("--jq")+1]))
+        sys.exit(0)
     else:
         n = path.split("/")[-2]
         p = os.path.join(st, "comments-%%s.json" %% n)
@@ -130,6 +141,10 @@ elif a[0] == "workflow" and a[1] == "run":
             return [json.loads(l) for l in open(p)] if os.path.exists(p) else []
 
         print("beta: labelled pull requests combined")
+        env["FAIL_PAGE"] = "1"
+        check(combine().returncode != 0 and not runs() and not git(origin, "branch", "--list", "beta"),
+              "a failure on the second page cannot publish a partial build")
+        del env["FAIL_PAGE"]
         r = combine()
         check(r.returncode == 0 and "beta = main + #3 #4 #5 (left out: #6)" in r.stdout, "beta = main + the labelled ones in order; a clash left out (%s%s)" % (r.stdout.strip(), r.stderr.strip()[-300:]))
         files = git(origin, "ls-tree", "-r", "--name-only", "beta").split("\n")
