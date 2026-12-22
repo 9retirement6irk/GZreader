@@ -235,7 +235,7 @@ On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosai
 - **Your online games**: every game of that kind you have on the hub, as **Invites to you**, **Your turn**, **Their turn** and **Finished lately**. Tap one to open its table. You can have several going at once, with the same person or different people.
 - **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 11; Hangman: up to 3; Battleship: 1; Five Letters: 1; Five Dice: up to 5; Four in a Row: 1), then **Invite**. In Word Tiles, **A turn within** sets how long each turn may take: a day, 3 days (the first choice), a week, or no limit. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
 - Each game is a card: its board in miniature (Word Tiles), who's playing, whose turn it is, the scores and how long ago. Finished games say whether you won.
-- **A turn that takes too long**: in a Word Tiles game with a turn limit, once someone's turn has taken longer, any other player can choose **More → Skip their turn**. It counts as a pass for them.
+- **A turn that takes too long**: in a Word Tiles game with a turn limit, once someone's turn has taken longer, any other player can choose **More → Skip their turn**. It counts as a pass for them, and the turn goes to the next player still in the game.
 - **Leave game**: in **Your online games**, every game you're in that's still going has **Leave game** on its card. It asks first and says what leaving does:
   - With two playing, you forfeit and the other player wins (the same as giving up inside the game).
   - With more playing, you forfeit and the game goes on without you. It comes off your list.

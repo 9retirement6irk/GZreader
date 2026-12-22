@@ -2430,6 +2430,111 @@ def real_lists():
         return play.words_of(f.read())
 
 
+class WordTilesSkippedTurns(PlayCase):
+    """A late turn skipped in Word Tiles with three or four (a Kindle's More → Skip their turn): it passes to the next
+    player still in the game. The hub took the next seat, whoever sat there: with someone who'd given up or left in
+    it, the hub waited on them while every Kindle said it was the next player's turn, and refused that player's move."""
+
+    def setUp(self):
+        super().setUp()
+        self.hub.play_words = {"words": frozenset(WORDS), "src": None}
+        self.words = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False)
+        self.words.write("\n".join(WORDS) + "\n")
+        self.words.close()
+        self.addCleanup(os.unlink, self.words.name)
+        self.people = [(self.will, self.will_id), (self.maya, self.maya_id)]
+        for name in ("sam", "zoe"):
+            self.web.post("/people/add", {"csrf": self.web.csrf(), "username": name, "password": name + "'s long password", "password2": name + "'s long password"})
+            client = Client(self.port, self.hub.config.prefix)
+            client.post("/login", {"username": name, "password": name + "'s long password"})
+            self.people.append((self.browser(client), self.hub.db.user_by_name(name)["id"]))
+
+    def table(self, n):
+        """Word Tiles for `n`, a turn within a day, everyone in and looking (their tiles drawn), the first turn late."""
+        gid = self.will.ask("/play/api/start", {"kind": "wordtiles", "invite": [uid for _w, uid in self.people[1:n]], "pace": 1})[1]["id"]
+        for who, _uid in self.people[1:n]:
+            self.assertEqual(who.ask("/play/api/%d/join" % gid, {})[0], 200)
+        for who, _uid in self.people[:n]:
+            who.ask("/play/api/%d" % gid)
+        return gid
+
+    def late(self, gid):
+        self.hub.db.run("UPDATE games SET updated_at = updated_at - 3 * 86400 WHERE id = ?", (gid,))
+        self.assertTrue(self.hub.games.game(gid)["late"])
+
+    def kindle(self, who):
+        token = self.enrol(code=self.new_code(who))[1]["token"]
+        client = Client(self.port, self.hub.config.prefix)
+        return lambda path, data: client.api(path, data, token)
+
+    def sees(self, gid, me):
+        seen = kindle_sees("wordtiles", me, self.hub.games.game(gid), self.hub.games.events(gid, 0, me), self.words.name)
+        if seen is None:
+            self.skipTest("no luajit")
+        return seen[0]
+
+    def test_past_someone_who_gave_up(self):
+        (will, will_id), (maya, maya_id), (sam, sam_id) = self.people[:3]
+        gid = self.table(3)
+        # Maya, next after Will, gives up; Will's turn runs late; Sam's Kindle skips it
+        self.assertEqual(maya.ask("/play/api/%d/resign" % gid, {"after": self.hub.games.game(gid)["seq"]})[0], 200)
+        self.assertEqual(self.hub.games.game(gid)["turn"], will_id)
+        self.late(gid)
+        status, skipped = self.kindle(sam)("/api/v1/games/%d/skip" % gid, {"skip": True})
+        self.assertEqual((status, skipped["game"]["turn"]), (200, sam_id))
+        event = self.events(gid)[-1]
+        self.assertEqual((event["kind"], event["by"], event["body"]), ("skip", sam_id, {"who": will_id}))
+        # the page, the hub and the Kindles' own rooms agree whose turn it is, and the hub takes Sam's move
+        state = sam.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((state["my_turn"], state["lines"][-1]["text"]), (True, "will's turn took too long: it was skipped."))
+        for me in (will_id, sam_id):
+            self.assertEqual((self.sees(gid, me)["my_turn"], self.sees(gid, me)["broken"]), ("true" if me == sam_id else "false", "false"))
+        self.assertEqual(sam.ask("/play/api/%d/pass" % gid, {"after": state["seq"]})[0], 200)
+        self.assertEqual(self.hub.games.game(gid)["turn"], will_id)
+
+    def test_past_two_in_a_row_and_with_nobody_out(self):
+        (will, will_id), (maya, maya_id), (sam, sam_id), (zoe, zoe_id) = self.people
+        # four at it; the two after Will both give up: his skipped turn is Zoë's
+        gid = self.table(4)
+        for who in (maya, sam):
+            self.assertEqual(who.ask("/play/api/%d/resign" % gid, {"after": self.hub.games.game(gid)["seq"]})[0], 200)
+        self.late(gid)
+        self.assertEqual(self.kindle(zoe)("/api/v1/games/%d/skip" % gid, {"skip": True})[1]["game"]["turn"], zoe_id)
+        self.assertEqual(zoe.ask("/play/api/%d/pass" % gid, {"after": self.hub.games.game(gid)["seq"]})[0], 200)
+        # with everyone still in it, a skipped turn goes to the next seat, as ever
+        gid = self.table(3)
+        self.late(gid)
+        self.assertEqual(self.kindle(sam)("/api/v1/games/%d/skip" % gid, {"skip": True})[1]["game"]["turn"], maya_id)
+        self.assertEqual(self.sees(gid, maya_id)["my_turn"], "true")
+        # nobody skips their own late turn, and a turn that isn't late isn't skipped
+        self.assertEqual(self.kindle(maya)("/api/v1/games/%d/skip" % gid, {"skip": True}), (409, {"error": "not_late"}))
+        self.late(gid)
+        self.assertEqual(self.kindle(maya)("/api/v1/games/%d/skip" % gid, {"skip": True})[1]["error"], "your_turn")
+
+    def test_a_turn_that_strayed_onto_someone_who_left_comes_back(self):
+        """A game an older hub left waiting on someone who's out: the next skip gives the turn to whose it is."""
+        (will, will_id), (maya, maya_id), (sam, sam_id) = self.people[:3]
+        gid = self.table(3)
+        self.assertEqual(maya.ask("/play/api/%d/leave" % gid, {})[1]["left"], "out")
+        self.assertEqual(will.ask("/play/api/%d/pass" % gid, {"after": self.hub.games.game(gid)["seq"]})[0], 200)
+        self.assertEqual(self.hub.games.game(gid)["turn"], sam_id)
+        self.hub.db.run("UPDATE games SET turn = ? WHERE id = ?", (maya_id, gid))   # (as the older hub's skip left it)
+        self.assertEqual(sam.ask("/play/api/%d/pass" % gid, {"after": self.hub.games.game(gid)["seq"]})[1]["error"], "not_your_turn")
+        self.late(gid)
+        self.assertEqual(self.kindle(will)("/api/v1/games/%d/skip" % gid, {"skip": True})[1]["game"]["turn"], sam_id)
+        self.assertEqual((self.sees(gid, sam_id)["my_turn"], sam.ask("/play/api/%d/pass" % gid, {"after": self.hub.games.game(gid)["seq"]})[0]), ("true", 200))
+        # the hub's own rule, asked without the game's: the next seat; a `to` that isn't a player, or is the late one, is nothing
+        g = self.hub.games
+        gid = self.table(3)
+        self.late(gid)
+        self.assertEqual(g.skip(gid, sam_id, to=99999)[0]["turn"], maya_id)
+        self.late(gid)
+        self.assertEqual(g.skip(gid, sam_id, to=maya_id)[0]["turn"], sam_id)
+        self.late(gid)
+        self.assertEqual(g.skip(gid, will_id, to=will_id)[0]["turn"], will_id)
+        self.assertEqual((play.skip_to(self.hub, None, will_id), play.skip_to(self.hub, dict(g.game(gid), kind="mancala"), will_id)), (None, None))
+
+
 class BoardGames(PlayCase):
     """The game board on the Play tab (gzhub/gameboard.py) and the games it adds: the crossword, the word search, the
     scramble, the maze and the sudoku (gzhub/puzzles.py), Mahjong, Pattern Tiles and Triangles (gzhub/tilegames.py)."""

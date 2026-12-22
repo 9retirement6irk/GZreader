@@ -1652,7 +1652,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             # a code for people without a Kindle to join it with on the hub's /join page (gzhub/play.py)
             return self.game_code(me, game)
         if part == "/skip" and not get:
-            game, why = g.skip(game_id, me)
+            # (the turn passes to whoever is next still in the game: its rules know who gave up; play.skip_to)
+            from . import play
+            game, why = g.skip(game_id, me, to=play.skip_to(self.hub, game, me))
             return self.json(200, {"game": game}) if game else refuse(why)
         if part == "/decline" and not get:
             game, why = g.decline(game_id, me)
