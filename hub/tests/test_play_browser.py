@@ -1947,6 +1947,20 @@ def main():
         w.wait_for_selector(".tletters .found")
         m.wait_for_selector(".tletters .found")
         check(w.locator(".tletters .found").count() == len(entry["word"]), "claimed backwards, the same letters marked on the desktop")
+        check(m.locator(".wslist li").count() == 8 and m.locator(".wslist .found").inner_text() == entry["word"],
+              "race keeps all eight words and crosses out the claim")
+        entry = race["words"][1]
+        start = (entry["y"] - 1) * race["size"] + entry["x"] - 1
+        finish = start + (entry["dx"] + race["size"] * entry["dy"]) * (len(entry["word"]) - 1)
+        def race_point(i):
+            rect = w.locator(".wsgrid [data-cell='%d']" % i).bounding_box()
+            return rect["x"] + rect["width"]/2, rect["y"] + rect["height"]/2
+        w.mouse.move(*race_point(start))
+        w.mouse.down()
+        w.mouse.move(*race_point(finish), steps=5)
+        w.mouse.up()
+        m.wait_for_selector(".wslist .found:has-text('%s')" % entry["word"])
+        check(m.locator(".wslist .found").count() == 2, "one drag claims one word")
         fits(m, "Word Search Race")
         shot(m, "play-wordrace-phone")
 

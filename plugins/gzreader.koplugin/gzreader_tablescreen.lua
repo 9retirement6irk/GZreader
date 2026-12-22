@@ -459,7 +459,14 @@ local function pageClass()
             }
         end
         if self.touch then
-            self.ges_events = { TbTap = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } } }
+            local range = function() return self.dimen end
+            self.ges_events = { TbTap = { GestureRange:new{ ges = "tap", range = range } } }
+            if self.room.kind == "wordrace" then
+                for name, ges in pairs({ TbSwipe="swipe", TbPan="pan", TbHoldPan="hold_pan",
+                        TbPanRelease="pan_release", TbHoldRelease="hold_release" }) do
+                    self.ges_events[name] = { GestureRange:new{ ges=ges, range=range } }
+                end
+            end
         end
         self.widgets, self.targets, self.picks, self.note = {}, {}, {}, ""
     end
@@ -1641,30 +1648,47 @@ local function pageClass()
     }
 
     -- The first endpoint stays local, even when someone else finds a word.
+    local function raceLayout(a)
+        if a.type ~= "letters" or type(a.words) ~= "table" or a.cols ~= a.rows then return 0 end
+        return math.ceil(#a.words / 4) * S(24) + S(10)
+    end
+
     AREAS.letters = {
         want = function(_page, a, w)
             local rows, cols = tonumber(a.rows) or 1, tonumber(a.cols) or 1
-            return { want = math.floor(w / math.max(1, cols)) * rows, min = rows * S(19) }
+            local extra = raceLayout(a)
+            return { want = math.floor(w / math.max(1, cols)) * rows + extra, min = rows * S(19) + extra }
         end,
         draw = function(page, bb, a, x, y, w, h)
             local cols, rows = tonumber(a.cols) or 0, tonumber(a.rows) or 0
             if cols < 1 or rows < 1 or cols * rows > 400 or type(a.cells) ~= "string" then return end
-            local size = math.floor(math.min(w / cols, h / rows))
+            local extra = raceLayout(a)
+            local size = math.floor(math.min(w / cols, (h - extra) / rows))
             if size < 1 then return end
             local live = type(a.act) == "string"
             if not live then page.endpoint = nil end
             local marked = {}
             for _, i in ipairs(type(a.marked) == "table" and a.marked or {}) do marked[i] = true end
             local ox = x + math.floor((w - size * cols) / 2)
+            if a.type == "letters" and rows == cols then
+                local b = { x=ox, y=y, w=cols*size, h=rows*size, cell=size, n=cols }
+                if live then page.race = { board=b, grid=a.cells, words=a.words, act=a.act } end
+                if extra > 0 then
+                    local list = { x=x+S(3), y=y+b.h+S(7), col_w=math.floor(w/4), line_h=S(24) }
+                    require("gzreader_puzzlescreen").paintRace(bb, 0, 0, b, a.cells, a.words, page.endpoint, list, page.widgets)
+                end
+            end
             local font = Font:getFace("smallinfofontbold", sizeFor(size * 0.56))
             for i = 0, rows * cols - 1 do
                 local bx, by = ox + i % cols * size, y + math.floor(i / cols) * size
                 local ch = a.cells:sub(i + 1, i + 1)
-                local picked = page.endpoint == i or ch == "#"
-                bb:paintRect(bx, by, size, size, picked and black or marked[i] and shade(0.3) or white)
-                bb:paintBorder(bx, by, size, size, 1, shade(0.35), 0)
-                local letter = page:text((ch == "#" or ch == ".") and "" or ch, font, size, picked and white or black)
-                letter:paintTo(bb, bx + math.floor((size - letter:getSize().w) / 2), by + math.floor((size - letter:getSize().h) / 2))
+                if extra == 0 then
+                    local picked = page.endpoint == i or ch == "#"
+                    bb:paintRect(bx, by, size, size, picked and black or marked[i] and shade(0.3) or white)
+                    bb:paintBorder(bx, by, size, size, 1, shade(0.35), 0)
+                    local letter = page:text((ch == "#" or ch == ".") and "" or ch, font, size, picked and white or black)
+                    letter:paintTo(bb, bx + math.floor((size - letter:getSize().w) / 2), by + math.floor((size - letter:getSize().h) / 2))
+                end
                 if live and ch ~= "#" then
                     local key = "letter:" .. i
                     page.prefer_key = page.prefer_key or key
@@ -1747,7 +1771,7 @@ local function pageClass()
     function Page:paintTo(bb, x, y)
         self.dimen.x, self.dimen.y = x, y
         self:freeWidgets()
-        self.targets = {}
+        self.targets, self.race = {}, nil
         self.prefer_key, self.prefer_first = nil, nil
         local view = self:view()
         local W, H = self.dimen.w, self.dimen.h
@@ -1856,7 +1880,7 @@ local function pageClass()
         local wants, drawn = {}, {}
         for _i, a in ipairs(type(view.areas) == "table" and view.areas or {}) do
             local kind = type(a) == "table" and AREAS[a.type]
-            if kind then
+            if kind and a.id ~= "remaining" then
                 wants[#wants + 1] = kind.want(self, a, W - margin * 2)
                 drawn[#drawn + 1] = a
             end
@@ -2117,7 +2141,53 @@ local function pageClass()
         require("gzreader_gameagain").ended(self, self.room.kind, data.state == "over", data)
     end
 
+    function Page:onTbPan(_arg, ges)
+        local r, p = self.race, ges.start_pos
+        if not r or not p or not ges.pos then return false end
+        local b = r.board
+        if p.x < b.x-b.cell or p.x >= b.x+b.w+b.cell or p.y < b.y-b.cell or p.y >= b.y+b.h+b.cell then return false end
+        local path = self.stroke
+        if not path or path[1][1] ~= p.x or path[1][2] ~= p.y then
+            path = {{p.x, p.y}}
+            self.stroke = path
+        end
+        if #path < 600 then path[#path+1] = {ges.pos.x, ges.pos.y} end
+        return true
+    end
+    Page.onTbHoldPan = Page.onTbPan
+
+    function Page:finishStroke(start, stop)
+        local path, r = self.stroke, self.race
+        self.stroke = nil
+        if not r then return false end
+        if start and (not path or start.x ~= path[1][1] or start.y ~= path[1][2]) then path = {{start.x,start.y}} end
+        if not path then return false end
+        if stop then path[#path+1] = {stop.x,stop.y} end
+        local pair = require("gzreader_wordrace").stroke(r, path)
+        if not pair then return false end
+        if not pair[1] then
+            self.endpoint = nil
+            self.note = _("Circle one word at a time, all of its letters inside the loop.")
+            self:redraw()
+        elseif pair[1] ~= pair[2] then
+            self.endpoint = nil
+            self:act(r.act, pair)
+        else
+            for _, target in ipairs(self.targets) do
+                if target.key == "letter:" .. pair[1] then return target.run() end
+            end
+        end
+        return true
+    end
+    function Page:onTbPanRelease(_arg, ges) return self:finishStroke(nil, ges.pos) end
+    Page.onTbHoldRelease = Page.onTbPanRelease
+    function Page:onTbSwipe(_arg, ges)
+        if not ges.pos or not ges.end_pos then return false end
+        return self:finishStroke(ges.pos, ges.end_pos)
+    end
+
     function Page:onTbTap(_arg, ges)
+        self.stroke = nil
         local px, py = ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y
         local c = self.close
         if c and px >= c.x and px < c.x + c.w and py >= c.y and py < c.y + c.h then return self:onTbClose() end

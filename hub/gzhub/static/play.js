@@ -1438,7 +1438,45 @@
     if (a.pick) board.appendChild(el("p", "note", "Tap the dice to keep. The others are rolled again."));
   };
   var endpoint = null;
+  function raceGrid(t, a, board) {
+    var grid = el("div", "wsgrid tletters"), n = a.cols, cells = [];
+    grid.style.setProperty("--n", n);
+    if (endpoint && (endpoint.game !== gameId || !a.act)) endpoint = null;
+    function index(c) { return (c[1] - 1) * n + c[0] - 1; }
+    function select(i) {
+      var first = endpoint && endpoint.i;
+      if (endpoint) cells[first].setAttribute("aria-pressed", "false");
+      endpoint = null;
+      if (first === null) {
+        endpoint = { game: gameId, i: i };
+        cells[i].setAttribute("aria-pressed", "true");
+      } else if (first !== i) tableSend(t, a.act, [first, i]);
+    }
+    a.cells.split("").forEach(function (ch, i) {
+      var cell = el(a.act ? "button" : "span", "wsc" + (a.marked.indexOf(i) >= 0 ? " found" : ""), ch);
+      cell.setAttribute("data-x", i % n + 1);
+      cell.setAttribute("data-y", Math.floor(i / n) + 1);
+      if (a.act) {
+        cell.type = "button";
+        cell.setAttribute("data-cell", i);
+        cell.setAttribute("aria-label", ch + " " + String.fromCharCode(65 + i % n) + (Math.floor(i / n) + 1));
+        cell.setAttribute("aria-pressed", endpoint && endpoint.i === i ? "true" : "false");
+        cell.addEventListener("click", function (ev) { if (ev.detail === 0) select(i); });
+      }
+      cells.push(cell);
+      grid.appendChild(cell);
+    });
+    if (a.act) wordGestures(grid, cells, n, function (first, last) {
+      endpoint = null;
+      tableSend(t, a.act, [index(first), index(last)]);
+    }, function (c) { select(index(c)); });
+    board.appendChild(grid);
+    var list = el("ul", "wslist");
+    a.words.forEach(function (w) { list.appendChild(el("li", w.x ? "found" : "", w.word)); });
+    board.appendChild(list);
+  }
   AREAS.letters = function (t, a, board) {
+    if (a.words) return raceGrid(t, a, board);
     var grid = el("div", "tletters");
     grid.style.gridTemplateColumns = "repeat(" + a.cols + ", minmax(0, 1fr))";
     if (endpoint && (endpoint.game !== gameId || !a.act)) endpoint = null;
@@ -1556,7 +1594,7 @@
     wrap.appendChild(table);
     board.appendChild(wrap);
   };
-  AREAS.text = function (t, a, board) { board.appendChild(el("p", "note", a.t)); };
+  AREAS.text = function (t, a, board) { if (a.id !== "remaining") board.appendChild(el("p", "note", a.t)); };
   // A form to fill in (tables.py's "form": Category Rush). A row with `press` is a choice that goes round its values
   // at a tap; one with `max` is typed into. What's typed is kept here (formDraft), so a page drawn again loses
   // nothing, and goes to the hub as it's written, quietly: nobody else is told, and the page isn't drawn again for
@@ -3377,6 +3415,54 @@
   };
 
   // The word search: drag across a word (or tap its first letter, then its last).
+  function wordGestures(grid, cells, n, send, tap) {
+    function at(ev) {
+      var e = document.elementFromPoint(ev.clientX, ev.clientY);
+      if (!e || !grid.contains(e) || !e.getAttribute || e.getAttribute("data-x") === null) return null;
+      return [+e.getAttribute("data-x"), +e.getAttribute("data-y")];
+    }
+    function inLine(a, b) {
+      var dx = b[0] - a[0], dy = b[1] - a[1];
+      return dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy);
+    }
+    function mark(a, b) {
+      cells.forEach(function (c) { c.classList.remove("sel"); });
+      if (!a || !b || !inLine(a, b)) return;
+      var dx = Math.sign(b[0] - a[0]), dy = Math.sign(b[1] - a[1]), len = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+      for (var k = 0; k <= len; k++) cells[(a[1] + dy * k - 1) * n + a[0] + dx * k - 1].classList.add("sel");
+    }
+    var from = null, pointer;
+    grid.addEventListener("pointerdown", function (ev) {
+      var c = at(ev);
+      if (!c || from || ev.button !== 0) return;
+      ev.preventDefault();
+      from = c;
+      pointer = ev.pointerId;
+      try { grid.setPointerCapture(ev.pointerId); } catch (e) { /* (not every browser) */ }
+      mark(c, c);
+    });
+    grid.addEventListener("pointermove", function (ev) {
+      if (!from || pointer !== ev.pointerId) return;
+      var c = at(ev);
+      if (!c) return;
+      mark(from, c);
+    });
+    grid.addEventListener("pointerup", function (ev) {
+      if (!from || pointer !== ev.pointerId) return;
+      var c = at(ev), a = from;
+      from = null;
+      if (!c) { mark(null, null); return; }
+      if (c[0] !== a[0] || c[1] !== a[1]) {
+        if (inLine(a, c)) send(a, c); else mark(null, null);
+        return;
+      }
+      mark(null, null);
+      tap(c, inLine);
+    });
+    grid.addEventListener("pointercancel", function (ev) {
+      if (ev.pointerId === pointer) { from = null; mark(null, null); }
+    });
+  }
   var wsFirst = null;
   SOLO_FRESH.words = function () { wsFirst = null; };
   SOLO.words = function (s, board, card) {
@@ -3400,51 +3486,12 @@
       grid.appendChild(c);
     }
     board.appendChild(grid);
-    function at(ev) {
-      var e = document.elementFromPoint(ev.clientX, ev.clientY);
-      if (!e || !e.getAttribute || e.getAttribute("data-x") === null) return null;
-      return [+e.getAttribute("data-x"), +e.getAttribute("data-y")];
-    }
-    function inLine(a, b) {
-      var dx = b[0] - a[0], dy = b[1] - a[1];
-      return dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy);
-    }
-    function mark(a, b) {
-      cells.forEach(function (c) { c.classList.remove("sel"); });
-      if (!a || !b || !inLine(a, b)) return;
-      var dx = Math.sign(b[0] - a[0]), dy = Math.sign(b[1] - a[1]), len = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
-      for (var k = 0; k <= len; k++) cells[(a[1] + dy * k - 1) * n + a[0] + dx * k - 1].classList.add("sel");
-    }
     function send(a, b) {
       wsFirst = null;
       soloSend("find", { x1: a[0], y1: a[1], x2: b[0], y2: b[1] }, function (res) { if (res.again) soloNote = "You've found " + res.word + " already."; });
     }
-    var from = null, moved = false;
     if (!g.done) {
-      grid.addEventListener("pointerdown", function (ev) {
-        var c = at(ev);
-        if (!c) return;
-        ev.preventDefault();
-        from = c;
-        moved = false;
-        try { grid.setPointerCapture(ev.pointerId); } catch (e) { /* (not every browser) */ }
-        mark(c, c);
-      });
-      grid.addEventListener("pointermove", function (ev) {
-        if (!from) return;
-        var c = at(ev);
-        if (!c) return;
-        if (c[0] !== from[0] || c[1] !== from[1]) moved = true;
-        mark(from, c);
-      });
-      grid.addEventListener("pointerup", function (ev) {
-        if (!from) return;
-        var c = at(ev) || from, a = from;
-        from = null;
-        if (moved && (c[0] !== a[0] || c[1] !== a[1])) {
-          if (inLine(a, c)) send(a, c); else mark(null, null);
-          return;
-        }
+      wordGestures(grid, cells, n, send, function (c, inLine) {
         // a tap: the first letter, then the last
         if (wsFirst && (wsFirst[0] !== c[0] || wsFirst[1] !== c[1])) {
           if (inLine(wsFirst, c)) send(wsFirst, c);

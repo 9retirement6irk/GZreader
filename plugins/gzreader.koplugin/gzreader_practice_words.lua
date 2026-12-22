@@ -116,17 +116,18 @@ function W.wordrace(P,s,act,pick)
         if i and not s.found[g.words[i].word] then s.found[g.words[i].word]=1; award(s,1)
         else s.note = "Choose an unclaimed word" end
     end
-    local remaining, marked = {},{}
+    local remaining, marked, words = {},{},{}
     local bot = not s.over and due(s,18)
     for _,w in ipairs(g.words) do
         if bot and not s.found[w.word] then s.found[w.word]=2; award(s,2); bot=false end
+        words[#words+1] = s.found[w.word] and w or {word=w.word}
         if s.found[w.word] then
             for j=0,#w.word-1 do marked[#marked+1] = (w.y-1+j*w.dy)*9+w.x-1+j*w.dx end
         else remaining[#remaining+1]=w.word end
     end
     if #remaining == 0 then solved(P,s) end
-    return P.view(s,"Tap both ends of a word","Claim a word before the computer finds it. Either direction counts.",
-        {{type="letters",cols=9,rows=9,cells=g.grid,marked=marked,act=not s.over and "claim" or nil},P.text(table.concat(remaining," · "))})
+    return P.view(s,"Draw along a word or tap its ends","Claim a word before the computer finds it. Draw along it, circle it or tap its ends. Either direction counts.",
+        {{type="letters",cols=9,rows=9,cells=g.grid,words=words,marked=marked,act=not s.over and "claim" or nil}})
 end
 
 function W.bingo(P,s,act)

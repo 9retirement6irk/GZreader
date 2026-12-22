@@ -693,6 +693,10 @@ body:has(.gbback) { overflow: hidden; }
 .thand button.tcard:hover { background: rgba(128,128,128,.28); }
 .tcard strong:not(:only-child) { font-size: 1.65rem; }
 .play .tletters { display: grid; max-width: 29rem; margin: 0 auto .7rem; }
+.play .tletters.wsgrid { max-width: none; }
+.play .wsgrid button.wsc { min-height: 0; min-width: 0; padding: 0; border: none; box-shadow: none; }
+.play .wsgrid button.wsc:not(.sel):not(.found):not([aria-pressed=true]) { background: transparent; color: inherit; }
+.play .wsgrid.tletters .wsc.found:not(.sel):not([aria-pressed=true]) { background: #f9d65c; color: #111; }
 .play .tletters .tlettercell { display: grid; min-width: 0; min-height: 0; aspect-ratio: 1; place-items: center; padding: 0; font-size: clamp(14px, 4vw, 22px); font-weight: 700; border-radius: 0; border: 1px solid #9996; color: inherit; background: transparent; }
 .play .tletters .found { background: #78b59266; }
 .play .tletters [aria-pressed=true] { color: white; background: #1c5fa8; }

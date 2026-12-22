@@ -30160,6 +30160,15 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     ;(function()
         local Tables = require("gzreader_tablegames")
         local room = Tables.room("wordrace")
+        local Race = require("gzreader_wordrace")
+        local r = {board={x=10,y=10,n=4,cell=10},grid="FISHMOONXXXYXYXX",words={{word="FISH"},{word="MOON"}}}
+        check(table.concat(Race.stroke(r,{{45,15},{11,20}}),",")=="3,0", "race straightens a reverse pen stroke")
+        check(table.concat(Race.stroke(r,{{15,15},{54,52}}),",")=="0,15", "race clips a diagonal stroke at the board")
+        check(not Race.stroke(r,{{8,15},{45,15}}), "a stroke from outside the grid is ignored")
+        local ring={{10,20},{30,20},{50,20},{50,30},{30,30},{10,30},{10,20}}
+        check(table.concat(Race.stroke(r,ring),",")=="4,7", "a loop round the whole word claims it")
+        ring[1][2],ring[2][2],ring[3][2],ring[7][2]=10,10,10,10
+        check(#Race.stroke(r,ring)==0, "a loop round two equal words claims neither")
         check(room.setup(9).seats == 6 and room.setup().seats == 2
             and require("gzreader_gameboardscreen").tabOf("wordrace") == 1
             and require("gzreader_gamefriends").MAX.wordrace == 5, "Word Search Race on Words for two to six")

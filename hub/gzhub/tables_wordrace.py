@@ -8,7 +8,7 @@ class WordRace(tables.Rules):
     SEAT_CHOICES = (2, 3, 4, 5, 6)
     WHAT = "Find a word before your friends do"
     ICON = "M3 3h18v18H3z M7 7l10 10 M12 7h4 M7 12v4"
-    RULES = ("Search together. Press the first and last letter of a listed word, in either order. "
+    RULES = ("Search together. Draw along a word or tap its ends in either order. "
              "Press your starting letter again to clear it. Letters can be shared. The first person to claim "
              "a word gets one point. Most points when every word is found wins. Equal leaders tie.")
 
@@ -52,16 +52,19 @@ class WordRace(tables.Rules):
     def view(self, state, seat, names):
         p, claims = state["puzzle"], state["claims"]
         live = not state.get("done") and seat in self.waits(state)
-        left, marked = [], set()
+        left, marked, words = [], set(), []
         for w in p["words"]:
             if w["word"] not in claims:
                 left.append(w["word"])
+                words.append(dict(word=w["word"]))
             else:
+                # Only revealed words need coordinates for the rings on Kindle.
+                words.append({k: w[k] for k in ("word", "x", "y", "dx", "dy")})
                 for i in range(len(w["word"])):
                     marked.add((w["y"] + i*w["dy"] - 1) * p["size"] + w["x"] + i*w["dx"] - 1)
-        grid = dict(type="letters", cols=p["size"], rows=p["size"], cells=p["grid"], marked=sorted(marked), act="claim" if live else None)
-        status = (state["feedback"][seat] or "Choose the first and last letter") if live else self.glance(state, names)
-        return dict(status=status, areas=[grid, dict(type="text", t="  ·  ".join(left) or "All words found!")],
+        grid = dict(type="letters", cols=p["size"], rows=p["size"], cells=p["grid"], words=words, marked=sorted(marked), act="claim" if live else None)
+        status = (state["feedback"][seat] or "Draw along a word or tap its ends") if live else self.glance(state, names)
+        return dict(status=status, areas=[grid, dict(type="text", id="remaining", t="  ·  ".join(left) or "All words found!")],
                     seats=list(map(str, self.scores(state))), buttons=[])
 
 
