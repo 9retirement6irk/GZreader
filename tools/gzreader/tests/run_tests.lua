@@ -29009,15 +29009,16 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
         ;(function()
             local Again = require("gzreader_gameagain")
-            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush"
-                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush"
-                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush"
-                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush" and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush"
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes"
+                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes"
+                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes"
+                and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes"
                 and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush"
                 and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush" and table.concat(Again.choices("bingo", 6), ",") == "categoryrush"
                 and table.concat(Again.choices("categoryrush", 7), ",") == "bingo" and table.concat(Again.choices("bingo", 8), ",") == ""
                 and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
-                "Play again: the other games that take that many (with one other: all ten; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush; up to five: Bingo, Five Dice, Category Rush; up to seven: Bingo, Category Rush; more: Bingo)")
+                "Play again: the other games that take that many (with one other: all eleven; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes; up to five: Bingo, Five Dice, Category Rush; up to seven: Bingo, Category Rush; more: Bingo)")
             check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
                 and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
             local saved = {}
@@ -29043,7 +29044,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 UI.scheduled[timer] = nil
                 timer()
                 check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
-                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Not now",
+                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Not now",
                     "it asks: Play again, another game with Maya (each game for two), or Not now (" .. tostring(asked and asked.title) .. ")")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
@@ -29132,7 +29133,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
                 if not drawn5 then missing5[#missing5 + 1] = k end
             end
-            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 10 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 11 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
                 "every game Play again can offer has a picture on its tile, Five Letters and the table games too (none for: " .. table.concat(missing5, ",") .. ")")
         end)()
         -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
@@ -29819,6 +29820,111 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             and all_r:find(game_r .. "did object:2:1 now at ", 1, true) and all_r:find(game_r .. "(categoryrush) is over at ", 1, true)
             and not all_r:find("pple", 1, true) and not all_r:find("ntelope", 1, true) and not all_r:find("rchway", 1, true) and not all_r:find("rmchair", 1, true)
             and not all_r:find("Maya", 1, true), "the log says which lines were written and what was pressed: no answer, and nobody's name")
+    end)()
+    -- Dots and Boxes (the hub's gzhub/tables_dotsandboxes.py): a square of dots, a line a turn, a box to whoever draws
+    -- its fourth side. Each Kindle gets the board with the lines it may draw; the hub says whose turn it is
+    ;(function()
+        local TablesD, GSD, GFD, TSD = require("gzreader_tablegames"), require("gzreader_gameboardscreen"), require("gzreader_gamefriends"), require("gzreader_tablescreen")
+        local RoomD = TablesD.room("dotsandboxes")
+        check(RoomD.KIND == "dotsandboxes" and RoomD.SEAT_CHOICES[3] == 4 and RoomD.setup().seats == 2 and RoomD.setup(9).seats == 4 and TablesD.VIEW >= 4
+            and GFD.MAX.dotsandboxes == 3 and GSD.gameName("dotsandboxes") == "Dots and Boxes" and GSD.tabOf("dotsandboxes") == 3
+            and require("gzreader_gameagain").note("dotsandboxes") == "Take the most boxes" and TablesD.ORDER[4] == "dotsandboxes",
+            "Dots and Boxes is a table for two to four: three friends asked at most, a card on the Tables tab")
+        -- the 5-way on its board, without drawing it: along a row of lines, and down from a line across to a line down
+        local drawn_d = {}
+        local function free_d(k) return not drawn_d[k] end
+        local function go_d(key, ...)
+            for _i, side in ipairs({ ... }) do key = TSD.dotsMove(free_d, 5, 5, key, side) end
+            return key
+        end
+        check(go_d("h:2:2", "e") == "h:2:3" and go_d("h:2:2", "w") == "h:2:1" and go_d("h:2:2", "s") == "v:2:2" and go_d("h:2:2", "s", "s") == "h:3:2"
+            and go_d("h:2:2", "n") == "v:1:2" and go_d("h:2:2", "n", "n") == "h:1:2" and go_d("v:2:5", "s") == "h:3:4" and go_d("v:0:0", "n") == "h:0:0",
+            "the 5-way on the dots: left and right along a row of lines; up and down from a line across to a line down and back, in the same column")
+        check(go_d("h:0:0", "n") == nil and go_d("h:5:2", "s") == nil and go_d("h:2:4", "e") == nil and go_d("v:2:0", "w") == nil and TSD.dotsMove(free_d, 5, 5, "rules", "s") == nil,
+            "off the board there's no line that way (the nearest button is gone to instead)")
+        drawn_d["h:2:3"], drawn_d["v:2:2"] = true, true
+        local skip_e, skip_s = go_d("h:2:2", "e"), go_d("h:2:2", "s")
+        drawn_d["v:2:3"], drawn_d["h:3:2"] = true, true
+        check(skip_e == "h:2:4" and skip_s == "v:2:3" and go_d("h:2:2", "s") == "h:3:1", "a line that's drawn is passed over")
+        drawn_d = {}
+        local reached_d, queue_d, count_d = { ["h:2:2"] = true }, { "h:2:2" }, 0
+        while #queue_d > 0 do
+            local from_d = table.remove(queue_d)
+            for _i, side in ipairs({ "n", "s", "w", "e" }) do
+                local to_d = TSD.dotsMove(free_d, 5, 5, from_d, side)
+                if to_d and not reached_d[to_d] then reached_d[to_d] = true; queue_d[#queue_d + 1] = to_d end
+            end
+        end
+        for _k in pairs(reached_d) do count_d = count_d + 1 end
+        check(count_d == 60, "every one of the sixty lines can be reached with the 5-way (" .. count_d .. ")")
+        -- two Kindles on the hub
+        local wd, md
+        RoomD.start(will, function(r) wd = r end, 2)
+        RoomD.open(maya, wd and wd.id or 0, true, function(r) md = r end)
+        TablesD.fetch(will, wd, function() end)
+        TablesD.fetch(maya, md, function() end)
+        local function boardOf(view)
+            for _i, a in ipairs(type(view) == "table" and type(view.areas) == "table" and view.areas or {}) do if a.type == "dots" then return a end end
+        end
+        local function acts_d(view)
+            local out, a = {}, boardOf(view)
+            for _i, way in ipairs({ "h", "v" }) do
+                for _r, row in ipairs(a and a[way] or {}) do for _k, cell in ipairs(row) do if type(cell.act) == "string" then out[#out + 1] = cell.act end end end
+            end
+            return out
+        end
+        local first_d, other_d, fdev_d, odev_d = wd, md, will, maya
+        if not wd.view.my_turn then first_d, other_d, fdev_d, odev_d = md, wd, maya, will end
+        local bd = boardOf(first_d.view)
+        check(first_d.view.v == 4 and bd and bd.cols == 5 and bd.rows == 5 and #bd.h == 6 and #bd.h[1] == 5 and #bd.v == 5 and #bd.v[1] == 6 and #acts_d(first_d.view) == 60
+            and bd.marks[1] == "W" and bd.marks[2] == "M" and first_d.view.status == "Your turn: draw a line between two dots." and #acts_d(other_d.view) == 0
+            and other_d.view.my_turn == false and wd.view.seats[1].text == "0",
+            "the hub chose who goes first: their board has every line to draw, the other's has none")
+        -- three sides of the top left box, a line each in turn; then the fourth: the box, and another go
+        local early_d, said_d = nil, {}
+        TablesD.act(odev_d, other_d, "h:0:0", nil, function(sd) early_d = sd end)
+        TablesD.act(fdev_d, first_d, "h:0:0", nil, function(sd) said_d[1] = sd end)
+        TablesD.fetch(odev_d, other_d, function() end)
+        local after_d = boardOf(other_d.view)
+        check(early_d == "It isn't your turn." and said_d[1] == "" and first_d.view.my_turn == false and other_d.view.my_turn == true and after_d.h[1][1].on == true
+            and after_d.h[1][1].m == "last" and #acts_d(other_d.view) == 59 and tostring(other_d.view.note):find("drew a line.", 1, true) ~= nil,
+            "only whoever's turn it is draws: the line is on both Kindles, marked as the last, and the turn has changed")
+        TablesD.act(odev_d, other_d, "v:0:0", nil, function() end)
+        TablesD.fetch(fdev_d, first_d, function() end)
+        local again_d
+        TablesD.act(fdev_d, first_d, "h:0:0", nil, function(sd) again_d = sd end)
+        TablesD.act(fdev_d, first_d, "h:1:0", nil, function() end)
+        TablesD.fetch(odev_d, other_d, function() end)
+        TablesD.act(odev_d, other_d, "v:0:1", nil, function(sd) said_d[2] = sd end)
+        local took_d = boardOf(other_d.view)
+        local seat_d = other_d.view.me
+        check(again_d == "That can't be done now." and said_d[2] == "" and other_d.view.my_turn == true and other_d.view.status == "Your turn again: you took a box. Draw another line."
+            and took_d.boxes[1][1].s == seat_d and took_d.boxes[1][1].m == "new" and other_d.view.seats[seat_d + 1].text == "1" and other_d.view.note == "You drew a line and took a box.",
+            "a line drawn twice is refused; the fourth side takes the box, and whoever took it goes again (" .. tostring(other_d.view.status) .. ")")
+        -- the rest: whoever's turn it is draws the first line offered, to the end
+        local moves_d = 4
+        while moves_d < 70 do
+            TablesD.fetch(will, wd, function() end)
+            TablesD.fetch(maya, md, function() end)
+            if wd.view.state == "over" then break end
+            local dev_d, room_d = will, wd
+            if md.view.my_turn then dev_d, room_d = maya, md end
+            TablesD.act(dev_d, room_d, acts_d(room_d.view)[1], nil, function() end)
+            moves_d = moves_d + 1
+        end
+        local total_d = (tonumber(wd.view.seats[1].text) or 0) + (tonumber(wd.view.seats[2].text) or 0)
+        local over_d = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. wd.id))
+        local won_d = tonumber(over_d.game.result.winner)
+        check(moves_d == 60 and total_d == 25 and wd.view.state == "over" and md.view.state == "over" and #acts_d(wd.view) == 0 and over_d.game.state == "over"
+            and ((won_d == me and wd.view.winner == 0 and tostring(wd.view.status):find("You won!", 1, true) == 1)
+                or (won_d == maya_id and wd.view.winner == 1 and tostring(md.view.status):find("You won!", 1, true) == 1)),
+            "sixty lines and it's over at the hub: twenty-five boxes between them, and whoever has more won (" .. tostring(wd.view.status) .. ")")
+        local wdev_d, wroom_d = will, wd
+        if won_d == maya_id then wdev_d, wroom_d = maya, md end
+        local before_d = #wdev_d.store.games.history
+        TablesD.record(wdev_d, wroom_d)
+        check(#wdev_d.store.games.history == before_d + 1 and wdev_d.store.games.history[1].k == "dotsandboxes" and wdev_d.store.games.stats.dotsandboxes_hub_wins == 1,
+            "the winner's history has the game")
     end)()
     -- closing a game from Your games (gzreader_gamefriends.lua): whoever started it, or a manager of the hub; the
     -- hub says which games those are, asks nothing itself, and ends the game for everyone with nobody winning

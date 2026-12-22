@@ -326,6 +326,37 @@
 .play .tgrid.mine0 button.tcell.drop:hover, .play .tgrid.mine0 button.tcell.drop:focus-visible { background: #ffa8a8; }
 .play .tgrid.mine1 button.tcell.drop:hover, .play .tgrid.mine1 button.tcell.drop:focus-visible { background: #ffec99; }
 .play .tgrid button.tcell:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+/* a square of dots (tables.py's "dots": Dots and Boxes): a grid of dot, line, dot… over line, box, line… */
+.play .tdots { --dot: 12px; display: grid; grid-template-columns: repeat(var(--cols, 5), var(--dot) minmax(0, 1fr)) var(--dot);
+  grid-template-rows: repeat(var(--rows, 5), var(--dot) auto) var(--dot); width: min(100%, 424px); margin: 0 auto 4px; padding: 12px; box-sizing: border-box; }
+/* (the padding holds the lines' places to press, which reach past the outermost dots: nothing scrolls) */
+.play .tdots .tdot { display: block; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--ink); position: relative; z-index: 1; pointer-events: none; }
+.play .tdots .tline { position: relative; display: block; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.play .tdots span.tline { pointer-events: none; }
+.play .tdots .tline.h { height: var(--dot); }
+.play .tdots .tline.v { width: var(--dot); }
+/* the line itself: faint where it isn't drawn, a solid bar where it is; the last one drawn is thicker, with a white core */
+.play .tdots .tline::after { content: ""; position: absolute; background: rgba(127, 127, 127, .35); border-radius: 3px; }
+.play .tdots .tline.h::after { left: 3px; right: 3px; top: calc(50% - 1px); height: 2px; }
+.play .tdots .tline.v::after { top: 3px; bottom: 3px; left: calc(50% - 1px); width: 2px; }
+.play .tdots .tline.on::after { background: var(--ink); }
+.play .tdots .tline.h.on::after { left: -2px; right: -2px; top: calc(50% - 3px); height: 6px; }
+.play .tdots .tline.v.on::after { top: -2px; bottom: -2px; left: calc(50% - 3px); width: 6px; }
+.play .tdots .tline.h.last::after { top: calc(50% - 5px); height: 10px; background: linear-gradient(var(--ink) 0 3px, #ffe066 3px 7px, var(--ink) 7px); }
+.play .tdots .tline.v.last::after { left: calc(50% - 5px); width: 10px; background: linear-gradient(90deg, var(--ink) 0 3px, #ffe066 3px 7px, var(--ink) 7px); }
+/* a line to draw: more room to press than the line is thick, and it shows under the pointer or the keyboard */
+.play .tdots button.tline { cursor: pointer; }
+.play .tdots button.tline::before { content: ""; position: absolute; }
+.play .tdots button.tline.h::before { left: 0; right: 0; top: -11px; bottom: -11px; }
+.play .tdots button.tline.v::before { top: 0; bottom: 0; left: -11px; right: -11px; }
+.play .tdots button.tline:hover::after, .play .tdots button.tline:focus-visible::after { background: #1c7ed6; }
+.play .tdots button.tline.h:hover::after, .play .tdots button.tline.h:focus-visible::after { top: calc(50% - 3px); height: 6px; }
+.play .tdots button.tline.v:hover::after, .play .tdots button.tline.v:focus-visible::after { left: calc(50% - 3px); width: 6px; }
+.play .tdots button.tline:focus-visible { outline: 2px solid #1c7ed6; outline-offset: 3px; }
+.play .tdots .tbox { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; font: 700 clamp(14px, 5cqw, 22px)/1 system-ui, sans-serif; color: var(--ink); pointer-events: none; }
+.play .tdots .tbox.taken { background: rgba(127, 127, 127, .16); }
+.play .tdots .tbox.mine { background: rgba(255, 224, 102, .5); }
+.play .tdots .tbox.new { box-shadow: inset 0 0 0 2px var(--ink); }
 /* a form to fill in and a round's answers (tables.py's "form" and "answers": Category Rush) */
 .play .tform, .play .tanswers { width: min(100%, 540px); margin: 4px auto 12px; }
 .play .tform { display: grid; gap: 8px; }

@@ -1,11 +1,12 @@
 --[[--
 A table the device hub referees, drawn: Five Dice, Four in a Row, Category
-Rush and the games after them (gzreader_tablegames.lua; the hub's
+Rush, Dots and Boxes and the games after them (gzreader_tablegames.lua; the hub's
 gzhub/tables.py).
 
 One screen for all of them. The hub says what is on the table for this
 player (the view: a status line, what just happened, and `areas`: dice, a
-score sheet, a board, a form to fill in, a round's answers, text…) and
+score sheet, a board, a form to fill in, a round's answers, a square of
+dots, text…) and
 what they may do (an area's `act`s, the `buttons`). This screen draws that and sends back what was pressed, with
 the table's number as it was seen (`rev`), so a second press on a table
 that has moved on does nothing. What the player picks for a button that
@@ -62,6 +63,8 @@ local function shade(v) return Blitbuffer.gray(v) end
 --- The colours of the two sides' pieces on a colour screen (the dark ones, the light ones), and of a frame.
 Screen_.TONES = { "#e03131", "#fcc419" }
 Screen_.FRAME = "#1c7ed6"
+--- The tints of the other players' boxes in Dots and Boxes on a colour screen, by seat (your own are pale yellow).
+Screen_.BOXES = { "#d0ebff", "#ffd8a8", "#d3f9d8", "#eebefa" }
 
 --- A piece of a side (`tone` 0: the dark ones; 1: the light ones; nil: an empty place) at (cx, cy), `rad` across
 --- its half. On a grey screen the dark are black and the light white in a heavy ring with a second ring inside, so
@@ -227,6 +230,50 @@ function Screen_.answerPages(count, players, h, line_h, gap, pager_h)
     return per, math.ceil(count / per)
 end
 
+--- Where the 5-way goes from a line of a square of dots (`key`: "h:<row>:<col>" a line across, "v:<row>:<col>" a
+--- line down, both counted from 0) in a direction, on a board `cols` boxes by `rows`: the key of the next line that
+--- way that can still be drawn (`free(key)` says which can), or nil when there's none on the board that way.
+--- Left and right keep to the line's own row of lines. Up and down go from a line across to a line down and back:
+--- a half step to the left, then a half step to the right, so two presses come out in the same column.
+function Screen_.dotsMove(free, cols, rows, key, side)
+    local way, r, c = tostring(key):match("^([hv]):(%d+):(%d+)$")
+    if not way then return nil end
+    r, c = tonumber(r), tonumber(c)
+    local function at(w, row, col)
+        if row < 0 or col < 0 or row > (w == "h" and rows or rows - 1) or col > (w == "h" and cols - 1 or cols) then return nil end
+        local k = w .. ":" .. row .. ":" .. col
+        return free(k) and k or nil
+    end
+    if side == "w" or side == "e" then
+        local step = side == "e" and 1 or -1
+        local col = c + step
+        while col >= 0 and col <= cols do
+            local k = at(way, r, col)
+            if k then return k end
+            col = col + step
+        end
+        return nil
+    end
+    local down = side == "s"
+    for _n = 1, rows * 2 + 2 do
+        local next_way, next_r, first, second
+        if way == "h" then
+            -- (from a line across: the line down from its left end, or the one from its right end)
+            next_way, next_r, first, second = "v", down and r or r - 1, c, c + 1
+        else
+            -- (from a line down: the line across to its right, or the one to its left)
+            next_way, next_r, first, second = "h", down and r + 1 or r, c, c - 1
+        end
+        if next_r < 0 or next_r > (next_way == "h" and rows or rows - 1) then return nil end
+        local k = at(next_way, next_r, first) or at(next_way, next_r, second)
+        if k then return k end
+        -- (both drawn already: on past them, in the same column)
+        way, r = next_way, next_r
+        c = math.max(0, math.min(way == "h" and cols - 1 or cols, first))
+    end
+    return nil
+end
+
 local Page
 
 local function pageClass()
@@ -296,9 +343,10 @@ local function pageClass()
     end
 
     --- Something that can be pressed: where it is, a name for it that lasts from one drawing to the next, what it does.
-    function Page:target(key, x, y, w, h, run)
+    --- `area`: the area it's part of, when that area has a way of its own for the 5-way (AREAS[type].move).
+    function Page:target(key, x, y, w, h, run, area)
         -- (kept from the screen's own corner, as taps come)
-        self.targets[#self.targets + 1] = { key = key, x = x - self.dimen.x, y = y - self.dimen.y, w = w, h = h, run = run }
+        self.targets[#self.targets + 1] = { key = key, x = x - self.dimen.x, y = y - self.dimen.y, w = w, h = h, run = run, area = area }
     end
 
     --- What the player has picked in area `a` (a set of places, from 0 as the hub counts them), kept while the table
@@ -644,6 +692,106 @@ local function pageClass()
                 end
             end
             if best then page.prefer_key = page.prefer_key or best end
+        end,
+    }
+
+    -- A square of dots (Dots and Boxes). A line that's drawn is a thick bar between its two dots, and the last one
+    -- drawn has a white core. A line that can be drawn is dotted, with room to press round its middle: half the way
+    -- between its dots, and half a box deep, so the lines round a dot don't share a place. A box that's taken has its
+    -- owner's letter in it; yours are shaded.
+    AREAS.dots = {
+        want = function(_page, a, w)
+            local cols, rows = math.max(1, tonumber(a.cols) or 1), math.max(1, tonumber(a.rows) or 1)
+            local cell = math.min(S(118), math.floor((w - S(28)) / cols))
+            return { want = cell * rows + S(28), min = math.max(S(30), math.floor(cell * 0.45)) * rows + S(28) }
+        end,
+        draw = function(page, bb, a, x, y, w, h)
+            local cols, rows = math.max(1, tonumber(a.cols) or 1), math.max(1, tonumber(a.rows) or 1)
+            local pad = S(14)
+            local cell = math.max(S(14), math.min(math.floor((w - pad * 2) / cols), math.floor((h - pad * 2) / rows)))
+            local gx, gy = x + math.floor((w - cell * cols) / 2), y + math.floor((h - cell * rows) / 2)
+            local dot = math.max(3, math.floor(cell * 0.085))
+            local bar = math.max(3, math.floor(cell * 0.1))
+            local thin = math.max(1, S(1))
+            local mine = tonumber(a.mine)
+            local marks = type(a.marks) == "table" and a.marks or {}
+            local function cellOf(list, r, c)
+                local row = type(list) == "table" and list[r]
+                local one = type(row) == "table" and row[c]
+                return type(one) == "table" and one or {}
+            end
+            -- the boxes that are taken, under the lines
+            local letter = Font:getFace("smallinfofontbold", sizeFor(cell * 0.42))
+            for r = 1, rows do
+                for c = 1, cols do
+                    local box = cellOf(a.boxes, r, c)
+                    local owner = tonumber(box.s)
+                    if owner then
+                        local bx, by = gx + (c - 1) * cell, gy + (r - 1) * cell
+                        if owner == mine then
+                            bb:paintRect(bx, by, cell, cell, shade(0.14))
+                            GC().rect(bb, bx, by, cell, cell, GC().PALE, nil)
+                        else
+                            GC().rect(bb, bx, by, cell, cell, Screen_.BOXES[owner % #Screen_.BOXES + 1], nil)
+                        end
+                        local mark = marks[owner + 1]
+                        if type(mark) == "string" or type(mark) == "number" then
+                            local l = page:text(tostring(mark), letter, cell - S(4))
+                            l:paintTo(bb, bx + math.floor((cell - l:getSize().w) / 2), by + math.floor((cell - l:getSize().h) / 2))
+                        end
+                        -- (taken by the last line drawn: a frame inside it)
+                        if box.m == "new" then
+                            local inset = bar + math.max(2, S(3))
+                            bb:paintBorder(bx + inset, by + inset, cell - inset * 2, cell - inset * 2, math.max(2, S(2)), black)
+                        end
+                    end
+                end
+            end
+            -- the lines: across (`way` "h": row 0 is the top edge) and down ("v": column 0 is the left edge)
+            local near, near_d
+            local function line(way, r, c)
+                local one = cellOf(way == "h" and a.h or a.v, r + 1, c + 1)
+                local lx, ly = gx + c * cell, gy + r * cell
+                local across = way == "h"
+                if one.on then
+                    local thick = one.m == "last" and bar + math.max(2, math.floor(bar * 0.8)) or bar
+                    if across then bb:paintRect(lx, ly - math.floor(thick / 2), cell, thick, black)
+                    else bb:paintRect(lx - math.floor(thick / 2), ly, thick, cell, black) end
+                    if one.m == "last" then
+                        -- (the last one drawn: thicker, with a white core, so it's found at a glance)
+                        local core = math.max(1, math.floor(thick / 3))
+                        if across then bb:paintRect(lx + dot + thin, ly - math.floor(core / 2), cell - (dot + thin) * 2, core, white)
+                        else bb:paintRect(lx - math.floor(core / 2), ly + dot + thin, core, cell - (dot + thin) * 2, white) end
+                    end
+                    return
+                end
+                local dash = math.max(2, math.floor(cell / 16))
+                for k = dot + dash, cell - dot - dash * 2, dash * 2 do
+                    if across then bb:paintRect(lx + k, ly, dash, thin, shade(0.5)) else bb:paintRect(lx, ly + k, thin, dash, shade(0.5)) end
+                end
+                if type(one.act) == "string" then
+                    local act, q = one.act, math.floor(cell / 4)
+                    local tx, ty, tw, th
+                    if across then tx, ty, tw, th = lx + q, ly - q, cell - q * 2, q * 2 else tx, ty, tw, th = lx - q, ly + q, q * 2, cell - q * 2 end
+                    local key = way .. ":" .. r .. ":" .. c
+                    page:target(key, tx, ty, tw, th, function() return page:act(act) end, a)
+                    -- (keys: the 5-way starts on the line nearest the middle of the board)
+                    local d = math.abs(tx + tw / 2 - (gx + cell * cols / 2)) + math.abs(ty + th / 2 - (gy + cell * rows / 2))
+                    if not near_d or d < near_d then near, near_d = key, d end
+                end
+            end
+            for r = 0, rows do for c = 0, cols - 1 do line("h", r, c) end end
+            for r = 0, rows - 1 do for c = 0, cols do line("v", r, c) end end
+            for r = 0, rows do
+                for c = 0, cols do GC().disc(bb, gx + c * cell, gy + r * cell, dot, black) end
+            end
+            if near then page.prefer_key = page.prefer_key or near end
+        end,
+        -- (keys: from line to line as the board is laid out, not to whatever is nearest)
+        move = function(page, a, key, side)
+            local free = {}
+            for _i, t in ipairs(page.targets) do if t.area == a then free[t.key] = true end end
+            return Screen_.dotsMove(function(k) return free[k] end, math.max(1, tonumber(a.cols) or 1), math.max(1, tonumber(a.rows) or 1), key, side)
         end,
     }
 
@@ -1181,7 +1329,15 @@ local function pageClass()
         if #self.targets == 0 then return true end
         local at
         for i, t in ipairs(self.targets) do if t.key == self.focus_key then at = i end end
-        local to = Screen_.nearest(self.targets, at, side)
+        local to
+        -- (an area with a way of its own round its board: Dots and Boxes' lines. Off its board: the nearest thing)
+        local from = at and self.targets[at]
+        local kind = from and type(from.area) == "table" and AREAS[from.area.type]
+        if kind and kind.move then
+            local key = kind.move(self, from.area, from.key, side)
+            for i, t in ipairs(self.targets) do if key and t.key == key then to = i end end
+        end
+        to = to or Screen_.nearest(self.targets, at, side)
         if to and self.targets[to].key ~= self.focus_key then
             self.focus_key = self.targets[to].key
             self:redraw()
@@ -1267,6 +1423,21 @@ function Screen_.picture(bb, x, y, d, kind)
                 Screen_.piece(bb, gx + pad + (col - 1) * cell + math.floor(cell / 2), gy + pad + (row - 1) * cell + math.floor(cell / 2),
                     math.max(2, math.floor(cell * 0.38)), discs[row .. "," .. col])
             end
+        end
+    elseif kind == "dotsandboxes" then
+        -- nine dots, some lines drawn between them, and one box taken
+        local step = math.floor(d * 0.34)
+        local ox, oy = x + math.floor((d - step * 2) / 2), y + math.floor((d - step * 2) / 2)
+        local bar = math.max(2, math.floor(d * 0.045))
+        bb:paintRect(ox, oy, step, step, shade(0.22))
+        GC().rect(bb, ox, oy, step, step, GC().YELLOW, nil)
+        -- (each line: where it starts on the grid of dots, and whether it goes across)
+        for _i, l in ipairs({ { 0, 0, true }, { 0, 0, false }, { 1, 0, false }, { 0, 1, true }, { 1, 1, true }, { 2, 1, false }, { 0, 2, true } }) do
+            local lx, ly = ox + l[1] * step, oy + l[2] * step
+            if l[3] then bb:paintRect(lx, ly - math.floor(bar / 2), step, bar, black) else bb:paintRect(lx - math.floor(bar / 2), ly, bar, step, black) end
+        end
+        for row = 0, 2 do
+            for col = 0, 2 do GC().disc(bb, ox + col * step, oy + row * step, math.max(3, math.floor(d * 0.05)), black) end
         end
     elseif kind == "categoryrush" then
         -- a list being filled in, and the round's letter on its tile
