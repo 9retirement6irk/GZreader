@@ -20,6 +20,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - `TextBoxWidget` paints its own background and has no alpha; pass `bgcolor` on anything not white, or draw text as ink.
 - A full-screen page sets `covers_fullscreen = true`.
 - On touch Kindles (Paperwhite, Scribe) a region redrawn with `"fast"` can leave pieces of what was there: use `Touch.liveRefresh()` (`"fast"` with keys, `"ui"` on touch). The emulator can't show this.
+- `bb:paintRect` given a colour (`Blitbuffer.ColorRGB32`, `gzreader_gamecolour`'s `GC.ink`) paints a grey: a colour goes through `paintRectRGB32`, or `GC.rect`/`GC.disc`, which choose. Battleship's red crosses were grey on a colour screen until its `cross` chose too.
 - The file browser's list has its own `onMenuSelect` / `onMenuHold` set on the instance (ZenOS's tab bar): wrapping `FileChooser.onMenuSelect` on the class isn't reached. Wrap the instance's too (`View.hookPlayers` in `gzreader_shelfview.lua`).
 - A black `Button` needs its label's `fgcolor` set white after it's made, and its own focus mark (the default turns it inside out).
 

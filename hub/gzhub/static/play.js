@@ -1604,23 +1604,108 @@
     });
     return fleet;
   }
-  function sea(title, cells, click) {
+  // The ships, drawn as ships seen from above, each lying across its own squares (the owner, 2026-12-21: "can you
+  // make battleship show actual ships"; a Kindle draws the same: gzreader_battleshipscreen.lua). Across the sea the
+  // bow points right; down it, up.
+  var SHIP_NAMES = { 1: "Carrier", 2: "Battleship", 3: "Cruiser", 4: "Submarine", 5: "Destroyer" };
+  var SHIP_HALF = { 1: 44, 2: 40, 3: 36, 4: 29, 5: 33 }; // half a hull's width, a square being 100 across
+  // The ships among squares: `ids` says the ship at each square (a list or a text of a hundred; 0 or "." or "o":
+  // none), `shots` the shots at them (a text of a hundred: a digit where one hit). [{ id, cells, hits, sunk }].
+  function shipsIn(ids, shots) {
+    var by = {};
+    for (var c = 1; c <= 100; c++) {
+      var id = Number(typeof ids === "string" ? ids.charAt(c - 1) : ids[c - 1]) || 0;
+      if (id >= 1 && id <= 5) (by[id] = by[id] || []).push(c);
+    }
+    return SHIPS.filter(function (ship) { return by[ship[0]] && by[ship[0]].length === ship[1]; }).map(function (ship) {
+      var cells = by[ship[0]];
+      var hits = cells.filter(function (c) { return shots && /[1-5]/.test(shots.charAt(c - 1)); });
+      return { id: ship[0], cells: cells, hits: hits, sunk: hits.length === cells.length };
+    });
+  }
+  // One ship, in its own picture: `u` runs along it from the stern (0) to the bow (n × 100), `v` across it (0 to 100).
+  function shipArt(g, ship) {
+    var n = ship.cells.length, L = n * 100, h = SHIP_HALF[ship.id] || 30, sunk = ship.sunk;
+    var hull = sunk ? "#212529" : "#868e96", edge = sunk ? "#000" : "#212529", dark = sunk ? "#495057" : "#343a40", light = sunk ? "#868e96" : "#f1f3f5";
+    function hullOf(tag, attrs) {
+      attrs.fill = hull; attrs.stroke = edge; attrs["stroke-width"] = 5; attrs["stroke-linejoin"] = "round"; attrs["class"] = "hull";
+      svg(tag, attrs, g);
+    }
+    function box(u, w, half) { svg("rect", { x: u, y: 50 - half, width: w, height: half * 2, rx: 6, fill: dark }, g); }
+    function turret(u, aft) {
+      var r = h * 0.46, reach = r * 1.9;
+      [-r * 0.4, r * 0.4].forEach(function (off) {
+        svg("line", { x1: u, y1: 50 + off, x2: aft ? u - reach : u + reach, y2: 50 + off, stroke: dark, "stroke-width": 5, "stroke-linecap": "round" }, g);
+      });
+      svg("circle", { cx: u, cy: 50, r: r, fill: light, stroke: dark, "stroke-width": 5 }, g);
+    }
+    if (ship.id === 1) {
+      // a carrier: a flight deck, the line down it, the island on one side
+      hullOf("path", { d: "M10 " + (50 - h * 0.8) + " L14 " + (50 - h) + " L" + (L - 62) + " " + (50 - h) + " L" + (L - 8) + " " + (50 - h * 0.55) + " L" + (L - 8) + " " + (50 + h * 0.55) +
+        " L" + (L - 62) + " " + (50 + h) + " L14 " + (50 + h) + " L10 " + (50 + h * 0.8) + " Z" });
+      svg("line", { x1: 45, y1: 50, x2: L - 70, y2: 50, stroke: light, "stroke-width": 6, "stroke-dasharray": "28 20" }, g);
+      svg("rect", { x: L * 0.5, y: 50 + h * 0.3, width: 75, height: h * 0.5, rx: 5, fill: dark }, g);
+    } else if (ship.id === 4) {
+      // a submarine: round at both ends, its tower, a hatch forward
+      hullOf("rect", { x: 8, y: 50 - h, width: L - 16, height: h * 2, rx: h });
+      box(L * 0.4, L * 0.2, h * 0.55);
+      svg("circle", { cx: L * 0.72, cy: 50, r: h * 0.3, fill: dark }, g);
+    } else {
+      // a round stern and a pointed bow
+      var bow = Math.min(105, L * 0.6);
+      hullOf("path", { d: "M30 " + (50 - h) + " L" + (L - 8 - bow) + " " + (50 - h) + " Q" + (L - 8 - bow * 0.3) + " " + (50 - h * 0.85) + " " + (L - 8) + " 50" +
+        " Q" + (L - 8 - bow * 0.3) + " " + (50 + h * 0.85) + " " + (L - 8 - bow) + " " + (50 + h) + " L30 " + (50 + h) +
+        " Q8 " + (50 + h) + " 8 " + (50 + h * 0.5) + " L8 " + (50 - h * 0.5) + " Q8 " + (50 - h) + " 30 " + (50 - h) + " Z" });
+      if (ship.id === 2) { box(L * 0.36, L * 0.2, h * 0.55); turret(L * 0.2, true); turret(L * 0.64, false); turret(L * 0.79, false); }
+      else if (ship.id === 3) { box(L * 0.4, L * 0.18, h * 0.5); turret(L * 0.22, true); turret(L * 0.72, false); }
+      else { box(L * 0.26, L * 0.22, h * 0.5); turret(L * 0.66, false); }
+    }
+  }
+  // A ship laid over its squares of a sea's grid (which has the letters and numbers as its first row and column):
+  // the picture, and on it a cross for each of its squares that's been hit.
+  function shipOver(ship) {
+    var n = ship.cells.length, first = ship.cells[0], down = n > 1 && ship.cells[1] - first === 10;
+    var row = Math.floor((first - 1) / 10), col = (first - 1) % 10;
+    var over = el("span", "bsship" + (ship.sunk ? " sunk" : ""));
+    over.setAttribute("data-ship", ship.id);
+    over.setAttribute("aria-hidden", "true");
+    over.style.gridColumn = (col + 2) + " / span " + (down ? 1 : n);
+    over.style.gridRow = (row + 2) + " / span " + (down ? n : 1);
+    var pic = svg("svg", { viewBox: down ? "0 0 100 " + n * 100 : "0 0 " + n * 100 + " 100", preserveAspectRatio: "none", focusable: "false" }, over);
+    // (down the sea the same picture is turned so its bow points up)
+    var g = svg("g", down ? { transform: "translate(0 " + n * 100 + ") rotate(-90)" } : {}, pic);
+    shipArt(g, ship);
+    ship.hits.forEach(function (c) {
+      var k = ship.cells.indexOf(c), u = (down ? n - 1 - k : k) * 100 + 50;
+      svg("circle", { cx: u, cy: 50, r: 27, fill: "#e03131", stroke: "#fff", "stroke-width": 5 }, g).setAttribute("class", "burn");
+      [[-13, -13, 13, 13], [-13, 13, 13, -13]].forEach(function (q) {
+        svg("line", { x1: u + q[0], y1: 50 + q[1], x2: u + q[2], y2: 50 + q[3], stroke: "#fff", "stroke-width": 7, "stroke-linecap": "round" }, g);
+      });
+    });
+    return over;
+  }
+  // A sea: its squares (cells(at) says how each looks), and over them the `ships` to show ([{ id, cells, hits, sunk }]).
+  function sea(title, cells, click, ships) {
     var fig = el("figure", "sea");
     fig.appendChild(el("figcaption", null, title));
     var grid = el("div", "bsgrid");
+    var under = {};
+    (ships || []).forEach(function (ship) { ship.cells.forEach(function (c) { under[c] = ship; }); });
     grid.appendChild(el("span", "h"));
     "ABCDEFGHIJ".split("").forEach(function (c) { grid.appendChild(el("span", "h", c)); });
     for (var r = 0; r < 10; r++) {
       grid.appendChild(el("span", "h", r + 1));
       for (var c = 0; c < 10; c++) {
         var at = r * 10 + c + 1, look = cells(at);
-        var sq = el(click && look.can ? "button" : "span", "sq " + look.cls, look.mark || "");
+        // (a square a ship is drawn over: its own mark and colour give way to the ship's)
+        var sq = el(click && look.can ? "button" : "span", "sq " + look.cls + (under[at] ? " under" : ""), look.mark || "");
         sq.setAttribute("data-at", at);
         sq.setAttribute("aria-label", "ABCDEFGHIJ".charAt(c) + (r + 1) + (look.label ? ": " + look.label : ""));
         if (click && look.can) (function (cell) { sq.addEventListener("click", function () { click(cell); }); })(at);
         grid.appendChild(sq);
       }
     }
+    (ships || []).forEach(function (ship) { grid.appendChild(shipOver(ship)); });
     fig.appendChild(grid);
     return fig;
   }
@@ -1630,7 +1715,8 @@
       if (!proposal) proposal = randomFleet();
       var at = {};
       proposal.forEach(function (ship) { ship.cells.forEach(function (c) { at[c] = ship.id; }); });
-      wrap.appendChild(sea("Your fleet", function (c) { return { cls: at[c] ? "ship" : "", label: at[c] ? "a ship" : "" }; }));
+      wrap.appendChild(sea("Your fleet", function (c) { return { cls: at[c] ? "ship" : "", label: at[c] ? "your " + SHIP_NAMES[at[c]] : "" }; }, null,
+        proposal.map(function (ship) { return { id: ship.id, cells: ship.cells.slice().sort(function (x, y) { return x - y; }), hits: [], sunk: false }; })));
       board.appendChild(wrap);
       var tools = el("div", "tools");
       var shuffle = el("button", "plain", "Shuffle");
@@ -1644,20 +1730,25 @@
     }
     proposal = null;
     var last = s.last || {};
+    // (their ships: the ones you've sunk, which your own hits place; and once it's over the rest, as the hub shows them)
+    var theirs = shipsIn(s.revealed || s.out, s.out).filter(function (ship) { return s.revealed || ship.sunk; });
+    var sunkAt = {};
+    theirs.forEach(function (ship) { if (ship.sunk) ship.cells.forEach(function (c) { sunkAt[c] = ship.id; }); });
     wrap.appendChild(sea("Their sea · " + s.down + " of 5 sunk", function (c) {
       var o = s.out.charAt(c - 1), shown = s.revealed ? s.revealed[c - 1] : 0;
       var lastCls = last.mine && last.cell === c ? " last" : "";
       if (o === "o") return { cls: "miss" + lastCls, mark: "○", label: "a miss" };
-      if (o !== ".") return { cls: "hit" + lastCls, mark: "✕", label: "a hit" };
-      return { cls: shown ? "ship" : "", can: s.my_turn, label: shown ? "a ship" : "" };
-    }, s.my_turn ? function (c) { send("/move", { at: c }); } : null));
+      if (o !== ".") return { cls: "hit" + (sunkAt[c] ? " sunk" : "") + lastCls, mark: "✕", label: sunkAt[c] ? "a hit: their " + SHIP_NAMES[sunkAt[c]] + ", sunk" : "a hit" };
+      return { cls: shown ? "ship" : "", can: s.my_turn, label: shown ? "their " + SHIP_NAMES[shown] : "" };
+    }, s.my_turn ? function (c) { send("/move", { at: c }); } : null, theirs));
+    var mine = shipsIn(s.mine, s.back);
     wrap.appendChild(sea("Your fleet · " + s.lost + " of 5 sunk", function (c) {
       var b = s.back.charAt(c - 1), ship = s.mine[c - 1];
       var lastCls = last.mine === false && last.cell === c ? " last" : "";
       if (b === "o") return { cls: "miss" + lastCls, mark: "○", label: "their miss" };
-      if (b !== ".") return { cls: "hit ship" + lastCls, mark: "✕", label: "hit" };
-      return { cls: ship ? "ship" : "", label: ship ? "a ship" : "" };
-    }));
+      if (b !== ".") return { cls: "hit ship" + lastCls, mark: "✕", label: "your " + SHIP_NAMES[ship] + ": hit" };
+      return { cls: ship ? "ship" : "", label: ship ? "your " + SHIP_NAMES[ship] : "" };
+    }, null, mine));
     board.appendChild(wrap);
   };
 
