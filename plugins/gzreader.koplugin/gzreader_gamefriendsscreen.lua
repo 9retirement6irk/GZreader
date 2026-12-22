@@ -287,11 +287,12 @@ local function screenClass()
                 if others == "" and #g.invited > 0 then others = HG().namesOf(g.invited) end
                 local kind_name = g.challenge and T(_("%1 challenge"), Board().gameName(g.challenge.game)) or Board().gameName(g.kind)
                 local who = self.kind and self.kind ~= "challenge" and (others ~= "" and others or _("Nobody yet")) or (kind_name .. (others ~= "" and (" · " .. others) or ""))
-                -- (Close, on a game that's yours to close: you started it, or you manage the hub; the hub says which.
-                -- A key on the card where the screen is touched; with keys, Press asks: gzreader_gamefriends.lua)
-                local closable = g.may_close == true and g.state ~= "over"
+                -- (Leave game, on a game you're in that's still on: forfeit, or out of a room; and Close game, on one
+                -- that's yours to close with nobody else in it, or with no leaving it. The hub says which. A key on
+                -- the card where the screen is touched; with keys, Press asks: gzreader_gamefriends.lua)
+                local key = GF().cardKey(g)
                 d.game = g.id -- (which game the card is: for the tours)
-                local close_w = closable and self.touch and S(126) or 0
+                local close_w = key and self.touch and S(126) or 0
                 d.name = self:text(who, name_face, d.w - S(200) - close_w)
                 local state
                 if g.state == "over" then
@@ -325,12 +326,13 @@ local function screenClass()
                 if close_w > 0 then
                     -- (the key first: a tap takes the first place it falls in)
                     local kh = math.min(h - S(16), S(46))
-                    -- ("Close game": the bar below has Close, which closes this list)
-                    d.close = { label = self:text(_("Close game"), bold), x = d.x + d.w - S(34) - close_w, y = d.y + math.floor((h - kh) / 2), w = close_w, h = kh }
-                    hit(d.close.x - S(6), d.y, close_w + S(12), h, function() return self:act("close", g) end)
+                    -- ("Close game", "Leave game": the bar below has Close, which closes this list)
+                    d.close = { label = self:text(key == "leave" and _("Leave game") or _("Close game"), bold), what = key,
+                        x = d.x + d.w - S(34) - close_w, y = d.y + math.floor((h - kh) / 2), w = close_w, h = kh }
+                    hit(d.close.x - S(6), d.y, close_w + S(12), h, function() return self:act(key, g) end)
                 end
                 hit(d.x, d.y, d.w, h, run)
-                self.cards[#self.cards + 1] = { d = d, run = closable and not self.touch and function() return self:openOrClose(g, run) end or run }
+                self.cards[#self.cards + 1] = { d = d, run = key and not self.touch and function() return self:openOrClose(g, run) end or run }
             end
             add(d)
             cy = cy + h + S(8)
@@ -531,19 +533,27 @@ local function screenClass()
         elseif what == "close" then
             -- (asked first; then it's over for everyone, and the list is fetched again)
             GF().askClose(self.plugin, g, self.me, function() self:reload() end)
+        elseif what == "leave" then
+            -- (said first what leaving does: forfeit, or out of a room; then the list is fetched again)
+            GF().askLeave(self.plugin, g, self.me, function() self:reload() end)
         end
         return true
     end
 
-    --- A game that's yours to close, on a Kindle with keys (its card has no key to press): open it, or close it?
+    --- A game you can leave or close, on a Kindle with keys (its card has no key to press): open it, leave it, or
+    --- close it?
     function Screen:openOrClose(g, open)
         local ButtonDialog = require("ui/widget/buttondialog")
         local d
-        d = ButtonDialog:new{ title = GF().gameLine(g, self.me), title_align = "center", buttons = {
-            { { text = _("Open"), callback = function() UIManager:close(d); open() end } },
-            { { text = _("Close the game…"), callback = function() UIManager:close(d); self:act("close", g) end } },
-            { { text = _("Cancel"), callback = function() UIManager:close(d) end } },
-        } }
+        local buttons = { { { text = _("Open"), callback = function() UIManager:close(d); open() end } } }
+        if GF().cardKey(g) == "leave" then
+            -- (asked there what leaving does; one that's yours to close has Close under it)
+            buttons[#buttons + 1] = { { text = _("Leave the game…"), callback = function() UIManager:close(d); self:act("leave", g) end } }
+        else
+            buttons[#buttons + 1] = { { text = _("Close the game…"), callback = function() UIManager:close(d); self:act("close", g) end } }
+        end
+        buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(d) end } }
+        d = ButtonDialog:new{ title = GF().gameLine(g, self.me), title_align = "center", buttons = buttons }
         UIManager:show(d)
         return true
     end

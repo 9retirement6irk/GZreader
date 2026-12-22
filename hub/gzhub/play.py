@@ -19,6 +19,7 @@ At a game's end the page asks, as a Kindle's table does (gzreader_gameagain.lua)
 the same people (a guest: the same game), or an invite to the game someone made after it (`again`; games.py `next`).
 """
 import re
+import time
 
 from . import challenges, gameboard, solo, tables
 from . import games as hubgames  # (not `games`: that's a person's record in the puzzles' functions here)
@@ -340,6 +341,11 @@ class Hangman:
             over = room["winner"] is not None or room["resigned"] is not None or room["closed"]
             if e.get("kind") == "join" and by not in room["players"]:
                 room["players"].append(by)
+            elif e.get("kind") == "left":
+                # (Leave game: a guesser among several left; the others guess on)
+                if by in room["players"]:
+                    room["players"].remove(by)
+                room["lines"].append((e.get("seq"), by, {"left": True}, room["g"]["misses"] if room["g"] else 0))
             elif e.get("kind") == "word" and by == game["by"] and room["g"] is None:
                 n = number(body.get("len"))
                 if n is not None and Hangman.MIN <= n <= Hangman.MAX:
@@ -428,6 +434,9 @@ class Hangman:
         lines = []
         for seq, who, what, misses in room["lines"][-12:]:
             yours = who == me
+            if what.get("left"):
+                lines.append({"seq": seq, "text": "You left the game." if yours else "%s left the game." % name_of(names, who)})
+                continue
             if what["hit"]:
                 n = len(what["places"])
                 text = ("%s: yes, %s." % (what["letter"], "one" if n == 1 else "%d of them" % n)) if yours else \
@@ -817,6 +826,14 @@ class Bingo:
                         room["calls"].append(n)
             elif e.get("kind") == "join" and by not in room["players"]:
                 room["players"].append(by)
+            elif e.get("kind") == "left":
+                # (Leave game: out of the room; it goes on without them. Ready stays said, as the hub counts it:
+                # whoever comes back needn't say it again. `by`: the room was theirs, and passes to that player)
+                if by in room["players"]:
+                    room["players"].remove(by)
+                room["lines"].append((e.get("seq"), by, "left"))
+                if number(body.get("by")) is not None:
+                    room["lines"].append((e.get("seq"), body["by"], "heir"))
             elif e.get("kind") == "claim" and room["winner"] is None:
                 good = Bingo.good_claim(game, room, by, number(body.get("line")))
                 if good:
@@ -868,6 +885,10 @@ class Bingo:
         for seq, who, good in room["lines"][-12:]:
             if good == "start":
                 text = "You started the calling." if who == me else "%s started the calling." % name_of(names, who)
+            elif good == "left":
+                text = "You left the room." if who == me else "%s left the room." % name_of(names, who)
+            elif good == "heir":
+                text = "The room is yours now: its call time, and closing it." if who == me else "The room is %s's now." % name_of(names, who)
             elif good:
                 text = "BINGO! You won." if who == me else "%s called BINGO." % name_of(names, who)
             else:
@@ -907,7 +928,7 @@ class Bingo:
     @staticmethod
     def quiet(e):
         """What comes while you get ready changes nothing on your card: another's Ready, a join, a new pace."""
-        return e.get("kind") in ("ready", "join", "decline", "uninvite", "settings", "start")
+        return e.get("kind") in ("ready", "join", "decline", "uninvite", "settings", "start", "left")
 
     @staticmethod
     def follow(game, events, me):
@@ -1911,7 +1932,8 @@ class WordTiles:
                             "out": p in room["resigned"], "me": p == me} for p in room["players"]],
                 "last": room["last"]["tiles"] if room["last"] and room["last"].get("tiles") else None,
                 "can_swap": room["left"] >= WordTiles.RACK, "words_ok": words is not None,
-                "may_resign": playing and not room["over"], "lines": lines,
+                # (not for someone who gave up already: they're out, and Leave game takes it off their lists)
+                "may_resign": playing and not room["over"] and me not in room["resigned"], "lines": lines,
                 "bonus": {str(i): b for i, b in BONUS_SQUARES.items()}, "values": {l: v for l, (_n, v) in WordTiles.TILES.items()}}
 
     @staticmethod
@@ -1923,6 +1945,10 @@ class WordTiles:
             return None, "over"
         if name == "resign":
             act = room["active"]
+            if me not in act:
+                # (out already. Asked again, it used to count the two still playing as all that were left, and end
+                # their game with one of them the winner)
+                return None, "out"
             if room["turn"] == me and len(act) > 2:
                 return {"kind": "move", "body": {"type": "resign"}, "turn": room["after"](me)}, None
             event = {"kind": "resign", "body": {"by": me}}
@@ -2072,6 +2098,7 @@ WHY = {
     "bad_every": "A ball every 5 to 60 seconds: choose one of those.",
     "not_maker": "Only whoever made the game can change that.",
     "not_closer": "Only whoever started a game, or a manager of your hub, can close it.",
+    "out": "You gave up this game already.",
     "bad_players": "Someone you asked isn't on the hub any more.",
     "nobody": "Choose who to invite.",
     "bad_code": "That code isn't right, or it has ended. Check it with whoever gave it to you.",
@@ -2162,6 +2189,168 @@ def glance(hub, game_id, me):
         g.set_glance(game_id, me, kind.glance(game, all_events(g, game_id, game["seq"], me), **extra(hub, kind)))
 
 
+# Leave game (the owner, 2026-12-21: "any player should be able to close a game their in, it should say leave game, and
+# show a message that they are forfeiting"). Anyone in a game that's on can leave it: from the lists of games (a
+# Kindle's Your online games, this page's) and from a game's own page. What leaving does depends on the game and how far
+# it's got. `how` is the word for it, and whoever leaves is told before anything is done:
+#   "forfeit": two are playing: it ends, and the other (`to`) wins. The game's own Give up.
+#   "out": more are playing (or it's a Bingo room with balls called): they're out of it, and it goes on.
+#   "end": Hangman, for whoever chose the word: it ends for everyone, and nobody wins.
+#   "room": it hasn't begun (a Bingo room before the first ball, a table before it's dealt, Hangman's guessers before
+#           there's a word): nothing to forfeit; they're just out of it.
+#   "off": they gave up in it already and it's still going: it comes off their lists (once: then there's no more
+#          leaving it).
+#   "close": nobody else is in it: it closes.
+# `heir`: they made it and it goes on, so it passes to that player (games.unseat). A game left that goes on is off the
+# lists of whoever left (games.hide, when the game keeps their place; else they're a player no more).
+LEAVE_SAID = {
+    "forfeit": "You forfeit the game.",
+    "out": "You forfeit the game. It goes on without you.",
+    "end": "You forfeit the game, and it ends for everyone: nobody wins.",
+    "room": "It hasn't begun, so there's nothing to forfeit: you just leave it.",
+    "off": "You gave up in it already. It comes off your list of games.",
+    "close": "Nobody else is in it, so it closes.",
+}
+
+
+def leave_plan(hub, game, me):
+    """What leaving `game` would be for `me`: {how, do, to, heir, …} (see above; `do`: how the hub does it), or None
+    when there's no leaving it: they aren't one of its players, it's over, or it's a challenge (each plays that
+    alone; whoever made it can close it)."""
+    if not game or game["state"] == "over" or me not in game["players"] or game["kind"] not in KIND_RULES:
+        return None
+    g, kind, game_id = hub.games, KIND_RULES[game["kind"]], game["id"]
+    if "setup" not in game:
+        game = g.game(game_id)  # (one from a list of games, which leaves the setup out: the rules want it)
+        if not game:
+            return None
+    others = [p for p in game["players"] if p != me]
+    if not others:
+        return {"how": "close", "do": "close"}
+    # (theirs, and it goes on: whose it becomes, as games.unseat chooses)
+    heir = next((p for p in others if not hub.db.is_guest(p)), others[0]) if game["by"] == me else None
+    if game["kind"] == "bingo":
+        return {"how": "out" if g.last_draw(game_id) is not None else "room", "do": "unseat", "heir": heir}
+    if getattr(kind, "TABLE", False):
+        table = tables.load(hub.db, game_id)
+        if table is None:
+            return {"how": "room", "do": "unseat", "heir": heir}
+        state, _rev, seats = table
+        outs = state.get("out") or []
+        if me not in seats:
+            return None
+        seat = seats.index(me)
+        if seat in outs:
+            return None if game_id in g.hidden(me) else {"how": "off", "do": "hide"}
+        rest = [s for s in range(len(seats)) if s != seat and s not in outs]
+        if len(rest) <= 1:
+            return {"how": "forfeit", "do": "table", "to": seats[rest[0]] if rest else None}
+        return {"how": "out", "do": "table", "hide": True}
+    events = all_events(g, game_id, game["seq"], me)
+    if game["kind"] == "hangman":
+        room = Hangman.replay(game, events)
+        if Hangman.is_over(game, room):
+            return None
+        if me == game["by"]:
+            return {"how": "end", "do": "resign"}
+        guessers = Hangman.guessers(game, room)
+        if len(guessers) <= 1:
+            return {"how": "forfeit", "do": "resign", "to": game["by"]}
+        # (one guesser of several: out of the game, the go passed on when it was theirs)
+        mine = Hangman.next(game, room) == me
+        return {"how": "out" if room["g"] else "room", "do": "unseat", "pass": mine, "turn": Hangman.after(game, room, me) if mine else None}
+    if game["kind"] == "wordtiles":
+        room = WordTiles.replay(dict(game, my_keep=g.keep_of(game_id, me)), events, me, game_words(hub))
+        if room["over"]:
+            return None
+        if me not in room["active"]:
+            return None if game_id in g.hidden(me) else {"how": "off", "do": "hide"}
+        rest = [p for p in room["active"] if p != me]
+        if len(rest) <= 1:
+            return {"how": "forfeit", "do": "resign", "to": rest[0] if rest else None}
+        return {"how": "out", "do": "resign", "hide": True}
+    if game["kind"] == "wordguess":
+        room = WordDuel.replay(game, events)
+        if WordDuel.settled(room):
+            return None
+        # (finished their own guesses and waiting on the other: the game has no Give up for that, so the hub writes it)
+        return {"how": "forfeit", "do": "resign", "to": others[0], "direct": me in room["done"]}
+    return {"how": "forfeit", "do": "resign", "to": others[0]}  # (the other games for two: Mancala, Mosaic, Battleship)
+
+
+def leave_said(plan, names):
+    """What leaving will do, in a line or two: said before it's done (the page's own words; a Kindle has its own)."""
+    said = LEAVE_SAID[plan["how"]]
+    if plan["how"] == "forfeit" and plan.get("to") is not None:
+        said = "You forfeit the game, and %s wins." % name_of(names, plan["to"])
+    if plan.get("heir") is not None:
+        said += " You made it, so it passes to %s." % name_of(names, plan["heir"])
+    return said
+
+
+def leave_word(hub, game, me, names=None):
+    """{how, to, heir, said} for a list or a page (None when there's no leaving it)."""
+    plan = leave_plan(hub, game, me)
+    if plan is None:
+        return None
+    names = names if names is not None else {p["id"]: p["name"] for p in hub.games.people()}
+    return {"how": plan["how"], "to": plan.get("to"), "heir": plan.get("heir"), "said": leave_said(plan, names)}
+
+
+def leave(hub, game, me, now=None):
+    """`me` leaves `game` (see above): (the word for how it went, the game as it is now) or (None, why). All of it
+    is done or none of it, with the hub's lock held from deciding what leaving is to doing it."""
+    g = hub.games
+    if not game:
+        return None, "not_found"
+    game_id = game["id"]
+    with tables.Whole(hub.db) as whole:
+        game = g.game(game_id)
+        if game and game["state"] != "over" and me in game["players"] and game["kind"] in KIND_RULES:
+            # (a game won that the hub hasn't been told is over yet: told now, as it is when a player looks at it)
+            follow(g, game_id, me)
+            game = g.game(game_id)
+        plan = leave_plan(hub, game, me)
+        if plan is None:
+            return None, "over" if game and game["state"] == "over" and me in game["players"] else "not_found"
+        why = leave_do(hub, game, me, plan, int(now if now is not None else time.time()))
+        if why:
+            whole.undo = True
+            return None, why
+        if plan.get("hide"):
+            g.hide(game_id, me)
+        hub.log("play: game %d (%s) left: %s" % (game_id, game["kind"], plan["how"]))
+        return plan["how"], g.game(game_id)
+
+
+def leave_do(hub, game, me, plan, now):
+    """leave's work, with the lock held: None, or why not."""
+    g, game_id, do = hub.games, game["id"], plan["do"]
+    if do == "close":
+        return g.close(game_id, me)[1]
+    if do == "unseat":
+        return g.unseat(game_id, me, turn=plan.get("turn"), set_turn=plan.get("pass") is True)[1]
+    if do == "hide":
+        return None if g.hide(game_id, me) else "not_found"
+    if do == "table":
+        return tables.move(hub, game_id, me, "resign", {}, now)
+    # (the game's own rule for giving up, as its Give up does it: the others' Kindles know it already)
+    kind = KIND_RULES[game["kind"]]
+    if plan.get("direct"):
+        event = {"kind": "resign", "body": {"by": me}, "over": {"winner": plan.get("to") or 0, "resigned": me}}
+    else:
+        event, why = kind.act("resign", dict(game, my_keep=g.keep_of(game_id, me)), all_events(g, game_id, game["seq"], me), me, {},
+                              **extra(hub, kind))
+        if not event:
+            return why or "bad_move"
+    why = post(g, game, me, event)
+    if why:
+        return why
+    follow(g, game_id, me)
+    glance(hub, game_id, me)
+    return None
+
+
 # (the games offered again at the end, in a Kindle's order: gzreader_gameagain.lua's KINDS)
 AGAIN_ORDER = ("wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess") + hubgames.TABLE_KINDS
 CLOSED = "This game was closed on the hub. Nobody wins."  # (as gzreader_wordguessroom.lua says it)
@@ -2227,6 +2416,8 @@ def room_state(hub, game, me, guest=False, manager=False):
                 by=name_of(names, game["by"]), asked=me in game["invited"], invited=[{"name": name_of(names, p), "me": p == me} for p in game["invited"]],
                 again=again_state(hub, game, me, names, guest),
                 may_close=not guest and g.may_close(game, me, manager),
+                # (Leave game: what leaving would be for the one looking, and the line that says so before it's done)
+                leave=leave_word(hub, game, me, names),
                 # (a guest without a Kindle asked here, with a link: a player, while there's a seat; not a guest themselves)
                 can_invite_guest=not guest and me in game["players"] and going and len(game["players"]) + len(game["invited"]) < game["seats"])
 
@@ -2482,7 +2673,7 @@ def refusal(handler, why, status=None):
     if why.startswith("not_a_word:"):
         why, said = "not_a_word", "%s isn't in the word list." % why.split(":", 1)[1]
     return handler.json(status or (404 if why in ("not_found", "no_link", "no_games") else
-                                   409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "kind_off", "next_taken", "too_many_guests", "not_yours", "name_taken", "busy", "not_closer") else 400),
+                                   409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "kind_off", "next_taken", "too_many_guests", "not_yours", "name_taken", "busy", "not_closer", "out") else 400),
                         {"error": why, "why": said})
 
 
@@ -2571,6 +2762,16 @@ def room(handler, game, part, get, me, data, guest=False, manager=False):
             return refusal(handler, why)
         hub.log("play: game %d's pace set to %d seconds on the hub's page" % (game_id, every))
         return handler.json(200, room_state(hub, changed, me, guest, manager))
+    if part == "leave" and not get:
+        # (Leave game, from a list or the game's own page: what it is, leave_plan says; the page asked first)
+        how, after = leave(hub, game, me)
+        if how is None:
+            return refusal(handler, after, None if after == "not_found" else 409)
+        handler.note("game_leave", "%s left a game of %s (game %d) from %s." % (
+            handler.who(me), kind.TITLE, game_id, "a guest's page" if guest else "their Play page"), me)
+        if me not in after["players"]:
+            return handler.json(200, {"left": how, "gone": True})  # (a player no more: there's no page of it for them)
+        return handler.json(200, dict(room_state(hub, after, me, guest, manager), left=how))
     if part == "start" and not get and game["kind"] == "bingo":
         # (Bingo's Start anyway: whoever made the room starts the calling without waiting for everyone)
         started, why = g.start_anyway(game_id, me)
@@ -2706,6 +2907,11 @@ def handle(handler, path, get, user, session):
             rules_ = KIND_RULES.get(card["kind"])
             if card.get("room") and rules_ and getattr(rules_, "SEAT_CHOICES", None):
                 card["seat_choices"] = list(rules_.SEAT_CHOICES)
+            # (Leave game: what leaving each of your games would be, for the lists' Leave game key)
+            names = None
+            for listed in card.get("rooms") or []:
+                names = names if names is not None else {p["id"]: p["name"] for p in g.people()}
+                listed["leave"] = leave_word(hub, g.game(listed["id"]), me, names)
         return handler.json(200, out)
     if path == "/play/api/solo" and get:
         games, _rev = solo.read(hub.db, me)

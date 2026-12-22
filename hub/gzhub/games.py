@@ -144,7 +144,7 @@ MAX_WAITERS = 64          # held requests at once (each is a thread)
 KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
-RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed", "settled", "table", "start")  # event kinds only the hub puts on a list
+RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed", "settled", "table", "start", "left")  # event kinds only the hub puts on a list
 TABLE_KINDS = ("fivedice", "fourinarow")  # the table games the hub referees (gzhub/tables.py: `setup.table`, the rules' number)
 KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "wordguess", "challenge") + TABLE_KINDS  # the games GZreader plays online (the household's settings turn each on or off)
 EVERY = (3, 120)  # seconds between the hub's own draws (setup.every), at least and at most
@@ -284,9 +284,10 @@ class Games:
         versus, lately = {}, []
         rows = self.db.all("SELECT games.id AS gid, games.state AS state FROM game_players JOIN games ON games.id = game_players.game_id "
                            "WHERE game_players.user_id = ? ORDER BY games.updated_at DESC, games.id DESC", (user_id,))
+        left = self.hidden(user_id)
         for row in rows:
             if row["state"] != "over":
-                online["going"] += 1
+                online["going"] += 0 if row["gid"] in left else 1  # (one they left isn't one they have going)
                 continue
             game = self.game(row["gid"])
             others = [p for p in game["players"] if p != user_id]
@@ -833,7 +834,8 @@ class Games:
         return bool(game) and (user_id in game["players"] or game["open"] or user_id in game["invited"])
 
     def mine(self, user_id):
-        """The games a person is in, and the open rooms anyone may join: those going on, and those that ended lately.
+        """The games a person is in, and the open rooms anyone may join: those going on, and those that ended lately;
+        not the ones they left (`hide`).
         `code`: true on one they made a code for that still works (people without a Kindle can still join it)."""
         now = int(time.time())
         since = now - KEEP_OVER
@@ -842,8 +844,11 @@ class Games:
             "SELECT DISTINCT id FROM games LEFT JOIN game_players p ON p.game_id = id AND p.user_id = ? "
             "LEFT JOIN game_invites i ON i.game_id = id AND i.user_id = ? "
             "WHERE (p.user_id IS NOT NULL OR (open = 1 AND state != 'over') OR (i.user_id IS NOT NULL AND state != 'over')) "
-            "AND (state != 'over' OR updated_at >= ?) ORDER BY updated_at DESC LIMIT 100",
-            (user_id, user_id, since))
+            "AND (state != 'over' OR updated_at >= ?) "
+            # (Leave game: one they left that goes on without them is off their lists, over or not)
+            "AND NOT EXISTS (SELECT 1 FROM game_left l WHERE l.game_id = id AND l.user_id = ?) "
+            "ORDER BY updated_at DESC LIMIT 100",
+            (user_id, user_id, since, user_id))
         out = []
         for row in rows:
             game = self.game(row["id"])
@@ -872,6 +877,73 @@ class Games:
                 self.db.run("INSERT INTO game_players (game_id, user_id, seat) VALUES (?, ?, ?)", (game_id, user_id, len(game["players"])))
                 self.add_event(game_id, user_id, None, "join", {}, hub=True)
             return self.game(game_id), None
+
+    def unseat(self, game_id, user_id, turn=None, set_turn=False):
+        """Someone leaves a game that goes on without them and needs no place kept for them (Leave game: the owner,
+        2026-12-21, "any player should be able to close a game their in, it should say leave game"): a Bingo room, a
+        table that hasn't been dealt, one guesser of several. They're a player no more: their seat is free again, the
+        game is off their lists, and the others see it (a hub event `left` {who}, theirs; `turn` with `set_turn`:
+        whose go it is now, when it was theirs).
+        A game's maker is always one of its players (the hub's own events are put on the list in their name: a ball
+        called, a table dealt), so when the maker leaves, the game passes to the first player left who isn't a guest
+        with a link (to the first left, when all are): `by` in the event, and the game's `by` from then on. Theirs to
+        start early, set the pace of, or close.
+        The last one out closes the game. Whoever calls this knows the game's rules let it go on (play.leave).
+        (game, None) or (None, why)."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or user_id not in game["players"]:
+                return None, "not_found"
+            if game["state"] == "over":
+                return None, "over"
+            rest = [p for p in game["players"] if p != user_id]
+            if not rest:
+                return self.close(game_id, user_id)
+            if set_turn and turn is not None and turn not in rest:
+                return None, "bad_turn"
+            body = {"who": user_id}
+            heir = None
+            if game["by"] == user_id:
+                heir = next((p for p in rest if not self.db.is_guest(p)), rest[0])
+                body["by"] = heir
+            seq, why = self.add_event(game_id, user_id, None, "left", body, turn=turn, set_turn=set_turn, hub=True)[:2]
+            if seq is None:
+                return None, why
+            seat = self.db.one("SELECT seat FROM game_players WHERE game_id = ? AND user_id = ?", (game_id, user_id))["seat"]
+            self.db.run("DELETE FROM game_players WHERE game_id = ? AND user_id = ?", (game_id, user_id))
+            # (the seats stay 0, 1, 2…: the next to join takes the last)
+            self.db.run("UPDATE game_players SET seat = seat - 1 WHERE game_id = ? AND seat > ?", (game_id, seat))
+            # (what the hub held for them in this game goes with them: coming back, they start afresh)
+            self.db.run("DELETE FROM game_hands WHERE game_id = ? AND user_id = ?", (game_id, user_id))
+            self.db.run("DELETE FROM game_keeps WHERE game_id = ? AND user_id = ?", (game_id, user_id))
+            if heir is not None:
+                self.db.run("UPDATE games SET created_by = ? WHERE id = ?", (heir, game_id))
+            if game["turn"] == user_id and not set_turn:
+                self.db.run("UPDATE games SET turn = NULL WHERE id = ?", (game_id,))  # (never the go of someone who's gone)
+            if game["setup"].get("ready"):
+                self.start_if_ready(game_id)  # (the one it waited on has gone: everyone left may be ready)
+            after = self.game(game_id)
+        with self.news:
+            self.generation += 1
+            self.news.notify_all()
+        return after, None
+
+    def hide(self, game_id, user_id):
+        """Leave game, in a game that keeps a place for whoever left (they gave up, and it goes on without them): it
+        comes off their lists (`mine`), and that's all: they're still one of its players, out of the game."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or user_id not in game["players"]:
+                return False
+            self.db.run("INSERT OR IGNORE INTO game_left (game_id, user_id, at) VALUES (?, ?, ?)", (game_id, user_id, int(time.time())))
+        with self.news:
+            self.generation += 1
+            self.news.notify_all()
+        return True
+
+    def hidden(self, user_id):
+        """The games off this person's lists (they left them: `hide`)."""
+        return {row["game_id"] for row in self.db.all("SELECT game_id FROM game_left WHERE user_id = ?", (user_id,))}
 
     def decline(self, game_id, user_id):
         """Someone asked to a game says no: their invite goes, and the players see it (a `decline` event)."""
@@ -971,7 +1043,7 @@ class Games:
                         return None, "not_in_hand"
                     held.remove(item)
             new_turn = game["turn"]
-            if set_turn and (kind == "move" or (hub and kind in ("skip", "table"))):
+            if set_turn and (kind == "move" or (hub and kind in ("skip", "table", "left"))):
                 if turn is not None and turn not in game["players"]:
                     return None, "bad_turn"
                 new_turn = turn
@@ -1114,8 +1186,10 @@ class Games:
             "SELECT DISTINCT id FROM games LEFT JOIN game_players p ON p.game_id = id AND p.user_id = ? "
             "LEFT JOIN game_invites i ON i.game_id = id AND i.user_id = ? "
             "WHERE (p.user_id IS NOT NULL OR (i.user_id IS NOT NULL AND state != 'over')) AND kind != ? "
-            "AND (state != 'over' OR updated_at >= ?) ORDER BY updated_at DESC, id DESC LIMIT 20",
-            (guest_id, guest_id, CHALLENGE, since))
+            "AND (state != 'over' OR updated_at >= ?) "
+            "AND NOT EXISTS (SELECT 1 FROM game_left l WHERE l.game_id = id AND l.user_id = ?) "  # (not one they left)
+            "ORDER BY updated_at DESC, id DESC LIMIT 20",
+            (guest_id, guest_id, CHALLENGE, since, guest_id))
         return [self.game(row["id"]) for row in rows]
 
     # ------------------------------------------------------------ a code to join a game (people without a Kindle)

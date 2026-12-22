@@ -833,13 +833,16 @@ local function pageClass()
                     end)
                 end
                 rows[#rows + 1] = row(_("Leave, and keep the game for later"), function() self:onWtClose() end)
-                rows[#rows + 1] = row(_("Give up"), function()
-                    Room().resign(self.plugin, self.room, function(note)
-                        if self.closed then return end
-                        if note and note ~= "" then self.note = note; return self:redraw() end
-                        self:fetch()
+                -- (not for someone who gave up already: Your online games has Leave game, to take it off the list)
+                if Room().mayResign(self.room) then
+                    rows[#rows + 1] = row(_("Give up"), function()
+                        Room().resign(self.plugin, self.room, function(note)
+                            if self.closed then return end
+                            if note and note ~= "" then self.note = note; return self:redraw() end
+                            self:fetch()
+                        end)
                     end)
-                end)
+                end
             else
                 rows[#rows + 1] = row(_("Leave"), function() self:onWtClose() end)
             end

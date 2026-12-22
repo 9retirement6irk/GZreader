@@ -1417,6 +1417,43 @@ do
             and GF.closeText(by_id[25], 1):find("^Close Maze challenge with Maya%?") ~= nil,
             "what Close asks: the game and who it's with (those asked, when nobody has joined), and what closing does")
     end
+    -- Leave game (the owner, 2026-12-21: "it should say leave game, and show a message that they are forfeiting"):
+    -- the hub says of each game you're in what leaving would be (`leave`); the words are this Kindle's
+    do
+        local lv = GF.sort({
+            { id = 31, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, turn = 1, updated = now3, state = "playing", leave = { how = "forfeit", to = 2, said = "(the hub's own words)" } },
+            { id = 32, kind = "wordtiles", by = 1, players = { 1, 2, 3 }, invited = {}, turn = 2, updated = now3, state = "playing", may_close = true, leave = { how = "out" } },
+            { id = 33, kind = "bingo", by = 1, players = { 1, 2, 3 }, invited = {}, updated = now3, state = "playing", may_close = true, leave = { how = "room", heir = 2 } },
+            { id = 34, kind = "hangman", by = 1, players = { 1, 2 }, invited = {}, updated = now3, state = "playing", may_close = true, leave = { how = "end" } },
+            { id = 35, kind = "mancala", by = 1, players = { 1 }, invited = { 3 }, updated = now3, state = "playing", may_close = true, leave = { how = "close" } },
+            { id = 36, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, updated = now3, state = "over", leave = { how = "forfeit", to = 2 }, result = { winner = 2 } },
+            { id = 37, kind = "wordtiles", by = 2, players = { 1, 2, 3 }, invited = {}, turn = 2, updated = now3, state = "playing", leave = { how = "off" } },
+            { id = 38, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, turn = 2, updated = now3, state = "playing", leave = "yes" },
+            { id = 39, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, turn = 2, updated = now3, state = "playing", leave = { how = "sideways" } },
+            { id = 40, kind = "bingo", by = 2, players = { 1 }, invited = {}, updated = now3, state = "playing", leave = { how = "close" } },
+        }, 1)
+        local g = {}
+        for _k, list in pairs(lv) do for _i, x in ipairs(list) do g[x.id] = x end end
+        check(g[31].leave.how == "forfeit" and g[31].leave.to == 2 and g[31].leave.said == nil and g[33].leave.heir == 2 and g[36].leave == nil and g[38].leave == nil,
+            "what leaving would be, as the hub says it: how, who wins, who it passes to; never for a game that's over, or a word that isn't one")
+        check(GF.leaveSaid(g[31]) == "You forfeit the game, and Maya wins." and GF.leaveSaid(g[32]) == "You forfeit the game. It goes on without you."
+            and GF.leaveSaid(g[34]) == "You forfeit the game, and it ends for everyone: nobody wins."
+            and GF.leaveSaid(g[33]) == "It hasn't begun, so there's nothing to forfeit: you just leave it. You made it, so it passes to Maya."
+            and GF.leaveSaid(g[37]) == "You gave up in it already. It comes off your list of games." and GF.leaveSaid(g[35]) == "Nobody else is in it, so it closes."
+            and GF.leaveSaid(g[39]) == "You forfeit the game." and GF.leaveSaid({ leave = { how = "forfeit" } }) == "You forfeit the game.",
+            "what leaving does, said first: a forfeit and who wins; out of it; ended for everyone; nothing to forfeit, and who it passes to; off the list; closed")
+        check(GF.leaveText(g[31], 1) == "Leave Mancala with Maya?\n\nYou forfeit the game, and Maya wins."
+            and GF.leaveText(g[32], 1) == "Leave Word Tiles with Maya and Sam?\n\nYou forfeit the game. It goes on without you."
+            and GF.leaveText(g[40], 1) == "Leave Bingo?\n\nNobody else is in it, so it closes.",
+            "what Leave game asks: the game, who it's with, and that you forfeit: " .. GF.leaveText(g[31], 1))
+        check(GF.leftText(g[31], "forfeit") == "You left the game. Maya wins." and GF.leftText(g[32], "out") == "You left the game."
+            and GF.leftText(g[34], "end") == "You left the game. It's over for everyone." and GF.leftText(g[40], "close") == "You left the game, and it closed."
+            and GF.leftText(g[33], nil) == "You left the game.", "…and what's said once it's left")
+        check(GF.cardKey(g[31]) == "leave" and GF.cardKey(g[32]) == "leave" and GF.cardKey(g[33]) == "leave" and GF.cardKey(g[37]) == "leave"
+            and GF.cardKey(g[35]) == "close" and GF.cardKey(g[40]) == "leave" and GF.cardKey(g[36]) == nil and GF.cardKey(g[38]) == nil
+            and GF.cardKey({ state = "playing", may_close = true }) == "close",
+            "a card's key: Leave game on a game you're in; Close game on one that's yours with nobody else in it, or with no leaving it (a challenge); none once it's over")
+    end
     check(GF.recordText({ wins = 3, losses = 2 }) == "You 3 – 2" and GF.recordText({ wins = 0, losses = 0 }) == nil, "wins against a friend: " .. tostring(GF.recordText({ wins = 3, losses = 2 })))
     check(GF.paceText(1) == "a day" and GF.paceText(3) == "3 days" and GF.paceText(7) == "a week" and GF.paceText(nil) == "no limit" and GF.PACE_DEFAULT == 3
         and GF.PACE_KINDS.wordtiles and not GF.PACE_KINDS.mancala, "a turn within: a day, 3 days, a week, no limit; Word Tiles only")

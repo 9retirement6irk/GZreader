@@ -335,6 +335,9 @@
 .play .chtable .chhelp { padding-right: 0; color: var(--soft, #6b5a4e); font-size: 14px; }
 .gbsheet .gbroomclose { font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; min-height: 36px; border: 2px solid currentColor; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
 .gbsheet .gbroomclose:disabled { opacity: .5; cursor: default; }
+/* (Leave game, and beside it Close game on a game that's yours: on a narrow screen the keys go under the game's name) */
+.gbsheet .gbrooms li { flex-wrap: wrap; }
+.gbsheet .gbroomtail { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .gbsheet .gblinks { display: flex; justify-content: flex-end; margin-top: 14px; }
 .gbsheet .gblinks a { color: inherit; font-weight: 700; }
 

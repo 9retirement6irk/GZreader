@@ -122,6 +122,16 @@ function Room.apply(room, data)
                     room.ready[by] = true
                     if by ~= room.me and #room.calls == 0 then news[#news + 1] = { text = T(_("%1 is ready."), HG().name(by)) } end
                 end
+            elseif e.kind == "left" then
+                -- (Leave game: someone's out of the room, and it goes on without them. Ready stays said, as the hub
+                -- counts it. `by`: the room was theirs, and passes to that player: its call time, Start anyway, closing it)
+                for j = #room.players, 1, -1 do if room.players[j] == by then table.remove(room.players, j) end end
+                if by ~= room.me then news[#news + 1] = { text = T(_("%1 left the room."), HG().name(by)) } end
+                local heir = tonumber(body.by)
+                if heir then
+                    room.by = heir
+                    news[#news + 1] = { text = heir == room.me and _("The room is yours now.") or T(_("The room is %1's now."), HG().name(heir)) }
+                end
             elseif e.kind == "start" then
                 -- (Start anyway: whoever made the room began the calling without waiting for everyone)
                 if by ~= room.me then news[#news + 1] = { text = T(_("%1 started the calling."), HG().name(by)) } end

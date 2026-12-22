@@ -47,6 +47,9 @@ if data.kind == "hangman" then
     print("winner=" .. tostring(room.winner))
     print("word=" .. tostring(Room.word(room)))
     print("my_turn=" .. tostring(Room.myTurn(room)))
+    -- (who's in it, in the order they guess: someone who left isn't; and who guesses now)
+    print("players=" .. table.concat(room.players, ","))
+    print("next=" .. tostring(Room.next(room)))
 end
 if data.kind == "battleship" then
     print("out=" .. v.out.s)
@@ -84,6 +87,14 @@ if data.kind == "bingo" then
     for p in pairs(room.ready or {}) do ready[#ready + 1] = p end
     table.sort(ready)
     print("ready=" .. table.concat(ready, ","))
+    -- (who's in the room, and whose it is: it passes on when whoever made it leaves)
+    local inside = {}
+    for _i, p in ipairs(room.players) do inside[#inside + 1] = p end
+    table.sort(inside)
+    print("players=" .. table.concat(inside, ","))
+    print("by=" .. tostring(room.by))
+    print("may_start=" .. tostring(Room.mayStart(room)))
+    print("may_pace=" .. tostring(Room.mayPace(room)))
 end
 if data.kind == "wordtiles" then
     print("board=" .. room.board)

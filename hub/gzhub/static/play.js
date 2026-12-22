@@ -620,6 +620,45 @@
     return b;
   }
 
+  // Leave a game you're in (the owner, 2026-12-21: "any player should be able to close a game their in, it should say
+  // leave game, and show a message that they are forfeiting"). The hub says of each game you're in whether you can
+  // leave it and what leaving would be (`leave`: { how, said }; play.py's leave_plan): forfeit, and the other wins; out
+  // of it, and it goes on; out of a room that hasn't begun. The question says so before anything is done.
+  function leaveAsk(who, lv) {
+    return "Leave this game" + (who && !/^waiting/.test(who) ? " with " + who : "") + "?\n\n" + lv.said;
+  }
+  function leaveGame(id, who, lv, button, then) {
+    if (!window.confirm(leaveAsk(who, lv))) return;
+    if (button) button.disabled = true;
+    ask("POST", "/play/api/" + id + "/leave", {}).then(function (r) {
+      if (button) button.disabled = false;
+      then(r);
+    });
+  }
+  // A game's keys in a list: Leave game on one you're in; Close game on one that's yours to close (when nobody else
+  // is in it, that's all leaving would be: Close alone).
+  function showsLeave(g) { return !!g.leave && !(g.may_close && g.leave.how === "close"); }
+  // …from a list on the game board (a card's sheet, Friends): the board is fetched again, and the list shown again.
+  function leaveKey(g, again) {
+    var b = el("button", "gbroomclose gbroomleave", "Leave game");
+    b.type = "button";
+    b.setAttribute("data-leave", g.id);
+    b.setAttribute("aria-label", "Leave the game: " + g.who);
+    b.addEventListener("click", function () {
+      leaveGame(g.id, g.who, g.leave, b, function (r) {
+        if (!r.ok) { window.alert((r.data && r.data.why) || "That didn't work."); return; }
+        closeSheet();
+        ask("GET", "/play/api/board").then(function (s) {
+          if (!s.ok) return;
+          gb = s.data;
+          drawBoard();
+          again();
+        });
+      });
+    });
+    return b;
+  }
+
   // ------------------------------------------------------------ challenges
   // One puzzle for everyone asked, each on their own, fastest wins (a Kindle's Challenge friends…). On a puzzle's
   // card: Challenge friends…, and the challenges of it you're in or asked to; each opens its own page.
@@ -715,6 +754,7 @@
   function roomTail(li, g, again) {
     var tail = el("span", "gbroomtail");
     tail.appendChild(el("span", g.my_turn ? "gbturn" : "note", g.my_turn ? "Your turn" : g.can_join || g.invited ? "Join" : g.no_turns ? "Going" : "Their turn"));
+    if (showsLeave(g)) tail.appendChild(leaveKey(g, again));
     if (g.may_close) tail.appendChild(closeKey(g, again));
     li.appendChild(tail);
   }
@@ -1371,6 +1411,24 @@
         if (window.confirm("Give up this game?")) send("/resign", {});
       });
       tools.appendChild(g);
+    }
+    if (showsLeave(state) && !state.may_resign) {
+      // (Leave game where the game has no Give up of its own: a Bingo room, one guesser of several, a table that
+      // hasn't begun, a game you're out of already. Where it has one, Give up is what leaving does.)
+      var out = el("button", "plain", "Leave game");
+      out.setAttribute("data-leave", gameId);
+      out.addEventListener("click", function () {
+        if (busy) return;
+        leaveGame(gameId, others().join(", "), state.leave, out, function (r) {
+          if (!r.ok) { note = (r.data && r.data.why) || "That didn't work."; draw(); return; }
+          // (it ended with their leaving: the page shows how. Else they're out of it and it goes on: back to the
+          // games; a guest has no board, so their next game, or the hub's word that there's none)
+          if (r.data.left === "forfeit" || r.data.left === "end") { state = r.data; note = ""; draw(); poll(); return; }
+          if (guestLink !== null) { polling++; state = null; note = ""; guestStart(); return; }
+          location.href = prefix + "/play";
+        });
+      });
+      tools.appendChild(out);
     }
     if (state.may_close) {
       // (yours to close: you started it, or you manage the hub. Over for everyone, nobody winning.)
