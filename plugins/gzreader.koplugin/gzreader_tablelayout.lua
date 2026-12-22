@@ -93,6 +93,15 @@ function Paint:u(n) return floor(n*self.scale+0.5) end
 -- Coordinates are in pixels. Anchor text at its vertical middle.
 function Paint:label(str,x,cy,width,size,align,ink,font)
     local face = Font:getFace(font or "smallinfofontbold",max(6,floor(size*160/Screen:getDPI()+0.5)))
+    if font=="cfont" then
+        -- Fit long themed names such as Alpha Spaceport in the board centre.
+        local probe = require("ui/widget/textwidget"):new{text=tostring(str or ""),face=face}
+        local wide = probe:getSize().w
+        probe:free()
+        if wide>width then
+            face=Font:getFace(font,max(8,floor(size*160/Screen:getDPI()*width/wide*.97)))
+        end
+    end
     local t = self.page:text(tostring(str or ""),face,max(1,floor(width)),ink or black)
     local w,h = t:getSize().w,t:getSize().h
     t:paintTo(self.bb,floor(x+(width-w)*(align or 0.5)),floor(cy-h/2))
