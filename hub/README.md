@@ -113,10 +113,10 @@ Documents are kept readable in the database and never logged. `checkin` also tak
 | | |
 |---|---|
 | `GET /api/v1/people` | `{me, people: [{id, name, stats: {<game>: {<field>: number or short text}}, together, guest_of?}]}`. Totals come from `checkin`'s `game_stats: {<game>: {…}}`; `together`: how many games that person has finished with the one asking, `wins`/`losses`: how many of those the one asking won and lost against them (the game's result's `winner`, or its glance's); `guest_of`: a guest's person |
+| `GET /api/v1/games/invites` | `{invite_ids: […]}` lists this player's pending game IDs, also returned as `games.invite_ids` alongside the count at check-in. |
 | `GET /api/v1/messages?after=<id>` | `{messages: [{id, from, to, text, at, read}]}`: those to or from this person |
 | `POST /api/v1/messages` | `{to, text}` (500 characters at most) → `{id}` |
 | `POST /api/v1/messages/read` | `{upto}` → `{unread}` |
-| `GET /api/v1/games/invites` | `{invite_ids: […]}` lists this player's pending game IDs, also returned as `games.invite_ids` alongside the count at check-in. |
 | `GET /api/v1/games` | `{me, games: […]}`: the games this person is in, the ones they're asked to (`invited` has their id), and open rooms they may join |
 | `POST /api/v1/games` | `{kind, players: [ids], setup: {…}, turn?, open?, invite?, after?}` → `{game}`. `setup` is the game's own (a seed, a board): the hub doesn't read it. `invite: [ids]`: people asked to the game (not open to anyone else; a seat kept for each; `400 bad_players` when they don't fit `seats`). `after`: the game this one follows (**Playing again**, below) |
 | `GET /api/v1/games/<id>` | `{me, game: {id, kind, state, open, by, players, turn, seq, setup, result, created, updated, hub_seed, deck_left, seats, invited, glance, pace, late, hands}}`. `invited`: those asked who haven't joined or said no; `glance`: the latest a player's device said of it; `pace`: the days a turn may take (null: no limit); `late`: the turn has taken longer. `hub_seed`: the hub's own random number for the game, the same for every player (for whatever is dealt at the start); `deck_left`: how many items the hub's deck still holds (null: no deck); `hands`: once the game is over, what each player held (a game with hands) |
@@ -151,7 +151,7 @@ Documents are kept readable in the database and never logged. `checkin` also tak
 
 **Playing again.** A game made with `after: <id>` (a game the asker played in: `404 not_found` otherwise; `400 bad_request` when it isn't a number) is that game's `next` (table `game_next`; one made `after` the same game later takes its place). When the asker is still asked to the `next` that game has (it isn't over, and they haven't joined or said no), nothing is made: `409 next_taken`, with `game` that `next`, so two who press Play again at once play one game. The events' answer carries `next` (`{id, kind, by, players, invited, state}`, when the asker may see it; else null) and `follow: true` (this hub can). With `follow=1` and `wait`, a finished game's request is held until it has a `next` the asker may see; without `follow`, a finished game's request isn't held (as before). GZreader's tables ask at a game's end and follow it for ten minutes after (`gzreader_gameagain.lua`); a game's page on the hub asks too (`again`, `POST /play/api/<id>/again {kind}`; a guest: the same game only) and follows it for half an hour.
 
-`checkin` answers `games: {unread, your_turn, invites}`. Message texts and events are kept readable in the database and never logged. What a move means is the devices' business: the hub can't tell a legal move from an illegal one.
+`checkin` answers `games: {unread, your_turn, invites, invite_ids}`. Message texts and events are kept readable in the database and never logged. What a move means is the devices' business: the hub can't tell a legal move from an illegal one.
 
 ## The vault
 
