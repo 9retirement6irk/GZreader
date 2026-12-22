@@ -1570,11 +1570,13 @@ local function pageClass()
     -- A private hand. The hub only gives playable cards an action.
     local function handLayout(a, w)
         local n = #(type(a.cards) == "table" and a.cards or {})
-        local cols = math.max(1, math.min(n, math.max(4, math.floor(w / S(85)))))
+        if a.mat and n == 5 then return 5, 1 end
+        local cols = math.max(1, math.min(n, tonumber(a.cols) or n, math.max(4, math.floor(w / S(85)))))
         return cols, math.max(1, math.ceil(n / cols))
     end
     AREAS.hand = {
         want = function(_page, a, w)
+            if a.mat then return { want = S(66), min = S(35) } end
             local _, rows = handLayout(a, w)
             return { want = rows * S(104), min = rows * S(36) }
         end,
@@ -1584,27 +1586,47 @@ local function pageClass()
             local gap = S(3)
             local bw, bh = cw - gap * 2, ch - gap * 2
             if bw < 1 or bh < 1 then return end
-            local function line(str, bx, cy, size)
-                local t = page:text(str, Font:getFace("smallinfofontbold", sizeFor(size)), bw - S(6))
+            local function line(str, bx, cy, size, ink)
+                local t = page:text(str, Font:getFace("smallinfofontbold", sizeFor(size)), bw - S(6), ink)
                 t:paintTo(bb, bx + math.floor((bw - t:getSize().w) / 2), cy - math.floor(t:getSize().h / 2))
             end
             for i, card in ipairs(type(a.cards) == "table" and a.cards or {}) do
                 local bx = x + math.floor((w - cols * cw) / 2) + (i - 1) % cols * cw + gap
                 local by = y + math.floor((i - 1) / cols) * ch + gap
                 local act = type(card.act) == "string" and card.act
-                bb:paintRoundedRect(bx, by, bw, bh, act and white or shade(0.10), S(6))
-                if act then
-                    page.prefer_first = page.prefer_first or "act:" .. act
-                    bb:paintBorder(bx, by, bw, bh, S(3), shade(1), S(6))
-                    GC().border(bb, bx, by, bw, bh, S(3), GC().BLUE, nil, S(6))
-                    page:target("act:" .. act, bx, by, bw, bh, function() return page:act(act) end)
-                end
-                local rank, suit = tostring(card.t or ""), tostring(card.suit or "")
-                if suit == "" or bh < S(47) then
-                    line(rank .. suit:sub(1, 1), bx, by + math.floor(bh / 2), math.min(S(17), bh * 0.58))
+                if a.mat then
+                    -- The five public rank pots, with each stack's chip count in a ring.
+                    local radius = math.floor(math.min(bw * 0.225, bh * 0.46))
+                    local cx, cy = bx + math.floor(bw * 0.69), by + math.floor(bh / 2)
+                    local empty = card.chips == 0
+                    local ink = empty and shade(0.5) or black
+                    line(tostring(card.t), bx - math.floor(bw * 0.27), cy, math.min(S(22), radius), ink)
+                    GC().disc(bb, cx, cy, radius, empty and white or GC().ink(GC().YELLOW) or shade(0.12))
+                    GC().disc(bb, cx, cy, radius, ink, math.max(1, math.floor(radius * 0.10)))
+                    line(tostring(card.chips), cx - math.floor(bw / 2), cy, math.min(S(18), radius * 0.9), ink)
                 else
-                    line(rank, bx, by + math.floor(bh * 0.36), math.min(S(#rank > 2 and 17 or 30), bh * 0.42))
-                    line(suit, bx, by + math.floor(bh * 0.74), math.min(S(14), bh * 0.24))
+                    local rank, suit = tostring(card.t or ""), tostring(card.suit or "")
+                    local red = suit == "Hearts" or suit == "Diamonds"
+                    bb:paintRoundedRect(bx, by, bw, bh, card.selected and black or act and white or shade(0.10), S(6))
+                    if red and card.selected then GC().rounded(bb, bx, by, bw, bh, "#a31e32", nil, S(6)) end
+                    if red and not card.selected and bh >= S(47) then
+                        GC().circle(bb, bx + S(11), by + S(11), S(4), GC().RED)
+                    end
+                    if act then
+                        page.prefer_first = page.prefer_first or "act:" .. act
+                        bb:paintBorder(bx, by, bw, bh, S(3), shade(1), S(6))
+                        GC().border(bb, bx, by, bw, bh, S(3), GC().BLUE, nil, S(6))
+                        page:target("act:" .. act, bx, by, bw, bh, function() return page:act(act) end)
+                    end
+                    local ink = card.selected and white or black
+                    if suit == "" or bh < S(47) then
+                        line(rank .. suit:sub(1, 1), bx, by + math.floor(bh / 2), math.min(S(17), bh * 0.58), ink)
+                    else
+                        line(rank, bx, by + math.floor(bh * 0.36), math.min(S(#rank > 2 and 17 or 30), bh * 0.42), ink)
+                        local size = math.min(S(14), bh * 0.24)
+                        if #suit > 6 and a.cols then size = math.min(size, bw * 0.16) end
+                        line(suit, bx, by + math.floor(bh * 0.74), size, ink)
+                    end
                 end
             end
         end,
@@ -2290,6 +2312,19 @@ function Screen_.picture(bb, x, y, d, kind)
             GC().disc(bb, cx, cy, r, black)
             if i > 0 then GC().disc(bb, cx, cy, r - thin * 2, white) end
         end
+    elseif kind == "tripoly" then
+        local w, h = math.floor(d * 0.56), math.floor(d * 0.78)
+        bb:paintRoundedRect(x, y, w, h, white, thin * 3)
+        bb:paintBorder(x, y, w, h, thin * 2, black, thin * 3)
+        local half = math.floor(d * 0.15)
+        for i = -half, half do
+            local dx = half - math.abs(i)
+            GC().rect(bb, x + math.floor(w / 2) - dx, y + math.floor(h / 2) + i, dx * 2 + 1, 1, GC().RED, black)
+        end
+        local cx, cy, r = x + math.floor(d * 0.65), y + math.floor(d * 0.64), math.floor(d * 0.32)
+        GC().disc(bb, cx, cy, r, GC().ink(GC().YELLOW) or white)
+        GC().disc(bb, cx, cy, r, black, thin * 2)
+        GC().disc(bb, cx, cy, math.floor(r * 0.6), black, thin * 2)
     elseif kind == "rummy" then
         local w, h, r = math.floor(d * 0.4), math.floor(d * 0.62), math.floor(d * 0.04)
         for i = 0, 2 do

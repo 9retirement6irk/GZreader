@@ -544,9 +544,9 @@ do
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
     -- The hub referees the games listed in gzreader_tablegames.lua.
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights gofish rummy sharedhive wordrace sharedcross mahjongturns lastcard propertysets"
-        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's 33 games; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights gofish rummy sharedhive wordrace sharedcross mahjongturns lastcard propertysets tripoly"
+        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's 34 games; none begun")
     plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
     -- the games are shown a kind at a time, under four tabs
     local t1, n1 = GS.inTab(1)
@@ -555,8 +555,8 @@ do
     check(#GS.TABS == 4 and GS.TABS[4].id == "cards" and GS.TABS[1].id == "words" and GS.TABS[2].id == "puzzles" and GS.TABS[3].id == "tables" and n1 == 1 and n2 == 2 and n3 == 3
         and table.concat(t1, " ") == "cross words scramble wordtiles hangman wordguess groups hive square"
         and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship fivedice fourinarow categoryrush dotsandboxes checkers propertylane"
-        and table.concat(GS.inTab(4), " ") == "crazyeights gofish rummy lastcard propertysets",
-        "four tabs: nine word games, six puzzles, nine table games, five card games, each in the board's order")
+        and table.concat(GS.inTab(4), " ") == "crazyeights gofish rummy lastcard propertysets tripoly",
+        "four tabs: nine word games, six puzzles, nine table games, six card games, each in the board's order")
     local every, twice = 0, false
     local seen_kind = {}
     for n = 1, #GS.TABS do

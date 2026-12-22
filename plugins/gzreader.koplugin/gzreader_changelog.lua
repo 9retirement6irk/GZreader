@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Tripoly in Cards", text = "Bid, play poker and win the Kitty in Michigan Rummy with friends or the computer." },
             { short = "A Cards tab, computer tiles and themes in the game menu", text = "Find Crazy Eights, Go Fish, Rummy, Last Card and Property Sets under Cards. Play again now groups games by category to fit the screen. Choose a computer tile or set a theme before playing. Last Card adds action cards and wild suits. Property Sets now deals private hands with banking, rent and bids." },
             { short = "Race a computer time in puzzle challenges", text = "Choose Race the computer in a puzzle menu to beat the displayed target time. Each help adds 30 seconds, as in a race with friends." },
             { short = "Play with the computer on Kindle or the hub", text = "Play computer opponents offline on Kindle or on the hub’s Play page. In Hive Together and Crossword Together choose a computer teammate or compete for the most answers." },
