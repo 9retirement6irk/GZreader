@@ -77,6 +77,9 @@ timeout 60 python3 -I "$T/drawing_format_test.py" "$WORK/drawings" 2>&1 | grep -
 sec "the drawing screen's input (finger; pen only, palm rejection)"
 (cd "$T" && luajit sketch_test.lua "$REPO/plugins/gzreader.koplugin" "$T/lib" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
+sec "what memos' own sheet draws (sticky notes, labels, its highlighter, lined paper), painted on real pixels"
+(cd "$T" && luajit drawshapes_test.lua "$REPO/plugins/gzreader.koplugin" "$T/lib" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
 sec "handwriting read on the Kindle (Ink Away's own tests, on GZreader's copies: tests/hwr/README.md)"
 HWD="$WORK/hwr"; mkdir -p "$HWD/ink/data" "$HWD/tests"
 for m in hwr hwrnet hwrwords; do cp "$REPO/plugins/gzreader.koplugin/gzreader_$m.lua" "$HWD/ink/$m.lua"; done

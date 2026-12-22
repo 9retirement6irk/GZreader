@@ -13,6 +13,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.
 - **Colour:** icons outside the quick panel; CD piles and the bay in the Catalog's Bookshelf view; download windows.
 - **Remotes, game pads and keyboards over Bluetooth** are switched off on Kindles (ZenOS's setup changes the root filesystem).
+- **Drawings from Memos' own tools (scene format versions 2 and 3):** a shape, line or text turned about its middle (`angle`) is drawn upright; your ink is always drawn over Memos' shapes and sticky notes, whatever their order in the drawing; a dark paper is shown light; a see-through shape's outline and words are drawn at full strength; words are set in the Kindle's own font, so their lines can break elsewhere than in Memos; shapes, sticky notes and their words can't be made, moved or changed on the Kindle, and a Memos highlighter isn't a tool to draw with there; zoomed in, a page with a fill, a highlight or lined paper is drawn whole again after each rub-out (as a page with a picture is).
 - **BookOrbit plan** step 8 (the sync page with BookOrbit): not started.
 - README, the landing page and the setup guide's first screen still lean on Grimmory.
 - Emulator scenarios that aren't in CI go stale (`live_scroll.lua` fails on main). Run the ones for the part you change.
@@ -24,6 +25,7 @@ Built from the other project's source or documentation and tested against a stan
 - Music Assistant and ToothSpin (speakers under House).
 - PinePods (podcasts).
 - BookOrbit: Library Dock upload, the story guide file, Reading Wrapped's numbers, Browse → Magazines, related books on a book's page.
+- Memos' drawing engine 26.12.x (scene format versions 2 and 3): the npm releases in a browser on a computer (`tests/memos_engine.py`) and drawings made with them in the emulator; never a Memos server that has it, nor a Kindle.
 - Voice notes: recording was untested on hardware when first built (#669); check the later voice PRs' descriptions for what the owner has since reported.
 - CalDAV event creation (#701): Radicale only.
 

@@ -59,6 +59,8 @@ On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw
 
 Drawings go to Memos as Memos' own drawings, and drawings made in Memos open on the device.
 
+What Memos' own drawing tools put in a drawing is shown as Memos shows it, in colour on colour screens: sticky notes, words inside shapes and on arrows, its highlighter, curved arrows, arrowheads at either end, coloured fills and outlines, and ruled, grid or dotted paper. You can write on such a drawing, and rub out, move or copy its pen and highlighter strokes with the lasso (a highlight stays a highlight). Its shapes, sticky notes and words are kept as they are: they can't be changed on the device, and your ink is always drawn over them. A drawing made with a Memos newer than your GZreader can read opens as its picture and says so. It can't be written on, and it stays in the note untouched until you update GZreader.
+
 ## Mark up a page
 
 In a book, the quick panel's **Mark up** lets you draw on the page you're reading. It's saved to Memos, titled with the book and chapter. A PDF attached to a note can be marked up the same way.

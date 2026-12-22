@@ -68,6 +68,18 @@ the pen draws, and it checks palm rejection with `E.fingerDown(x, y, dt)` /
 PNG it sent as `<out>/drawing-sent.canvas.png`; checks go to
 `<out>/drawing-checks.txt`.
 
+`memos_drawing.lua` (scribe, pw3 or kt; `GZ_MEMOS_MEDIA=<repo>/tools/gzreader/tests/media`;
+no server): the drawing screen on drawings made with memos' own engine for
+scene format versions 2 and 3 (sticky notes, words in shapes and on arrows,
+its highlighter, strokes its eraser cut, a curved arrow, ruled paper, a step
+marker) and on one stored as a later version, which is shown as its picture
+and can't be written on. It draws a stroke on the first and taps Done. With
+`GZ_MEMOS_COLOUR=1` colour is switched on first and each shot is the screen
+painted again in colour. The pages as they were handed back are kept as
+`<out>/page-<n>.canvas.png` (open them in memos' engines:
+`tests/memos_engine.py check <out>`); checks go to
+`<out>/memos-drawing-checks.txt`.
+
 `pdf_markup.lua` (pw3 or kt; `demo/mock_memos.py 18090` running): Mark up a
 PDF. It makes a note in the mock, puts a two-page PDF it writes itself where
 the Notes tab keeps attachments, taps it (Open / Mark up pages), asks for

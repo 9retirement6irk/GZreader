@@ -296,8 +296,32 @@ function Sketch.shortcutTool(sk)
     return "eraser"
 end
 
+--- Memos' own strokes that none of the writing tools above draws (scene
+--- format versions 2 and 3; kept apart from TOOL_STYLE: they're never in
+--- hand here, and never written as customData.gzTool). A stroke is one by a
+--- field of its element (Sketch.toolOf), which goes back to Memos with it.
+--- Both are as wide as Memos draws them, to the pixel: `width` on such a
+--- stroke is the thickness that gives its full width (Sketch.widthAcross),
+--- and each point's third number the share of it there (so `lo` 0, `hi` 1).
+---   * `highlight` (`highlight: true`): its highlighter. One even band,
+---     4 + 8 × strokeWidth across, whatever the pressure; the page under it is
+---     multiplied by its colour at half strength, so ink under it stays as dark
+---     (gzreader_drawshapes.lua paints it; it has no grey of its own here).
+---   * `drawn` (`asDrawn: true`): what its part eraser leaves of a stroke. The
+---     points are the finished line, each with the share (0 to 1) of half the
+---     full width there: drawn through them as stored, in the stroke's ink.
+Sketch.MEMOS_STYLE = {
+    highlight = { icon = "highlighter", scale = 1, lo = 0, hi = 1 },
+    drawn = { icon = "pen", scale = 1, lo = 0, hi = 1 },
+}
+
 --- A tool's style (unknown: the pen's).
-function Sketch.toolStyle(kind) return Sketch.TOOL_STYLE[kind or "pen"] or Sketch.TOOL_STYLE.pen end
+function Sketch.toolStyle(kind) return Sketch.TOOL_STYLE[kind or "pen"] or Sketch.MEMOS_STYLE[kind] or Sketch.TOOL_STYLE.pen end
+
+--- The thickness (a stroke's `width` here) whose line is `across` scene units
+--- wide at full weight, for a tool without a scale of its own: Sketch.radiusFor
+--- of it is half of `across`, in pixels.
+function Sketch.widthAcross(across) return (across / Drawing.SPEED_WIDTH - 2) / 3 end
 
 --- The ink's radius for tool `kind`, from the pen's radius `r` at the chosen
 --- thickness and the point's weight `w` (0..1, nil: no pressure).
@@ -311,16 +335,41 @@ function Sketch.toolRadius(kind, r, w, t)
     return math.max(1, math.floor(base * (st.lo + (st.hi - st.lo) * wc) + 0.5))
 end
 
---- The tool a stroke from Memos was drawn with: ours (customData.gzTool),
---- else a see-through one is a highlighter (opacity ≤ 50) or a pencil (< 100).
+--- The tool a stroke from Memos was drawn with: ours (customData.gzTool);
+--- else what Memos itself says it is, its highlighter's (`highlight`:
+--- Sketch.MEMOS_STYLE; looked at before the guess below, which took one for a
+--- pen or a pencil); else a see-through one is a highlighter (opacity ≤ 50) or
+--- a pencil (< 100); else the pen. A pen's line that Memos stored as drawn
+--- (`asDrawn`: what its part eraser left of it, of a line drawn here too) is
+--- drawn that way (Sketch.MEMOS_STYLE): its points say how wide it is.
 function Sketch.toolOf(el)
-    local cd = type(el) == "table" and el.customData
+    if type(el) ~= "table" then return nil end
+    local cd = el.customData
     local id = type(cd) == "table" and cd.gzTool
-    if id and Sketch.TOOL_STYLE[id] then return id ~= "pen" and id or nil end
-    local o = tonumber(type(el) == "table" and el.opacity) or 100
-    if o <= 50 then return "highlighter" end
-    if o < 100 then return "pencil" end
+    local ours = id and Sketch.TOOL_STYLE[id] and id or nil
+    if ours and ours ~= "pen" then return ours end
+    if el.highlight == true then return "highlight" end
+    if not ours then
+        local o = tonumber(el.opacity) or 100
+        if o <= 50 then return "highlighter" end
+        if o < 100 then return "pencil" end
+    end
+    if el.asDrawn == true then return "drawn" end
     return nil
+end
+
+--- A stroke of Memos' own (Sketch.MEMOS_STYLE) as it's drawn here: as wide
+--- as Memos draws its element `el`, and at each point the share of that width
+--- it has there (all of it, unless the stroke is stored as drawn).
+function Sketch.memosStroke(st, el)
+    if not Sketch.MEMOS_STYLE[st.kind or ""] or type(el) ~= "table" then return st end
+    st.width = Sketch.widthAcross(Drawing.strokeDiameter(el.strokeWidth, st.kind == "highlight"))
+    local drawn = el.asDrawn == true and type(el.points) == "table"
+    for j, p in ipairs(st.points) do
+        local q = drawn and el.points[j]
+        p[3] = type(q) == "table" and math.max(0, math.min(1, tonumber(q[3]) or 1)) or 1
+    end
+    return st
 end
 
 --- On the page, and not on something laid over it (`holes`: the toolbar,
@@ -710,6 +759,8 @@ function Sketch.fromScene(scene, opts)
             self.locked[#self.locked + 1] = el
         end
     end
+    -- (Memos' own highlighter, and strokes it stored as drawn: at the widths Memos draws them)
+    for _i, st in ipairs(self.strokes) do Sketch.memosStroke(st, st.el) end
     return self
 end
 
@@ -1008,8 +1059,10 @@ local function startContact(self, s, now, out)
         c.kind, c.pull = "tap", true
     elseif not inside then
         c.kind = "tap"
-    elseif self.tool == "hand" then
+    elseif self.tool == "hand" or self.read_only then
         -- the hand: the pen (or a finger) takes hold of the page and moves it
+        -- (and a page only to look at, `read_only`: a drawing that can't be read here, shown as
+        -- its picture. Whatever tool is in hand moves it, zoomed in; nothing is ever drawn on it)
         c.kind, c.slot = "pan", s.slot
         c.px, c.py, c.at = s.x, s.y, now
     elseif self.tool == "text" then
@@ -1208,10 +1261,11 @@ local function lassoEnd(self, c, out)
             Lasso.scale(sel.strokes, c.snap, f, ax, ay)
             self:picturesMoved(sel.pictures, c.psnap or {}, 0, 0, f, ax, ay)
         end
-        -- (strokes of an opened drawing: written again where they are now, not as they came)
-        for _i, st in ipairs(sel.strokes) do st.el = nil end
+        -- (strokes of an opened drawing: written again where they are now, not as they came, but
+        -- with everything else their elements had: Sketch.putCopy. Undo gives each its element back)
+        local els = Sketch.unplace(sel.strokes)
         self.history[#self.history + 1] = { kind = "move", strokes = sel.strokes, before = c.snap, after = Lasso.snapshot(sel.strokes),
-            pictures = sel.pictures, pbefore = c.psnap, pafter = Sketch.pictureSnapshot(sel.pictures) }
+            pictures = sel.pictures, pbefore = c.psnap, pafter = Sketch.pictureSnapshot(sel.pictures), els = els }
         self.redone = {}
         local b = c.box0
         out.area = self:selectionArea(sel, { x0 = b.x0, y0 = b.y0, x1 = b.x1, y1 = b.y1 })
@@ -1727,6 +1781,7 @@ function Sketch:redo()
     if h.kind == "move" then
         -- (strokes moved or resized with the lasso: where they went)
         require("gzreader_lasso").restore(h.strokes, h.after)
+        Sketch.unplace(h.strokes, h.els or {})
         self.history[#self.history + 1] = h
         return true
     end
@@ -1770,6 +1825,8 @@ function Sketch:undo()
     self.selection = nil
     if h.kind == "move" then
         require("gzreader_lasso").restore(h.strokes, h.before)
+        -- (back where they were: each with the element it was read from again, saved as it came)
+        for st, el in pairs(h.els or {}) do st.el, st.source = el, nil end
         return true
     end
     if h.kind == "text" then
@@ -1885,6 +1942,140 @@ function Sketch:cropRect()
     return { x = x0, y = y0, w = math.max(1, x1 - x0), h = math.max(1, y1 - y0) }
 end
 
+-- ------------------------------------------- strokes written from their elements
+--
+-- A stroke read from a drawing is written back as its element was read
+-- (`el`), untouched. Once it's somewhere else (moved or resized with the
+-- lasso), or it's another stroke made of it (pasted, here or in another
+-- drawing; a piece the part eraser left), it has no element of its own in
+-- the scene, but the one it came from (`source`), and is written as that
+-- one was, at its points now: Drawing.strokeAs. Made again from its points
+-- alone, as a stroke drawn here is, it would lose what Memos reads from the
+-- element: its highlighter's `highlight`, the `asDrawn` of what its part
+-- eraser left, the widths and opacities of the tools here.
+
+--- `strokes` are no longer where their elements have them: each with an
+--- element of its own (`el`) is written from it from now on (`source`).
+--- `only` ({ [stroke] = true or its element }): just those of them.
+--- Returns { [stroke] = its element }, to give back (Undo).
+function Sketch.unplace(strokes, only)
+    local els = {}
+    for _i, st in ipairs(strokes) do
+        if st.el and (not only or only[st]) then els[st], st.source, st.el = st.el, st.el, nil end
+    end
+    return els
+end
+
+--- Stroke `st`'s points in the scene's own units, as Drawing.stroke takes them.
+function Sketch:scenePoints(st)
+    local pts = {}
+    for j, p in ipairs(st.points) do
+        local sx, sy = self:toScene(p[1], p[2])
+        pts[j] = { sx, sy, p[3], p[4] }
+    end
+    return pts
+end
+
+-- (the scenes being made: [scene] = { [stroke] = true once it's in it })
+local placing = setmetatable({}, { __mode = "k" })
+
+-- Stroke `st` as the element it's written from, at its points now (`id`: the element's own, to keep it).
+local function asSource(self, st, id)
+    local el = Drawing.strokeAs(st.source, self:scenePoints(st), id)
+    if el and st.ask ~= nil then
+        -- (what the stroke was given after it left its element: the pen pal's mark on writing it
+        -- has answered, in a build that has one. On a stroke with an element it's put on the element)
+        local cd = {}
+        for k, v in pairs(type(el.customData) == "table" and el.customData or {}) do cd[k] = v end
+        cd.gzAsked = st.ask
+        el.customData = cd
+    end
+    return el
+end
+
+--- The strokes written in their source's place: those whose source is an
+--- element of the opened drawing that isn't written itself any more (the
+--- stroke was moved; cut and pasted; its pieces are what's left of it). The
+--- first keeps its id, as the first piece does in Memos, the others get new
+--- ones; all go where it was among the elements, so nothing changes what it
+--- lies over or under. `done`: the strokes put in.
+local function inPlace(self, scene, done)
+    local base = self.base
+    if not base then return end
+    local at, written = {}, {}
+    for i, el in ipairs(base.elements or {}) do at[el] = i end
+    for _i, el in ipairs(scene.elements) do written[el] = true end
+    local copies, any = {}, false
+    for _i, st in ipairs(self:live()) do
+        local src = st.source
+        if not st.el and type(src) == "table" and at[src] and not written[src] then
+            local el = asSource(self, st, not copies[src] and src.id or nil)
+            copies[src] = copies[src] or {}
+            if el then
+                table.insert(copies[src], el)
+                any = true
+            end
+            done[st] = true
+        end
+    end
+    if not any then return end
+    local out = Drawing.list()
+    for _i, el in ipairs(base.elements) do
+        if copies[el] then
+            for _j, copy in ipairs(copies[el]) do out[#out + 1] = copy end
+        elseif written[el] then
+            out[#out + 1] = el
+        end
+    end
+    -- (and the strokes drawn here that were put in before this one's turn)
+    for _i, el in ipairs(scene.elements) do
+        if not at[el] then out[#out + 1] = el end
+    end
+    scene.elements = out
+end
+
+--- An element to write one of Memos' own strokes (Sketch.MEMOS_STYLE) from,
+--- when it has none to go by: what such a stroke is, as wide as it's drawn
+--- here. Every way to one of them carries its element (a move, a copy, a
+--- piece of it), so this is for a stroke that lost it some other way: it's
+--- still written as what it is, never as a tool of ours Memos doesn't know.
+function Sketch.memosElement(st)
+    if not Sketch.MEMOS_STYLE[st.kind or ""] then return nil end
+    local highlight = st.kind == "highlight"
+    local across = Drawing.strokeDiameter(st.width) * Drawing.SPEED_WIDTH
+    local el = Drawing.stroke({ { 0, 0, 1 } }, { color = st.color or Drawing.INK })
+    el.strokeWidth = math.max(0.5, highlight and (across - 4) / 8 or (across - 2) / 3)
+    el.simulatePressure = false
+    if highlight then el.highlight = true else el.asDrawn = true end
+    return el
+end
+
+--- Stroke `st`, with no element of its own, into `scene` (Sketch:scene's,
+--- as it's being made) as its source was: true when it has one (and is in
+--- `scene` now, or has nothing to write), false for a stroke drawn here.
+function Sketch:putCopy(scene, st)
+    if type(st.source) ~= "table" then
+        st.source = Sketch.memosElement(st)
+        if not st.source then return false end
+    end
+    local done = placing[scene]
+    if not done then
+        done = {}
+        placing[scene] = done
+        inPlace(self, scene, done)
+    end
+    if not done[st] then
+        -- (a copy of a stroke still on the page, or of one from another drawing: over what's there, as a new stroke)
+        done[st] = true
+        local el = asSource(self, st)
+        if el then
+            if not getmetatable(scene.elements) then Drawing.list(scene.elements) end
+            scene.elements[#scene.elements + 1] = el
+        end
+    end
+    return true
+end
+
 --- The drawing as a memos scene. An opened drawing keeps its own elements
 --- in their order (strokes rubbed out left out, the rest unchanged), its
 --- paper, files and anything else it has; new strokes come after.
@@ -1911,7 +2102,7 @@ function Sketch:scene(paper)
         scene = Drawing.newScene(paper)
     end
     for _i, st in ipairs(self:live()) do
-        if not st.el then
+        if not st.el and not self:putCopy(scene, st) then
             local pts = {}
             for j, p in ipairs(st.points) do
                 local sx, sy = self:toScene(p[1], p[2])
