@@ -18,7 +18,7 @@ From the top:
 - **Keep playing:** the games you have going (up to two; the line above says how many there are in all), each one tap from its game. It isn't shown when nothing is going.
 - **Invites** appears just below Keep playing when someone invites you, even if you have no game going. Tap the row or select it with the 5-way and press to see who asked and choose **Play** or **Not now**.
 - With Wi-Fi connected, opening the board checks your hub. Tiles show **Invite**, **Your turn** or **Invite + turn**. Puzzle challenges appear on the puzzle’s own tile. Open Friends to refresh the board while it’s open.
-- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square, Hive Together, Word Search Race, Crossword Together), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane, Crazy Eights, Go Fish, Rummy). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square, Hive Together, Word Search Race, Crossword Together), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles, Mahjong Turns) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane, Crazy Eights, Go Fish, Rummy). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
 - **The footer:** **Trophies** (how many you've won, the latest, and the next one with its progress), **This week** (days running, a square for each day, how many you've finished), and on a device joined to a [Device hub](Device-Hub) **Friends** (games waiting on you, invites, and the **Leaderboard** key). Tap a tile for its full page.
 
 On a colour screen each tab has its own colour, the play marks are blue, the trophy and its progress gold, and a day you played green.
@@ -319,6 +319,12 @@ The first correct claim earns one point. Letters can belong to more than one wor
 Choose **Words → Crossword Together** for two to six. Use **Next clue** to choose your highlighted word. Type your answer and press **Check**. Everyone sees correct letters as you solve clues. A wrong guess stays private. You can work on different clues at once.
 
 The group finishes when all letters are filled. The hub records the team result as a draw.
+
+## Mahjong Turns
+
+Choose **Puzzles → Mahjong Turns**. Select two matching free tiles. Free tiles have no tile on top and at least one open side. Any two flowers or any two seasons match. Tap a selected tile again to cancel.
+
+After you take a pair the next person plays. If the board has no available pairs the hub shuffles the remaining tiles. Most pairs wins when the board is clear. Equal leaders tie.
 
 ## Property Lane
 
