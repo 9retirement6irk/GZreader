@@ -86,6 +86,8 @@ With an [AI key](Setup-Page-and-Connections#ai), a drawing's top bar has **✦**
 
 ## Saving
 
+If the drawing screen closes unexpectedly, GZreader tries to keep the latest changes on the Kindle before closing. On the next start, **Open it** restores the drawing's pages. Tap **Done** to save them as a new note. A journal drawing returns to its entry. **Later** keeps the copy for another start. **Delete it** permanently removes the recovery copy after confirmation.
+
 Notes and drawings are saved as you go, a few seconds after each pause. **Saving…** shows while one is sent to Memos. Drawing keeps the device awake.
 
 ## Voice notes

@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Reopen unsaved drawing pages after a restart", text = "If a drawing closes unexpectedly, GZreader keeps a local copy including your latest changes. Choose Open it after restarting to see the original pages and tap Done to save them as a new note. Marking up a book also starts on the captured page." },
             { short = "Lock GZreader or just Notes", text = "In Settings → Sleep and wallpaper → Lock screen, set a six-digit passcode for all of GZreader at startup and wake, or for opening Notes." },
         },
     },

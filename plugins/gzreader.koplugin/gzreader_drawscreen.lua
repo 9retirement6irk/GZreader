@@ -271,9 +271,6 @@ function DrawScreen:init()
     if #self.pages == 0 then self.pages[1] = { new = true } end
     self.index = math.max(1, math.min(self.start or 1, #self.pages))
     self.gone = {} -- pages deleted here: { att, removed = true } for those in Memos
-    -- (a drawing left unsaved, opened again as a new note: kept under its id until saved)
-    local Draft = require("gzreader_drawdraft")
-    if not self.journal and Draft.reopened then self.draft_id, Draft.reopened = Draft.reopened, nil end
     self.toolbar_side = DrawScreen.side()
     self.toolbar_hidden = false
     self.flyout = nil -- "pen" (its widths) or "eraser" (Clear page), open beside the toolbar
@@ -3899,6 +3896,12 @@ function DrawScreen:onCloseWidget()
     -- (written at once: if KOReader stops while the page's pictures and the PDF are let go, the log says so)
     Log.infoNow(false, "drawing: closing,", #(self.pages or {}), "pages")
     if self._hw_task then UIManager:unschedule(self._hw_task) end
+    -- Navigation or a restart can close the widget before the next pause,
+    -- even while an older copy is being written in the background. Write
+    -- before releasing any page. Draft.write invalidates that older copy.
+    if self.changed and not self._leaving and not self._closed then
+        self:keepNow("drawing interrupted")
+    end
     self._closed = true
     if self._keep_task then UIManager:unschedule(self._keep_task) end
     -- (nothing left waiting that would draw on the page once it's gone)
@@ -3942,6 +3945,8 @@ function DrawScreen:onCloseWidget()
 end
 
 function DrawScreen:close()
+    -- Done, Discard, an unchanged page or a confirmed note deletion.
+    self._leaving = true
     UIManager:close(self, "full")
 end
 
@@ -4122,17 +4127,14 @@ function DrawScreen:done()
         elseif p.path then os.remove(p.path) end
     end
     results.reordered = self.reordered or nil
-    -- the copy kept as it's drawn: a journal entry's goes on until the entry's saved
-    -- (the entry keeps the drawing until then); a note's drawing is saved now
-    if self.journal then
-        if self._keep_planned or self.changed then self:keepNow("back to the entry") end
-    else
-        require("gzreader_drawdraft").clear(self.draft_id, "saved")
-    end
+    -- A journal entry keeps its copy until the entry itself is saved.
+    if self.journal and (self._keep_planned or self.changed) then self:keepNow("back to the entry") end
     if self._keep_task then UIManager:unschedule(self._keep_task) end
     self:close()
     Log.infoNow(false, "drawing: Done: closed,", #results, "pages handed on")
     if self.on_done then self.on_done(results) end
+    -- Leave recovery intact if closing or handing pages to the editor fails.
+    if not self.journal then require("gzreader_drawdraft").clear(self.draft_id, "saved") end
     Log.infoNow(false, "drawing: Done: handed on")
     -- (the note's own Saving… follows when it's saved from here: this one goes once that's up)
     if box then UIManager:scheduleIn(0.2, closeBox) end
@@ -4198,7 +4200,7 @@ function DrawScreen.show(opts)
     for _i, p in ipairs(opts.pages or {}) do if p.removed then gone[#gone + 1] = p end end
     local on_done = opts.on_done
     local w
-    w = DrawScreen:new{ pages = pages, start = opts.start, on_cancel = opts.on_cancel, title = opts.title, meta = opts.meta,
+    w = DrawScreen:new{ pages = pages, draft_id = opts.draft_id, start = opts.start, on_cancel = opts.on_cancel, title = opts.title, meta = opts.meta,
         plugin = opts.plugin, -- (the quick panel, pulled down)
         pane = opts.pane,
         sticky = opts.sticky, -- the quick note's drawing: `pane` is a sticky note's window (gzreader_noteeditor)

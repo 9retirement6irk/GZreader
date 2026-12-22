@@ -203,7 +203,7 @@ function Draft.describe(rec)
     if rec.kind == "journal" then
         return T(_("A journal entry's drawing from %1 wasn't saved (%2). GZreader kept it."), when, pages)
     end
-    return T(_("A drawing from %1 wasn't saved (%2). GZreader kept it."), when, pages)
+    return T(_("A drawing from %1 wasn't saved (%2). Open it and tap Done to save it as a new note. Later keeps this copy until the next start."), when, pages)
 end
 
 --- Opens it again: the journal entry (its mood, tags, words and drawing, the
@@ -228,9 +228,9 @@ function Draft.open(plugin, id, rec)
         return j
     end
     Log.info("drawing: an unsaved drawing opened again as a new note,", #pages, "page(s)")
-    -- (a new drawing note: its pages ready to draw on, named and tagged after Done)
-    Draft.reopened = id
-    return require("gzreader_notes").edit(plugin, nil, { draw = true, markup_pages = pages })
+    -- Bind the id to these pages, even when a lock delays opening the editor.
+    return require("gzreader_notes").edit(plugin, nil, { draw = true, markup_pages = pages,
+        draft_id = id, draft_title = rec.title })
 end
 
 --- Ask about the drawings `ids`, one after another.
@@ -259,7 +259,7 @@ function Draft.ask(plugin, ids, i)
             {{ text = _("Delete it"), callback = function()
                 UIManager:close(dialog)
                 UIManager:show(require("ui/widget/confirmbox"):new{
-                    text = _("Delete the drawing that wasn't saved? It can't be brought back."),
+                    text = _("Permanently delete this recovery copy? Any unsaved changes will be lost."),
                     ok_text = _("Delete"),
                     ok_callback = function() Draft.clear(id, "deleted"); nextOne() end,
                     cancel_callback = nextOne,
