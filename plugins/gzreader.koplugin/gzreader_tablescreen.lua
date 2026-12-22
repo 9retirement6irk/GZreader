@@ -1601,8 +1601,8 @@ local function pageClass()
         return cols, math.max(1, math.ceil(n / cols))
     end
     AREAS.hand = {
-        want = function(_page, a, w)
-            if a.id == "tripoly" then return require("gzreader_tripolyboard").want(_page, a, w) end
+        want = function(page, a, w)
+            if a.id == "tripoly" then return require("gzreader_tripolyboard").want(page, a, w) end
             if a.mat then return { want = S(66), min = S(35) } end
             if a.id == "discard" then return { want = S(254), min = S(72) } end
             local _, rows = handLayout(a, w)
