@@ -27236,6 +27236,8 @@ print("The device hub: joining with a code, checking in, the name and the update
             and not pp:find('name="enabled" value="1" checked', 1, true), "changed on both sides: the device's paper stands, and the hub shows it")
 
         -- changed here while a check-in is on its way: the hub's isn't put over it
+        Hub.apply(plugin, { device = {}, owner = "Alex Rose" }, {})
+        check(hs.owner == "Alex Rose", "check-in refreshes the name for Home")
         local sent2 = Hub.report(plugin)
         Daily.setDefaultOn(plugin, Daily.DEFAULT_FEEDS[2], true)
         Hub.apply(plugin, { device = {}, paper = { rev = 6, state = { enabled = true, defaults = {} } } }, sent2)
@@ -27243,8 +27245,6 @@ print("The device hub: joining with a code, checking in, the name and the update
             "the paper changed here while a check-in was on its way: the hub's isn't put over it, and the change goes with the next one")
         checkIn()
         check(paperPage():find('name="d_' .. Daily.DEFAULT_FEEDS[2].id .. '" value="1" checked', 1, true) and hs.paper_rev == 6, "…and does")
-        Hub.apply(plugin, { device = {}, owner = "Alex Rose" }, {})
-        check(hs.owner == "Alex Rose", "check-in refreshes the name for Home")
         -- the games waiting on this person and invites to them: kept for the game board's Friends card
         Hub.apply(plugin, { device = {}, games = { unread = 0, your_turn = 2, invites = "x" } }, {})
         check(hs.games and hs.games.your_turn == 2 and hs.games.invites == 0 and require("gzreader_gamefriends").counts(plugin).waiting == 2,
