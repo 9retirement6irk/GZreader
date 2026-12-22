@@ -28361,7 +28361,9 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         check(hers_note == nil and refused.error == "not_maker" and his_note == "" and #sa.calls == 1 and #sa_m.calls == 1 and told[1] and told[1].text == "will started the calling."
             and not Room.mayStart(sa) and tostring(select(2, Room.callButton(sa))):find("A ball every", 1, true) ~= nil,
             "only Will starts it: the hub calls the first ball for both, and Maya's hall says who started the calling")
-        HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. sa.id .. "/close", {})
+        -- (closed, out of the way of the rooms below; the body as Your online games sends it: an empty table isn't one)
+        local shut = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. sa.id .. "/close", { close = true })
+        check(shut == 200, "(that room closed, out of the way: " .. tostring(shut) .. ")")
     end
     Room.EVERY = nil -- (the rest: a room as an older GZreader makes it, called by hand, ball by ball)
 
