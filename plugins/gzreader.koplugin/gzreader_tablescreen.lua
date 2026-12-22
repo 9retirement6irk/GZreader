@@ -1602,12 +1602,14 @@ local function pageClass()
     end
     AREAS.hand = {
         want = function(_page, a, w)
+            if a.id == "tripoly" then return require("gzreader_tripolyboard").want(_page, a, w) end
             if a.mat then return { want = S(66), min = S(35) } end
             if a.id == "discard" then return { want = S(254), min = S(72) } end
             local _, rows = handLayout(a, w)
             return { want = rows * S(a.id == "lastcard" and 137 or 104), min = rows * S(36) }
         end,
         draw = function(page, bb, a, x, y, w, h)
+            if a.id == "tripoly" then return require("gzreader_tripolyboard").draw(page, bb, a, x, y, w, h) end
             if a.id == "discard" and type(a.cards) == "table" and type(a.cards[1]) == "table" then
                 return discard(page, bb, a.cards[1], x, y, w, h)
             end

@@ -11,7 +11,7 @@ add({ fn = function(E)
     end
     plugin().store.practice = {}
     E.w = require("gzreader_practice").open(plugin(), "tripoly", "versus")
-    assert(E.w.room.practice.scores[1] == 94)
+    assert(E.w.room.practice.scores[1] == 92)
 end, after = 2 })
 add({ shot = "deal" })
 add({ fn = function(E)

@@ -705,6 +705,24 @@ body:has(.gbback) { overflow: hidden; }
   .tmat .tcard { flex-direction: column; }
   .tmat ~ .thand .tcard { min-height: 4.2rem; }
 }
+.play [data-board=tripoly] > .note { text-align: center; margin: .3rem 0; }
+.play .tmat.tripoly { display: block; width: min(100%, 26rem); margin: .4rem auto; padding: 0; border: 0; font-family: Georgia, serif; }
+.play .thand.tripoly { gap: .65rem .35rem; margin: .6rem auto; max-width: 43rem; padding: .25rem; }
+.play .thand.tripoly .tcard {
+  position: relative; display: block; padding: 0; min-width: 0; min-height: 0; aspect-ratio: 5 / 7;
+  width: min(4.35rem, calc((100% - 2.8rem) / 9)); border: 1px solid #444; border-radius: 7%;
+  font-family: Georgia, serif; background: #fff; box-shadow: 0 2px 2px #0003;
+}
+.play .thand.tripoly .tcard svg { display: block; width: 100%; height: 100%; }
+.play .thand.tripoly button.tcard:not([aria-pressed=false]) { border-color: #095a98; box-shadow: 0 0 0 2px #095a98; }
+.play .thand.tripoly button.tcard:hover { background: #edf8ff; }
+.play .thand.tripoly .selected { transform: translateY(-.25rem); }
+.play .thand.tripoly .selected::after {
+  content: ""; position: absolute; inset: auto 22% 0; height: 7%; border-radius: 3px 3px 0 0; background: #095a98;
+}
+@container (max-width: 34rem) {
+  .play .thand.tripoly .tcard { width: calc((100% - 1.75rem) / 6); max-width: 4.35rem; }
+}
 .thand .tcard strong:not(:only-child) { font-size: 1.65rem; }
 .play .tletters { display: grid; max-width: 29rem; margin: 0 auto .7rem; }
 .play .tletters .tlettercell { display: grid; min-width: 0; min-height: 0; aspect-ratio: 1; place-items: center; padding: 0; font-size: clamp(14px, 4vw, 22px); font-weight: 700; border-radius: 0; border: 1px solid #9996; color: inherit; background: transparent; }

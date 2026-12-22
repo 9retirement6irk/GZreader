@@ -1513,8 +1513,101 @@
     });
     board.appendChild(area);
   };
+  // The printed mat, clockwise from Ten. Turn the lettering on the upper half,
+  // but keep every chip count upright, including the pot in the middle.
+  var suitPaths = {
+    H: "M0 10C-3 6-10 2-10-4C-10-10-3-12 0-6C3-12 10-10 10-4C10 2 3 6 0 10Z",
+    D: "M0-11L8 0 0 11-8 0Z",
+    S: "M0-11C-3-7-10-3-10 2C-10 8-3 9-1 4Q-1 8-5 10H5Q1 8 1 4C3 9 10 8 10 2C10-3 3-7 0-11Z",
+    C: "M-2-1A5.5 5.5 0 1 1 2-1A5.5 5.5 0 1 1 1 5Q1 8 5 11H-5Q-1 8-1 5A5.5 5.5 0 1 1-2-1Z"
+  };
+  function pip(g, code, x, y, size, edge) {
+    svg("path", { d: suitPaths[code], transform: "translate(" + x + " " + y + ") scale(" + size + ")",
+      stroke: edge ? "white" : "none", "stroke-width": .85 }, g);
+  }
+  function tripolyMat(a, board) {
+    var root = svg("svg", { viewBox: "-200 -200 400 400", class: "tmat tripoly", role: "img",
+      "font-weight": 700, "text-anchor": "middle", fill: "white" }, board);
+    var values = a.cards.map(function (c) { return c.chips; }).concat([a.run, a.pair, a.kitty]);
+    var labels = ["Ten", "Jack", "Queen", "King", "Ace", "8·9·10 one suit", "King–Queen", "Kitty"];
+    root.setAttribute("aria-label", "Pot " + a.pot + ". " + labels.map(function (label, i) {
+      return label + " " + values[i];
+    }).join(", "));
+    function chip(g, amount, transform) {
+      var group = svg("g", { transform: transform, class: "chip" }, g);
+      svg("circle", { r: 17, fill: amount ? "#ffc857" : "#315c49", stroke: "white", "stroke-width": 1.5 }, group);
+      svg("circle", { r: 14, fill: "#fff9e5", stroke: "#513e22", "stroke-width": 2.5, "stroke-dasharray": "5 6" }, group);
+      svgText(group, 0, 6, amount, { "font-size": amount >= 100 ? 12 : 18, fill: "#111" });
+    }
+    svg("circle", { r: 199, fill: "#144c36" }, root);
+    svg("circle", { r: 193, fill: "#27653d", stroke: "white", "stroke-width": 3 }, root);
+    svg("circle", { r: 81, fill: "#195337", stroke: "white", "stroke-width": 3 }, root);
+    labels.forEach(function (label, i) {
+      var angle = i * 45 - 67.5, flip = i >= 4 ? 180 : 0;
+      var g = svg("g", { transform: "rotate(" + angle + ")" }, root);
+      svg("path", { d: "M0 81V193", transform: "rotate(-22.5)", stroke: "white", "stroke-width": 3 }, g);
+      var size = i === 6 ? 14 : i === 5 ? 16 : 20;
+      svgText(g, 0, size * .34, i === 5 ? "ONE SUIT" : label.toUpperCase(), { "font-size": size,
+        transform: "translate(0 " + (i === 7 ? 152 : 168) + ") rotate(" + flip + ")" });
+      var mark = svg("g", { transform: "translate(0 139) rotate(" + flip + ")",
+        fill: a.suit === "H" || a.suit === "D" ? "#ff172b" : "#111" }, g);
+      if (i < 5) pip(mark, a.suit, 0, 0, 1.48, true);
+      if (i === 5) svgText(mark, 0, 7, "8·9·10", { "font-size": 20, fill: "white" });
+      if (i === 6) [-15, 15].forEach(function (x) { pip(mark, a.suit, x, 0, 1.3, true); });
+      chip(g, values[i], "translate(0 105) rotate(" + -angle + ")");
+    });
+    svgText(root, 0, -10, "POT", { "font-size": 36 });
+    chip(root, a.pot, "translate(0 26) scale(1.4)");
+  }
+
+  function portrait(g, rank) {
+    svg("rect", { x: 27, y: 10, width: 46, height: 120, fill: "#fff4ce", stroke: "#172644", "stroke-width": 2 }, g);
+    var half = svg("g", { stroke: "#101a30", "stroke-linejoin": "round", "stroke-width": 1.7 }, g);
+    function path(fill, d) { svg("path", { fill: fill, d: d }, half); }
+    path("#172c58", "M28 70V54L40 48H60L72 54V70Z");
+    path("#e22b36", "M29 54L50 65 71 54V64L60 70H40L29 64Z");
+    path("#ffcf50", "M33 51L50 61 67 51 62 48H38Z");
+    path("#152242", "M32 52Q34 23 50 23Q66 23 68 52Z");
+    path("#ffe0ae", "M38 29H62V41Q50 64 38 41Z");
+    path("none", "M41 36H46M54 36H59M50 36L48 42H51M46 46H54");
+    if (rank === "K") {
+      path("#172644", "M38 40L50 48 62 40 59 53 50 59 41 53Z");
+      path("#ffcf50", "M33 16L42 25 50 13 58 25 67 16 63 33H37Z");
+      path("#ce2639", "M38 29H62V32H38Z");
+    } else if (rank === "Q") {
+      path("#ffcf50", "M34 24L44 27 50 14 56 27 66 24 62 33H38Z");
+      svg("circle", { cx: 50, cy: 26, r: 4, fill: "#ce2639" }, half);
+    } else {
+      path("#ce2639", "M33 30Q26 15 53 17L68 26 62 32Z");
+      path("#ffcf50", "M44 28Q30 8 25 16L32 26Z");
+    }
+    svg("g", { transform: "rotate(180 50 70)" }, g).appendChild(half.cloneNode(true));
+  }
+  function cardFace(card, c) {
+    if (!c.act) card.setAttribute("role", "img");
+    card.setAttribute("aria-label", c.t + " of " + c.suit);
+    var g = svg("svg", { viewBox: "0 0 100 140", "aria-hidden": "true", "font-weight": 700,
+      "text-anchor": "middle", fill: c.code === "H" || c.code === "D" ? "#c81029" : "#10151e" }, card);
+    var corner = svg("g", {}, g);
+    svgText(corner, 14, 26, c.t, { "font-size": c.t === "10" ? 21 : 28 });
+    pip(corner, c.code, 14, 39, .88);
+    svg("g", { transform: "rotate(180 50 70)" }, g).appendChild(corner.cloneNode(true));
+    if (c.t === "A") return pip(g, c.code, 50, 70, 2.65);
+    if (/^[JQK]$/.test(c.t)) return portrait(g, c.t);
+    var n = Number(c.t), sides = n >= 9 ? [22, 54, 86, 118] : n >= 6 ? [22, 70, 118] : n >= 4 ? [22, 118] : [];
+    var middle = { 2: [22, 118], 3: [22, 70, 118], 5: [70], 7: [46], 8: [46, 94], 9: [70], 10: [38, 102] };
+    var size = n >= 9 ? .79 : .92;
+    sides.forEach(function (y) {
+      pip(g, c.code, 36, y, y > 70 ? -size : size);
+      pip(g, c.code, 64, y, y > 70 ? -size : size);
+    });
+    (middle[n] || []).forEach(function (y) { pip(g, c.code, 50, y, y > 70 ? -size : size); });
+  }
   AREAS.hand = function (t, a, board) {
+    if (a.id === "tripoly" && a.mat) return tripolyMat(a, board);
+    if (a.caption) board.appendChild(el("p", "note", a.caption));
     var hand = el("div", a.mat ? "tmat" : "thand");
+    if (a.id === "tripoly") hand.classList.add("tripoly");
     if (a.id === "discard") {
       hand.classList.add("tdiscard");
       hand.setAttribute("role", "group");
@@ -1526,10 +1619,14 @@
       if (c.suit === "Hearts" || c.suit === "Diamonds") card.classList.add("red");
       if (a.mat && c.chips === 0) card.classList.add("empty");
       if (c.act && typeof c.selected === "boolean") card.setAttribute("aria-pressed", String(c.selected));
-      var action = a.id === "discard" && /^(\d+) (.+)$/.exec(c.t);
-      card.appendChild(el("strong", null, action ? action[1] : c.t));
-      if (action) card.appendChild(el("b", null, action[2]));
-      if (a.mat || c.suit) card.appendChild(el("span", null, a.mat ? String(c.chips) : c.suit));
+      if (a.id === "tripoly") {
+        cardFace(card, c);
+      } else {
+        var action = a.id === "discard" && /^(\d+) (.+)$/.exec(c.t);
+        card.appendChild(el("strong", null, action ? action[1] : c.t));
+        if (action) card.appendChild(el("b", null, action[2]));
+        if (a.mat || c.suit) card.appendChild(el("span", null, a.mat ? String(c.chips) : c.suit));
+      }
       if (c.act) {
         card.type = "button";
         card.setAttribute("data-act", c.act);
