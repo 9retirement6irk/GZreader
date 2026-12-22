@@ -2121,7 +2121,7 @@ class GameServer(HubCase):
     def test_totals_at_check_in(self):
         got = self.call("will", "/api/v1/checkin", {"game_stats": {"mancala": {"played": 7, "wins": 4, "best": "12-3", "bad field!": 1, "flag": True},
                                                                    "Bad Game": {"played": 1}, "bingo": "x"}})[1]
-        self.assertEqual(got["games"], {"unread": 0, "your_turn": 0, "invites": 0})
+        self.assertEqual(got["games"], {"unread": 0, "your_turn": 0, "invites": 0, "invite_ids": []})
         self.call("maya", "/api/v1/checkin", {"game_stats": {"mancala": {"played": 2, "wins": 1}}})
         status, got = self.call("sam", "/api/v1/people")
         self.assertEqual((status, got["me"]), (200, self.ids["sam"]))
@@ -2496,7 +2496,12 @@ class GameServer(HubCase):
         # those asked see it among their games, and in their check-in
         self.assertIn(game["id"], [g["id"] for g in self.call("maya", "/api/v1/games")[1]["games"]])
         self.assertEqual(self.call("maya", path)[0], 200)
-        self.assertEqual(self.call("maya", "/api/v1/checkin", {})[1]["games"]["invites"], 1)
+        summary = self.call("maya", "/api/v1/checkin", {})[1]["games"]
+        self.assertEqual((summary["invites"], summary["invite_ids"]), (1, [game["id"]]))
+        poll = "/api/v1/games/invites"
+        self.assertEqual(Client(self.port).request("GET", poll)[0], 401)
+        self.assertEqual(self.call("maya", poll), (200, {"invite_ids": [game["id"]]}))
+        self.assertEqual(self.call("will", poll), (200, {"invite_ids": []}))
         # bad invites
         for bad in ([], [will], [maya, maya], [9999], ["2"], "x"):
             self.assertEqual(self.call("will", "/api/v1/games", {"kind": "wordtiles", "invite": bad, "setup": {"seats": 4}}), (400, {"error": "bad_players"}), bad)
@@ -2510,6 +2515,8 @@ class GameServer(HubCase):
         self.assertEqual(self.call("sam", path + "/decline", {}), (404, {"error": "not_found"}))
         kinds = [(e["kind"], e["body"]) for e in self.call("will", path + "/events")[1]["events"]]
         self.assertEqual(kinds, [("join", {}), ("decline", {"who": sam})])
+        for person in ("maya", "sam"):
+            self.assertEqual(self.call(person, poll)[1]["invite_ids"], [])
         # a device can't put the hub's own kinds on the list
         self.assertEqual(self.call("will", path + "/events", {"kind": "decline", "body": {"who": maya}}), (400, {"error": "bad_kind"}))
         # taking an invite back: only the maker, only someone still asked
@@ -2520,6 +2527,7 @@ class GameServer(HubCase):
         status, data = self.call("will", path2 + "/uninvite", {"who": sam})
         self.assertEqual((status, data["game"]["invited"]), (200, []))
         self.assertNotIn(game2["id"], [g["id"] for g in self.call("sam", "/api/v1/games")[1]["games"]])
+        self.assertEqual(self.call("sam", poll)[1]["invite_ids"], [])
         # an open game keeps a seat for each one asked
         game3 = self.call("will", "/api/v1/games", {"kind": "bingo", "turn": will, "invite": [sam], "setup": {"seats": 2}})[1]["game"]
         self.assertEqual(self.call("maya", "/api/v1/games/%d/join" % game3["id"], {"join": True}), (404, {"error": "not_found"}))

@@ -1534,6 +1534,8 @@ class RequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people(me)})
+        if path == "/api/v1/games/invites" and get:
+            return self.json(200, {"invite_ids": g.invite_ids(me)})
         if path == "/api/v1/leaderboard" and get:
             return self.json(200, dict(g.leaderboard(self.query.get("period") or "week"), me=me))
         # today's word (gzhub/daily.py): the same Five Letters word for everyone, and how each did

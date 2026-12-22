@@ -1733,18 +1733,22 @@ local function pageClass()
         self:dirty()
     end
 
-    function Page:setNotices(sorted)
+    function Page:setNotices(sorted, key)
         if self.closed then return end
         self.notice_request = nil
         local previous = self.notices
         self.notices = Screen_.notices(sorted)
-        local counts = require("gzreader_gamefriends").counts(self.plugin)
-        if previous or self.notices.invites + self.notices.waiting + counts.invites + counts.waiting > 0 then
+        self.invite_key = key
+        if previous or self.invites or (self.friends and self.friends.waiting > 0) or self.notices.invites + self.notices.waiting > 0 then
             self:rebuild()
         end
     end
 
-    -- One background check on entry, never a timer or a reason to turn on Wi-Fi.
+    -- The full list on entry and when the invite IDs change.
+    function Page:refreshInvites()
+        if not self.notice_request then self:checkNotices() end
+    end
+
     function Page:checkNotices()
         if self.closed then return end
         local hg = require("gzreader_hubgames")
@@ -1754,8 +1758,10 @@ local function pageClass()
         self.notice_request = request
         hg.request(plugin, "GET", "/api/v1/games", nil, function(code, data)
             if self.closed or self.notice_request ~= request or plugin.store.hub ~= hub or hg.guest(plugin) ~= guest then return end
+            self.notice_request = nil
             if code == 200 and type(data) == "table" and type(data.games) == "table" and tonumber(data.me) then
-                self:setNotices(require("gzreader_gamefriends").sort(data.games, tonumber(data.me)))
+                local all = require("gzreader_gamefriends").sort(data.games, tonumber(data.me))
+                self:setNotices(all, require("gzreader_gameinvites").seen(plugin, all))
             end
         end)
     end
@@ -1940,6 +1946,8 @@ function Screen_.showTab(plugin)
         make = function(w, h, m)
             local page = pageClass():new{ plugin = plugin, host = m, area = { w = w, h = h } }
             Screen_.instance = page
+            require("gzreader_gameinvites").start(plugin)
+            page:checkNotices()
             return page
         end,
     }
@@ -1955,6 +1963,7 @@ function Screen_.show(plugin)
     Screen_.instance = self
     -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
     UIManager:show(self, "full")
+    require("gzreader_gameinvites").start(plugin)
     self:checkNotices()
     require("gzreader_log").info("game board: opened")
     return self

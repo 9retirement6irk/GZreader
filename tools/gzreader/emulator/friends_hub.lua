@@ -53,6 +53,10 @@ add({ fn = function(E)
     require("gzreader_hub").checkin(p, { force = true })
 end, after = 6 })
 add({ fn = function(E)
+    if require("gzreader_downloadbanner").on() then
+        local b = find("game invite banner")
+        check(E, b and b.done and b.text == "2 new game invites" and b.button == "Open", "new invites on the top bar with Open")
+    end
     local c = GF().counts(plugin())
     check(E, c.invites == 2, "the check-in brings the invites (" .. c.invites .. ")")
     E.board = require("gzreader_gameboardscreen").show(plugin())

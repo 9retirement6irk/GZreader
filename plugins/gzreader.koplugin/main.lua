@@ -305,6 +305,7 @@ function Grimmory:init()
                 GV.redrawHome()
             end
         end) end)
+        if self.store.hub then require("gzreader_gameinvites").start(self) end
         -- downloads from before 1.22.4 don't know their Grimmory authors yet
         UIManager:scheduleIn(15, function() pcall(self.backfillAuthors, self) end)
         -- books on bookshelves (Home and Downloads), once (1.19.0); the quick

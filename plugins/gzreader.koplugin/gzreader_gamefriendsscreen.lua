@@ -488,11 +488,18 @@ local function screenClass()
     --- Fetch again (after a game, an invite answered…), and draw.
     function Screen:reload()
         if self.closed then return end
-        GF().fetch(self.plugin, self.kind, function(sorted, people, me)
+        self.loading = true
+        GF().fetch(self.plugin, self.kind, function(sorted, people, me, key)
+            self.loading = nil
             if self.closed or not sorted then return end
+            self.invite_key = key
             self.sorted, self.people, self.me = sorted, people, me
             self:rebuild()
         end)
+    end
+
+    function Screen:refreshInvites()
+        if not self.loading then self:reload() end
     end
 
     function Screen:switch(mode)
@@ -591,6 +598,7 @@ local function screenClass()
 
     function Screen:onCloseWidget()
         self.closed = true
+        if Cards.instance == self then Cards.instance = nil end
         self:free()
         if self.on_close then self.on_close() end
     end
@@ -600,13 +608,15 @@ end
 
 --- Show Friends (`mode` "friends") or Your games ("games", of `kind` or all), once fetched.
 function Cards.show(plugin, mode, kind, on_close)
-    GF().fetch(plugin, kind, function(sorted, people, me)
+    GF().fetch(plugin, kind, function(sorted, people, me, key)
         if not sorted then
             return UIManager:show(require("ui/widget/infomessage"):new{ text = HG().whyText(nil), timeout = 4 })
         end
         local w = screenClass():new{ plugin = plugin, mode = mode, kind = kind, sorted = sorted, people = people, me = me, on_close = on_close }
         UIManager:show(w, "full")
+        w.invite_key = key
         Cards.instance = w
+        require("gzreader_gameinvites").start(plugin)
     end)
 end
 

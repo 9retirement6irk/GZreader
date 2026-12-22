@@ -126,7 +126,7 @@ function HG.request(plugin, method, path, body, cb)
     end, { reason = "a game on the hub" })
 end
 
---- Everyone on the hub: cb(names, me) with names = { [id] = name }.
+--- Everyone on the hub: cb(names, me, people) with names = { [id] = name }.
 function HG.people(plugin, cb)
     HG.request(plugin, "GET", "/api/v1/people", nil, function(code, data)
         if code ~= 200 then return cb(HG.names, nil) end
@@ -135,7 +135,7 @@ function HG.people(plugin, cb)
             if type(p) == "table" and tonumber(p.id) then names[tonumber(p.id)] = tostring(p.name or "?") end
         end
         HG.names = names
-        cb(names, tonumber(data.me))
+        cb(names, tonumber(data.me), data.people)
     end)
 end
 
