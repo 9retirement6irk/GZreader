@@ -2693,7 +2693,7 @@ class Tables(PlayCase):
                 rules.act(state, 0, "opt:length", None, rng)
             for _press in range(game % 3):
                 rules.act(state, 0, "opt:theme", None, rng)
-            self.assertEqual((rules.turn(state), self.lane_offers(rules.view(state, 0, names))[0], self.lane_offers(rules.view(state, 1, names))), (0, ["go"], ([], [])))
+            self.assertEqual((rules.turn(state), self.lane_offers(rules.view(state, 0, names))[0], self.lane_offers(rules.view(state, 1, names))), (0, ["go", "custom"], ([], [])))
             rules.act(state, 0, "go", None, rng)
             length, steps = state["opts"]["length"], 0
             self.assertEqual((state["cash"], state["pos"], len(set(state["decks"]["luck"])), len(set(state["decks"]["fund"])), length), ([1500] * n, [0] * n, 16, 16, pl.LENGTHS[game % 4]))
@@ -2788,6 +2788,24 @@ class Tables(PlayCase):
                      "ended last", "ended first", "ended rounds"):
             self.assertTrue(seen[what] > 0, "the games had this in them: %s (%r)" % (what, sorted(seen.items())))
 
+    def test_property_lane_custom_theme(self):
+        from gzhub import tables
+        g, rng = tables.GAMES["propertylane"], random.Random(0)
+        s = g.new(2, {}, rng)
+        names = "Winter\nSnow\nIce\nNight\nFrost"
+        with self.assertRaises(tables.Refused):
+            g.act(s, 1, "custom", names, rng)
+        g.act(s, 0, "custom", names, rng)
+        self.assertEqual(g.view(s, 1, ["A", "B"])["areas"][0]["rows"][0]["v"], "Winter")
+        g.act(s, 0, "opt:theme", None, rng)
+        self.assertNotIn("custom", s)
+        g.act(s, 0, "custom", names, rng)
+        g.act(s, 0, "go", None, rng)
+        self.assertEqual(s["names"]["spaces"][1], "Snow Lane")
+        self.assertEqual(s["names"]["spaces"][-1], "Ice Square")
+        with self.assertRaises(tables.Refused):
+            g.act(s, g.turn(s), "custom", names, rng)
+
     def test_property_lane_a_turn(self):
         """Setting the game up; then a turn at a time with loaded dice: buying, rent, doubles, jail, the first corner, a tax."""
         from gzhub import tables, tables_propertylane as pl
@@ -2804,7 +2822,7 @@ class Tables(PlayCase):
         self.assertEqual((mine["areas"][0], mine["buttons"], mine["status"], mine["areas"][1]["t"]),
                          ({"type": "form", "id": "setup", "rows": [{"t": "Theme", "v": "Outer Space", "act": "opt:theme", "press": True},
                                                                   {"t": "The game ends", "v": "Until one player is left", "act": "opt:length", "press": True}]},
-                          [{"id": "go", "label": "Start", "main": True}], "Yours to set up: press a line to change it. Then press Start.",
+                          [{"id": "go", "label": "Start", "main": True}, dict(id="custom", label="AI theme", generate=pl.table_themes.PROMPT)], "Yours to set up: press a line to change it. Then press Start.",
                           "Outer Space: from Dust Crater to Milky Way."))
         self.assertEqual((theirs["areas"][0]["rows"], theirs["buttons"], theirs["status"], rules.view(state, None, names)["status"]),
                          ([{"t": "Theme", "v": "Outer Space"}, {"t": "The game ends", "v": "Until one player is left"}], [], "will sets the game up.", "will sets the game up."))
@@ -3224,7 +3242,7 @@ class Tables(PlayCase):
         self.assertEqual((a["v"], a["state"], a["my_turn"], b["my_turn"], a["status"], b["status"], a["areas"][0]["rows"], b["areas"][0]["rows"], self.lane_offers(a)[0], b["buttons"]),
                          (3, "playing", True, False, "Yours to set up: press a line to change it. Then press Start.", "will sets the game up.",
                           [{"t": "Theme", "v": "Harbour Town", "act": "opt:theme", "press": True}, {"t": "The game ends", "v": "Until one player is left", "act": "opt:length", "press": True}],
-                          [{"t": "Theme", "v": "Harbour Town"}, {"t": "The game ends", "v": "Until one player is left"}], ["go"], []))
+                          [{"t": "Theme", "v": "Harbour Town"}, {"t": "The game ends", "v": "Until one player is left"}], ["go", "custom"], []))
         self.assertEqual((move(True, "opt:theme")["note"], hers()["note"], move(True, "opt:length")["note"], [row["v"] for row in hers()["areas"][0]["rows"]], hers()["areas"][1]["t"]),
                          ("You chose the theme Outer Space.", "will chose the theme Outer Space.", "You set the game's end: until the first player is out.",
                           ["Outer Space", "Until the first player is out"], "Outer Space: from Dust Crater to Milky Way."))

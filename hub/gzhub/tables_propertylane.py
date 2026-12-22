@@ -40,7 +40,7 @@ space to show), last: [from, to] (the last move), bust: [seats, in the order the
 A line of what happened names another player as "{seat}": tables.py writes their name there ("you" for whoever
 reads it).
 """
-from . import tables, propertylane_themes as themes
+from . import tables, table_themes, propertylane_themes as themes
 from .tables import Minor, Refused
 from .tables_dotsandboxes import marks_for
 
@@ -385,7 +385,7 @@ class PropertyLane(tables.Rules):
         """Start: the theme copied in, the decks shuffled, everyone on the first corner with their money, and the hub
         choosing who goes first."""
         n = state["n"]
-        theme = themes.by_id(state["opts"]["theme"])
+        theme = state.get("custom") or themes.by_id(state["opts"]["theme"])
         names = [""] * SPACES
         names[0], names[JAIL], names[20], names[GO_TO_JAIL] = theme["start"], theme["jail"][:1].upper() + theme["jail"][1:], theme["rest"], theme["gotojail"]
         for at, name in zip([at for group in GROUPS for at in group], theme["streets"]):
@@ -560,6 +560,14 @@ class PropertyLane(tables.Rules):
         if seat in gone(state):
             raise Refused("out")
         if state["phase"] == "setup":
+            if name == "custom":
+                if seat != self.maker(state):
+                    raise Refused("not_maker")
+                theme = themes.district_theme(table_themes.checked(pick))
+                if themes.problems(theme):
+                    raise Refused("bad_move")
+                state["custom"], state["opts"]["theme"] = theme, theme["id"]
+                return "chose the theme " + theme["title"]
             return self.set_up(state, seat, name, rng)
         debtor = state["debts"][0][0] if state["debts"] else None
         if name.split(":")[0] in ("build", "sell", "mortgage", "redeem"):
@@ -632,6 +640,7 @@ class PropertyLane(tables.Rules):
         if seat != self.maker(state):
             raise Refused("not_maker")
         if name == "opt:theme":
+            state.pop("custom", None)
             ids = themes.ids()
             now = state["opts"]["theme"]
             state["opts"]["theme"] = ids[(ids.index(now) + 1) % len(ids)] if now in ids else ids[0]
@@ -864,7 +873,8 @@ class PropertyLane(tables.Rules):
     def view_setup(self, state, seat, names, over):
         maker = self.maker(state)
         opts = state["opts"]
-        rows = [{"t": "Theme", "v": themes.by_id(opts["theme"])["title"]}, {"t": "The game ends", "v": LENGTH_SAID[opts["length"]]}]
+        theme = state.get("custom") or themes.by_id(opts["theme"])
+        rows = [{"t": "Theme", "v": theme["title"]}, {"t": "The game ends", "v": LENGTH_SAID[opts["length"]]}]
         buttons, status = [], ""
         if not over:
             if seat is not None and seat == maker:
@@ -872,9 +882,9 @@ class PropertyLane(tables.Rules):
                 rows[1].update(act="opt:length", press=True)
                 status = "Yours to set up: press a line to change it. Then press Start."
                 buttons.append({"id": "go", "label": "Start", "main": True})
+                buttons.append(dict(id="custom", label="AI theme", generate=table_themes.PROMPT))
             else:
                 status = "%s sets the game up." % (names[maker] if maker is not None else "Nobody")
-        theme = themes.by_id(opts["theme"])
         return {"status": status, "areas": [{"type": "form", "id": "setup", "rows": rows},
                                             {"type": "text", "t": "%s: from %s to %s." % (theme["title"], theme["streets"][0], theme["streets"][21])}],
                 "buttons": buttons, "seats": [{"t": ""} for _i in range(state["n"])], "over": "The game was never started."}

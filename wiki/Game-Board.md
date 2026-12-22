@@ -346,6 +346,8 @@ Everyone takes eight turns. Highest score wins. Equal leaders tie. Your collecti
 
 ## Property Lane
 
+On the setup screen, **AI theme** works as in Last Card. Choose a title and four district names. The hub uses those names for streets, stations, utilities, taxes and decks. Choose **Theme** to return to the built-in names. Only names change. Prices, cards and rules stay fixed.
+
 A board to go round, with places to buy. Roll the dice, buy what you land on and collect rent when the others land there; build houses on a whole set and the rent grows. The last player with money left wins, or the richest when the game is up. For two to six people on your [Device hub](Device-Hub): its card on the **Tables** tab opens **New game with friends…**, **Open game** (for 2 to 6) and **Your online games**.
 
 1. **Whoever made the game sets it up** once everyone has joined. Press **Theme** to go through the themes: **Harbour Town**, **Outer Space**, **Storybook** and **Winter Holiday** (the same board, with other names for its places, its two decks and what the cards say). Press **The game ends** to choose how: **Until one player is left**, **Until the first player is out**, **15 rounds** or **30 rounds**. Then **Start**. The hub chooses who goes first.

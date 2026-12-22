@@ -92,3 +92,18 @@ def problems(theme):
     if not isinstance(cards, dict) or not all(isinstance(k, str) and text(v, 120) for k, v in cards.items()):
         wrong.append("cards")
     return wrong
+
+
+def district_theme(labels):
+    """Expand four host-approved names into a complete board, with fixed rules and no generated actions."""
+    title, *districts = labels
+    theme = dict(THEMES[0], id="custom", title=title)
+    suffixes = ("Lane", "Row", "Road", "Hill", "Park", "Square")
+    theme["streets"] = [districts[i % 4] + " " + suffixes[i // 4] for i in range(22)]
+    theme["stations"] = [name + " Station" for name in districts]
+    theme["works"] = [name + " Works" for name in districts[:2]]
+    theme["taxes"] = [name + " Tax" for name in districts[2:]]
+    theme["decks"] = [districts[0] + " News", districts[1] + " Post"]
+    theme["start"] = districts[0] + " Gate"
+    theme["rest"] = districts[1] + " Green"
+    return theme

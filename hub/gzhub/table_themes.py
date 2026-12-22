@@ -7,7 +7,7 @@ THEMES = (
     ("Garden", "Rose", "Lily", "Fern", "Ivy"),
     ("Woodland", "Owl", "Hare", "Fox", "Bear"),
 )
-PROMPT = ("Invent a title and four distinct short suit names for a family card game. "
+PROMPT = ("Invent a title and four distinct short names for a family game. "
           "Return exactly five lines, title first, one name per line, letters and spaces only. "
           "No numbering. At most 16 characters for the title, 8 per suit. The theme is ")
 
