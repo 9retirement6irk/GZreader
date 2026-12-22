@@ -280,10 +280,8 @@
     });
   };
   PIC.lastcard = function (g) {
-    [13, 53].forEach(function (x, i) {
-      svg("rect", { x: x, y: 12, width: 34, height: 56, rx: 4, stroke: "#111", fill: i ? "#fffdf8" : "#265483" }, g);
-      svg("circle", { cx: x + 17, cy: 40, r: 9, fill: i ? "#265483" : "#fffdf8" }, g);
-    });
+    svg("rect", { x: 28, y: 9, width: 44, height: 62, rx: 5, stroke: "#111", fill: "#265483" }, g);
+    svg("circle", { cx: 50, cy: 40, r: 12, fill: "#fffdf8" }, g);
   };
 
   PIC.mahjongturns = function (g) {
@@ -1517,13 +1515,20 @@
   };
   AREAS.hand = function (t, a, board) {
     var hand = el("div", a.mat ? "tmat" : "thand");
+    if (a.id === "discard") {
+      hand.classList.add("tdiscard");
+      hand.setAttribute("role", "group");
+      hand.setAttribute("aria-label", "Top discard");
+    }
     a.cards.forEach(function (c) {
       var card = el(c.act ? "button" : "span", "tcard");
       if (c.selected) card.classList.add("selected");
       if (c.suit === "Hearts" || c.suit === "Diamonds") card.classList.add("red");
       if (a.mat && c.chips === 0) card.classList.add("empty");
       if (c.act && typeof c.selected === "boolean") card.setAttribute("aria-pressed", String(c.selected));
-      card.appendChild(el("strong", null, c.t));
+      var action = a.id === "discard" && /^(\d+) (.+)$/.exec(c.t);
+      card.appendChild(el("strong", null, action ? action[1] : c.t));
+      if (action) card.appendChild(el("b", null, action[2]));
       if (a.mat || c.suit) card.appendChild(el("span", null, a.mat ? String(c.chips) : c.suit));
       if (c.act) {
         card.type = "button";

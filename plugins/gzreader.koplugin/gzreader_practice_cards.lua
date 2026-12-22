@@ -27,7 +27,7 @@ local function hand(s,legal,theme)
         local act = not s.over and legal(c) and "play:"..i or nil
         cards[i] = {t=theme and (number(c)..(s.powers and powers[number(c)] or "")) or ranks[rank(c)],suit=(theme or suits)[suit(c)],act=act}
     end
-    return {type="hand",cards=cards}
+    return {type="hand",id=theme and "lastcard" or nil,cards=cards}
 end
 local presets = require("gzreader_tablethemes")
 local themes = presets.suits
@@ -41,7 +41,7 @@ local function setting(P,s,act)
     s.started = true
 end
 
--- Both games shed cards, but a Last Card bridge gives the player a choice of piles and another turn.
+-- Both games shed cards onto one face-up discard. Each has its own wild and action cards.
 local function shed(P,s,act)
     local last = s.kind=="lastcard"
     if last then
@@ -52,15 +52,13 @@ local function shed(P,s,act)
         deal(P,s,last and 56 or 52,last and 5 or 7)
         s.powers = last
         s.tops,s.passes = {table.remove(s.deck)},0
-        if last then s.tops[2] = table.remove(s.deck) end
         s.suit = suit(s.tops[1])
     end
     local theme = last and themes[s.theme] or nil
-    local function sides(c)
-        return suit(c)==(s.called or suit(s.tops[1])),number(c)==number(s.tops[2])
-    end
     local function fits(c)
-        if last then local a,b=sides(c); return a or b or (s.powers and number(c)==7) end
+        if last then
+            return suit(c)==(s.called or suit(s.tops[1])) or number(c)==number(s.tops[1]) or (s.powers and number(c)==7)
+        end
         return rank(c)==8 or suit(c)==s.suit or rank(c)==rank(s.tops[1])
     end
     local function moves(p)
@@ -68,7 +66,7 @@ local function shed(P,s,act)
         for i,c in ipairs(s.hands[p]) do if fits(c) then list[#list+1]=i end end
         return list
     end
-    local function play(p,index,side)
+    local function play(p,index)
         local cards = s.hands[p]
         local again = false
         if not index then
@@ -80,16 +78,10 @@ local function shed(P,s,act)
         else
             local c = cards[index]
             if not c or not fits(c) then return end
+            -- Cover the discard, including any second card exposed in a saved deal.
+            for _,top in ipairs(s.tops) do s.used[#s.used+1]=top end
+            s.tops={c}
             if last then
-                local left,right = sides(c)
-                if left and right then
-                    if p==1 and not side then s.bridge=index; return end
-                    again,s.bridge=true,nil
-                end
-                side = side or ((left or not right) and 1 or 2)
-                s.used[#s.used+1]=s.tops[side]
-                s.tops[side]=c
-                s.tops[1],s.tops[2]=s.tops[2],s.tops[1]
                 s.called=nil
                 if s.powers and #cards>1 then
                     local power=number(c)
@@ -99,13 +91,12 @@ local function shed(P,s,act)
                         draw(s,3-p)
                         draw(s,3-p)
                     elseif power==7 then
-                        if p==1 then s.choose,s.keep=true,again
+                        if p==1 then s.choose=true
                         else s.called=suit(cards[index==1 and 2 or 1]) end
                     end
                 end
             else
-                s.used[#s.used+1]=s.tops[1]
-                s.tops[1],s.suit=c,suit(c)
+                s.suit=suit(c)
                 if rank(c)==8 and #cards>1 then
                     if p==1 then s.choose=true else s.suit=suit(cards[index==1 and 2 or 1]) end
                 end
@@ -122,14 +113,14 @@ local function shed(P,s,act)
         return not again and not s.choose
     end
     local reply
-    if act=="draw" then reply=play(1)
-    elseif act and act:match("^play:") then reply=play(1,tonumber(act:sub(6)))
-    elseif s.bridge and (act=="left" or act=="right") then reply=play(1,s.bridge,act=="left" and 1 or 2)
-    elseif s.choose and act and act:match("^suit:") then
-        local pick=tonumber(act:sub(6))
-        if last then s.called,reply,s.keep=pick,not s.keep,nil else s.suit,reply=pick,true end
-        s.choose=nil
-    end
+    if s.choose then
+        local pick=act and tonumber(act:match("^suit:([1-4])$"))
+        if pick then
+            if last then s.called=pick else s.suit=pick end
+            s.choose,reply=nil,true
+        end
+    elseif act=="draw" then reply=play(1)
+    elseif act and act:match("^play:%d+$") then reply=play(1,tonumber(act:sub(6))) end
     if reply then
         while not s.over do
             local options=moves(2)
@@ -140,27 +131,26 @@ local function shed(P,s,act)
     local status
     local buttons = {}
     if last then
-        status = "Left: "..theme[s.called or suit(s.tops[1])].." · Right: "..number(s.tops[2])
+        status = "Match "..theme[s.called or suit(s.tops[1])].." or "..number(s.tops[1])
     else status = "Match "..ranks[rank(s.tops[1])].." or "..suits[s.suit] end
     if s.choose then
         status="Choose the suit"
         for i,v in ipairs(theme or suits) do buttons[i]=P.button("suit:"..i,v) end
-    elseif s.bridge then status="Bridge! Choose a pile";buttons={P.button("left","Left"),P.button("right","Right")}
     elseif #moves(1)==0 then buttons={P.button("draw",#s.deck+#s.used>0 and "Draw" or "Pass")} end
-    local rules=last and "Match the left suit or right number. Piles swap. Match both and play again. Empty your hand first."
+    local rules=last and "Match the suit or number on the middle card. Cover it with your play. Empty your hand first."
         or "Match rank or suit. An eight changes the suit. If blocked, draw. Empty your hand first."
     if s.powers then
         rules=rules.." A 1 skips, a 3 reverses (skips with two), a 5 gives them two cards. A 7 always fits and calls the next suit. Draw if stuck, then play if you can. Fewest cards wins after 120 turns."
     end
     local areas={}
     if last then
-        areas[1]={type="hand",cards={
-            {t=tostring(number(s.tops[1])),suit=theme[s.called or suit(s.tops[1])]},
-            {t=tostring(number(s.tops[2])),suit=theme[suit(s.tops[2])]},
+        local n=number(s.tops[1])
+        areas[1]={type="hand",id="discard",cards={
+            {t=n..(s.powers and powers[n] or ""),suit=theme[s.called or suit(s.tops[1])]},
         }}
         areas[2]=P.text("Your hand")
     end
-    areas[#areas+1]=hand(s,function(c) return not s.choose and not s.bridge and fits(c) end,theme)
+    areas[#areas+1]=hand(s,function(c) return not s.choose and fits(c) end,theme)
     return P.view(s,status,rules,areas,buttons)
 end
 C.crazyeights,C.lastcard=shed,shed

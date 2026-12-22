@@ -683,6 +683,12 @@ body:has(.gbback) { overflow: hidden; }
 .thand .tcard { display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-width: 4.7rem; min-height: 6rem; padding: .25rem; border-radius: .5rem; font-size: .85rem;
   background: rgba(128,128,128,.12); color: inherit; box-sizing: border-box; }
+.thand.tdiscard { background: #8881; border-radius: 12px; padding: 1rem; }
+.thand.tdiscard .tcard { width: 8rem; height: 10.5rem; background: var(--gbcard); border: 2px solid currentColor;
+  border-radius: .7rem; box-shadow: 3px 4px currentColor; gap: .3rem; }
+.thand.tdiscard .tcard strong { font-size: 3.8rem; line-height: 1; }
+.thand.tdiscard .tcard b { font-size: 1rem; }
+.thand.tdiscard .tcard span { border-top: 1.5px solid; min-width: 80%; text-align: center; padding-top: .4rem; font-size: 1.05rem; font-weight: 650; }
 .thand button.tcard { border: 3px solid currentColor; cursor: pointer; }
 .thand button.tcard:hover { background: rgba(128,128,128,.28); }
 .thand .tcard.red strong { color: #cc3649; }

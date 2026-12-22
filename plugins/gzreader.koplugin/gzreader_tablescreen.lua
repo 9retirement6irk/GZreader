@@ -1566,7 +1566,33 @@ local function pageClass()
         end,
     }
 
-    -- A line or two of words.
+    -- Last Card shares one public, non-interactive discard above the private hand.
+    -- Keep the hand wire format so older clients can still show the card.
+    local function discard(page, bb, card, x, y, w, h)
+        local ch = math.min(h - S(18), S(212))
+        local cw = math.min(w - S(16), math.max(S(120), math.floor(ch * 0.76)))
+        if cw < 1 or ch < 1 then return end
+        local bx, by = x + math.floor((w-cw)/2), y + math.floor((h-ch)/2)
+        local function line(text, fraction, size)
+            local label = page:text(text, Font:getFace("smallinfofontbold", sizeFor(size)), cw - S(12))
+            label:paintTo(bb, bx + math.floor((cw-label:getSize().w)/2), by + math.floor(ch*fraction-label:getSize().h/2))
+        end
+        bb:paintRoundedRect(x, y, w, h, shade(0.06), S(12))
+        bb:paintRoundedRect(bx+S(3), by+S(4), cw, ch, black, S(12))
+        bb:paintRoundedRect(bx, by, cw, ch, white, S(12))
+        bb:paintBorder(bx, by, cw, ch, S(3), black, S(12))
+        local face = tostring(card.t or "")
+        local rank, power = face:match("^(%d+) (.+)$")
+        if ch < S(100) then
+            line(face, 0.32, math.min(S(24), ch*0.27))
+        else
+            line(rank or face, power and 0.29 or 0.38, math.min(S(76), ch*0.45))
+            if power then line(power, 0.57, math.min(S(20), ch*0.16)) end
+            bb:paintRect(bx+math.floor(cw*0.16), by+math.floor(ch*0.69), math.floor(cw*0.68), S(2), black)
+        end
+        line(tostring(card.suit or ""), ch < S(100) and 0.72 or 0.84, math.min(S(21), ch*0.19))
+    end
+
     -- A private hand. The hub only gives playable cards an action.
     local function handLayout(a, w)
         local n = #(type(a.cards) == "table" and a.cards or {})
@@ -1577,10 +1603,14 @@ local function pageClass()
     AREAS.hand = {
         want = function(_page, a, w)
             if a.mat then return { want = S(66), min = S(35) } end
+            if a.id == "discard" then return { want = S(254), min = S(72) } end
             local _, rows = handLayout(a, w)
-            return { want = rows * S(104), min = rows * S(36) }
+            return { want = rows * S(a.id == "lastcard" and 137 or 104), min = rows * S(36) }
         end,
         draw = function(page, bb, a, x, y, w, h)
+            if a.id == "discard" and type(a.cards) == "table" and type(a.cards[1]) == "table" then
+                return discard(page, bb, a.cards[1], x, y, w, h)
+            end
             local cols, rows = handLayout(a, w)
             local cw, ch = math.min(math.floor(w / cols), S(124)), math.floor(h / rows)
             local gap = S(3)
@@ -2259,13 +2289,10 @@ function Screen_.picture(bb, x, y, d, kind)
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
         end
     elseif kind == "lastcard" then
-        for i = 0, 1 do
-            local cx, cy = x + math.floor(d * (0.03 + i * 0.49)), y + math.floor(d * 0.18)
-            local w, h = math.floor(d * 0.43), math.floor(d * 0.65)
-            bb:paintRoundedRect(cx, cy, w, h, i == 0 and black or white, thin * 3)
-            bb:paintBorder(cx, cy, w, h, thin * 2, black, thin * 3)
-            GC().disc(bb, cx + math.floor(w / 2), cy + math.floor(h / 2), math.floor(w * 0.27), i == 0 and white or black)
-        end
+        local w, h = math.floor(d * 0.60), math.floor(d * 0.84)
+        local cx, cy = x + math.floor((d-w)/2), y + math.floor((d-h)/2)
+        bb:paintRoundedRect(cx, cy, w, h, black, thin * 3)
+        GC().disc(bb, cx + math.floor(w/2), cy + math.floor(h/2), math.floor(w*0.27), white)
     elseif kind == "propertysets" then
         local w = math.floor(d * 0.26)
         for i = 0, 2 do
