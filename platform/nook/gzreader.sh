@@ -62,17 +62,53 @@ RUN=$GZ/run
 [ -f "$GZ/eink-flash" ] && export GZ_NOOK_EPD=flash
 mkdir -p $RUN
 
+# The Simple Touch's e-ink settings that GZreader changes while it runs
+# (frontend/device/nook/framebuffer_nst.lua: no flash forced on big updates,
+# none held back, page flips off) and puts back itself when it closes. Noted
+# here as well: a GZreader that stopped without closing would leave them, and
+# the Nook's own pages would never get their cleaning flash again.
+# (begin e-ink settings: tools/gzreader/tests/nook_start_test.py runs this part)
+EPD_SYS=${GZ_EPD_SYS:-/sys/class/graphics/fb0}
+EPD_KEPT=
+keep_epd() {
+    [ -e "$EPD_SYS/pgflip_refresh" ] || return 0
+    for a in pgflip_refresh epd_percent epd_delay; do
+        [ -r "$EPD_SYS/$a" ] && EPD_KEPT="$EPD_KEPT $a=$(cat "$EPD_SYS/$a")"
+    done
+    log "e-ink settings (Simple Touch):$EPD_KEPT"
+}
+restore_epd() {
+    for kv in $EPD_KEPT; do
+        a=${kv%%=*}
+        v=${kv#*=}
+        if [ "$(cat "$EPD_SYS/$a" 2>/dev/null)" != "$v" ]; then
+            echo "$v" > "$EPD_SYS/$a" && log "e-ink: $a back to $v (GZreader stopped without putting it back)"
+        fi
+    done
+    EPD_KEPT=
+}
+# (end e-ink settings)
+
 # --- 1b. where the books go ------------------------------------------------
 # Where the GZreader folder (books, audiobooks, downloads) goes: a microSD
 # card when one is in and writable (more room), else the Nook's own storage
 # (the 1st Edition's /system/media/sdcard, the Simple Touch's /media; GZreader
 # tells the two Nooks apart by their screens). Both Nooks have their own
-# storage on mmcblk0 and the card slot on mmcblk1 (vold's 179:8-15; a 1st
-# Edition lists them as /dev/block//vold/179:3 and /dev/block//vold/179:9).
-# GZ_NOOK_HOME overrides it.
+# storage on mmcblk0 and the card slot on mmcblk1. vold names what it mounts
+# by device number, and the two kernels count differently: a 1st Edition's
+# gives each of them 8 numbers (the card: 179:8-15; it lists the two as
+# /dev/block//vold/179:3 and /dev/block//vold/179:9), a Simple Touch's 16
+# (the card: 179:16-31, so /dev/block//vold/179:17; its own storage is
+# 179:6). Neither has a FAT partition of its own at 8 or above, so 8-31 is
+# the card on both. GZ_NOOK_HOME overrides it.
 MOUNTS=${GZ_MOUNTS:-/proc/mounts}
+# (begin card: tools/gzreader/tests/nook_start_test.py runs this part)
+card_mount() {
+    awk '$1 ~ /^\/dev\/block\/+(vold\/179:([89]|[12][0-9]|3[01])$|mmcblk1)/ && $3 ~ /^(vfat|msdos|fat)$/ && ("," $4 ",") ~ /,rw,/ { print $2; exit }' "$MOUNTS" 2>/dev/null
+}
+# (end card)
 if [ -z "$GZ_NOOK_HOME" ]; then
-    SD=$(awk '$1 ~ /^\/dev\/block\/+(vold\/179:(8|9|1[0-5])$|mmcblk1)/ && $3 ~ /^(vfat|msdos|fat)$/ && ("," $4 ",") ~ /,rw,/ { print $2; exit }' "$MOUNTS" 2>/dev/null)
+    SD=$(card_mount)
     if [ -n "$SD" ] && mkdir -p "$SD/GZreader" 2>/dev/null && : > "$SD/GZreader/.gz-write-test" 2>/dev/null; then
         rm -f "$SD/GZreader/.gz-write-test"
         GZ_NOOK_HOME=$SD
@@ -270,7 +306,7 @@ set_dns() {
     mkdir -p $RUN/etc
     cp -a /system/etc/. $RUN/etc/ 2>/dev/null
     : > $RUN/etc/resolv.conf
-    for p in net.dns1 net.dns2 dhcp.eth0.dns1 dhcp.eth0.dns2 dhcp.tiwlan0.dns1 dhcp.wlan0.dns1; do
+    for p in net.dns1 net.dns2 dhcp.eth0.dns1 dhcp.eth0.dns2 dhcp.tiwlan0.dns1 dhcp.tiwlan0.dns2 dhcp.wlan0.dns1; do
         ip=$(getprop $p 2>/dev/null)
         case "$ip" in
             [0-9]*) grep -q "nameserver $ip\$" $RUN/etc/resolv.conf || echo "nameserver $ip" >> $RUN/etc/resolv.conf ;;
@@ -289,9 +325,24 @@ set_dns() {
 # seconds to appear), wpa_supplicant with the networks saved on the
 # Nook, dhcpcd for an address. Taken down again on exit (Android left it
 # off). GZ_NOOK_WIFI=off leaves Wi-Fi alone.
+# That is a 1st Edition's Wi-Fi. A Simple Touch's is another chip under
+# another name (tiwlan0: TI's driver module, its firmware loader and Android's
+# own services bring it up) and has no /sys/power/wifi_pm: there GZreader
+# uses the connection the Nook has, and says so when it has none (looking
+# for eth0 it used to wait 25 seconds at every start, then go on without).
+# (begin wifi: tools/gzreader/tests/nook_start_test.py runs this part)
 WIFI_STARTED=
+WIFI_PM=${GZ_WIFI_PM:-/sys/power/wifi_pm}
+# (the Nook's own name for it: the property Android reads; else the one that's there)
+WIFI_IF=$(getprop wifi.interface 2>/dev/null)
+if [ -z "$WIFI_IF" ]; then
+    for i in eth0 tiwlan0 wlan0; do
+        if [ -e "/sys/class/net/$i" ]; then WIFI_IF=$i; break; fi
+    done
+fi
+WIFI_IF=${WIFI_IF:-eth0}
 wifi_up() {
-    netcfg 2>/dev/null | awk '$1 == "eth0" && $2 == "UP" && $3 != "0.0.0.0" { ok = 1 } END { exit !ok }'
+    netcfg 2>/dev/null | awk -v i="$WIFI_IF" '$1 == i && $2 == "UP" && $3 != "0.0.0.0" { ok = 1 } END { exit !ok }'
 }
 wait_for() { # <seconds> <command...>
     n=$1; shift
@@ -303,12 +354,16 @@ dhcp_done() {
 }
 start_wifi() {
     [ "$GZ_NOOK_WIFI" = "off" ] && return 0
-    if wifi_up; then log "Wi-Fi: already connected"; return 0; fi
+    if wifi_up; then log "Wi-Fi: already connected ($WIFI_IF)"; return 0; fi
+    if [ ! -e "$WIFI_PM" ]; then
+        log "Wi-Fi: $WIFI_IF has no connection, and this Nook's Wi-Fi isn't switched on from here: connect in the Nook's settings, then start GZreader"
+        return 1
+    fi
     log "Wi-Fi: off (Android switched it off), connecting"
     WIFI_STARTED=1
     # (B&N's wifi_start.sh, done here: init's services didn't run for us, so
     # wpa_supplicant and dhcpcd are started directly too, as init.rc has them)
-    echo 1 > /sys/power/wifi_pm
+    echo 1 > "$WIFI_PM"
     if ! wait_for 25 test -e /sys/class/net/eth0; then log "Wi-Fi: the chip didn't come up"; return 1; fi
     ifconfig eth0 up 2>/dev/null
     rm -f /data/misc/wifi/sockets/wpa_ctrl_* 2>/dev/null
@@ -341,10 +396,11 @@ stop_wifi() {
     for p in $(pidof dhcpcd) $(pidof wpa_supplicant); do kill "$p" 2>/dev/null; done
     # (B&N's wifi_stop.sh)
     ifconfig eth0 down 2>/dev/null
-    echo 0 > /sys/power/wifi_pm
+    echo 0 > "$WIFI_PM"
     WIFI_STARTED=
     log "Wi-Fi: off again, as Android left it"
 }
+# (end wifi)
 
 # --- 2. pause Android's interface ----------------------------------------
 : > $RUN/stopped
@@ -360,6 +416,7 @@ if [ -n "$ZYGOTE" ]; then
     kill -STOP "$ZYGOTE" && echo "$ZYGOTE" >> $RUN/stopped
 fi
 log "paused Android: $(wc -l < $RUN/stopped) processes"
+keep_epd
 # Awake: when Android turned its screen off it asked the kernel to sleep
 # (early suspend: the colour screen's LCD controller stopped), and nothing
 # would wake it now that Android is paused: the colour screen stayed black.
@@ -393,6 +450,7 @@ resume_android() {
     stop_wifi
     umount /system/etc 2>/dev/null
     unbind_app
+    restore_epd
     if [ -s $RUN/stopped ]; then
         while read -r pid; do kill -CONT "$pid" 2>/dev/null; done < $RUN/stopped
         : > $RUN/stopped

@@ -22,6 +22,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 Built from the other project's source or documentation and tested against a stand-in server only:
 
 - Music Assistant and ToothSpin (speakers under House).
+- The Nook Simple Touch: all of it. The emulator and, since 2026-12-22, its stock firmware 1.2.2 read with a disassembler (`agents/device-facts.md`); never a Nook. The first things to look at on one: `nook touch: e-ink` in `gzreader.log` (the page shown, the flash settings and regions found), whether a page turn flashes, what each page button does, `GZreader folder on the microSD card` and the `Wi-Fi:` lines in `gzreader-start.log`, and that Exit to Nook brings the Nook's screen back. Not looked at in the firmware: sleep (wakelocks held by the paused Android), Wi-Fi power saving, and switching Wi-Fi on from GZreader.
 - PinePods (podcasts).
 - BookOrbit: Library Dock upload, the story guide file, Reading Wrapped's numbers, Browse → Magazines, related books on a book's page.
 - Voice notes: recording was untested on hardware when first built (#669); check the later voice PRs' descriptions for what the owner has since reported.

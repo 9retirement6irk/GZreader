@@ -271,6 +271,10 @@ sec "Nook launcher helper"
 timeout 120 python3 "$T/nook_launcher_test.py" 2>&1 | grep -E "FAIL|passed|BusyBox"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "Nook start script: the card and the Wi-Fi of each Nook"
+timeout 120 python3 "$T/nook_start_test.py" 2>&1 | grep -E "FAIL|passed|shell"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "settings and book sidecars read as data, not run"
 (cd "$T" && luajit dataload_test.lua "$REPO" "$WORK/dataload") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

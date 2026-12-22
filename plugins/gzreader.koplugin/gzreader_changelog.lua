@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Nook Simple Touch (test build): screen, page buttons, card and Wi-Fi put right from the Nook's own software", text = "GZreader on the Simple Touch has only run in the emulator. Read against the Nook's last software (1.2.2), several things would have gone wrong on a real one and are put right. It draws on the page the screen is showing (the Nook has two and leaves either: on its second, the screen kept the Nook's own picture). Page turns no longer flash and wait a tenth of a second each time (the Nook's settings for its own screens applied to GZreader's). On each side one page button goes forward and one back, as in the Nook's reader. A microSD card is found. Starting no longer waits 25 seconds for the 1st Edition's Wi-Fi: it uses the connection the Nook has. Leaving GZreader puts the Nook's screen back as it was. Still not run on a Nook." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

@@ -435,6 +435,135 @@ check(got[5] == 2, "fast: DU")
 fake:refreshUIImp(590, 790, 50, 50)
 check(got[3] == 599 and got[4] == 799, "clipped to the screen")
 
+-- What B&N's kernel does with an area update before it is shown (firmware
+-- 1.2.2's, disassembled: user_update, batch_update, process_area), and so
+-- what GZreader sets while it runs and puts back at the end.
+print("Nook Simple Touch: the Nook's own e-ink settings, taken and put back")
+;(function()
+    require("ffi/linux_fb_h")
+    local PAGE = 1200 * 800
+    local real_parent = NST.parent
+    -- a Nook as Android leaves it: page flips off (its own libui does that),
+    -- one of its two pages shown, a flash from 85% after 100 ms, regions in use
+    local function nook(o)
+        local n = { sysfs = o.sysfs, log = {}, yoffset = o.yoffset, regions = o.regions or {}, has_regions = o.has_regions ~= false,
+            android = ffi.new("uint8_t[?]", PAGE), mem = ffi.new("uint8_t[?]", PAGE) }
+        ffi.fill(n.android, PAGE, 0x5A)
+        ffi.copy(n.mem, n.android, PAGE)
+        local function note(what) n.log[#n.log + 1] = what end
+        n.screen = setmetatable({
+            fd = 5, bb = page, device_node = "/nowhere/fb0",
+            sys = {
+                read = function(name) return n.sysfs[name] end,
+                write = function(name, value) n.sysfs[name] = tostring(value); note(name .. "=" .. tostring(value)); return true end,
+            },
+            peek = function(_fd, size)
+                note("peek " .. size)
+                local copy = ffi.new("uint8_t[?]", size)
+                ffi.copy(copy, n.mem, size)
+                return copy
+            end,
+            ioctl = function(_fd, req, a)
+                if req == NST.FBIOPUT_VSCREENINFO then
+                    n.yoffset = tonumber(a.yoffset)
+                    note("show row " .. n.yoffset .. (n.sysfs.pgflip_refresh == "1" and " (a flip: refreshed)" or ""))
+                elseif req == NST.GET_REGION then
+                    if not n.has_regions then return -1 end
+                    local r = n.regions[tonumber(a.index)]
+                    if r then a.effect, a.area.x0, a.area.y0, a.area.x1, a.area.y1, a.area.wvfid, a.area.threshold = unpack(r) end
+                elseif req == NST.RESET_REGION then
+                    if not n.has_regions then return -1 end
+                    note("reset regions " .. tonumber(a))
+                    n.regions = {}
+                elseif req == NST.SET_REGION then
+                    n.regions[tonumber(a.index)] = { a.effect, a.area.x0, a.area.y0, a.area.x1, a.area.y1, a.area.wvfid, a.area.threshold }
+                    note("region " .. tonumber(a.index))
+                elseif req == NST.REQ_AREA_UPDATE then
+                    -- (the kernel marks the request with the page shown; the daemon reads that page)
+                    note(("update %d,%d-%d,%d wvf %d page %d%s"):format(a.x0, a.y0, a.x1, a.y1, a.wvfid, n.yoffset == 0 and 0 or 1,
+                        n.mem[0] == 0x5A and " (Android's picture)" or ""))
+                end
+                return 0
+            end,
+        }, { __index = NST })
+        -- the base class: reads the layout, asks the driver, maps the screen and paints it white
+        NST.parent = {
+            init = function(self)
+                local finfo, vinfo = ffi.new("struct fb_fix_screeninfo"), ffi.new("struct fb_var_screeninfo")
+                finfo.line_length, vinfo.xres, vinfo.yres, vinfo.yoffset, vinfo.activate = 1200, 600, 800, n.yoffset, 16
+                self:fbinfoOverride(finfo, vinfo)
+                self._vinfo, self.data = vinfo, n.mem
+                ffi.fill(n.mem, PAGE, 0xFF)
+                note("mapped")
+            end,
+            close = function(_self, reinit) note(reinit and "closed to reopen" or "closed") end,
+        }
+        return n
+    end
+    local function at(n, what)
+        for i, line in ipairs(n.log) do if line == what then return i end end
+    end
+
+    local n = nook{ sysfs = { pgflip_refresh = "0", epd_percent = "85", epd_delay = "100" }, yoffset = 800,
+        regions = { [2] = { 1, 0, 0, 599, 30, 2, 0 }, [5] = { 2, 0, 700, 599, 799, 3, 8 } } }
+    local s = n.screen
+    s:init()
+    check(n.sysfs.pgflip_refresh == "0" and at(n, "pgflip_refresh=0") == 1, "page flips off, first (Android has them off; area updates are dropped while they're on)")
+    check(n.sysfs.epd_percent == "0" and n.sysfs.epd_delay == "0",
+        "no flash forced on a big update, none held back 100 ms (init.rc's epd_percent 85 and epd_delay 100 → 0)")
+    check(n.yoffset == 0 and at(n, "show row 0") and not at(n, "show row 0 (a flip: refreshed)"),
+        "the page GZreader draws on is the one shown: FBIOPUT_VSCREENINFO with yoffset 0 (the driver has no pan), after page flips are off")
+    check(at(n, "peek " .. PAGE) < at(n, "mapped") and at(n, "show row 0") < at(n, "mapped"),
+        "…and Android's picture on that page is copied before the screen is mapped and painted white")
+    check(at(n, "reset regions 255") and next(n.regions) == nil and #s.was.regions == 2,
+        "Android's regions (they'd give our updates their own waveforms) reset, the two in use kept")
+    s:refreshUIImp(0, 0, 600, 800)
+    check(n.log[#n.log] == "update 0,0-599,799 wvf 1 page 0", "a page turn: GU on the page GZreader drew")
+    s:close(true)
+    check(n.log[#n.log] == "closed to reopen" and s.was and n.sysfs.pgflip_refresh == "0", "the base class closing to reopen (a rotation): nothing given back")
+    local before = #n.log
+    s:close()
+    local given = {}
+    for i = before + 1, #n.log do given[#given + 1] = n.log[i] end
+    check(n.mem[0] == 0x5A and n.mem[PAGE - 1] == 0x5A, "closing: Android's picture back on the page GZreader drew on")
+    check(table.concat(given, "; ") == "show row 800; update 0,0-599,799 wvf 0 page 1 (Android's picture); region 2; region 5; "
+        .. "epd_delay=100; epd_percent=85; pgflip_refresh=0; closed",
+        "…the page it was showing, one flashing refresh of it, its regions, then its settings")
+    check(n.regions[5][6] == 3 and n.regions[5][7] == 8 and n.regions[2][1] == 1 and s.was == nil, "the regions as they were (effect, rectangle, waveform, threshold)")
+    s:close()
+    check(n.log[#n.log] == "closed" and n.log[#n.log - 1] == "closed", "closed twice: given back once")
+
+    -- page flips still on (the kernel's own setting: started before Android's screen), its second page shown
+    n = nook{ sysfs = { pgflip_refresh = "1", epd_percent = "85", epd_delay = "100" }, yoffset = 800 }
+    s = n.screen
+    s:init()
+    check(at(n, "pgflip_refresh=0") < at(n, "show row 0") and not at(n, "show row 0 (a flip: refreshed)"),
+        "page flips on: switched off before the page is chosen (choosing it would have refreshed the screen)")
+    s:close()
+    check(n.sysfs.pgflip_refresh == "1" and at(n, "show row 800") < at(n, "pgflip_refresh=1") and not at(n, "show row 800 (a flip: refreshed)"),
+        "…and on again last, after the page it was showing is back")
+
+    -- Android was showing its first page; a firmware from before regions and the flash settings
+    n = nook{ sysfs = { pgflip_refresh = "0" }, yoffset = 0, has_regions = false }
+    s = n.screen
+    s:init()
+    check(not at(n, "show row 0") and n.sysfs.epd_percent == nil and n.sysfs.epd_delay == nil and #s.was.regions == 0,
+        "already on the first page, no epd_percent / epd_delay, no regions: nothing else is changed")
+    s:close()
+    check(n.sysfs.pgflip_refresh == "0" and n.mem[0] == 0x5A and at(n, "update 0,0-599,799 wvf 0 page 0 (Android's picture)")
+        and n.sysfs.epd_percent == nil and not at(n, "show row 0"), "…and closing puts the picture back, with the one refresh")
+    NST.parent = real_parent
+
+    -- the page buttons, as the Nook's own key layout has them (TWL4030_Keypad.kl)
+    local src = io.open(REPO .. "/frontend/device/nook/touch.lua"):read("*a")
+    local n1, n2, n3, n4 = src:match("local KEY_NEXT, KEY_PREVIOUS, KEY_BACK, KEY_MENU = (%d+), (%d+), (%d+), (%d+)")
+    local names = { KEY_NEXT = tonumber(n1), KEY_PREVIOUS = tonumber(n2), KEY_BACK = tonumber(n3), KEY_MENU = tonumber(n4) }
+    local map = {}
+    for key, event in src:gmatch("%[(KEY_%u+)%] = \"(%u%a+)\"") do map[names[key] or key] = event end
+    check(map[407] == "RPgFwd" and map[158] == "RPgBack" and map[412] == "LPgFwd" and map[139] == "LPgBack",
+        "page buttons: 407 right forward, 158 right back, 412 left forward, 139 left back (a forward and a back on each side)")
+end)()
+
 ------------------------------------------------------------------ ZenOS's paths
 print("ZenOS's paths on a Nook (no /storage)")
 do
