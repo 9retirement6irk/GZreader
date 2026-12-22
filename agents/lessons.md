@@ -21,6 +21,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - A full-screen page sets `covers_fullscreen = true`.
 - On touch Kindles (Paperwhite, Scribe) a region redrawn with `"fast"` can leave pieces of what was there: use `Touch.liveRefresh()` (`"fast"` with keys, `"ui"` on touch). The emulator can't show this.
 - `bb:paintRect` given a colour (`Blitbuffer.ColorRGB32`, `gzreader_gamecolour`'s `GC.ink`) paints a grey: a colour goes through `paintRectRGB32`, or `GC.rect`/`GC.disc`, which choose. Battleship's red crosses were grey on a colour screen until its `cross` chose too.
+- A test that fires into a shuffled Battleship fleet at a square of its own choosing hits a ship about one game in six, and whatever it checks afterwards then looks different (it passed on #825's own CI run and failed on the next PR's). Ask the hub where the fleets lie (`games.keep_of`) and choose every shot; say in a failing check what it saw (`%r` of the numbers), since `run.sh` and CI show only the FAIL line.
 - The file browser's list has its own `onMenuSelect` / `onMenuHold` set on the instance (ZenOS's tab bar): wrapping `FileChooser.onMenuSelect` on the class isn't reached. Wrap the instance's too (`View.hookPlayers` in `gzreader_shelfview.lua`).
 - A black `Button` needs its label's `fgcolor` set white after it's made, and its own focus mark (the default turns it inside out).
 
