@@ -263,12 +263,20 @@ def main():
         gctx.close()
 
         step_is("New game with people")
+        temporary = hub.db.guest_for(hub.db.user_by_name("will")["id"], "Pat")
         # Will's Word Tiles sheet: With people…: Maya ticked, a seat for someone without a Kindle, a turn within a week
         maya = hub.db.user_by_name("maya")["id"]
         w.goto(base + "/play#wordtiles")
         w.wait_for_selector(".gbsheet")
         w.click("button[data-people=wordtiles]")
         w.wait_for_selector(".gbsheet .gbperson")
+        w.check(".gbsheet input[data-person='%d']" % temporary)
+        options = w.locator(".gbsheet .gbpeople > div").filter(has_text="Pat · your guest")
+        options.locator("summary").click()
+        w.once("dialog", lambda dialog: dialog.accept())
+        options.get_by_text("Remove guest", exact=True).click()
+        options.wait_for(state="detached")
+        check(not hub.db.is_guest(temporary), "removing a selected guest clears the seat and removes their profile")
         check(w.inner_text(".gbsheet .gbstart") == "Choose who to invite" and w.locator(".gbsheet .gbstart").is_disabled()
               and w.locator(".gbsheet .gbperson").all_inner_texts() == ["Maya", "Grandma · your guest"],
               "With people…: the people on the hub and your guests, nobody chosen yet: %r" % w.locator(".gbsheet .gbperson").all_inner_texts())

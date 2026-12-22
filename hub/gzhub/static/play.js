@@ -844,9 +844,6 @@
     if (f) f.focus();
   }
 
-  // New game with people, as a Kindle's New game with friends: people on the hub to ask (they answer on their Kindle, or
-  // on this page on a phone or a computer), and seats for people without a Kindle, who join with a code (their game's
-  // page makes it when it opens: #code).
   // Keep these controls outside the checkbox label so they never select a seat.
   function guestActions(person, remove) {
     var menu = el("details");
@@ -895,6 +892,9 @@
     return menu;
   }
 
+  // New game with people, as a Kindle's New game with friends: people on the hub to ask (they answer on their Kindle, or
+  // on this page on a phone or a computer), and seats for people without a Kindle, who join with a code (their game's
+  // page makes it when it opens: #code).
   function openInvite(c) {
     var box = sheet("New " + c.title + " game with people", null);
     box.setAttribute("data-sheet", c.kind + "-people");
