@@ -1872,6 +1872,21 @@ def main():
         w.click("button[data-act='play:3C']")
         m.wait_for_selector(".tnote:has-text('3 of Clubs')")
 
+        step_is("Go Fish")
+        hub.table_rng = random.Random(0)
+        w.goto(base + "/play#gofish")
+        w.click(".gbsheet button[data-kind=gofish][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector("button[data-act='ask:Q']")
+        m.tap("button[data-act='ask:Q']")
+        m.wait_for_selector("button[data-act='ask:Q']:has-text('× 2')")
+        w.wait_for_selector(".tnote:has-text('got 1')")
+        check(w.locator(".thand .tcard").count() == 6, "the other player's queen changed hands")
+        fits(m, "Go Fish")
+        shot(m, "play-gofish-phone")
+
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))

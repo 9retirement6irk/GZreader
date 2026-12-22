@@ -964,6 +964,78 @@ class Tables(PlayCase):
     def acts(self, table):
         return [c["act"] for a in table["areas"] if a["type"] == "sheet" for row in a["rows"] for c in row["cells"] if c.get("act")]
 
+    def test_go_fish_rounds(self):
+        from gzhub import tables
+        rules = tables.GAMES["gofish"]
+        for seed in range(50):
+            rng = random.Random(seed)
+            n = 2 + seed % 5
+            state = rules.new(n, {}, rng)
+            names = list("ABCDEF")[:n]
+            for turn in range(500):
+                if rules.result(state):
+                    break
+                if turn == 10 and n > 2:
+                    rules.resign(state, rng.randrange(n))
+                    continue
+                seat = state["turn"]
+                self.assertNotIn(seat, state.get("out", []))
+                view = rules.view(state, seat, names)
+                moves = [c["act"] for a in view["areas"] for c in a.get("cards", []) if "act" in c]
+                if not moves:
+                    moves = [b["id"] for b in view["buttons"]]
+                rules.act(state, seat, rng.choice(moves), None, rng)
+                self.assertEqual(sum(map(len, state["hands"])) + len(state["pond"]) + 4 * sum(rules.scores(state)), 52)
+            self.assertEqual(sorted(sum(state["books"], [])), sorted("A23456789TJQK"))
+            self.assertEqual(sum(rules.result(state)["scores"]), 13)
+            active = [i for i in range(n) if i not in state.get("out", [])]
+            high = max(len(state["books"][i]) for i in active)
+            best = [i for i in active if len(state["books"][i]) == high]
+            self.assertEqual(rules.result(state)["winner"], best[0] if len(best) == 1 else None)
+
+    def test_go_fish_choices(self):
+        from gzhub import tables
+        rules, rng = tables.GAMES["gofish"], random.Random(2)
+        state = dict(n=3, turn=0, pond=["3", "7", "4"], books=[[], [], []], hands=[["A", "A", "4"], ["A", "A", "2"], ["9"]])
+
+        def act(name):
+            return rules.act(state, 0, name, None, rng)
+
+        with self.assertRaises(tables.Refused):
+            act("who:0")
+        act("who:2")
+        act("change")
+        act("who:1")
+        with self.assertRaises(tables.Refused):
+            act("ask:2")
+        act("ask:A")
+        self.assertEqual((state["turn"], state["hands"][1], state["books"][0]), (0, ["2"], ["A"]))
+        act("who:2")
+        act("ask:4")
+        self.assertEqual((state["turn"], state["hands"][0]), (0, ["4", "4"]))
+        act("who:2")
+        act("ask:4")
+        self.assertEqual(state["turn"], 1)
+
+    def test_go_fish_on_page_and_kindle(self):
+        from gzhub import tables
+        self.hub.table_rng = random.Random(0)
+        kindle = self.kindle(self.maya)
+        status, lobby = self.will.ask("/play/api/start", {"kind": "gofish", "invite": [self.maya_id]})
+        self.assertEqual(status, 200)
+        gid = lobby["id"]
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        path = "/api/v1/games/%d/table" % gid
+        first = kindle(path)[1]["table"]
+        self.assertEqual(kindle(path, {"act": "ask:3", "rev": first["rev"]})[1]["error"], "bad_move")
+        again = kindle(path, {"act": "ask:Q", "rev": first["rev"]})[1]["table"]
+        self.assertTrue(again["my_turn"])
+        self.assertTrue(any(c["t"] == "Q" and c["suit"] == "× 2" for c in again["areas"][1]["cards"]))
+        mine = self.will.ask("/play/api/%d" % gid)[1]["table"]
+        self.assertFalse(any(c["t"] == "Q" or "act" in c for c in mine["areas"][1]["cards"]))
+        watch = tables.view(self.hub, self.hub.games.game(gid), None)
+        self.assertEqual([a["type"] for a in watch["areas"]], ["text"])
+
     def test_crazy_eights(self):
         from gzhub import tables
         rules = tables.GAMES["crazyeights"]
