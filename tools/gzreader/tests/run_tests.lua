@@ -29009,14 +29009,15 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
         ;(function()
             local Again = require("gzreader_gameagain")
-            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow"
-                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow"
-                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice"
-                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice" and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice"
-                and table.concat(Again.choices("bingo", 4), ",") == "fivedice" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice"
-                and table.concat(Again.choices("fivedice", 5), ",") == "bingo" and table.concat(Again.choices("bingo", 6), ",") == ""
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush"
+                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush"
+                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush" and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush"
+                and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush"
+                and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush" and table.concat(Again.choices("bingo", 6), ",") == "categoryrush"
+                and table.concat(Again.choices("categoryrush", 7), ",") == "bingo" and table.concat(Again.choices("bingo", 8), ",") == ""
                 and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
-                "Play again: the other games that take that many (with one other: all nine; two or three: Word Tiles, Hangman, Bingo, Five Dice; up to five: Bingo, Five Dice; more: Bingo)")
+                "Play again: the other games that take that many (with one other: all ten; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush; up to five: Bingo, Five Dice, Category Rush; up to seven: Bingo, Category Rush; more: Bingo)")
             check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
                 and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
             local saved = {}
@@ -29042,7 +29043,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 UI.scheduled[timer] = nil
                 timer()
                 check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
-                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Not now",
+                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Not now",
                     "it asks: Play again, another game with Maya (each game for two), or Not now (" .. tostring(asked and asked.title) .. ")")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
@@ -29131,7 +29132,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
                 if not drawn5 then missing5[#missing5 + 1] = k end
             end
-            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 9 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 10 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
                 "every game Play again can offer has a picture on its tile, Five Letters and the table games too (none for: " .. table.concat(missing5, ",") .. ")")
         end)()
         -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
@@ -29668,136 +29669,146 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
             logged_r[#logged_r + 1] = table.concat(parts, " ")
         end
-        local function areaOf(view, kind)
-            for _i, a in ipairs(type(view) == "table" and type(view.areas) == "table" and view.areas or {}) do if a.type == kind then return a end end
-        end
-        local wr, mr
-        RoomR.start(will, function(r) wr = r end, 2)
-        RoomR.open(maya, wr and wr.id or 0, true, function(r) mr = r end)
-        TablesR.fetch(maya, mr, function() end)
-        -- Will's table on its screen (nothing is drawn here: the stand-ins have no size), with what it asks kept
         local saved_r = { input = package.loaded["ui/widget/inputdialog"], confirm = package.loaded["ui/widget/confirmbox"], ges = package.loaded["ui/gesturerange"],
-            text = package.loaded["ui/widget/textwidget"] }
-        local asked_in, asked_sure
-        package.loaded["ui/widget/inputdialog"] = { new = function(_s, o)
-            asked_in = o
-            o.getInputText = function() return o.typed end
-            o.onShowKeyboard = function() end
-            return o
-        end }
-        package.loaded["ui/widget/confirmbox"] = { new = function(_s, o) asked_sure = o; return o end }
-        if type(saved_r.ges) ~= "table" then package.loaded["ui/gesturerange"] = magic() end
-        if type(saved_r.text) ~= "table" then package.loaded["ui/widget/textwidget"] = magic() end
-        local page_r = TSR.show(will, { room = wr, on_close = function() end })
-        local function button_r(dialog, text)
-            for _i, row in ipairs(dialog and dialog.buttons or {}) do for _j, key_r in ipairs(row) do if key_r.text == text then return key_r end end end
-        end
-        local sw, sm = areaOf(wr.view, "form"), areaOf(mr.view, "form")
-        check(page_r and page_r.room == wr and wr.view.v == 3 and sw and #sw.rows == 3 and sw.rows[1].act == "opt:minutes" and sw.rows[1].press == true and sw.rows[1].v == "5 minutes"
-            and sm and sm.rows[1].act == nil and mr.view.status == "will sets the game up. Press Ready when you are." and wr.view.buttons[1].id == "ready"
-            and wr.view.buttons[2].id == "go" and #mr.view.buttons == 1 and type(wr.view_at) == "number" and page_r:form() == nil and page_r:left() == nil and page_r.tick == nil,
-            "dealt: Will, who made it, has the setup to press; Maya has Ready only. No clock runs yet")
-        -- one round only (three presses: 3, 4, 5, 1), then Ready from both: the round begins, with its clock
-        for _n = 1, 3 do page_r:act("opt:rounds") end
-        local early_r
-        TablesR.act(maya, mr, "opt:rounds", nil, function(said_r) early_r = said_r end)
-        page_r:act("ready")
-        TablesR.act(maya, mr, "ready", nil, function() end)
-        page_r.watcher:tick(0)
-        local form_r = page_r:form()
-        local letter_r = form_r and tostring(form_r.head) or "?"
-        local left_r = page_r:left()
-        check(early_r == "That can't be done now." and form_r ~= nil and #form_r.rows == 6 and form_r.rows[1].act == "answer:0" and form_r.rows[1].max == 40 and form_r.key == "r1"
-            and #letter_r == 1 and wr.view.status == "Round 1 of 1. Write something beginning with " .. letter_r .. " for each of the 6." and wr.view.buttons[1].pick == "answers"
-            and left_r and left_r > 290 and left_r <= 300 and page_r.tick ~= nil and UI.scheduled[page_r.tick] ~= nil and UI.scheduled[page_r.tick] <= 60,
-            "only Will sets it up; both Ready and round 1 is on this Kindle by itself: a letter, six lines to write, five minutes on its clock (" .. letter_r .. ")")
-        -- a line pressed: the keyboard for it. Next keeps it and opens the line after; Keep keeps it
-        page_r:write(form_r, 1)
-        local first_r, second_r = letter_r .. "pple pie", letter_r .. "ntelope"
-        local dialog1 = asked_in
-        check(dialog1 and dialog1.title == form_r.rows[1].t and dialog1.description == "Something beginning with " .. letter_r .. "." and dialog1.input == ""
-            and button_r(dialog1, "Cancel") and button_r(dialog1, "Keep") and button_r(dialog1, "Next") and button_r(dialog1, "Next").is_enter_default == true
-            and page_r.input ~= nil, "the keyboard is named for its category and says the letter; Cancel, Keep and Next")
-        dialog1.typed = "  " .. letter_r .. "pple   pie \n"
-        button_r(dialog1, "Next").callback()
-        local dialog2 = asked_in
-        check(dialog2 ~= dialog1 and dialog2.title == form_r.rows[2].t and page_r:typed(page_r:form(), 1) == first_r and page_r.draft.sent[1] == first_r
-            and areaOf(wr.view, "form").rows[1].v == first_r, "Next: the line is kept as one line and is with the hub already; the keyboard is on the line after")
-        dialog2.typed = second_r
-        button_r(dialog2, "Keep").callback()
-        TablesR.fetch(maya, mr, function() end)
-        local JSONR = require("gzreader_json")
-        local hers_r = JSONR.encode(mr.view) .. JSONR.encode(select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. wr.id .. "/events?after=0")))
-        check(page_r.input == nil and page_r.draft.sent[2] == second_r and areaOf(wr.view, "form").rows[2].v == second_r
-            and not hers_r:find("pple pie", 1, true) and not hers_r:find("ntelope", 1, true) and areaOf(mr.view, "form").rows[1].v == "",
-            "Keep: with the hub too, and Maya's Kindle is given nothing of either: not in her table, not in the game's list")
-        -- (a line written while another is on its way waits its turn; a button pressed then goes after it, not nowhere)
-        wr.sending = true
-        page_r:put(page_r:form(), 3, "x")
-        local waited_r = page_r.draft.sent[3] == nil and page_r:typed(page_r:form(), 3) == "x"
-        page_r.quiet = true
-        page_r:act("done", { "a" })
-        local queued_r = type(page_r.pending) == "table" and page_r.pending[1] == "done"
-        page_r.pending, page_r.quiet, wr.sending = nil, false, false
-        page_r:flush()
-        check(waited_r and queued_r and page_r.draft.sent[3] == "x" and areaOf(wr.view, "form").rows[3].v == "x",
-            "a line written while another is on its way is sent after it; a button pressed meanwhile waits too")
-        -- the time nearly up with the keyboard open: what's typed is kept, a few seconds before the end
-        page_r:write(page_r:form(), 4)
-        local typing_r = letter_r .. "rchway"
-        asked_in.typed = typing_r
-        wr.view_at = os.time() - (areaOf(wr.view, "form").left - 10)
-        page_r:clock()
-        local due_r = UI.scheduled[page_r.tick]
-        page_r.tick()
-        check(due_r and due_r >= 5 and due_r <= 7 and page_r.input == nil and page_r.draft.sent[4] == typing_r and areaOf(wr.view, "form").rows[4].v == typing_r
-            and page_r.note == "Time's nearly up: what you were typing is kept.", "four seconds before the end the keyboard closes and what was typed is kept and sent")
-        -- at the end of its own clock the Kindle asks the hub, and goes by what the hub says (here: time still)
-        wr.view_at = os.time() - (areaOf(wr.view, "form").left + 2)
-        local view_before_r = wr.view
-        page_r:clock()
-        local again_r = page_r:left()
-        check(wr.view ~= view_before_r and again_r and again_r > 280 and page_r.tick ~= nil and page_r:form() ~= nil,
-            "when its own clock says the round is over the Kindle asks the hub, and the hub's time is the one that counts")
-        -- Done with lines still empty asks first; then everything on the form goes with it
-        page_r:press({ id = "done", label = "Done", pick = "answers" })
-        check(asked_sure and asked_sure.text == "2 of 6 are still empty.\n\nDone anyway?" and asked_sure.ok_text == "Done" and asked_sure.cancel_text == "Keep writing"
-            and page_r:form() ~= nil, "Done with two lines empty asks first, and nothing is sent yet")
-        asked_sure.ok_callback()
-        check(wr.view.status == "You're done. Waiting for Maya." and page_r:form() == nil and areaOf(wr.view, "form").rows[4].v == typing_r and #wr.view.buttons == 0
-            and page_r.note == "", "Done: nothing more to write, and the table waits for Maya (" .. tostring(wr.view.status) .. ")")
-        -- Maya writes the same thing another way, and one of her own, all sent with her Done; the round ends
-        local said_done
-        TablesR.act(maya, mr, "done", { "the " .. letter_r:lower() .. "PPLE PIE!", "", letter_r .. "rmchair", "", "", "" }, function(said_r) said_done = said_r end)
-        page_r.watcher:tick(0)
-        local ans_r = areaOf(wr.view, "answers")
-        check(said_done == "" and ans_r ~= nil and areaOf(wr.view, "form") == nil and page_r.tick == nil and page_r:left() == nil
-            and ans_r.rows[1].cells[1].why == "same" and ans_r.rows[1].cells[2].why == "same" and ans_r.rows[1].cells[2].act == nil
-            and ans_r.rows[2].cells[1].pts == 1 and ans_r.rows[3].cells[1].why == "letter" and ans_r.rows[3].cells[2].pts == 1 and ans_r.rows[3].cells[2].act == "object:2:1"
-            and ans_r.rows[4].cells[1].t == typing_r and wr.view.seats[1].text == "2" and wr.view.seats[2].text == "1" and page_r.nearly == nil,
-            "everyone done: the answers are here by themselves. The same thing twice scores for neither, the wrong letter nothing, and the clock has stopped")
-        -- an objection (with two at the table one is most of the others), and taken back
-        page_r:act("object:2:1")
-        local struck_r = areaOf(wr.view, "answers").rows[3].cells[2]
-        local struck_ok = struck_r.why == "struck" and struck_r.on == true and struck_r.n == 1 and wr.view.seats[2].text == "0" and wr.view.note == "You objected to an answer."
-        page_r:act("object:2:1")
-        local back_r = areaOf(wr.view, "answers").rows[3].cells[2]
-        check(struck_ok and back_r.why == nil and back_r.pts == 1 and back_r.on == false and wr.view.seats[2].text == "1", "Will objects and Maya's answer is struck; pressed again, it stands")
-        -- Ready from both after the last round: the game is over, and Will's win is in his history
-        local before_r = #will.store.games.history
-        page_r:act("ready")
-        TablesR.act(maya, mr, "ready", nil, function() end)
-        page_r.watcher:tick(0)
-        check(wr.view.state == "over" and tostring(wr.view.status):find("You won!", 1, true) == 1 and mr.view.state == "over" and wr.view.winner == wr.view.me
-            and areaOf(wr.view, "answers") ~= nil and areaOf(wr.view, "answers").rows[3].cells[2].act == nil
-            and #will.store.games.history == before_r + 1 and will.store.games.history[1].k == "categoryrush" and will.store.games.stats.categoryrush_hub_wins == 1,
-            "after the last round's Ready the table says who won, with its answers still to read (" .. tostring(wr.view.status) .. ")")
-        page_r:onCloseWidget()
-        check(page_r.closed == true and page_r.tick == nil and TSR.instance == nil and RoomR.kept(will) == nil, "closing the table stops its clock; a finished table isn't kept")
+            text = package.loaded["ui/widget/textwidget"], box = package.loaded["ui/widget/container/inputcontainer"] }
+        local wr
+        local ok_r, err_r = pcall(function()
+            local function areaOf(view, kind)
+                for _i, a in ipairs(type(view) == "table" and type(view.areas) == "table" and view.areas or {}) do if a.type == kind then return a end end
+            end
+            local mr
+            RoomR.start(will, function(r) wr = r end, 2)
+            RoomR.open(maya, wr and wr.id or 0, true, function(r) mr = r end)
+            TablesR.fetch(maya, mr, function() end)
+            -- Will's table on its screen (nothing is drawn here: the stand-ins have no size), with what it asks kept
+            -- (the screen's class is made once, from the container there is then: one that can be made, here)
+            package.loaded["ui/widget/container/inputcontainer"] = widgetClass()
+            local asked_in, asked_sure
+            package.loaded["ui/widget/inputdialog"] = { new = function(_s, o)
+                asked_in = o
+                o.getInputText = function() return o.typed end
+                o.onShowKeyboard = function() end
+                return o
+            end }
+            package.loaded["ui/widget/confirmbox"] = { new = function(_s, o) asked_sure = o; return o end }
+            if type(saved_r.ges) ~= "table" then package.loaded["ui/gesturerange"] = magic() end
+            if type(saved_r.text) ~= "table" then package.loaded["ui/widget/textwidget"] = magic() end
+            local page_r = TSR.show(will, { room = wr, on_close = function() end })
+            package.loaded["ui/widget/container/inputcontainer"] = saved_r.box
+            local function button_r(dialog, text)
+                for _i, row in ipairs(dialog and dialog.buttons or {}) do for _j, key_r in ipairs(row) do if key_r.text == text then return key_r end end end
+            end
+            local sw, sm = areaOf(wr.view, "form"), areaOf(mr.view, "form")
+            check(page_r and page_r.room == wr and wr.view.v == 3 and sw and #sw.rows == 3 and sw.rows[1].act == "opt:minutes" and sw.rows[1].press == true and sw.rows[1].v == "5 minutes"
+                and sm and sm.rows[1].act == nil and mr.view.status == "will sets the game up. Press Ready when you are." and wr.view.buttons[1].id == "ready"
+                and wr.view.buttons[2].id == "go" and #mr.view.buttons == 1 and type(wr.view_at) == "number" and page_r:form() == nil and page_r:left() == nil and page_r.tick == nil,
+                "dealt: Will, who made it, has the setup to press; Maya has Ready only. No clock runs yet")
+            -- one round only (three presses: 3, 4, 5, 1), then Ready from both: the round begins, with its clock
+            for _n = 1, 3 do page_r:act("opt:rounds") end
+            local early_r
+            TablesR.act(maya, mr, "opt:rounds", nil, function(said_r) early_r = said_r end)
+            page_r:act("ready")
+            TablesR.act(maya, mr, "ready", nil, function() end)
+            page_r.watcher:tick(0)
+            local form_r = page_r:form()
+            local letter_r = form_r and tostring(form_r.head) or "?"
+            local left_r = page_r:left()
+            check(early_r == "That can't be done now." and form_r ~= nil and #form_r.rows == 6 and form_r.rows[1].act == "answer:0" and form_r.rows[1].max == 40 and form_r.key == "r1"
+                and #letter_r == 1 and wr.view.status == "Round 1 of 1. Write something beginning with " .. letter_r .. " for each of the 6." and wr.view.buttons[1].pick == "answers"
+                and left_r and left_r > 290 and left_r <= 300 and page_r.tick ~= nil and UI.scheduled[page_r.tick] ~= nil and UI.scheduled[page_r.tick] <= 60,
+                "only Will sets it up; both Ready and round 1 is on this Kindle by itself: a letter, six lines to write, five minutes on its clock (" .. letter_r .. ")")
+            -- a line pressed: the keyboard for it. Next keeps it and opens the line after; Keep keeps it
+            page_r:write(form_r, 1)
+            local first_r, second_r = letter_r .. "pple pie", letter_r .. "ntelope"
+            local dialog1 = asked_in
+            check(dialog1 and dialog1.title == form_r.rows[1].t and dialog1.description == "Something beginning with " .. letter_r .. "." and dialog1.input == ""
+                and button_r(dialog1, "Cancel") and button_r(dialog1, "Keep") and button_r(dialog1, "Next") and button_r(dialog1, "Next").is_enter_default == true
+                and page_r.input ~= nil, "the keyboard is named for its category and says the letter; Cancel, Keep and Next")
+            dialog1.typed = "  " .. letter_r .. "pple   pie \n"
+            button_r(dialog1, "Next").callback()
+            local dialog2 = asked_in
+            check(dialog2 ~= dialog1 and dialog2.title == form_r.rows[2].t and page_r:typed(page_r:form(), 1) == first_r and page_r.draft.sent[1] == first_r
+                and areaOf(wr.view, "form").rows[1].v == first_r, "Next: the line is kept as one line and is with the hub already; the keyboard is on the line after")
+            dialog2.typed = second_r
+            button_r(dialog2, "Keep").callback()
+            TablesR.fetch(maya, mr, function() end)
+            local JSONR = require("gzreader_json")
+            local hers_r = JSONR.encode(mr.view) .. JSONR.encode(select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. wr.id .. "/events?after=0")))
+            check(page_r.input == nil and page_r.draft.sent[2] == second_r and areaOf(wr.view, "form").rows[2].v == second_r
+                and not hers_r:find("pple pie", 1, true) and not hers_r:find("ntelope", 1, true) and areaOf(mr.view, "form").rows[1].v == "",
+                "Keep: with the hub too, and Maya's Kindle is given nothing of either: not in her table, not in the game's list")
+            -- (a line written while another is on its way waits its turn; a button pressed then goes after it, not nowhere)
+            wr.sending = true
+            page_r:put(page_r:form(), 3, "x")
+            local waited_r = page_r.draft.sent[3] == nil and page_r:typed(page_r:form(), 3) == "x"
+            page_r.quiet = true
+            page_r:act("done", { "a" })
+            local queued_r = type(page_r.pending) == "table" and page_r.pending[1] == "done"
+            page_r.pending, page_r.quiet, wr.sending = nil, false, false
+            page_r:flush()
+            check(waited_r and queued_r and page_r.draft.sent[3] == "x" and areaOf(wr.view, "form").rows[3].v == "x",
+                "a line written while another is on its way is sent after it; a button pressed meanwhile waits too")
+            -- the time nearly up with the keyboard open: what's typed is kept, a few seconds before the end
+            page_r:write(page_r:form(), 4)
+            local typing_r = letter_r .. "rchway"
+            asked_in.typed = typing_r
+            wr.view_at = os.time() - (areaOf(wr.view, "form").left - 10)
+            page_r:clock()
+            local due_r = UI.scheduled[page_r.tick]
+            page_r.tick()
+            check(due_r and due_r >= 5 and due_r <= 7 and page_r.input == nil and page_r.draft.sent[4] == typing_r and areaOf(wr.view, "form").rows[4].v == typing_r
+                and page_r.note == "Time's nearly up: what you were typing is kept.", "four seconds before the end the keyboard closes and what was typed is kept and sent")
+            -- at the end of its own clock the Kindle asks the hub, and goes by what the hub says (here: time still)
+            wr.view_at = os.time() - (areaOf(wr.view, "form").left + 2)
+            local view_before_r = wr.view
+            page_r:clock()
+            local again_r = page_r:left()
+            check(wr.view ~= view_before_r and again_r and again_r > 280 and page_r.tick ~= nil and page_r:form() ~= nil,
+                "when its own clock says the round is over the Kindle asks the hub, and the hub's time is the one that counts")
+            -- Done with lines still empty asks first; then everything on the form goes with it
+            page_r:press({ id = "done", label = "Done", pick = "answers" })
+            check(asked_sure and asked_sure.text == "2 of 6 are still empty.\n\nDone anyway?" and asked_sure.ok_text == "Done" and asked_sure.cancel_text == "Keep writing"
+                and page_r:form() ~= nil, "Done with two lines empty asks first, and nothing is sent yet")
+            asked_sure.ok_callback()
+            check(wr.view.status == "You're done. Waiting for Maya." and page_r:form() == nil and areaOf(wr.view, "form").rows[4].v == typing_r and #wr.view.buttons == 0
+                and page_r.note == "", "Done: nothing more to write, and the table waits for Maya (" .. tostring(wr.view.status) .. ")")
+            -- Maya writes the same thing another way, and one of her own, all sent with her Done; the round ends
+            local said_done
+            TablesR.act(maya, mr, "done", { "the " .. letter_r:lower() .. "PPLE PIE!", "", letter_r .. "rmchair", "", "", "" }, function(said_r) said_done = said_r end)
+            page_r.watcher:tick(0)
+            local ans_r = areaOf(wr.view, "answers")
+            check(said_done == "" and ans_r ~= nil and areaOf(wr.view, "form") == nil and page_r.tick == nil and page_r:left() == nil
+                and ans_r.rows[1].cells[1].why == "same" and ans_r.rows[1].cells[2].why == "same" and ans_r.rows[1].cells[2].act == nil
+                and ans_r.rows[2].cells[1].pts == 1 and ans_r.rows[3].cells[1].why == "letter" and ans_r.rows[3].cells[2].pts == 1 and ans_r.rows[3].cells[2].act == "object:2:1"
+                and ans_r.rows[4].cells[1].t == typing_r and wr.view.seats[1].text == "2" and wr.view.seats[2].text == "1" and page_r.nearly == nil,
+                "everyone done: the answers are here by themselves. The same thing twice scores for neither, the wrong letter nothing, and the clock has stopped")
+            -- an objection (with two at the table one is most of the others), and taken back
+            page_r:act("object:2:1")
+            local struck_r = areaOf(wr.view, "answers").rows[3].cells[2]
+            local struck_ok = struck_r.why == "struck" and struck_r.on == true and struck_r.n == 1 and wr.view.seats[2].text == "0" and wr.view.note == "You objected to an answer."
+            page_r:act("object:2:1")
+            local back_r = areaOf(wr.view, "answers").rows[3].cells[2]
+            check(struck_ok and back_r.why == nil and back_r.pts == 1 and back_r.on == false and wr.view.seats[2].text == "1", "Will objects and Maya's answer is struck; pressed again, it stands")
+            -- Ready from both after the last round: the game is over, and Will's win is in his history
+            local before_r = #will.store.games.history
+            page_r:act("ready")
+            TablesR.act(maya, mr, "ready", nil, function() end)
+            page_r.watcher:tick(0)
+            check(wr.view.state == "over" and tostring(wr.view.status):find("You won!", 1, true) == 1 and mr.view.state == "over" and wr.view.winner == wr.view.me
+                and areaOf(wr.view, "answers") ~= nil and areaOf(wr.view, "answers").rows[3].cells[2].act == nil
+                and #will.store.games.history == before_r + 1 and will.store.games.history[1].k == "categoryrush" and will.store.games.stats.categoryrush_hub_wins == 1,
+                "after the last round's Ready the table says who won, with its answers still to read (" .. tostring(wr.view.status) .. ")")
+            page_r:onCloseWidget()
+            check(page_r.closed == true and page_r.tick == nil and TSR.instance == nil and RoomR.kept(will) == nil, "closing the table stops its clock; a finished table isn't kept")
+        end)
+        -- (everything put back, whatever happened above)
+        LogR.info = info_r
         package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/confirmbox"] = saved_r.input, saved_r.confirm
         package.loaded["ui/gesturerange"], package.loaded["ui/widget/textwidget"] = saved_r.ges, saved_r.text
+        package.loaded["ui/widget/container/inputcontainer"] = saved_r.box
+        check(ok_r, "Category Rush's table on its screen ran to its end " .. tostring(err_r))
+        wr = wr or { id = 0 }
         -- the log: lines written by their numbers, and no word of any answer
-        LogR.info = info_r
         local all_r = "\n" .. table.concat(logged_r, "\n") .. "\n"
         local game_r = "\ntables: game " .. wr.id .. " "
         check(all_r:find(game_r .. "did answer:0 now at ", 1, true) and all_r:find(game_r .. "did answer:3 now at ", 1, true) and all_r:find(game_r .. "did done now at ", 1, true)

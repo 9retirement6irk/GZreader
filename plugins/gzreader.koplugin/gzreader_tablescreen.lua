@@ -1091,6 +1091,7 @@ local function pageClass()
                 if empty == 0 then return self:act(b.id, all) end
                 UIManager:show(require("ui/widget/confirmbox"):new{
                     text = empty == #all and T(_("Nothing is written yet.\n\n%1 anyway?"), tostring(b.label or b.id))
+                        or empty == 1 and T(_("1 of %1 is still empty.\n\n%2 anyway?"), #all, tostring(b.label or b.id))
                         or T(_("%1 of %2 are still empty.\n\n%3 anyway?"), empty, #all, tostring(b.label or b.id)),
                     ok_text = tostring(b.label or b.id), cancel_text = _("Keep writing"),
                     ok_callback = function() self:act(b.id, all) end,

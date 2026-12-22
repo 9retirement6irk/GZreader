@@ -23,6 +23,7 @@ except ImportError:
 
 from test_hub import Client, start_hub  # noqa: E402
 from gzhub import play as play_rules, puzzles, solo, tilegames  # noqa: E402
+from gzhub.tables_categoryrush import CATEGORIES as tables_categoryrush_cats  # noqa: E402
 
 passed = failed = 0
 SHOTS = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv else None
@@ -1212,6 +1213,158 @@ def main():
         m.locator(".tools button", has_text="Rules").tap()
         m.wait_for_selector(".gbsheet .trules")
         check(m.locator(".gbsheet .trules").count() == 4 and "WHO GOES FIRST" in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
+        m.keyboard.press("Escape")
+
+        step_is("Category Rush")
+        # A table where everyone writes at once and unseen: Will starts Category Rush for two from its card and Maya
+        # joins on her phone. Will, who made it, sets it up; both say Ready; each types on their own page, and what's
+        # typed goes to the hub quietly; the answers are shown when both are done; an objection; the end
+        import json
+        hub.table_rng = random.Random(5)
+        w.goto(base + "/play#categoryrush")
+        w.wait_for_selector(".gbsheet button[data-kind=categoryrush][data-seats='2']")
+        check(tables.GAMES["categoryrush"].WHAT in w.locator(".gbsheet .gbwhat").inner_text() and w.locator(".gbsheet button[data-kind=categoryrush]").count() == 5
+              and w.locator(".gbcard[data-card=categoryrush] svg.gbpic rect").count() == 2, "its card says what the game is, with open games for 2 to 6, and has its picture")
+        w.click(".gbsheet button[data-kind=categoryrush][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None and not u.endswith("/play/%d" % four_id))
+        rush_id = int(w.url.rsplit("/", 1)[1])
+        w.wait_for_selector(".playboard.ttable")
+        m.goto(base + "/play/%d" % rush_id)
+        m.wait_for_selector("text=Join this game")
+        m.locator("button", has_text="Join this game").tap()
+        # dealt: Will's page has the setup to press; Maya's phone says what's set, with nothing of it to press
+        w.wait_for_selector("button.tformrow.press", timeout=30000)
+        m.wait_for_selector(".tform")
+        check(w.locator("button.tformrow.press .tformv").all_inner_texts() == ["5 minutes", "6", "3"]
+              and w.locator(".status").inner_text() == "Yours to set up: press a line to change it. Then press Ready."
+              and m.locator("button.tformrow").count() == 0 and m.locator(".tformrow .tformv").all_inner_texts() == ["5 minutes", "6", "3"]
+              and m.locator(".status").inner_text() == "will sets the game up. Press Ready when you are." and m.locator("button[data-act=go]").count() == 0
+              and w.locator("button[data-act=go]").inner_text() == "Start anyway", "dealt: Will sets it up and could start anyway; Maya's phone only says what's set")
+        check(w.locator(".tseat").count() == 2 and w.locator(".tseat.turn").count() == 2 and w.locator(".tseat .tdisc").count() == 0
+              and w.locator(".tseat").all_inner_texts() == ["You 0", "Maya 0"], "the seats and their scores; both are waited for")
+
+        def presses(option, times):
+            for _press in range(times):
+                was = w.locator("button[data-act='opt:%s'] .tformv" % option).inner_text()
+                w.click("button[data-act='opt:%s']" % option)
+                w.wait_for_function("(a) => (document.querySelector(\"button[data-act='opt:\" + a[0] + \"'] .tformv\") || {}).textContent !== a[1]", arg=[option, was])
+        presses("rounds", 3)   # (3, 4, 5, 1)
+        presses("count", 4)    # (6, 8, 10, 12, 4)
+        check(w.locator("button.tformrow.press .tformv").all_inner_texts() == ["5 minutes", "4", "1"] and "You set 4 categories a round." in w.locator(".tnote").inner_text(),
+              "each press goes round a setting's values: four categories, one round")
+        shot(w, "play-categoryrush-setup-desktop")
+        w.click("button[data-act=ready]")
+        w.wait_for_function("() => /You're ready/.test((document.querySelector('.status') || {}).textContent || '')")
+        m.wait_for_function("() => /Ready: will/.test((document.querySelector('.playboard') || {}).textContent || '')", timeout=30000)
+        check(m.locator(".tformrow .tformv").all_inner_texts() == ["5 minutes", "4", "1"], "Maya's phone has what Will set, by itself")
+        m.locator("button[data-act=ready]").tap()
+        # the round: the letter on its tile, the clock, a box to type in for each category, on both pages
+        m.wait_for_selector(".tform input[data-form-row='0']")
+        w.wait_for_selector(".tform input[data-form-row='0']", timeout=30000)
+        state, _rev, seats = tables.load(hub.db, rush_id)
+        letter, hers, his = state["letters"][0], seats.index(maya_id), seats.index(will_id)
+        check(m.locator(".tletter").inner_text() == letter and w.locator(".tletter").inner_text() == letter and m.locator(".tform input").count() == 4
+              and re.fullmatch(r"[45]:\d\d", m.locator(".tclock b").inner_text()) is not None and m.locator("button[data-act=done]").count() == 1
+              and m.locator(".status").inner_text() == "Round 1 of 1. Write something beginning with %s for each of the 4." % letter
+              and m.locator(".tform input").first.get_attribute("maxlength") == "40",
+              "round 1 on both pages: the letter %s, the clock, four boxes to type in: %r" % (letter, m.locator(".tclock").inner_text()))
+        fits(m, "Category Rush")
+        # Maya types on her phone: each answer is with the hub when she leaves its box, and Will's page is given none of it
+        first, second = letter + "pple pie", letter + "ntelope"
+        m.locator(".tform input[data-form-row='0']").fill(first)
+        m.locator(".tform input[data-form-row='1']").fill(second)
+        m.locator(".tform input[data-form-row='2']").focus()
+
+        def answers_of(seat):
+            return tables.load(hub.db, rush_id)[0]["answers"][seat]
+        for _try in range(60):
+            if answers_of(hers)[:2] == [first, second]:
+                break
+            m.wait_for_timeout(100)
+        seq_then = hub.games.game(rush_id)["seq"]
+        check(answers_of(hers) == [first, second, "", ""], "each answer is with the hub when its box is left: %r" % answers_of(hers))
+        told = w.content() + json.dumps(hub.games.events(rush_id, 0, will_id)) + json.dumps(play_rules.room_state(hub, hub.games.game(rush_id), will_id))
+        check("pple pie" not in told and "ntelope" not in told, "and Will is given nothing of them: not on his page, not in the game's list")
+        shot(m, "play-categoryrush-phone")
+        # Will writes the first the same thing another way, one of his own and one under another letter, and presses
+        # Done with a box empty: it asks first
+        w.locator(".tform input[data-form-row='0']").fill("the %sPPLE PIE!" % letter.lower())
+        w.locator(".tform input[data-form-row='2']").fill(letter + "rchway")
+        w.locator(".tform input[data-form-row='3']").fill("Zebra")
+        shot(w, "play-categoryrush-desktop")
+        asked = []
+        w.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+        w.click("button[data-act=done]")
+        check(asked == ["1 of 4 is still empty. Done anyway?"] and w.locator(".tform input").count() == 4, "Done with a box empty asks first; not yet: %r" % asked)
+        # (Maya is in the middle of a box when Will finishes: her page isn't drawn again under her, so her phone's
+        # keyboard stays up; it catches up when she leaves the box, with what she typed still in it)
+        m.locator(".tform input[data-form-row='2']").evaluate("e => { e.focus(); e.__same = true; }")
+        m.keyboard.type(letter + "gg")
+        w.once("dialog", lambda d: d.accept())
+        w.click("button[data-act=done]")
+        w.wait_for_function("() => /You're done\\. Waiting for Maya\\./.test((document.querySelector('.status') || {}).textContent || '')")
+        check(w.locator(".tform input").count() == 0 and w.locator(".tformrow .tformv").all_inner_texts() == ["the %sPPLE PIE!" % letter.lower(), "\u2014", letter + "rchway", "Zebra"]
+              and w.locator("button[data-act=done]").count() == 0, "Will is done: his answers as the hub has them, nothing more to type")
+        for _try in range(60):
+            if hub.games.game(rush_id)["seq"] > seq_then:
+                break
+            m.wait_for_timeout(100)
+        m.wait_for_timeout(1200)   # (longer than her page takes to hear of it)
+        check(m.locator(".tform input[data-form-row='2']").evaluate("e => e.__same === true && e === document.activeElement && e.value") == letter + "gg"
+              and "will is done" not in m.locator(".playboard").inner_text(), "Maya's page isn't drawn again while she types: the same box, still hers")
+        m.keyboard.press("Enter")   # (on to the next box)
+        m.locator(".tform input[data-form-row='3']").evaluate("e => e.blur()")
+        m.wait_for_function("() => /will is done/.test((document.querySelector('.tnote') || {}).textContent || '')")
+        check(m.locator(".tform input").evaluate_all("list => list.map(e => e.value)") == [first, second, letter + "gg", ""]
+              and "Done: will" in m.locator(".playboard").inner_text() and answers_of(hers)[2] == letter + "gg",
+              "when she leaves the box her page catches up, with everything she typed still in its boxes")
+        m.once("dialog", lambda d: d.accept())
+        m.locator("button[data-act=done]").tap()
+        # both done: the answers, on both pages
+        m.wait_for_selector(".tanswers")
+        w.wait_for_selector(".tanswers", timeout=30000)
+        cats = [tables_categoryrush_cats[i] for i in tables.GAMES["categoryrush"].cats(tables.load(hub.db, rush_id)[0])]
+        check(w.locator(".tcat h3").all_inner_texts() == cats and w.locator(".tcat").count() == 4 and w.locator(".tcat li").count() == 8
+              and w.locator(".tcat").nth(0).locator("li.same").count() == 2 and w.locator(".tcat").nth(0).locator("button").count() == 0
+              and "same as another" in w.locator(".tcat").nth(0).locator("li").first.inner_text()
+              and w.locator(".tcat").nth(3).locator("li.letter .ttail").inner_text() == "not the letter"
+              and w.locator(".tcat").nth(2).locator("li.me .tpts").inner_text() == "+1",
+              "the answers: the same thing from both scores for neither, the wrong letter nothing, Will's own a point")
+        check(w.locator(".tseat").all_inner_texts() == ["You 1", "Maya 2"] and m.locator(".tseat").all_inner_texts() == ["will 1", "You 2"]
+              and w.locator(".status").inner_text() == "Round 1, the letter %s. Press an answer you don't accept. Then press Ready to see who won." % letter,
+              "the scores as they stand, on both pages")
+        fits(m, "Category Rush's answers")
+        shot(m, "play-categoryrush-answers-phone")
+        # Will objects to Maya's second answer (with two at the table that strikes it); her phone shows it by itself
+        mine = w.locator("button.tsaid[data-act='object:1:%d']" % hers)
+        check(w.locator("button.tsaid").count() == 2 and mine.inner_text() == second and mine.get_attribute("aria-pressed") == "false"
+              and "Press to object" in mine.get_attribute("aria-label") and m.locator("button.tsaid").count() == 1, "an answer of someone else's that stands is a button to object with")
+        mine.click()
+        w.wait_for_selector("li.struck button.tsaid.on")
+        m.wait_for_selector("li.struck", timeout=30000)
+        check(w.locator("li.struck .ttail").inner_text() == "you object \u00b7 struck out" and w.locator("li.struck button").get_attribute("aria-pressed") == "true"
+              and m.locator("li.struck .ttail").inner_text() == "1 objection \u00b7 struck out" and m.locator("li.struck.me button").count() == 0
+              and w.locator(".tseat").all_inner_texts() == ["You 1", "Maya 1"] and "will objected to an answer." in m.locator(".tnote").inner_text(),
+              "Will objects: her answer is struck on both pages, and her score goes down")
+        shot(w, "play-categoryrush-answers-desktop")
+        w.locator("li.struck button.tsaid.on").click()
+        w.wait_for_function("() => !document.querySelector('li.struck')")
+        check(w.locator(".tseat").all_inner_texts() == ["You 1", "Maya 2"], "pressed again: the objection is taken back")
+        # Ready from both: the game is over, and both pages say who won
+        w.click("button[data-act=ready]")
+        m.wait_for_function("() => /Ready: will/.test((document.querySelector('.playboard') || {}).textContent || '')", timeout=30000)
+        m.locator("button[data-act=ready]").tap()
+        m.wait_for_selector(".again")
+        w.wait_for_selector(".again", timeout=30000)
+        check(m.locator(".status").inner_text().startswith("You won!") and w.locator(".status").inner_text().startswith("Maya won.") and "will 1 \u00b7 Maya 2" in w.locator(".status").inner_text()
+              and w.locator(".tanswers").count() == 1 and w.locator("button.tsaid").count() == 0 and w.locator("button[data-act=ready]").count() == 0
+              and hub.games.game(rush_id)["result"]["winner"] == maya_id, "after the last round both pages say Maya won, with the answers still to read and nothing left to press")
+        everything = json.dumps(hub.games.events(rush_id, 0, will_id))
+        check(not any(word in everything for word in ("pple", "ntelope", "rchway", "Zebra", letter + "gg")), "no answer was ever put on the game's list")
+        shot(m, "play-categoryrush-over-phone")
+        m.locator(".tools button", has_text="Rules").tap()
+        m.wait_for_selector(".gbsheet .trules")
+        check(m.locator(".gbsheet .trules").count() == 6 and "OBJECT." in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
         m.keyboard.press("Escape")
 
         step_is("Five Letters and Groups")

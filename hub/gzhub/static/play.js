@@ -1307,6 +1307,7 @@
   // time runs out the page asks for the table again, which is when the hub ends the round.
   var formDraft = { key: null, vals: {}, sent: {}, busy: false };
   var formClock = { of: null, ends: 0, timer: 0, asked: false };
+  var formSoon = 0;
   var drawWaits = false;
   function formKey(a) { return gameId + ":" + (a.key || a.id || ""); }
   function formTyped(a) { return a.type === "form" && (a.rows || []).some(function (r) { return r.act && r.max; }); }
@@ -1406,7 +1407,12 @@
         input.setAttribute("autocapitalize", "sentences");
         input.setAttribute("enterkeyhint", i + 1 < a.rows.length ? "next" : "done");
         input.setAttribute("data-form-row", i);
-        input.addEventListener("input", function () { formDraft.vals[i] = input.value; });
+        input.addEventListener("input", function () {
+          formDraft.vals[i] = input.value;
+          // (sent a moment after the typing stops, too: a box nobody leaves isn't lost with a page that's closed)
+          clearTimeout(formSoon);
+          formSoon = setTimeout(formFlush, 1500);
+        });
         input.addEventListener("change", formFlush);
         input.addEventListener("keydown", function (e) {
           if (e.key !== "Enter") return;
@@ -1495,13 +1501,17 @@
     });
     board.appendChild(grid);
   };
-  // Who has which pieces, in a game with pieces: a disc of each seat's tone by its name; whose turn it is underlined.
+  // Who's at the table: in a game with pieces, a disc of each seat's tone by its name; in one that keeps score with
+  // no sheet to show it, each seat's score. Whose turn it is is underlined (everyone the table waits for, in a game
+  // where all play at once).
   function tableSeats(t, board) {
-    if (!(t.seats || []).some(function (s) { return s.tone === 0 || s.tone === 1; })) return;
+    var toned = (t.seats || []).some(function (s) { return s.tone === 0 || s.tone === 1; });
+    var scored = (t.seats || []).some(function (s) { return s.text; }) && !(t.areas || []).some(function (a) { return a.type === "sheet"; });
+    if (!toned && !scored) return;
     var row = el("p", "tseats");
     t.seats.forEach(function (s) {
       var one = el("span", "tseat" + (s.turn ? " turn" : "") + (s.out ? " out" : ""));
-      one.appendChild(el("i", "tdisc " + (TONES[s.tone] || "")));
+      if (toned) one.appendChild(el("i", "tdisc " + (TONES[s.tone] || "")));
       one.appendChild(document.createTextNode((s.me ? "You" : s.name) + (s.text ? " " + s.text : "") + (s.out ? " (gave up)" : "")));
       row.appendChild(one);
     });
@@ -1524,8 +1534,14 @@
         if (b.pick) {
           var area = (t.areas || []).filter(function (a) { return a.id === b.pick; })[0];
           pick = area && area.pick ? Object.keys(picked(t, area)).map(Number) : [];
-          // (a form's button: everything on it, as it's typed now)
-          if (area && area.type === "form") pick = area.rows.map(function (r, i) { return formValue(area, i); });
+          // (a form's button: everything on it, as it's typed now. With boxes still empty it asks first: Done can't
+          // be taken back)
+          if (area && area.type === "form") {
+            pick = area.rows.map(function (r, i) { return formValue(area, i).trim(); });
+            var empty = pick.filter(function (v) { return !v; }).length;
+            var said = empty === pick.length ? "Nothing is written yet." : empty === 1 ? "1 of " + pick.length + " is still empty." : empty + " of " + pick.length + " are still empty.";
+            if (empty && !window.confirm(said + " " + b.label + " anyway?")) return;
+          }
         }
         tableSend(t, b.id, pick);
       });
