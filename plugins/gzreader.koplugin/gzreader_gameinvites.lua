@@ -40,6 +40,7 @@ end
 function Invites.take(plugin, games, quiet)
     local hub = plugin.store.hub
     if type(hub) ~= "table" or HG().guest(plugin) then return end
+    Invites.retry_at = nil
     if games.invites ~= nil then Invites.unsupported = type(games.invite_ids) ~= "table" end
     local prev = type(hub.games) == "table" and hub.games or {}
     local ids = type(games.invite_ids) == "table" and games.invite_ids or nil
@@ -95,6 +96,7 @@ end
 -- 15 seconds would keep automatic Wi-Fi on indefinitely.
 function Invites.poll(plugin, view)
     local hub = plugin.store.hub
+    if Invites.retry_at and os.time() < Invites.retry_at then return end
     if Invites.busy or Invites.unsupported or not HG().available(plugin) or not require("gzreader_net").connected() then return end
     local guest = HG().guest(plugin)
     if guest and not view then return end
@@ -106,8 +108,15 @@ function Invites.poll(plugin, view)
     end, function(code, data)
         Invites.busy = nil
         if plugin.store.hub ~= hub or hub.games ~= previous or HG().guest(plugin) ~= guest then return end
+        if data == "busy" then return end -- no request was made
         if code == 404 then Invites.unsupported = true; return end
-        if code ~= 200 or type(data) ~= "table" or type(data.invite_ids) ~= "table" then return end
+        if code ~= 200 or type(data) ~= "table" or type(data.invite_ids) ~= "table" then
+            -- A DNS timeout can consume almost the whole 15-second interval.
+            -- Leave the worker free for the reader until the next idle interval.
+            Invites.retry_at = os.time() + Invites.IDLE
+            return
+        end
+        Invites.retry_at = nil
         local key = table.concat(data.invite_ids, ",")
         if view and currentView() == view and view.invite_key ~= key and require("gzreader_net").connected() then
             view:refreshInvites()
@@ -120,7 +129,7 @@ end
 -- fetch its rooms. A closed screen drops out on the next tick.
 function Invites.start(plugin, joined)
     if not HG().available(plugin) then return end
-    if joined then Invites.unsupported, Invites.last = nil, nil end
+    if joined then Invites.unsupported, Invites.last, Invites.retry_at = nil, nil, nil end
     if Invites.tick then UIManager:unschedule(Invites.tick) end
     local function schedule()
         local board = package.loaded["gzreader_gameboardscreen"]

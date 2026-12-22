@@ -608,7 +608,13 @@ end
 
 --- Show Friends (`mode` "friends") or Your games ("games", of `kind` or all), once fetched.
 function Cards.show(plugin, mode, kind, on_close)
+    -- Taps can queue while the network recovers. Only the latest may open a page.
+    local request, hub, guest = {}, plugin.store.hub, HG().guest(plugin)
+    Cards.opening = request
     GF().fetch(plugin, kind, function(sorted, people, me, key)
+        if Cards.opening ~= request then return end
+        Cards.opening = nil
+        if plugin.store.hub ~= hub or HG().guest(plugin) ~= guest then return end
         if not sorted then
             return UIManager:show(require("ui/widget/infomessage"):new{ text = HG().whyText(nil), timeout = 4 })
         end
