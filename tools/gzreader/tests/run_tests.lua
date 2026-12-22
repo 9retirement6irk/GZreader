@@ -30178,8 +30178,8 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         local Tables = require("gzreader_tablegames")
         local room = Tables.room("lastcard")
         check(room.setup(9).seats == 6 and room.setup().seats == 2
-            and require("gzreader_gameboardscreen").tabOf("lastcard") == 1
-            and require("gzreader_gamefriends").MAX.lastcard == 5, "Last Card on Words for two to six")
+            and require("gzreader_gameboardscreen").tabOf("lastcard") == 3
+            and require("gzreader_gamefriends").MAX.lastcard == 5, "Last Card on Tables for two to six")
     end)()
     ;(function()
         local Tables = require("gzreader_tablegames")
