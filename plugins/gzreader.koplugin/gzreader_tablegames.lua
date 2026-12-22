@@ -94,7 +94,7 @@ function Tables.note(kind)
     if kind == "wordrace" then return _("Find a word before your friends do") end
     if kind == "sharedcross" then return _("Solve one crossword together") end
     if kind == "mahjongturns" then return _("Take one pair, then pass the turn") end
-    if kind == "lastcard" then return _("Match one pile or bridge both") end
+    if kind == "lastcard" then return _("Match the suit or number") end
     if kind == "propertysets" then return _("Build districts, bid and collect rent") end
     if kind == "propertylane" then return _("Buy places, charge rent, build houses") end
     return nil

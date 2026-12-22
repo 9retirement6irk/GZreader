@@ -69,15 +69,33 @@ for _,kind in ipairs({"sharedcross","sharedhive","wordrace"}) do
 end
 local cards=P.new("lastcard","versus")
 P.update(cards,"start")
-cards.hands={{28,14},{16}}
-cards.tops={1,6}
-local wild=P.update(cards,"play:1")
-assert(cards.choose and #wild.buttons==4)
+assert(#cards.tops==1 and #cards.deck==45)
+cards.hands={{13,6,33,14,25},{16,12}}
+cards.tops={5}
+local view=P.update(cards)
+assert(view.status=="Match Reef or 2" and #view.areas[1].cards==1 and not view.areas[1].cards[1].act)
+local held=view.areas[3].cards
+assert(held[1].act and held[2].act and held[3].act and not held[4].act and held[5].act)
+cards.deck={15}
+P.update(cards,"play:3")
+assert(cards.tops[1]==33 and #cards.tops==1 and #cards.hands[2]==3 and cards.turns==2)
+local wild=P.update(cards,"play:4")
+assert(cards.choose and #wild.buttons==4 and #wild.areas[1].cards==1)
+P.update(cards,"suit:5")
+assert(cards.choose)
+cards=assert(json.decode(json.encode(cards)))
+cards.hands[2]={14}
+cards.deck={6}
 P.update(cards,"suit:4")
-assert(not cards.choose)
+assert(not cards.choose and cards.called==4 and #cards.hands[2]==2 and cards.tops[1]==25)
+cards.tops,cards.hands,cards.called,cards.bridge,cards.used={5,14},{{13,6},{8}},nil,1,{}
+cards.deck={11}
+P.update(cards,"play:1")
+assert(#cards.tops==1 and cards.used[1]==5 and cards.used[2]==14)
 local sets=P.new("propertysets","versus")
 P.update(sets,"start")
 sets.hands={{13,14,4,5},{1,2,3,4}}
+sets.deck={1,2,3,4}
 sets.plots={{4,5,6},{7,1,2,3}}
 P.update(sets,"play:1")
 assert(sets.cash[1]==4 and sets.cash[2]==0)

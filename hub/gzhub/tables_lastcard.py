@@ -1,4 +1,4 @@
-"""Last Card. The two piles trade places after every play."""
+"""Last Card. Match the suit or number on the face-up discard."""
 from . import tables
 from .table_themes import Themed
 
@@ -11,13 +11,13 @@ def rank(c):
     return c // 4 % 7 + 1
 
 
-def left(s):
+def active_suit(s):
     return s.get("called") or suit(s["tops"][0])
 
 
-def sides(s, c):
-    fits = [i for i, ok in enumerate((suit(c) == left(s), rank(c) == rank(s["tops"][1]))) if ok]
-    return fits or ([0] if s.get("powers") and rank(c) == 7 else [])
+def fits(s, c):
+    return (suit(c) == active_suit(s) or rank(c) == rank(s["tops"][0])
+            or (s.get("powers") and rank(c) == 7))
 
 
 def draw(s, seat, rng):
@@ -38,19 +38,18 @@ def face(s, c):
 
 class LastCard(Themed):
     KIND, TITLE = "lastcard", "Last Card"
-    WHAT = "Match one pile or bridge both"
-    ICON = "M2 5h9v14H2z M13 5h9v14h-9z M5 12h3 M16 12h3"
-    RULES = ("Empty your five cards first. Match the suit on the left or number on the right. "
-             "The piles swap places after every play. A card fitting both is a bridge. Choose which pile takes it, "
-             "then play again. Ones skip, threes reverse direction (skip with two), fives give the next player two cards. "
-             "Sevens always fit and call the next suit. A bridge still gives just one extra turn. "
+    WHAT = "Match the suit or number"
+    ICON = "M5 2h14v20H5z M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0"
+    RULES = ("Empty your five cards first. Match the suit or number on the middle card. "
+             "Each play covers it and sets the next match. Ones skip, threes reverse direction "
+             "(skip with two), fives give the next player two cards. Sevens always fit and call the next suit. "
              "When stuck draw once and play if possible. Old discards are shuffled back in. "
              "After 120 turns or if all pass, fewest cards wins. Equal leaders tie.")
 
     def deal(self, s, rng):
         deck = list(range(56))
         rng.shuffle(deck)
-        s.update(powers=True, deck=deck, tops=[deck.pop(), deck.pop()], used=[], turns=0, passed=[],
+        s.update(powers=True, deck=deck, tops=[deck.pop()], used=[], turns=0, passed=[],
                  hands=[[deck.pop() for _ in range(5)] if i not in s.get("out", []) else [] for i in range(s["n"])])
 
     def pass_on(self, state):
@@ -63,7 +62,6 @@ class LastCard(Themed):
 
     def resign(self, state, seat):
         if seat == state["turn"]:
-            state.pop("bridge", None)
             state.pop("choosing", None)
         return super().resign(state, seat)
 
@@ -72,25 +70,16 @@ class LastCard(Themed):
             if name not in ("suit:1", "suit:2", "suit:3", "suit:4"):
                 raise tables.Refused("bad_move")
             s["called"] = int(name[-1])
-            if not s.pop("choosing"):
-                self.pass_on(s)
+            del s["choosing"]
+            self.pass_on(s)
             return "called " + s["theme"][s["called"]]
         hand = s["hands"][seat]
-        legal = {str(c): c for c in hand if sides(s, c)}
-        if "bridge" in s:
-            if name not in ("left", "right"):
-                raise tables.Refused("bad_move")
-            card = s.pop("bridge")
-            side = int(name == "right")
-        elif name in legal:
+        legal = {str(c): c for c in hand if fits(s, c)}
+        if name in legal:
             card = legal[name]
-            if len(sides(s, card)) == 2:
-                s["bridge"] = card
-                return tables.Quiet("")
-            side = sides(s, card)[0]
         elif not legal and name == "draw":
             if draw(s, seat, rng):
-                if s.get("powers") and sides(s, hand[-1]):
+                if s.get("powers") and fits(s, hand[-1]):
                     return "drew a playable card"
                 text = "drew a card"
                 s["passed"] = []
@@ -102,18 +91,17 @@ class LastCard(Themed):
             return text
         else:
             raise tables.Refused("bad_move")
-        bridge = len(sides(s, card)) == 2
         hand.remove(card)
-        s["used"].append(s["tops"][side])
-        s["tops"][side] = card
-        s["tops"].reverse()
+        # A resumed deal can have a second exposed card. Retire both without losing either.
+        s["used"].extend(s["tops"])
+        s["tops"] = [card]
         s["turns"] += 1
         s["passed"] = []
         s.pop("called", None)
-        text = "played %s %d%s" % (s["theme"][suit(card)], rank(card), " across both piles" if bridge else "")
+        text = "played %s %d" % (s["theme"][suit(card)], rank(card))
         power = rank(card) if s.get("powers") and hand else None
         if power == 7:
-            s["choosing"] = bridge
+            s["choosing"] = True
             return text + " · wild"
         if power == 3:
             s["backwards"] = not s.get("backwards")
@@ -122,9 +110,7 @@ class LastCard(Themed):
         if power == 5:
             count = sum(draw(s, s["turn"], rng) for _ in range(2))
             text += " · drew %d for the next player" % count
-        if bridge:
-            s["turn"] = seat
-        elif power == 1 or (power == 3 and s["n"] - len(s.get("out", [])) == 2):
+        if power == 1 or (power == 3 and s["n"] - len(s.get("out", [])) == 2):
             self.pass_on(s)
             text += " · skipped"
         return text
@@ -140,7 +126,7 @@ class LastCard(Themed):
         return None
 
     def glance(self, s, names):
-        return s["theme"][0] if s["setting"] else "%s or %d" % (s["theme"][left(s)], rank(s["tops"][1]))
+        return s["theme"][0] if s["setting"] else "%s or %d" % (s["theme"][active_suit(s)], rank(s["tops"][0]))
 
     def view(self, s, seat, names):
         if s["setting"]:
@@ -148,27 +134,22 @@ class LastCard(Themed):
         mine = not s.get("done") and seat == s["turn"] and not self.result(s)
         status = names[s["turn"]] + " to play"
         buttons = []
-        top = [dict(t=str(rank(c)), suit=s["theme"][suit(c)]) for c in s["tops"]]
-        areas = [dict(type="text", t="Left • suit      Right • number"), dict(type="hand", cards=top)]
-        if s.get("called"):
-            top[0]["suit"] = s["theme"][left(s)]
+        top = dict(t=face(s, s["tops"][0]), suit=s["theme"][active_suit(s)])
+        areas = [dict(type="hand", id="discard", cards=[top])]
         if seat is not None and seat not in s.get("out", []):
             cards = []
             for c in s["hands"][seat]:
                 card = dict(t=face(s, c), suit=s["theme"][suit(c)])
-                if mine and "bridge" not in s and "choosing" not in s and sides(s, c):
+                if mine and "choosing" not in s and fits(s, c):
                     card["act"] = str(c)
                 cards.append(card)
             areas.append(dict(type="text", t="Your hand"))
-            areas.append(dict(type="hand", cards=cards))
+            areas.append(dict(type="hand", id="lastcard", cards=cards))
             if mine:
                 status = "Match " + self.glance(s, names)
                 if "choosing" in s:
                     status = "Call the next suit"
                     buttons = [dict(id="suit:%d" % i, label=t) for i, t in enumerate(s["theme"][1:], 1)]
-                elif "bridge" in s:
-                    status = "Bridge! Choose a pile, then play again."
-                    buttons = [dict(id="left", label="Left"), dict(id="right", label="Right")]
                 elif not any("act" in c for c in cards):
                     buttons = [dict(id="draw", label="Draw" if s["deck"] or s["used"] else "Pass", main=True)]
         return dict(status=status, areas=areas, seats=[str(len(h)) for h in s["hands"]], buttons=buttons)
