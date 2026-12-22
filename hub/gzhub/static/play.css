@@ -678,3 +678,4 @@ body:has(.gbback) { overflow: hidden; }
 .play .tletters .tlettercell { display: grid; min-width: 0; min-height: 0; aspect-ratio: 1; place-items: center; padding: 0; font-size: clamp(14px, 4vw, 22px); font-weight: 700; border-radius: 0; border: 1px solid #9996; color: inherit; background: transparent; }
 .play .tletters .found { background: #78b59266; }
 .play .tletters [aria-pressed=true] { color: white; background: #1c5fa8; }
+.play .tletters .blocked { background: #222; }
