@@ -1962,7 +1962,6 @@ def main():
         shot(m, "play-sharedcross-phone")
 
         step_is("Mahjong Turns")
-        from gzhub import tilegames
         w.goto(base + "/play#mahjongturns")
         w.click(".gbsheet button[data-kind=mahjongturns][data-seats='2']")
         w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
