@@ -1055,7 +1055,7 @@ local function pageClass()
         local label_face = face("NotoSerif-Bold.ttf", 10, "smallinfofontbold")
         local card_face = Font:getFace("smallinfofontbold", 14)
         local note_face = Font:getFace("smallinfofont", 12)
-        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Page keys: Words, Puzzles, Tables · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
+        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Page keys: change tab · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
         local bottom = H - frame - S(8) - (keys_hint and keys_hint:getSize().h + S(6) or 0)
         self.hint = keys_hint and { widget = keys_hint, y = bottom + S(4) } or nil
         local gap = S(10)

@@ -162,10 +162,15 @@ def main():
         # the end of a game with people: each page asks; Will plays again, and Maya's page, following, asks her
         w.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
         m.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
-        check(w.locator(".again button").count() == len(play_rules.AGAIN_ORDER) and "With Maya" in w.locator(".again .note").inner_text(),
+        check(w.locator(".again [data-again]").count() == len(play_rules.AGAIN_ORDER) and "With Maya" in w.locator(".again .note").inner_text(),
               "Will's page asks: Play again, or another game for two")
         if SHOTS:
             w.screenshot(path=os.path.join(SHOTS, "play-again-desktop.png"), full_page=True)
+        check(m.locator(".again [aria-pressed=true]").inner_text() == "Tables", "Rematch starts with Tables")
+        m.tap(".again [data-again-tab=cards]")
+        check(m.locator(".again-grid button:visible").count() == 5 and m.locator("[data-again=lastcard]").is_visible()
+              and m.locator("[data-again=mancala]").is_visible(), "Cards and the rematch fit together")
+        check(m.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Play again fits on a phone")
         w.click(".again button[data-again=mancala]")
         w.wait_for_url(lambda url: url.rsplit("/", 1)[1] != str(gid))
         again_id = int(w.url.rsplit("/", 1)[1])

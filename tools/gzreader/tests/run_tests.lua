@@ -28686,7 +28686,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             end
             check(by["Your online games"] and by["Your online games"].group == "hub" and by["Leaderboard"].group == "hub"
                 and by["New game with friends…"].group == "new" and by["New game with friends…"].label == "With friends"
-                and by["Open game (anyone on your hub can join)"].label == "Open game" and by["New game vs computer"].id == "alone"
+                and by["Open game (anyone on your hub can join)"].label == "Open game" and by["New game vs computer"].id == "computer"
                 and by["New game vs computer"].label == "Vs computer" and extras == 1 and by["Cancel"].group == "cancel",
                 "the game's menu: each row says where it goes on the sheet, and its short name there")
             local gsrc = io.open(PLUGIN .. "/gzreader_gamemenu.lua"):read("*a")
@@ -28695,12 +28695,12 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             pure = pure:gsub("local function S%(n%).-\n", ""):gsub("local black, white = [^\n]*\n", "")
             local GM = load(pure .. "\nreturn GameMenu", "gamemenu", "t", env)()
             local g = GM.groups(menu.buttons)
-            check(g.main and g.main.id == "alone" and #g.new == 2 and g.new[1].id == "friends" and g.new[2].id == "open" and #g.hub == 2 and #g.extra == 1,
-                "the sheet: with nothing to continue the game on your own is the main key; the others are tiles, the hub's rows a list, the rest small keys")
+            check(not g.main and #g.new == 3 and g.new[1].id == "computer" and g.new[2].id == "friends" and g.new[3].id == "open" and #g.hub == 2 and #g.extra == 1,
+                "a computer game always gets its own tile, followed by friends and open games")
             local with = { { { text = "Continue", group = "main" } } }
             for _i, r in ipairs(menu.buttons) do with[#with + 1] = r end
             local g2 = GM.groups(with)
-            check(g2.main.text == "Continue" and #g2.new == 3 and g2.new[3].id == "alone", "…a game going: Continue is the main key, and the game on your own is a tile")
+            check(g2.main.text == "Continue" and #g2.new == 3 and g2.new[1].id == "computer", "…a game going: Continue is the main key, and the game on your own is a tile")
             check(GM.across(1) == 1 and GM.across(3) == 3 and GM.across(4) == 2 and GM.across(5) == 3, "tiles: three across at most; four are two and two")
             local wr = GM.wrap({ 200, 260, 120 }, 480, 10)
             check(#wr == 2 and #wr[1] == 2 and wr[2][1] == 3 and #GM.wrap({ 600 }, 480, 10) == 1, "the small keys wrap to the sheet's width")
@@ -29047,8 +29047,12 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 UI.scheduled[timer] = nil
                 timer()
                 check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
-                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Checkers with Maya|Property Lane with Maya|Crazy Eights with Maya|Go Fish with Maya|Rummy with Maya|Hive Together with Maya|Word Search Race with Maya|Crossword Together with Maya|Mahjong Turns with Maya|Last Card with Maya|Property Sets with Maya|Not now",
-                    "it asks: Play again, another game with Maya (each game for two), or Not now (" .. tostring(asked and asked.title) .. ")")
+                    and rows(asked) == "Play again with Maya|Words|Puzzles|✓ Tables|Cards|Mancala with Maya|Bingo with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Checkers with Maya|Property Lane with Maya|Not now",
+                    "Play again starts on the current category and leaves the rematch first")
+                press(asked, "Cards")
+                check(rows(asked) == "Play again with Maya|Words|Puzzles|Tables|✓ Cards|Crazy Eights with Maya|Go Fish with Maya|Rummy with Maya|Last Card with Maya|Property Sets with Maya|Not now",
+                    "Cards shows five alternatives and keeps the same players")
+                press(asked, "Tables")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
                 check(by["Play again with Maya"].group == "main" and by["Play again with Maya"].label == "Play again" and by["Mancala with Maya"].group == "new"
@@ -29125,7 +29129,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 if f:find('require("gzreader_gameagain").ended(self, "' .. k .. '", ', 1, true) and f:find('return require("gzreader_gameagain").ask(self) end', 1, true) then src[#src + 1] = k end
             end
             local gm = io.open(PLUGIN .. "/gzreader_gamemenu.lua"):read("*a")
-            check(#src == 6 and gm:find("self.new_label or _(\"NEW GAME\")", 1, true) and gm:find("function GameMenu.gamePicture(", 1, true),
+            check(#src == 6 and gm:find("self.new_label or ", 1, true) and gm:find("function GameMenu.gamePicture(", 1, true),
                 "each of the six games asks at its end and at New game on a finished game; the sheet has a heading of its own and each game's picture (" .. table.concat(src, ",") .. ")")
             -- (every game the sheet can offer has a picture for its tile: Five Letters had none; a table the hub referees
             -- has its card's own, drawn by its screen)
@@ -30129,22 +30133,22 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         local Tables = require("gzreader_tablegames")
         local room = Tables.room("crazyeights")
         check(room.setup(9).seats == 6 and room.setup().seats == 2 and Tables.VIEW >= 7
-            and require("gzreader_gameboardscreen").tabOf("crazyeights") == 3
-            and require("gzreader_gamefriends").MAX.crazyeights == 5, "Crazy Eights on Tables for two to six")
+            and require("gzreader_gameboardscreen").tabOf("crazyeights") == 4
+            and require("gzreader_gamefriends").MAX.crazyeights == 5, "Crazy Eights on Cards for two to six")
     end)()
     ;(function()
         local Tables = require("gzreader_tablegames")
         local room = Tables.room("gofish")
         check(room.setup(9).seats == 6 and room.setup().seats == 2
-            and require("gzreader_gameboardscreen").tabOf("gofish") == 3
-            and require("gzreader_gamefriends").MAX.gofish == 5, "Go Fish on Tables for two to six")
+            and require("gzreader_gameboardscreen").tabOf("gofish") == 4
+            and require("gzreader_gamefriends").MAX.gofish == 5, "Go Fish on Cards for two to six")
     end)()
     ;(function()
         local Tables = require("gzreader_tablegames")
         local room = Tables.room("rummy")
         check(room.setup(9).seats == 6 and room.setup().seats == 2
-            and require("gzreader_gameboardscreen").tabOf("rummy") == 3
-            and require("gzreader_gamefriends").MAX.rummy == 5, "Rummy on Tables for two to six")
+            and require("gzreader_gameboardscreen").tabOf("rummy") == 4
+            and require("gzreader_gamefriends").MAX.rummy == 5, "Rummy on Cards for two to six")
     end)()
     ;(function()
         local Tables = require("gzreader_tablegames")
@@ -30178,15 +30182,15 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         local Tables = require("gzreader_tablegames")
         local room = Tables.room("lastcard")
         check(room.setup(9).seats == 6 and room.setup().seats == 2
-            and require("gzreader_gameboardscreen").tabOf("lastcard") == 3
-            and require("gzreader_gamefriends").MAX.lastcard == 5, "Last Card on Tables for two to six")
+            and require("gzreader_gameboardscreen").tabOf("lastcard") == 4
+            and require("gzreader_gamefriends").MAX.lastcard == 5, "Last Card on Cards for two to six")
     end)()
     ;(function()
         local Tables = require("gzreader_tablegames")
         local room = Tables.room("propertysets")
         check(room.setup(9).seats == 6 and room.setup().seats == 2
-            and require("gzreader_gameboardscreen").tabOf("propertysets") == 3
-            and require("gzreader_gamefriends").MAX.propertysets == 5, "Property Sets on Tables for two to six")
+            and require("gzreader_gameboardscreen").tabOf("propertysets") == 4
+            and require("gzreader_gamefriends").MAX.propertysets == 5, "Property Sets on Cards for two to six")
     end)()
     -- Property Lane (the hub's gzhub/tables_propertylane.py): forty spaces round a board; a space is pressed to see its
     -- card and what may be done with it. The hub rolls the dice, so the game here goes by what the hub offers

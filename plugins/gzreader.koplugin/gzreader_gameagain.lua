@@ -223,9 +223,13 @@ local function show(page, title, standing, rows, new_label)
         end
     end
     local okt, touch = pcall(function() return require("gzreader_touch").on() end)
-    if okt and touch then
+    local okd, dpad = pcall(function()
+        local device = require("device")
+        return not touch and device:hasDPad() and device:hasKeys()
+    end)
+    if okt and (touch or (okd and dpad)) then
         local oks, sheet = pcall(function()
-            return require("gzreader_gamemenu").new{ title = title, standing = standing, buttons = rows, new_label = new_label, on_cancel = gone }
+            return require("gzreader_gamemenu").new{ title = title, standing = standing, buttons = rows, dpad = not touch, new_label = new_label, on_cancel = gone }
         end)
         if oks and sheet then dialog = sheet
         else Log.warn("play again: the sheet failed, the list instead:", tostring(sheet)) end
@@ -240,7 +244,7 @@ local function show(page, title, standing, rows, new_label)
 end
 
 --- Ask, once the game's over (page.again): Play again, another game with the same people, or Not now.
-function Again.ask(page)
+function Again.ask(page, category)
     local a, room = page.again, page.room
     if not a or not room or page.closed then return end
     local spec = GS().HUB_GAMES[a.kind]
@@ -254,9 +258,28 @@ function Again.ask(page)
         rows[#rows + 1] = { b }
     end
     row(T(_("Play again with %1"), with), function() Again.play(page, a.kind) end, { group = "main", label = _("Play again") })
-    for _i, k in ipairs(Again.choices(a.kind, #others)) do
-        row(T(_("%1 with %2"), GS().gameName(k), with), function() Again.play(page, k) end,
-            { group = "new", id = "game:" .. k, label = GS().gameName(k), note = Again.note(k) })
+    -- Keep the rematch independent of the category. Only offer alternatives the group can play.
+    local board, by_tab, tabs = GS(), {}, {}
+    for _, k in ipairs(Again.choices(a.kind, #others)) do
+        local id = board.TAB_OF[k]
+        by_tab[id] = by_tab[id] or {}
+        table.insert(by_tab[id], k)
+    end
+    for _, tab in ipairs(board.TABS) do
+        if by_tab[tab.id] then tabs[#tabs + 1] = tab end
+    end
+    local preferred = category or board.TAB_OF[a.kind]
+    local active = by_tab[preferred] and preferred or tabs[1] and tabs[1].id
+    if #tabs > 1 then
+        for _, tab in ipairs(tabs) do
+            local selected = tab.id == active
+            row((selected and "✓ " or "") .. tab.title, function() Again.ask(page, tab.id) end,
+                { group = "category", label = tab.title, checked = selected, refocus = category and selected })
+        end
+    end
+    for _i, k in ipairs(by_tab[active] or {}) do
+        row(T(_("%1 with %2"), board.gameName(k), with), function() Again.play(page, k) end,
+            { group = "new", id = "game:" .. k, label = board.gameName(k), note = Again.note(k) })
     end
     row(_("Not now"), nil, { group = "extra" })
     local standing = T(_("%1 with %2"), GS().gameName(a.kind), with)

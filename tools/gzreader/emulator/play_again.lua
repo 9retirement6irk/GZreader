@@ -70,8 +70,15 @@ add({ fn = function(E)
     local main
     for _i, p in ipairs(t.parts or {}) do if p.kind == "main" then main = p.label.text end end
     check(E, t.name == "game menu" and t.title == "You won!" and t.standing == "Battleship with Maya · You 17 · Maya 11" and main == "Play again"
-        and table.concat(ids, " ") == "game:wordtiles game:mancala game:mosaic game:hangman game:bingo game:wordguess game:fivedice" and label == "OR ANOTHER GAME WITH MAYA" and inside(t),
+        and table.concat(ids, " ") == "game:mancala game:bingo game:fivedice game:fourinarow game:categoryrush game:dotsandboxes game:checkers game:propertylane" and label == "OR ANOTHER GAME WITH MAYA" and inside(t),
         "Battleship won: \"" .. tostring(t.title) .. "\", Play again, and " .. #ids .. " other games as tiles under \"" .. tostring(label) .. "\"")
+    for _, r in ipairs(t.buttons) do if r[1].label == "Cards" then r[1].callback() end end
+end, after = 3 })
+shot("pa-1-cards")
+add({ fn = function(E)
+    local t = top()
+    check(E, table.concat(tiles(t), " ") == "game:crazyeights game:gofish game:rummy game:lastcard game:propertysets" and inside(t),
+        "all five cards fit on the same sheet")
     require("gzreader_gameagain").offer(E.page, { id = 43, kind = "mancala", by = 2, players = { 2 }, invited = { 1 }, state = "playing" })
 end, after = 4 })
 shot("pa-2-offer")
@@ -91,7 +98,7 @@ shot("pa-3-three")
 add({ fn = function(E)
     local t = top()
     local ids, label = tiles(t)
-    check(E, t.name == "game menu" and t.title == "Sam won" and table.concat(ids, " ") == "game:hangman game:bingo game:fivedice" and label == "OR ANOTHER GAME WITH MAYA AND SAM" and inside(t),
+    check(E, t.name == "game menu" and t.title == "Sam won" and table.concat(ids, " ") == "game:hangman game:sharedhive game:wordrace game:sharedcross" and label == "OR ANOTHER GAME WITH MAYA AND SAM" and inside(t),
         "three played Word Tiles: \"" .. tostring(t.title) .. "\"; the games for three: " .. table.concat(ids, ", "))
     E.page.again = { kind = "mancala" }
     E.page.room = { id = 45, me = 1, players = { 2, 1 }, winner = 0, seq = 30 }
@@ -101,7 +108,7 @@ shot("pa-4-draw")
 add({ fn = function(E)
     local t = top()
     local ids = tiles(t)
-    check(E, t.name == "game menu" and t.title == "A draw" and table.concat(ids, " ") == "game:wordtiles game:mosaic game:hangman game:battleship game:bingo game:wordguess game:fivedice" and inside(t),
+    check(E, t.name == "game menu" and t.title == "A draw" and table.concat(ids, " ") == "game:battleship game:bingo game:fivedice game:fourinarow game:categoryrush game:dotsandboxes game:checkers game:propertylane" and inside(t),
         "Mancala a draw: \"" .. tostring(t.title) .. "\"; the other games: " .. table.concat(ids, ", "))
     local f = io.open(E.out .. "/pa-checks.txt", "w"); f:write(table.concat(checks, "\n") .. "\n"); f:close()
 end, after = 1 })

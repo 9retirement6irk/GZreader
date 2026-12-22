@@ -2392,6 +2392,13 @@ def again_state(hub, game, me, names, guest=False):
     kinds.sort(key=lambda k: k != game["kind"])  # (Play again first, then the others in their order)
     out = {"kinds": [{"kind": k, "title": KIND_RULES[k].TITLE} for k in kinds],
            "with": [name_of(names, p) for p in game["players"] if p != me]}
+    # Only offer categories that contain an eligible alternative. Keep the rematch separate.
+    out["categories"] = []
+    for tab in gameboard.TABS:
+        choices = [k for k in kinds if k != game["kind"] and gameboard.TAB_OF[k] == tab["id"]]
+        if choices:
+            out["categories"].append(dict(id=tab["id"], title=tab["title"], kinds=choices))
+    out["category"] = gameboard.TAB_OF[game["kind"]]
     nxt = g.next_of(game["id"], me)
     if nxt and nxt["kind"] in KIND_RULES:
         out["next"] = {"id": nxt["id"], "kind": nxt["kind"], "title": KIND_RULES[nxt["kind"]].TITLE, "by": name_of(names, nxt["by"]),

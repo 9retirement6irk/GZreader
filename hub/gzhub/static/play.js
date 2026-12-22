@@ -1254,6 +1254,7 @@
   }
 
   // The end of a game with people (state.again): an invite to the game made after it, that game, or Play again.
+  var againCategory = null;
   function drawAgain() {
     var a = state.again, nx = a.next, end = el("div", "card pad again");
     if (!nx && !a.kinds.length) return null;
@@ -1273,13 +1274,43 @@
       tools.appendChild(go);
     } else {
       end.appendChild(el("h2", null, "Play again?"));
+      end.appendChild(el("p", "note", "With " + a["with"].join(" and ")));
+      var tabs = a.categories || [];
+      var chosen = (againCategory && againCategory.game === state.id) ? againCategory.id : a.category;
+      if (!tabs.some(function (t) { return t.id === chosen; }) && tabs.length) chosen = tabs[0].id;
+      var bar = el("div", "again-tabs");
+      var grid = el("div", "again-grid");
+      function select(id) {
+        againCategory = { game: state.id, id: id };
+        var tab = tabs.filter(function (t) { return t.id === id; })[0];
+        Array.prototype.forEach.call(bar.children, function (b) {
+          b.setAttribute("aria-pressed", String(b.getAttribute("data-again-tab") === id));
+        });
+        Array.prototype.forEach.call(grid.children, function (b) {
+          b.hidden = !!tab && tab.kinds.indexOf(b.getAttribute("data-again")) < 0;
+        });
+      }
       a.kinds.forEach(function (k) {
-        var b = el("button", k.kind === state.kind ? null : "plain", k.kind === state.kind ? "Play again" : k.title);
+        var same = k.kind === state.kind;
+        var b = el("button", same ? "again-same" : "plain", same ? "Play again" : k.title);
         b.setAttribute("data-again", k.kind);
         b.addEventListener("click", function () { playAgain(k.kind); });
-        tools.appendChild(b);
+        if (!same) b.insertBefore(picture(k.kind), b.firstChild);
+        (same ? tools : grid).appendChild(b);
       });
-      end.appendChild(el("p", "note", "With " + a["with"].join(" and ") + (a.kinds.length > 1 ? ": the same game, or another for as many." : ".")));
+      if (tabs.length > 1) {
+        tabs.forEach(function (tab) {
+          var b = el("button", "plain", tab.title);
+          b.setAttribute("data-again-tab", tab.id);
+          b.addEventListener("click", function () { select(tab.id); });
+          bar.appendChild(b);
+        });
+        tools.appendChild(bar);
+      }
+      if (grid.children.length) {
+        select(chosen);
+        tools.appendChild(grid);
+      }
     }
     end.appendChild(tools);
     return end;
