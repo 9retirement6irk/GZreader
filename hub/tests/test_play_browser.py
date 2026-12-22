@@ -88,7 +88,7 @@ def main():
         check(w.locator("h1").inner_text() == "Games" and w.locator(".subtab.on").inner_text().strip() == "Play", "the Games tab opens on Play")
         # the game board, as a Kindle's: three tabs, a card each game
         check([t.inner_text().split()[0] for t in w.locator(".gbtab").all()] == ["Words", "Puzzles", "Tables"], "the board's tabs")
-        check(w.locator(".gbcard").count() == 10 and w.locator(".gbtab.on").get_attribute("data-tab") == "words", "the Words tab: ten games")
+        check(w.locator(".gbcard").count() == 11 and w.locator(".gbtab.on").get_attribute("data-tab") == "words", "the Words tab: eleven games")
         check(w.locator(".gbfoot .gbtile").count() == 3, "Trophies, This week, Friends")
         w.keyboard.press("Tab")
         w.locator(".gbtab.on").focus()
