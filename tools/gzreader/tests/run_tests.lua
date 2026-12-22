@@ -29050,8 +29050,8 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                     and rows(asked) == "Play again with Maya|Words|Puzzles|✓ Tables|Cards|Mancala with Maya|Bingo with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Checkers with Maya|Property Lane with Maya|Not now",
                     "Play again starts on the current category and leaves the rematch first")
                 press(asked, "Cards")
-                check(rows(asked) == "Play again with Maya|Words|Puzzles|Tables|✓ Cards|Crazy Eights with Maya|Go Fish with Maya|Rummy with Maya|Last Card with Maya|Property Sets with Maya|Not now",
-                    "Cards shows five alternatives and keeps the same players")
+                check(rows(asked) == "Play again with Maya|Words|Puzzles|Tables|✓ Cards|Crazy Eights with Maya|Go Fish with Maya|Rummy with Maya|Last Card with Maya|Property Sets with Maya|Tripoly with Maya|Not now",
+                    "Cards shows six alternatives and keeps the same players")
                 press(asked, "Tables")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
