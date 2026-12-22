@@ -267,6 +267,10 @@
     svg("ellipse", { cx: 58, cy: 40, rx: 29, ry: 24, fill: "#226aa3", stroke: "#111", "stroke-width": 2 }, g);
     svg("circle", { cx: 70, cy: 35, r: 5, fill: "#fff" }, g);
   };
+  PIC.wordrace = function (g) {
+    PIC.words(g);
+    svg("path", { d: "M73 46L63 62H73L68 75L88 56H78L84 46Z", fill: "#ffd43b", stroke: "#111" }, g);
+  };
   PIC.sharedhive = function (g) {
     PIC.hive(g);
     svg("path", { d: "M76 63h16 M84 55v16", stroke: "#111", "stroke-width": 4 }, g);
@@ -1327,6 +1331,34 @@
     });
     board.appendChild(row);
     if (a.pick) board.appendChild(el("p", "note", "Tap the dice to keep. The others are rolled again."));
+  };
+  var endpoint = null;
+  AREAS.letters = function (t, a, board) {
+    var grid = el("div", "tletters");
+    grid.style.gridTemplateColumns = "repeat(" + a.cols + ", minmax(0, 1fr))";
+    if (endpoint && (endpoint.game !== gameId || !a.act)) endpoint = null;
+    a.cells.split("").forEach(function (ch, i) {
+      var cell = el(a.act ? "button" : "span", "tlettercell" + (a.marked.indexOf(i) >= 0 ? " found" : ""), ch);
+      if (a.act) {
+        cell.type = "button";
+        cell.setAttribute("data-cell", i);
+        cell.setAttribute("aria-label", ch + " " + String.fromCharCode(65 + i % a.cols) + (Math.floor(i / a.cols) + 1));
+        cell.setAttribute("aria-pressed", endpoint && endpoint.i === i ? "true" : "false");
+        cell.addEventListener("click", function () {
+          if (!endpoint) {
+            endpoint = { game: gameId, i: i };
+            cell.setAttribute("aria-pressed", "true");
+            return;
+          }
+          var first = endpoint.i;
+          endpoint = null;
+          grid.children[first].setAttribute("aria-pressed", "false");
+          if (first !== i) tableSend(t, a.act, [first, i]);
+        });
+      }
+      grid.appendChild(cell);
+    });
+    board.appendChild(grid);
   };
   AREAS.hand = function (t, a, board) {
     var hand = el("div", "thand");

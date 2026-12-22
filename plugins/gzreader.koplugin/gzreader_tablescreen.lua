@@ -1601,6 +1601,47 @@ local function pageClass()
         end,
     }
 
+    -- The first endpoint stays local, even when someone else finds a word.
+    AREAS.letters = {
+        want = function(_page, a, w)
+            local rows, cols = tonumber(a.rows) or 1, tonumber(a.cols) or 1
+            return { want = math.floor(w / math.max(1, cols)) * rows, min = rows * S(19) }
+        end,
+        draw = function(page, bb, a, x, y, w, h)
+            local cols, rows = tonumber(a.cols) or 0, tonumber(a.rows) or 0
+            if cols < 1 or rows < 1 or cols * rows > 400 or type(a.cells) ~= "string" then return end
+            local size = math.floor(math.min(w / cols, h / rows))
+            if size < 1 then return end
+            local live = type(a.act) == "string"
+            if not live then page.endpoint = nil end
+            local marked = {}
+            for _, i in ipairs(type(a.marked) == "table" and a.marked or {}) do marked[i] = true end
+            local ox = x + math.floor((w - size * cols) / 2)
+            local font = Font:getFace("smallinfofontbold", sizeFor(size * 0.56))
+            for i = 0, rows * cols - 1 do
+                local bx, by = ox + i % cols * size, y + math.floor(i / cols) * size
+                local ch = a.cells:sub(i + 1, i + 1)
+                local picked = page.endpoint == i
+                bb:paintRect(bx, by, size, size, picked and black or marked[i] and shade(0.3) or white)
+                bb:paintBorder(bx, by, size, size, 1, shade(0.35), 0)
+                local letter = page:text(ch, font, size, picked and white or black)
+                letter:paintTo(bb, bx + math.floor((size - letter:getSize().w) / 2), by + math.floor((size - letter:getSize().h) / 2))
+                if live then
+                    local key = "letter:" .. i
+                    page.prefer_key = page.prefer_key or key
+                    page:target(key, bx, by, size, size, function()
+                        local first = page.endpoint
+                        page.endpoint = nil
+                        if first == nil then page.endpoint = i
+                        elseif first ~= i then return page:act(a.act, { first, i }) end
+                        page:redraw()
+                        return true
+                    end)
+                end
+            end
+        end,
+    }
+
     AREAS.text = {
         want = function(page, a, w)
             local b = page:box(tostring(a.t or ""), Font:getFace("smallinfofont", 14), w)
@@ -2091,6 +2132,15 @@ function Screen_.picture(bb, x, y, d, kind)
             local cx, cy = ox + p[2] * cell + math.floor(cell / 2), oy + p[1] * cell + math.floor(cell / 2)
             Screen_.piece(bb, cx, cy, rad, p[3])
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
+        end
+    elseif kind == "wordrace" then
+        local step = math.floor(d / 4)
+        for i = 0, 3 do
+            for j = 0, 3 do
+                local cx, cy = x + step * i, y + step * j
+                bb:paintRect(cx, cy, step - thin, step - thin, i == j and black or shade(0.16))
+                GC().disc(bb, cx + math.floor(step / 2), cy + math.floor(step / 2), math.floor(step / 5), i == j and white or black)
+            end
         end
     elseif kind == "sharedhive" then
         local r = math.floor(d * 0.14)

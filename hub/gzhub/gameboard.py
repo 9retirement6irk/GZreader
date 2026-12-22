@@ -32,7 +32,7 @@ ROOMS = ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship") + T
 # (the tables the hub referees, gzhub/tables.py: with people only, after the others on the Tables tab)
 for _kind in TABLE_KINDS:
     GAMES.append(_kind)
-    TAB_OF[_kind] = "words" if _kind == "sharedhive" else "tables"
+    TAB_OF[_kind] = "words" if _kind in ("sharedhive", "wordrace") else "tables"
     NAMES[_kind] = tables.GAMES[_kind].TITLE
 # (played on your own and with people too: the card is the game on your own, with the hub's games of it besides)
 BOTH = ("wordguess",)

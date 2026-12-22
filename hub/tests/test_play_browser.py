@@ -1923,6 +1923,26 @@ def main():
         fits(m, "Hive Together")
         shot(m, "play-sharedhive-phone")
 
+        step_is("Word Search Race")
+        w.goto(base + "/play#wordrace")
+        w.click(".gbsheet button[data-kind=wordrace][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector(".tletters button")
+        race_id = int(w.url.rsplit("/", 1)[1])
+        race = tables.load(hub.db, race_id)[0]["puzzle"]
+        entry = race["words"][0]
+        start = (entry["y"] - 1) * race["size"] + entry["x"] - 1
+        finish = start + (entry["dx"] + race["size"] * entry["dy"]) * (len(entry["word"]) - 1)
+        m.tap(".tletters button[data-cell='%d']" % finish)
+        m.tap(".tletters button[data-cell='%d']" % start)
+        w.wait_for_selector(".tletters .found")
+        m.wait_for_selector(".tletters .found")
+        check(w.locator(".tletters .found").count() == len(entry["word"]), "claimed backwards, the same letters marked on the desktop")
+        fits(m, "Word Search Race")
+        shot(m, "play-wordrace-phone")
+
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))
