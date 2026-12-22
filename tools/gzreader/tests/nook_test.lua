@@ -564,6 +564,217 @@ print("Nook Simple Touch: the Nook's own e-ink settings, taken and put back")
         "page buttons: 407 right forward, 158 right back, 412 left forward, 139 left back (a forward and a back on each side)")
 end)()
 
+-- Nothing standing in for KOReader's own classes this time: the base class
+-- (ffi/framebuffer_linux) and the driver run as they do on the Nook, over a
+-- kernel that does what firmware 1.2.2's does with each call (omap3epfb's
+-- check_var and set_par, user_update, batch_update and update_area, and the
+-- daemon reading the page a request is marked with), down to what ends up on
+-- the panel. Only the C calls are replaced (open, ioctl, mmap).
+print("Nook Simple Touch: KOReader's screen classes and the driver, over the kernel as its firmware has it")
+;(function()
+    local bit = require("bit")
+    local XRES, YRES, LINE = 600, 800, 1200
+    local PAGE = LINE * YRES
+    local GC, AUTO = 0, 0x100
+
+    local function kernel(o)
+        local k = { yoffset = o.yoffset, sysfs = o.sysfs, regions = o.regions or {}, mask = o.mask or 0,
+            updates = {}, dropped = 0, flips = 0 }
+        k.mem = ffi.new("uint8_t[?]", 2 * PAGE) -- its two pages
+        k.panel = ffi.new("uint8_t[?]", PAGE) -- what the e-ink shows
+        local function num(name) return tonumber(k.sysfs[name]) or 0 end
+        local function full() return { x0 = 0, y0 = 0, x1 = XRES - 1, y1 = YRES - 1, wvfid = GC, threshold = 0 } end
+        -- the daemon: the request's rectangle, from the page it is marked with
+        -- (update_area_versatile: the second when yoffset isn't 0)
+        local function show(r)
+            local from = k.yoffset ~= 0 and 1 or 0
+            for y = r.y0, r.y1 do
+                ffi.copy(k.panel + y * LINE + r.x0 * 2, k.mem + from * PAGE + y * LINE + r.x0 * 2, (r.x1 - r.x0 + 1) * 2)
+            end
+            k.updates[#k.updates + 1] = { r.x0, r.y0, r.x1, r.y1, wvf = r.wvfid, page = from }
+        end
+        -- batch_update: with a delay set, a flash of the whole screen waits
+        -- for it, and everything else is skipped while one waits
+        local function batch(r)
+            if num("epd_delay") > 0 then
+                if r.x0 == 0 and r.y0 == 0 and r.x1 == XRES - 1 and r.y1 == YRES - 1 and r.wvfid == GC then k.waiting = r; return end
+                if k.waiting then k.dropped = k.dropped + 1; return end
+            end
+            show(r)
+        end
+        function k.later() -- (the delay over)
+            local r = k.waiting
+            k.waiting = nil
+            if r then show(r) end
+        end
+        local function same_line(y) return ffi.string(k.mem + y * LINE, LINE) == ffi.string(k.mem + PAGE + y * LINE, LINE) end
+        -- user_update
+        local function update(a)
+            if num("pgflip_refresh") ~= 0 then k.dropped = k.dropped + 1; return end
+            local r = { x0 = a.x0, y0 = a.y0, x1 = a.x1, y1 = a.y1, wvfid = a.wvfid, threshold = a.threshold }
+            -- (process_area) inside a region in use: that region's waveform and threshold
+            for i = 0, 7 do
+                local g = k.regions[i]
+                if g and bit.band(k.mask, bit.lshift(1, i)) ~= 0 and r.x0 >= g.x0 and r.y0 >= g.y0 and r.x1 <= g.x1 and r.y1 <= g.y1 then
+                    r.wvfid, r.threshold = g.wvfid, g.threshold
+                    return batch(r)
+                end
+            end
+            -- "AUTO": from epd_percent of the screen up, the two pages are
+            -- compared, and where they differ over that much (the same lines
+            -- at the top and at the bottom are few enough) it becomes a flash
+            -- of the whole screen
+            local percent = num("epd_percent")
+            if percent > 0 and math.floor(100 * (r.x1 - r.x0) * (r.y1 - r.y0) / ((XRES - 1) * (YRES - 1))) >= percent then
+                local top, bottom = 0, 0
+                while top < YRES and same_line(top) do top = top + 1 end
+                while YRES - 1 - bottom > top and same_line(YRES - 1 - bottom) do bottom = bottom + 1 end
+                if top + bottom <= math.floor(YRES * (100 - percent) / 100) then r = full() end
+            end
+            batch(r)
+        end
+        k.C = setmetatable({
+            open = function() k.open = true; return 7 end,
+            close = function() k.open = false; return 0 end,
+            mmap = function(_addr, len, _prot, _flags, fd, offset)
+                if fd ~= 7 or offset ~= 0 or len > 2 * PAGE + 4096 then return ffi.cast("void *", -1) end
+                return ffi.cast("void *", k.mem)
+            end,
+            munmap = function() return 0 end,
+            ioctl = function(fd, req, a)
+                if fd ~= 7 or not k.open then return -1 end
+                if req == 0x4602 then -- FBIOGET_FSCREENINFO
+                    ffi.copy(a.id, "omap3epfb")
+                    a.line_length, a.smem_len, a.type = LINE, 2 * PAGE, 0
+                elseif req == 0x4600 then -- FBIOGET_VSCREENINFO
+                    a.xres, a.yres, a.xres_virtual, a.yres_virtual, a.bits_per_pixel = XRES, YRES, XRES, 2 * YRES, 16
+                    a.yoffset, a.activate = k.yoffset, 16 -- (Android's last FB_ACTIVATE_VBL)
+                elseif req == 0x4601 then -- FBIOPUT_VSCREENINFO: fb_set_var → check_var, set_par
+                    if a.xres ~= XRES or a.yres ~= YRES then return -1 end
+                    local y = tonumber(a.yoffset)
+                    if y ~= 0 and y ~= YRES then y = 0; a.yoffset = 0 end
+                    if y ~= k.yoffset then
+                        k.yoffset = y
+                        -- (a page flip, when those refresh: the whole screen, by itself)
+                        if num("pgflip_refresh") ~= 0 then k.flips = k.flips + 1; local r = full(); r.wvfid = AUTO; show(r) end
+                    end
+                elseif req == 0x4606 then -- FBIOPAN_DISPLAY: the driver has none
+                    return -1
+                elseif req == 0xC0184F83 then
+                    update(a)
+                elseif req == 0xC0205281 then -- region: get
+                    local g = k.regions[tonumber(a.index)]
+                    a.effect = 0
+                    if g and bit.band(k.mask, bit.lshift(1, tonumber(a.index))) ~= 0 then
+                        a.effect, a.area.x0, a.area.y0, a.area.x1, a.area.y1, a.area.wvfid, a.area.threshold =
+                            g.effect, g.x0, g.y0, g.x1, g.y1, g.wvfid, g.threshold
+                    end
+                elseif req == 0x40205280 then -- region: set
+                    local i = tonumber(a.index)
+                    k.regions[i] = { effect = tonumber(a.effect), x0 = tonumber(a.area.x0), y0 = tonumber(a.area.y0), x1 = tonumber(a.area.x1),
+                        y1 = tonumber(a.area.y1), wvfid = tonumber(a.area.wvfid), threshold = tonumber(a.area.threshold) }
+                    k.mask = bit.bor(k.mask, bit.lshift(1, i))
+                elseif req == 0xC0045282 then -- regions: reset (the value itself, a bit for each)
+                    -- (C's "..." takes a Lua number as a double: the mask has to come as an integer)
+                    if type(a) ~= "cdata" then k.mask_as_number = true end
+                    k.mask = bit.band(k.mask, bit.bnot(tonumber(a)))
+                else
+                    return -1
+                end
+                return 0
+            end,
+        }, { __index = ffi.C })
+        return k
+    end
+    -- the driver and its base class loaded anew, with that kernel under them
+    local function screen_for(k)
+        local names = { "ffi", "ffi/framebuffer_linux", "device/nook/framebuffer_nst" }
+        local kept = {}
+        for i, name in ipairs(names) do kept[i] = package.loaded[name]; package.loaded[name] = nil end
+        package.loaded["ffi"] = setmetatable({ C = k.C }, { __index = ffi })
+        local Screen = require("device/nook/framebuffer_nst")
+        for i, name in ipairs(names) do package.loaded[name] = kept[i] end
+        Screen.sys = {
+            read = function(name) return k.sysfs[name] end,
+            write = function(name, value) k.sysfs[name] = tostring(value); return true end,
+        }
+        return Screen
+    end
+    local function all(p, byte) return ffi.string(p, PAGE) == string.rep(string.char(byte), PAGE) end
+    local function last(k) return k.updates[#k.updates] or {} end
+
+    -- A Nook as Android leaves it: its second page shown (0x22; the first
+    -- holds the picture before, 0x11), page flips off, a flash from 85% of
+    -- the screen after 100 ms, a region in use over the whole screen (black
+    -- and white, A2).
+    local function android(o)
+        local k = kernel{ yoffset = o.yoffset, sysfs = { pgflip_refresh = o.pgflip or "0", epd_percent = "85", epd_delay = "100" },
+            regions = o.region and { [3] = { effect = 1, x0 = 0, y0 = 0, x1 = 599, y1 = 799, wvfid = 3, threshold = 8 } } or {},
+            mask = o.region and 8 or 0 }
+        ffi.fill(k.mem, PAGE, 0x11)
+        ffi.fill(k.mem + PAGE, PAGE, 0x22)
+        ffi.copy(k.panel, k.mem + (o.yoffset ~= 0 and PAGE or 0), PAGE)
+        k.open = true
+        return k
+    end
+
+    -- what that kernel did with a page as GZreader used to send it (drawn on
+    -- the first page, one GU update of the whole screen, nothing else set)
+    local k = android{ yoffset = 800 }
+    ffi.fill(k.mem, PAGE, 0xFF)
+    local a = ffi.new("struct gz_omap3epfb_update_area", 0, 0, 599, 799, 1, 0)
+    k.C.ioctl(7, 0xC0184F83, a)
+    check(#k.updates == 0 and k.waiting and k.waiting.wvfid == GC, "before: a page turn (GU, the whole screen) was held back 100 ms and made a flash (85% or more, the pages differing)")
+    a.x0, a.y0, a.x1, a.y1, a.wvfid = 10, 10, 59, 29, 2
+    k.C.ioctl(7, 0xC0184F83, a)
+    check(k.dropped == 1, "…an update sent while it waited was dropped")
+    k.later()
+    check(last(k).wvf == GC and last(k).page == 1 and all(k.panel, 0x22),
+        "…and with Android's second page the one shown, the daemon read that one: the Nook's picture stayed on the screen")
+
+    k = android{ yoffset = 800, region = true }
+    local Screen = screen_for(k)
+    local s = Screen:new{ device = {}, debug = function() end }
+    check(k.open and s.fd == 7 and s.screen_size.w == 600 and s.screen_size.h == 800 and s.fb_bpp == 16, "now: the screen opens (600 × 800, 16 bits)")
+    check(k.yoffset == 0 and #k.updates == 0 and k.flips == 0 and all(k.panel, 0x22),
+        "the first page is the one shown, and choosing it refreshed nothing (the Nook's picture until GZreader's first)")
+    check(all(k.mem, 0xFF) and all(k.mem + PAGE, 0x22), "GZreader's page is white to start with; Android's other page isn't touched")
+    check(k.sysfs.pgflip_refresh == "0" and k.sysfs.epd_percent == "0" and k.sysfs.epd_delay == "0" and k.mask == 0 and not k.mask_as_number,
+        "no flash forced, nothing held back, no region in use (the mask passed as an integer)")
+    s.bb:paintRect(0, 0, 600, 800, BB.COLOR_BLACK)
+    s:refreshPartial(0, 0, 600, 800)
+    local u = last(k)
+    check(#k.updates == 1 and u[1] == 0 and u[2] == 0 and u[3] == 599 and u[4] == 799 and u.wvf == 1 and u.page == 0 and not k.waiting,
+        "a page turn: one GU update of the whole screen, from GZreader's page, at once")
+    check(all(k.panel, 0x00), "…and the page is on the panel")
+    s.bb:paintRect(100, 200, 50, 20, BB.COLOR_WHITE)
+    s:refreshFast(100, 200, 50, 20)
+    u = last(k)
+    check(#k.updates == 2 and u[1] == 100 and u[2] == 200 and u[3] == 149 and u[4] == 219 and u.wvf == 2 and k.dropped == 0
+        and k.panel[200 * LINE + 100 * 2] == 0xFF and k.panel[200 * LINE + 99 * 2] == 0x00 and k.panel[220 * LINE + 100 * 2] == 0x00,
+        "a small fast update: DU, its own rectangle (not Android's region's A2), only that part of the panel")
+    s:close()
+    u = last(k)
+    check(#k.updates == 3 and u.wvf == GC and u.page == 1 and u[3] == 599 and u[4] == 799 and all(k.panel, 0x22),
+        "closing: the Nook's picture back on the panel, with one flashing refresh")
+    check(k.yoffset == 800 and all(k.mem, 0x11) and all(k.mem + PAGE, 0x22), "…Android's two pages as they were, its second the one shown")
+    check(k.sysfs.pgflip_refresh == "0" and k.sysfs.epd_percent == "85" and k.sysfs.epd_delay == "100" and k.mask == 8
+        and k.regions[3].wvfid == 3 and k.regions[3].threshold == 8 and k.regions[3].y1 == 799 and not k.open,
+        "…its settings and its region back, the screen closed")
+
+    -- the kernel's own setting (page flips refresh), the first page shown
+    k = android{ yoffset = 0, pgflip = "1" }
+    Screen = screen_for(k)
+    s = Screen:new{ device = {}, debug = function() end }
+    s.bb:paintRect(0, 0, 600, 800, BB.COLOR_BLACK)
+    s:refreshUI(0, 0, 600, 800)
+    check(k.dropped == 0 and last(k).wvf == 1 and last(k).page == 0 and all(k.panel, 0x00) and k.flips == 0,
+        "page flips refreshing (updates were dropped then): off while GZreader runs, its page shown")
+    s:close()
+    check(k.sysfs.pgflip_refresh == "1" and k.flips == 0 and k.yoffset == 0 and all(k.panel, 0x11) and all(k.mem, 0x11) and last(k).wvf == GC,
+        "…and on again at the end, after the Nook's picture is back")
+end)()
+
 ------------------------------------------------------------------ ZenOS's paths
 print("ZenOS's paths on a Nook (no /storage)")
 do
