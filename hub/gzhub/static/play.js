@@ -1448,7 +1448,7 @@
         li.appendChild(el("span", "twho", name));
         var said = c.t || "\u2014";
         var tail = [];
-        if (c.n) tail.push(c.on && c.n === 1 ? "you object" : c.on ? "you and " + (c.n - 1) + " more object" : c.n === 1 ? "1 objects" : c.n + " object");
+        if (c.n) tail.push(c.on && c.n === 1 ? "you object" : c.on ? "you and " + (c.n - 1) + " more object" : c.n === 1 ? "1 objection" : c.n + " objections");
         if (c.why) tail.push(WHY_NOT[c.why] || c.why);
         if (c.act) {
           var b = el("button", "tsaid" + (c.on ? " on" : ""), said);
