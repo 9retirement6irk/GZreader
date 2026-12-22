@@ -49,15 +49,19 @@ fi
 # Both Nooks' kernels change it with the work there is, and both are set to
 # do it slowly, to save the battery (the governor "conservative": the 1st
 # Edition's kernel's own choice, one step up, 133 → 266 → 532 MHz, for every
-# 0.3 s of solid work; a Simple Touch's init.rc asks for it, 300 → 600 → 800
-# MHz over some four seconds). They step down as slowly, so reading, which is
-# a pause and then a burst of work for each page, was done at the lowest
-# speed, and so was most of starting. Both kernels also have "ondemand": full
-# speed as soon as there's work, the lowest again when there's none. GZreader
-# runs with that, looking as often as the kernel lets it, from here on; the
-# Nook's own setting comes back when this script ends, however it ends. A
-# file $GZ/cpu-governor with one word chooses otherwise: another governor of
-# the kernel's (performance: full speed all the time), or keep (the Nook's).
+# 0.3 s of solid work; a Simple Touch's init.rc asks for it: 2.4 s of solid
+# work to leave 300 MHz for 600, 3.9 s to reach 800). A second or two of rest
+# and they are at the lowest again, so reading, which is a pause and then a
+# burst of work for each page, began every page turn at the lowest speed, and
+# the short ones ended there. Both kernels also have "ondemand": full speed
+# as soon as it sees work, the lowest again when there's none. GZreader runs
+# with that, looking as often as the kernel lets it (every 0.05 s on the 1st
+# Edition, 0.15 s on the Simple Touch), from here on; the Nook's own setting
+# comes back when this script ends, however it ends. A file $GZ/cpu-governor
+# with one word chooses otherwise: another governor of the kernel's
+# (performance: full speed all the time), or keep (the Nook's).
+# Read from the Nooks' own software (1.0.0 and 1.2.2), not timed on a Nook:
+# the log line says what this one had.
 # (begin cpu: tools/gzreader/tests/nook_cpu_test.py runs this part)
 CPUFREQ=${GZ_CPUFREQ:-/sys/devices/system/cpu/cpu0/cpufreq}
 CPU_OLD=

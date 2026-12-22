@@ -100,6 +100,10 @@ def main():
         nook("conservative")
         r, lines = run("cpu_speed; trap restore_cpu EXIT; exit 3")
         check(r.returncode == 3 and read(cpu, "scaling_governor") == "conservative", "…also when the script stops early (its EXIT trap)")
+        nook("conservative")
+        r, lines = run("cpu_speed; trap restore_cpu EXIT; trap 'exit 1' INT TERM HUP; kill -TERM $$; sleep 5")
+        check(r.returncode == 1 and read(cpu, "scaling_governor") == "conservative" and "trap 'resume_android; exit 1' INT TERM HUP" in source(),
+              "…and when a signal stops it (the script's trap for those ends with exit: the EXIT trap runs after it)")
         src = source()
         after = src[src.index("# (end cpu)"):]
         check(after.split("\n")[1:3] == ["cpu_speed", "trap restore_cpu EXIT"], "the script sets the speed and its EXIT trap right after that part")
