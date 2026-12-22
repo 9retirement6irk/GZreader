@@ -26921,7 +26921,7 @@ print("Bingo's Ready and call time: everyone's Ready starts the calling; whoever
         BR.apply(sa2, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } }, { seq = 2, by = 2, kind = "ready", body = { ready = true } } } })
         local sa_open, sa_label = BR.callButton(sa1)
         check(before_ready == false and BR.mayStart(sa1) and sa_open == true and sa_label == "Start anyway" and BR.notYet(sa1) == "P2, P3 (asked)"
-            and BR.lines(sa1).hint == "Once everyone's ready, or when you press Start anyway: a ball every 8 seconds.",
+            and BR.lines(sa1).hint == "Or press Start anyway: a ball every 8 seconds.",
             "whoever made the room, ready, with someone to wait for: the button turns to Start anyway, and says who it won't wait for")
         check(not BR.mayStart(sa2) and select(2, BR.callButton(sa2)) == "You're ready" and BR.lines(sa2).hint == "Once everyone's ready: a ball every 8 seconds.",
             "nobody else in the room is offered it")
@@ -28361,7 +28361,9 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         check(hers_note == nil and refused.error == "not_maker" and his_note == "" and #sa.calls == 1 and #sa_m.calls == 1 and told[1] and told[1].text == "will started the calling."
             and not Room.mayStart(sa) and tostring(select(2, Room.callButton(sa))):find("A ball every", 1, true) ~= nil,
             "only Will starts it: the hub calls the first ball for both, and Maya's hall says who started the calling")
-        HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. sa.id .. "/close", {})
+        -- (closed, out of the way of the rooms below; the body as Your online games sends it: an empty table isn't one)
+        local shut = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. sa.id .. "/close", { close = true })
+        check(shut == 200, "(that room closed, out of the way: " .. tostring(shut) .. ")")
     end
     Room.EVERY = nil -- (the rest: a room as an older GZreader makes it, called by hand, ball by ball)
 
