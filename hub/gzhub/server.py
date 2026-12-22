@@ -1549,6 +1549,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         def refuse(why):
             return self.json(404 if why == "not_found" else 409 if why in ("over", "not_your_turn", "stale", "full", "too_many", "not_yours", "not_closer", "empty", "not_in_hand", "auto", "not_late", "your_turn", "kind_off", "done_already", "kept_already", "no_keep") else 400, {"error": why})
 
+        if path == "/api/v1/people/guest" and not get:
+            return self.manage_guest(me, data)
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people(me)})
         if path == "/api/v1/leaderboard" and get:
@@ -1705,6 +1707,31 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.json(200, {"seq": seq, "state": settled["state"], "result": settled["result"]})
             return self.json(200, {"seq": seq, "items": drawn} if data.get("draw") else {"seq": seq})
         return self.json(404, {"error": "not_found"})
+
+    def manage_guest(self, me, data):
+        """Only the host can issue a personal return link or forget this guest."""
+        db, games = self.hub.db, self.hub.games
+        who, action = data.get("who"), data.get("action")
+        if type(who) is not int or not 0 < who < 2**63 or action not in ("link", "remove"):
+            return self.json(400, {"error": "bad_request"})
+        with db.lock:
+            if who == me or db.is_guest(me) or not db.one("SELECT 1 FROM guests WHERE host = ? AND user_id = ?", (me, who)):
+                return self.json(404, {"error": "not_found"})
+            if action == "link":
+                from .play import KIND_RULES
+                game = next((x for x in games.guest_games(who) if x["kind"] in KIND_RULES), None)
+                if not game:
+                    return self.json(409, {"error": "no_games", "why": "Invite this guest to a game first."})
+                path = "/play/guest#" + games.make_link(who, game["id"], me)
+                return self.json(200, {"path": path, "url": self.hub.config.url(path) if self.hub.config.base_url else None})
+            # Removing a seated player would change turn order and break replay.
+            if db.one("SELECT 1 FROM game_players p JOIN games g ON g.id = p.game_id WHERE p.user_id = ? AND g.state != 'over'", (who,)):
+                return self.json(409, {"error": "playing", "why": "Finish or close this guest's games before removing them."})
+            for row in db.all("SELECT game_id FROM game_invites WHERE user_id = ?", (who,)):
+                games.decline(row["game_id"], who)
+            # Same cleanup as expiry. Foreign keys revoke every guest link.
+            db.run("DELETE FROM users WHERE id = ?", (who,))
+        return self.json(200, {"removed": True})
 
     def guest_link(self, me, game, name, who):
         """A guest of `me` (by `name`), or one already asked (`who`), asked to `game` with a new link to play it on the

@@ -847,6 +847,54 @@
   // New game with people, as a Kindle's New game with friends: people on the hub to ask (they answer on their Kindle, or
   // on this page on a phone or a computer), and seats for people without a Kindle, who join with a code (their game's
   // page makes it when it opens: #code).
+  // Keep these controls outside the checkbox label so they never select a seat.
+  function guestActions(person, remove) {
+    var menu = el("details");
+    menu.appendChild(el("summary", null, "Manage guest"));
+    var note = el("p", "note", "Use Your games here on /join in the same browser. On another device, use a private link.");
+    note.setAttribute("role", "status");
+    var link = el("button", "plain", "New private link");
+    var forget = el("button", "plain", "Remove guest");
+    link.type = forget.type = "button";
+    function run(action) {
+      link.disabled = forget.disabled = true;
+      ask("POST", "/play/api/people/guest", { who: person.id, action: action }).then(function (r) {
+        link.disabled = forget.disabled = false;
+        if (!r.ok) { note.textContent = r.data.why || "Reopen the game list and try again."; return; }
+        if (action === "remove") { remove(); return; }
+        note.textContent = "Share only with " + person.name + ". This opens all their games.";
+        var address = el("input");
+        address.type = "text";
+        address.readOnly = true;
+        address.setAttribute("aria-label", "Private guest link");
+        address.value = r.data.url || location.origin + prefix + r.data.path;
+        address.addEventListener("click", function () { address.select(); });
+        var copy = el("button", "plain", "Copy link");
+        copy.type = "button";
+        copy.addEventListener("click", function () {
+          address.select();
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(address.value).then(function () { copy.textContent = "Copied"; },
+              function () { copy.textContent = "Copy the selected text"; });
+          } else copy.textContent = "Copy the selected text";
+        });
+        note.appendChild(address);
+        note.appendChild(copy);
+      }).catch(function () {
+        link.disabled = forget.disabled = false;
+        note.textContent = "Couldn't reach the hub. Try again.";
+      });
+    }
+    link.addEventListener("click", function () { run("link"); });
+    forget.addEventListener("click", function () {
+      if (window.confirm("Remove " + person.name + " from your guests? This cancels their invites and revokes all their links.")) run("remove");
+    });
+    menu.appendChild(note);
+    menu.appendChild(link);
+    menu.appendChild(forget);
+    return menu;
+  }
+
   function openInvite(c) {
     var box = sheet("New " + c.title + " game with people", null);
     box.setAttribute("data-sheet", c.kind + "-people");
@@ -872,7 +920,17 @@
           tick.addEventListener("change", function () { if (tick.checked) chosen[p.id] = p.name; else delete chosen[p.id]; update(); });
           label.appendChild(tick);
           label.appendChild(el("span", null, p.name + (p.guest ? " · your guest" : "")));
-          list.appendChild(label);
+          if (p.guest) {
+            var entry = el("div");
+            entry.appendChild(label);
+            entry.appendChild(guestActions(p, function () {
+              delete chosen[p.id];
+              boxes.splice(boxes.indexOf(tick), 1);
+              entry.remove();
+              update();
+            }));
+            list.appendChild(entry);
+          } else list.appendChild(label);
           boxes.push(tick);
         });
         box.appendChild(list);

@@ -618,7 +618,8 @@ end
 function Friends.showLink(plugin, kind, name, link)
     local screen = require("gzreader_pairscreen"):new{
         title = T(_("%1 can play on a phone"), name),
-        instructions = T(_("Scan this with a phone or tablet. %1 plays %2 in its browser, without an account; the link opens only their games on your hub."),
+        instructions = not kind and _("Scan this private link to return to your games. Share it only with this guest. On the same browser you can also use Your games here on the join page.")
+            or T(_("Scan this with a phone or tablet. %1 plays %2 in its browser, without an account; the link opens only their games on your hub."),
             name, Screen().gameName(kind)),
         url = link,
         address_note = _("Their phone must reach your hub: on this Wi-Fi, or anywhere if your hub is on the internet. No camera? Send them this address:"),
@@ -627,6 +628,43 @@ function Friends.showLink(plugin, kind, name, link)
     }
     UIManager:show(screen)
     return screen
+end
+
+--- Guest controls belong to the host, independent of the selected game.
+function Friends.manageGuest(plugin, person, removed)
+    local dialog
+    local function request(action)
+        HG().request(plugin, "POST", "/api/v1/people/guest", { who = person.id, action = action }, function(code, data)
+            local why = type(data) == "table" and data.error
+            if why == "playing" then return say(_("Finish or close this guest's games before removing them.")) end
+            if why == "no_games" then return say(_("Invite this guest to a game first.")) end
+            if code ~= 200 or type(data) ~= "table" then return say(HG().whyText(why)) end
+            if action == "link" and type(data.path) == "string" then
+                return Friends.showLink(plugin, nil, person.name, Friends.linkOf(plugin, data))
+            elseif action == "remove" and data.removed then
+                HG().names[person.id] = nil
+                removed()
+            end
+        end)
+    end
+    dialog = require("ui/widget/buttondialog"):new{
+        title = person.name,
+        buttons = {
+            { { text = _("New private QR code"), callback = function()
+                UIManager:close(dialog)
+                request("link")
+            end } },
+            { { text = _("Remove guest"), callback = function()
+                UIManager:close(dialog)
+                UIManager:show(require("ui/widget/confirmbox"):new{
+                    text = T(_("Remove %1? This cancels their invites and revokes all their links."), person.name),
+                    ok_text = _("Remove guest"), ok_callback = function() request("remove") end,
+                })
+            end } },
+            { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } },
+        },
+    }
+    UIManager:show(dialog)
 end
 
 --- New game with friends: who (rows to tick; `chosen`: { [id] = true } to start with; People without a Kindle: a
@@ -644,7 +682,10 @@ function Friends.newGame(plugin, kind, chosen, on_open)
         local me = tonumber(data.me)
         local list = {}
         for _i, p in ipairs(type(data.people) == "table" and data.people or {}) do
-            if type(p) == "table" and tonumber(p.id) and tonumber(p.id) ~= me then list[#list + 1] = { id = tonumber(p.id), name = tostring(p.name or "?") } end
+            if type(p) == "table" and tonumber(p.id) and tonumber(p.id) ~= me then
+                list[#list + 1] = { id = tonumber(p.id), name = tostring(p.name or "?"),
+                    own_guest = may_ask_guests and me and tonumber(p.guest_of) == me }
+            end
         end
         if #list == 0 and not may_ask_guests then return say(_("Nobody else is on your hub yet. Add people on the hub's Users page, or hand this Kindle to a friend.")) end
         local d
@@ -659,6 +700,15 @@ function Friends.newGame(plugin, kind, chosen, on_open)
                     chosen[p.id] = not on or nil
                     show()
                 end } }
+                if p.own_guest then
+                    rows[#rows][2] = { text = _("Manage guest"), callback = function()
+                        Friends.manageGuest(plugin, p, function()
+                            chosen[p.id] = nil
+                            for i, item in ipairs(list) do if item == p then table.remove(list, i); break end end
+                            if Friends.dialog == d then show() end
+                        end)
+                    end }
+                end
             end
             if may_ask_guests then
                 -- (seats for people without a Kindle, who join with a code: a tap for one more, and back to none)

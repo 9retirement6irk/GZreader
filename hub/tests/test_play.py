@@ -1391,6 +1391,42 @@ class GuestLinks(PlayCase):
         status, text, _h = Client(self.port, self.hub.config.prefix).request(method, path, body=data, headers=headers)
         return status, (json.loads(text) if text.startswith("{") else text)
 
+    def test_manage_own_guests(self):
+        gid = self.will.ask("/play/api/start", {"kind": "wordtiles", "seats": 2})[1]["id"]
+        made = self.will.ask("/play/api/%d/guest" % gid, {"name": "Pat"})[1]
+        guest = made["guest"]["id"]
+        old = made["path"].split("#")[1]
+        manage = "/play/api/people/guest"
+        device = "/api/v1/people/guest"
+        kindle = Client(self.port, self.hub.config.prefix)
+        token = self.enrol()[1]["token"]
+        for action in ("link", "remove"):
+            args = {"who": guest, "action": action}
+            self.assertEqual(self.maya.ask(manage, args)[0], 404)
+            self.assertEqual(self.will.ask(manage, dict(args, who=self.maya_id))[0], 404)
+            self.assertEqual(self.will.ask(manage, dict(args, who=True))[0], 400)
+            self.assertEqual(self.will.ask(manage, dict(args, who=0))[0], 400)
+        link = kindle.api(device, {"who": guest, "action": "link"}, token)[1]["path"].split("#")[1]
+        self.assertNotEqual(old, link)
+        for key in (old, link):
+            self.assertEqual(self.guest(key, "GET", "/play/guest/api/games")[1]["current"], gid)
+        self.assertEqual(self.will.ask(manage, {"who": guest, "action": "remove"}), (200, {"removed": True}))
+        self.assertNotIn(guest, self.hub.games.game(gid)["invited"])
+        self.assertNotIn(guest, [p["id"] for p in self.will.ask("/play/api/people?kind=wordtiles")[1]["people"]])
+        self.assertFalse(self.hub.db.is_guest(guest))
+        for key in (old, link):
+            self.assertEqual(self.guest(key, "GET", "/play/guest/api/games")[1]["error"], "no_link")
+        self.assertEqual(self.will.ask(manage, {"who": guest, "action": "remove"})[0], 404)
+        # The seat and name can be used again. A seated player cannot be removed mid-game.
+        other = self.will.ask("/play/api/%d/guest" % gid, {"name": "Pat"})[1]
+        who = other["guest"]["id"]
+        path = self.will.ask(manage, {"who": who, "action": "link"})[1]["path"]
+        self.assertEqual(self.guest(path.split("#")[1], "POST", "/play/guest/api/%d/join" % gid, {})[0], 200)
+        self.assertEqual(kindle.api(device, {"who": who, "action": "remove"}, token)[1]["error"], "playing")
+        self.assertIn(who, self.hub.games.game(gid)["players"])
+        self.hub.games.close(gid, self.will_id)
+        self.assertEqual(kindle.api(device, {"who": who, "action": "remove"}, token)[0], 200)
+
     def test_a_guest_from_a_kindle(self):
         _s, enrolled = self.enrol()
         token = enrolled["token"]

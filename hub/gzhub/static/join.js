@@ -115,7 +115,7 @@
     }
     root.appendChild(card);
     if (mine.length) root.appendChild(drawMine());
-    root.appendChild(el("p", "note", "No account needed: you play in this browser as the guest of whoever gave you the code."));
+    root.appendChild(el("p", "note", "No account needed. Returning on a different browser or missing your games? Ask your host for a new private link."));
     input.focus();
   }
 

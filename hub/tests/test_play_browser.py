@@ -272,6 +272,12 @@ def main():
         check(w.inner_text(".gbsheet .gbstart") == "Choose who to invite" and w.locator(".gbsheet .gbstart").is_disabled()
               and w.locator(".gbsheet .gbperson").all_inner_texts() == ["Maya", "Grandma · your guest"],
               "With people…: the people on the hub and your guests, nobody chosen yet: %r" % w.locator(".gbsheet .gbperson").all_inner_texts())
+        w.click(".gbsheet summary:has-text('Manage guest')")
+        w.click(".gbsheet button:has-text('New private link')")
+        address = w.locator(".gbsheet input[aria-label='Private guest link']").input_value()
+        check("/play/guest#" in address and address != link and w.locator(".gbsheet .gbstart").is_disabled(),
+              "a new return link for a guest without selecting them for this game")
+        w.click(".gbsheet summary:has-text('Manage guest')")
         w.check(".gbsheet input[data-person='%d']" % maya)
         w.click(".gbsheet .gbstepper button[aria-label='One more']")
         w.select_option("#gbpace", "7")
