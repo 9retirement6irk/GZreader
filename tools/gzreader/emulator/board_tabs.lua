@@ -74,15 +74,15 @@ add({ fn = function(E)
         if c.name:getSize().w > c.w then named = false end
     end
     local ok_apart = apart(b.items)
-    check(E, #b.keep == 0 and #b.tabs == 3 and b.tabs[1].on and #b.cards == 9 and b.cards[1].kind == "cross" and b.cards[4].y > b.cards[1].y and b.cards[4].x == b.cards[1].x
-        and inside and named and ok_apart, "nothing going: no Keep playing; the Words tab's nine games three across, every name fits (a card " .. b.cards[1].w .. " × " .. b.cards[1].h .. "), nothing over another")
+    check(E, #b.keep == 0 and #b.tabs == 3 and b.tabs[1].on and #b.cards == #GS.inTab(1) and b.cards[1].kind == "cross" and b.cards[4].y > b.cards[1].y and b.cards[4].x == b.cards[1].x
+        and inside and named and ok_apart, "nothing going: no Keep playing; the Words tab's games three across, every name fits (a card " .. b.cards[1].w .. " × " .. b.cards[1].h .. "), nothing over another")
     local f = b.foot
     check(E, f.tro and f.streak and (f.friends ~= nil) == FRIENDS and f.tro.y + f.tro.h <= b.dimen.h and f.tro.y >= b.cards[#b.cards].y + b.cards[#b.cards].h
         and f.streak.x >= f.tro.x + f.tro.w, "the footer under the cards: Trophies, This week" .. (FRIENDS and ", Friends with the Leaderboard key" or " (no hub: no Friends)"))
     -- a tap on the Puzzles tab (touch) or the page key's event (keys)
     if b.touch then b:onGbTap(nil, { pos = { x = b.dimen.x + b.tabs[2].x + 10, y = b.dimen.y + b.tabs[2].y + 10 } }) else b:onGbTurn(1) end
-    check(E, GS.tab_at == 2 and b.tabs[2].on and #b.cards == 6 and b.cards[1].kind == "maze" and b.cards[1].h == f.tro.y * 0 + b.cards[1].h and b.items[b.focus].kind == "maze",
-        "the Puzzles tab: six games, the mark on the first")
+    check(E, GS.tab_at == 2 and b.tabs[2].on and #b.cards == #GS.inTab(2) and b.cards[1].kind == "maze" and b.cards[1].h == f.tro.y * 0 + b.cards[1].h and b.items[b.focus].kind == "maze",
+        "the Puzzles tab: all games, the mark on the first")
     E.card_h = b.cards[1].h
 end, after = 4 })
 shot("bt-2-puzzles")
@@ -90,11 +90,17 @@ add({ fn = function(E)
     local b = E.board
     local GS = require("gzreader_gameboardscreen")
     b:turn(1)
-    local tables = GS.tab_at == 3 and #b.cards == 3 and b.cards[1].kind == "bingo" and b.cards[1].h == E.card_h
+    check(E, GS.tab_at == 3 and #b.cards == #GS.inTab(3) and b.cards[1].kind == "bingo" and b.cards[1].h == E.card_h
+        and b.cards[#b.cards].y + b.cards[#b.cards].h <= b.foot.tro.y, "the Tables games fit above the footer")
+end, after = 3 })
+shot("bt-3-tables")
+add({ fn = function(E)
+    local b = E.board
+    local GS = require("gzreader_gameboardscreen")
     b:turn(1)
     local stayed = GS.tab_at == 3
     b:turn(-1); b:turn(-1); b:turn(-1)
-    check(E, tables and stayed and GS.tab_at == 1 and #b.cards == 9, "the Tables tab: three games, cards the same size; the tabs stop at each end")
+    check(E, stayed and GS.tab_at == 1 and #b.cards == #GS.inTab(1), "the Tables tab: all games, cards the same size; the tabs stop at each end")
     -- the 5-way: from the first game, right along the row, then off its end to the next tab
     local moved = {}
     b:onGbMove("e"); moved[1] = b.items[b.focus].kind
@@ -140,7 +146,7 @@ add({ fn = function(E)
     for _i, k in ipairs(b.keep) do kinds[#kinds + 1] = k.kind end
     local label = b.labels[1]
     check(E, #b.keep == 2 and kinds[1] == "cross" and kinds[2] == "maze" and label and label.right.text:find("3 going", 1, true) and label.right.text:find("1 more", 1, true)
-        and b.keep[1].y + b.keep[1].h <= b.tabs[1].y and ok_apart and #b.cards == 9 and b.cards[9].y + b.cards[9].h <= b.foot.tro.y,
+        and b.keep[1].y + b.keep[1].h <= b.tabs[1].y and ok_apart and #b.cards == #require("gzreader_gameboardscreen").inTab(1) and b.cards[#b.cards].y + b.cards[#b.cards].h <= b.foot.tro.y,
         "three games going: Keep playing shows two (" .. table.concat(kinds, ", ") .. ") and says 1 more; the cards still clear the footer")
     check(E, b.foot.tro.big.text == "1" or tonumber(b.foot.tro.big.text) >= 1, "Trophies counts the one just won: " .. b.foot.tro.big.text .. " · " .. b.foot.tro.latest.text)
     if FRIENDS then
