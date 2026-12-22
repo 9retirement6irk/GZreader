@@ -4,7 +4,11 @@ The **daily paper** is a small newspaper GZreader makes for you each morning fro
 
 **Settings → Home and tabs → Daily paper**, and tick **Daily paper**. A folded newspaper appears on Home's bookshelf. Tap it to see the front page, and again to open it.
 
-**Headlines as a row on Home** adds a strip of headlines above your books.
+**Read the paper** and **Fetch now** are at the top. Below them, **Feeds** holds sources and browser setup, **Stories** holds story order, whole stories, AI and pictures, and **Reading** holds type, calendar events and weather.
+
+After check-in, **Made on hub** means the [device hub](#made-on-the-hub) chooses the built-in feeds. That option is grey, as are **Story order** if the household sets it and **Whole stories** if the hub turns it off. You can still add personal feeds. Your Kindle keeps your own choices for when it makes the paper itself.
+
+Open **Home and tabs** inside Daily paper to choose where the paper appears. **Headlines as a row on Home** adds a strip of headlines above your books.
 
 **Paper tab** gives the paper its own tab in the tab bar (also in Settings → Home and tabs → Tab bar → Tabs → Paper, and on the setup guide's tabs page). In its tab the paper sits between the status bar and the tab bar like the other tabs, with no **✕**: tap another tab to leave it. From Home's bookshelf or the quick panel it still opens over the whole screen. If the paper is off, the tab asks whether to turn it on.
 
@@ -30,7 +34,7 @@ The paper also has:
 
 ## The AI edition
 
-With an [AI key](Setup-Page-and-Connections#ai), tick **AI edition**: each story gets a short summary written by your AI service, and the paper becomes pages of articles. The AI also puts the stories in order, good news first. Each story's headline and text are sent to your AI service; summaries can be wrong. Not on Kindles without Wi‑Fi.
+With an [AI key](Setup-Page-and-Connections#ai), tick **Stories → AI edition**: each story gets a short summary written by your AI service, and the paper becomes pages of articles. The AI also puts the stories in order, good news first. Each story's headline and text are sent to your AI service; summaries can be wrong. Not on Kindles without Wi‑Fi.
 
 ## With keys
 
@@ -63,7 +67,7 @@ If the hub can't be reached or can't make it, the Kindle makes the paper itself,
 - **Make the paper on the hub** (off: each Kindle makes its own, the hub deletes its readable personal feed lists, and encrypted feed sync keeps working);
 - **Make it ahead each morning** and from which hour (each reader's own time);
 - **Whole stories**, and how many stories from each feed and in each section;
-- **Sources**: GZreader's own feeds by section, each on or off in everyone's paper made on the hub. Your Kindle's own ticks (Settings → Daily paper → Feeds) count only for a paper it makes itself;
+- **Sources**: GZreader's own feeds by section, each on or off in everyone's paper made on the hub. Your Kindle's own ticks (Settings → Home and tabs → Daily paper → Feeds → Built-in feeds) count only for a paper it makes itself;
 - **The household's own feeds**: in everyone's paper while ticked (local news, say), under the section you give them. A new section name makes a new section;
 - **Sections the AI writes** (with the [hub's AI](Device-Hub#ai-one-key-for-the-household) on): give a section a name and say what to write ("Horoscope: today's horoscope for each of the twelve signs, two or three warm, light sentences each"; a joke for the day; a word to learn). The hub's AI writes it once a day for everyone, and it's printed at the back of the paper, after the news, marked **Written by the hub's AI**. Up to six; untick one to leave it out, and each person can turn it off on their page. **Today's AI sections** below shows each as written today, with **Write it now** to have it written again;
 - **The AI editor picks the stories** (with the [hub's AI](Device-Hub#ai-one-key-for-the-household) on): it reads up to twice as many of each feed's newest stories and chooses what goes in. When several outlets report the same event it keeps one report, the one that reads most factual, complete and even-handed (judged from its headline and how it begins, not by the outlet), and the story says **Also reported by** the others. It takes as many stories from each feed and in each section as the day's news deserves, up to the numbers above (raise them to let it print more on a busy day), and doesn't fetch whole the pages that aren't articles (videos, live pages, listings). Your notes for the editor guide what it picks ("nothing about celebrities"). One request a paper; another Kindle with the same stories gets the same pick. Without the hub's AI, or with an answer it can't use, the paper takes the newest from each feed as usual;
@@ -81,8 +85,8 @@ The Kindle 2 and DX get the paper each time they [sync with a computer](Sync-wit
 
 A feed (RSS or Atom) is a site's list of its newest stories.
 
-- **From your phone**: Settings → Home and tabs → Daily paper → **Set up from a browser (QR code)**. Tick feeds or paste your own.
-- **On the device**: Settings → Home and tabs → Daily paper → **Feeds**. GZreader comes with BBC News, NPR, Ars Technica, NASA, Literary Hub, Atlas Obscura, Good News Network, Positive News and more. **Add a feed** to type your own.
+- **From your phone**: Settings → Home and tabs → Daily paper → Feeds → **Set up from a browser (QR code)**. Tick feeds or paste your own.
+- **On the device**: Settings → Home and tabs → Daily paper → **Feeds**. **Built-in feeds** lists BBC News, NPR, Ars Technica, NASA, Literary Hub, Atlas Obscura, Good News Network, Positive News and more. **Add a feed** to type your own.
 - **From a file**: put `feeds.txt` in the GZreader folder, one feed per line (`Name | address`, or `Section | Name | address`).
 - **On the device hub**: your page (Users, then your name) → **Daily paper** → **Add a feed**: its address, and a name and section if you like. It's locked in your browser for your Kindles alone (the hub can't read it); each adds it at its next check-in, and your other Kindles get it too. Change or remove it on your Kindle.
 

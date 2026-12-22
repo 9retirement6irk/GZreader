@@ -1664,7 +1664,8 @@ class Paper:
             s = self.settings()
             if not s["on"]:
                 return 409, {"error": "off"}
-            if not feeds or not day:
+            # A reader with every local source off may still use household sources.
+            if not day or (not feeds and (data.get("feeds") != [] or not self.with_household([], s, dev["user_id"]))):
                 return 400, {"error": "bad_request"}
             generation = self.generation
             ask["full"] = ask["full"] and s["full"]

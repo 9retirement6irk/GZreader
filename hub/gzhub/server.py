@@ -1180,7 +1180,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 answer["feeds"] = sealed
             answer["feeds_rev"] = feeds_rev
             # Ignore readable lists in older Kindles' check-ins; sealed sync above still works.
-            answer["edition"] = self.hub.paper.settings()["on"]
+            settings = self.hub.paper.settings()
+            answer["edition"] = settings["on"]
+            if settings["on"]:
+                # The Kindle needs just these two limits, never the household feed URLs.
+                answer["controls"] = {"order": settings["order"], "full": settings["full"]}
             return answer
 
     def backup_delete(self, user, session, backup_id):

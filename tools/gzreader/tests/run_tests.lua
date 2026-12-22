@@ -27401,6 +27401,11 @@ print("The device hub: joining with a code, checking in, the name and the update
             "the paper changed here while a check-in was on its way: the hub's isn't put over it, and the change goes with the next one")
         checkIn()
         check(paperPage():find('name="d_' .. Daily.DEFAULT_FEEDS[2].id .. '" value="1" checked', 1, true) and hs.paper_rev == 6, "…and does")
+        Hub.apply(plugin, { paper = { edition = true, controls = { order = "sections", full = false } } }, {})
+        check(hs.paper_maker and hs.paper_maker.order == "sections" and hs.paper_maker.full == false,
+            "paper controls follow check-in even when personal settings are unchanged")
+        Hub.apply(plugin, { paper = { edition = false } }, {})
+        check(not hs.paper_maker, "turning hub editions off releases local controls")
         -- a section turned off on the hub (the person's page there): the device takes it, never sends it back, and leaves it out of its own paper
         ;(function()
             -- (Literary Hub ticked here first, so leaving it out is the section's doing)
@@ -27422,7 +27427,7 @@ print("The device hub: joining with a code, checking in, the name and the update
             check(not has(Hub.report(plugin).changed, "paper") and Hub.report(plugin).paper.state == nil
                 and not json.encode(Hub.report(plugin)):find("Books", 1, true), "…which doesn't count as a change made here, and isn't sent back")
             local lit
-            for _i, item in ipairs(require("gzreader_dailyscreen").feedItems(plugin)) do
+            for _i, item in ipairs(require("gzreader_dailyscreen").feedItems(plugin)[1].sub_item_table) do
                 if type(item.text) == "string" and item.text:find("Literary Hub", 1, true) then lit = item.text end
             end
             check(lit and lit:find("section off on the hub", 1, true), "…and Settings → Daily paper → Feeds says so beside Literary Hub")

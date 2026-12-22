@@ -604,6 +604,14 @@ function Hub.apply(plugin, answer, sent)
         end
     end
     local p = type(answer) == "table" and type(answer.paper) == "table" and answer.paper or nil
+    -- Independent of the person's synced preferences and their revision.
+    if p then
+        local controls = type(p.controls) == "table" and p.controls or {}
+        st.paper_maker = p.edition == true and {
+            order = type(controls.order) == "string" and controls.order or nil,
+            full = controls.full ~= false,
+        } or nil
+    end
     local was_sent = Hub.paper_sent
     if p and was_sent and tonumber(p.rev) and tonumber(p.rev) > 0 then
         if type(p.state) ~= "table" then
