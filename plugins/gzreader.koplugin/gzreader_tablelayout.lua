@@ -161,8 +161,11 @@ function Paint:header(y)
             elseif self.kind=="propertysets" then score=score..(score=="1" and _(" pt") or _(" pts")) end
         end
         local width = sw-pad-self.gap
-        local used = self:label(score,sx+pad+width*.48,cy,width*.52,self:u(17),1)
-        self:label(s.me and _("You") or s.name,sx+pad,cy,width-used-self.gap,self:u(17),0)
+        local size = self:u(cols==2 and 17 or 14)
+        local used = self:label(score,sx+pad+width*.48,cy,width*.52,size,1)
+        local name = s.me and _("You") or s.name
+        if self.kind=="propertysets" and #seats>3 then name=i.." · "..name end
+        self:label(name,sx+pad,cy,width-used-self.gap,size,0)
     end
     return y+math.ceil(#seats/cols)*(sh+self.gap)+self:u(5)
 end
@@ -352,6 +355,7 @@ function Paint:sets(y,bottom)
             local left=x+label+(i-1)*col
             if row==0 or row==5 then
                 local text=row==0 and (c.me and _("You") or c.t) or r.cells[i].t
+                if row==0 and #cols>3 then text=tostring(i) end
                 self:label(text,left,cy,col,self:u(17))
             else
                 local counts = Layout.counts(tostring(r.cells[i].t))
@@ -441,8 +445,14 @@ function Paint:lane(y,bottom)
     for i,s in ipairs(self.v.seats) do
         labels[i] = tostring(track.marks[i] or "").." · "..(s.me and _("You") or s.name)
     end
-    self:label(table.concat(labels,"       "),self.x,bottom-self:u(14),self.w,self:u(15))
-    local room = bottom-self:u(36)-y
+    local cols = min(3,max(1,#labels))
+    local col = floor(self.w/cols)
+    local rows = math.ceil(#labels/cols)
+    for i,name in ipairs(labels) do
+        local cy=bottom-self:u(14)-(rows-1-floor((i-1)/cols))*self:u(22)
+        self:label(name,self.x+(i-1)%cols*col,cy,col,self:u(15))
+    end
+    local room = bottom-self:u(36)-(rows-1)*self:u(22)-y
     page.lanePanel = (sale or quick) and self
     self.screen.AREAS.track.draw(page,self.bb,track,self.x,y,self.w,room)
     page.lanePanel = nil
