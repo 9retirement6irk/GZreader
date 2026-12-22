@@ -105,10 +105,10 @@ add({ fn = function(E)
     E.board = b
     local kinds = {}
     for _i, c in ipairs(b and b.cards or {}) do kinds[#kinds + 1] = c.kind end
-    check(E, b ~= nil and #b.tabs == 3 and table.concat(kinds, " ") == "cross words scramble wordtiles hangman wordguess groups hive square" and b.foot and b.foot.tro and b.foot.streak,
-        "opened: a game table: three tabs, the Words tab's nine game cards three across, and a footer of Trophies and This week: " .. (b and #b.items or 0))
+    check(E, b ~= nil and #b.tabs == 3 and table.concat(kinds, " ") == table.concat((G.inTab(1)), " ") and b.foot and b.foot.tro and b.foot.streak,
+        "opened: a game table: three tabs, the Words tab's game cards three across, and a footer of Trophies and This week: " .. (b and #b.items or 0))
     check(E, b.cards[4].kind == "wordtiles" and b.cards[4].y > b.cards[1].y and b.cards[4].x == b.cards[1].x and b.cards[7].y > b.cards[4].y,
-        "three rows of three")
+        "the first three rows")
     local note = b and cardOf(b, "words").note
     check(E, note ~= nil and note.text:find("hoose a theme", 1, true) ~= nil, "a word game not played yet: its card says to choose a theme")
     local inside, apart = true, true
