@@ -2435,12 +2435,30 @@ class GameServer(HubCase):
                     {"day": today, "tries": 3, "won": 1}, {"tries": 3, "won": True}):
             self.assertEqual(self.call("will", "/api/v1/daily/wordguess", bad), (400, {"error": "bad_request"}))
         self.assertEqual(d.put(will, today, 3, True, now=time.time() + 3 * 86400), (None, "wrong_day"))
-        # the Games page: who played and how; never the word
+        # the Games page: who played and how; never the word. Ten of the 437 words are on the page whatever the day's
+        # word is ("LABEL" and "SOLID" in its styles, "board" and "table" in what it says), so looking for the word
+        # among the page's words failed one run in forty-four. Instead the word is counted on the page, and counted
+        # again on the same page of a hub with another key, whose word today is another one: a page that showed the
+        # day's word would have it once more than that page has
+        def words_on(text):
+            return _re.sub(r"<[^>]+>", " ", text).upper().split()
         page = self.web.get("/games")[1]
         self.assertIn('id="daily-word"', page)
         self.assertIn('<li data-daily="%d"><b>will</b><span>4 of 6</span></li>' % will, page)
         self.assertIn("<span>not found</span>", page)
-        self.assertNotIn(mine["word"], _re.sub(r"<[^>]+>", " ", page).upper().split())
+        def set_key(value):
+            self.hub.db.run("INSERT OR REPLACE INTO hub_settings (key, value) VALUES ('daily_key', ?)", (value,))
+            d._order = None
+        key_was = d.key()
+        for tried in range(1, 20):
+            set_key("another hub's key %d" % tried)
+            if d.word(today) != mine["word"]:
+                break
+        other_word, other_page = d.word(today), self.web.get("/games")[1]
+        set_key(key_was)
+        self.assertEqual((d.word(today), other_word != mine["word"]), (mine["word"], True))
+        self.assertEqual((words_on(page).count(mine["word"]), words_on(other_page).count(other_word)),
+                         (words_on(other_page).count(mine["word"]), words_on(page).count(other_word)))
         # nothing of it in the hub's activity
         self.assertFalse([row for row in self.hub.db.all("SELECT text FROM activity") if mine["word"].lower() in row["text"].lower().split()])
 
