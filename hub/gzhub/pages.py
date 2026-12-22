@@ -1166,7 +1166,7 @@ def player_page(config, user, csrf, stats, names, hidden=False):
                        best_time(sent[kind].get("best"))) for kind in kinds)
     lately = "".join('<li><a href="%s/games/%d">%s%s</a><span>%s%s</span><time title="%s">%s</time></li>'
                      % (escape(config.prefix), g["id"], game_icon(g["kind"], 18), escape(game_name(g["kind"])),
-                        {"won": "Won", "lost": "Lost", "drawn": "No winner"}[g["how"]],
+                        {"won": "Won", "lost": "Lost", "drawn": "No winner", "solved": "Solved together"}[g["how"]],
                         escape(" · with " + ", ".join(names.get(p, "someone") for p in g["players"] if p != stats["id"])),
                         escape(stamp(g["updated"])), escape(ago(g["updated"]))) for g in stats["recent"])
 

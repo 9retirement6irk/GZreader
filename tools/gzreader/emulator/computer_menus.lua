@@ -22,14 +22,15 @@ add({fn=function(E)
 end,after=4})
 add({shot="words"})
 for _,k in ipairs({"cross","hive","words","mahjong"}) do
+ for _,mode in ipairs(require("gzreader_gameboardscreen").MODES[k]) do
  add({fn=function(E) E.board:play(k) end,after=2})
- add({shot=k.."-menu"})
+ add({shot=mode.."-menu"})
  add({fn=function(E)
  local GS=require("gzreader_gameboardscreen")
- press(E,GS.gameName(GS.MODES[k]))
+ press(E,GS.gameName(mode))
  end,after=2})
- add({shot=k.."-variants"})
- add({fn=function(E) press(E,k=="cross" and "With the computer" or "Against the computer") end,after=2})
+ add({shot=mode.."-variants"})
+ add({fn=function(E) press(E,(k=="cross" or mode=="wordcoop") and "With the computer" or "Against the computer") end,after=2})
  add({fn=function(E)
      local page=require("gzreader_tablescreen").instance
      assert(page and page.room.practice)
@@ -37,13 +38,13 @@ for _,k in ipairs({"cross","hive","words","mahjong"}) do
      page:onTbClose()
  end,after=2})
  add({fn=function(E)
-     local GS=require("gzreader_gameboardscreen")
-     E.board:play(GS.MODES[k])
+     E.board:play(mode)
      press(E,"Continue with computer")
      local page=require("gzreader_tablescreen").instance
      assert(page and page.room.practice == E.saved)
      page:onTbClose()
  end,after=2})
+ end
 end
 add({fn=function(E) E.board:play("maze") end,after=2})
 add({fn=function(E) press(E,"Race the computer (1:30)") end,after=3})

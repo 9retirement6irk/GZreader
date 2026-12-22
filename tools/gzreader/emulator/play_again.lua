@@ -96,7 +96,7 @@ shot("pa-3-three")
 add({ fn = function(E)
     local t = top()
     local ids, label = tiles(t)
-    check(E, t.name == "game menu" and t.title == "Sam won" and table.concat(ids, " ") == "game:hangman game:sharedhive game:wordrace game:sharedcross" and label == "OR ANOTHER GAME WITH MAYA AND SAM" and inside(t),
+    check(E, t.name == "game menu" and t.title == "Sam won" and table.concat(ids, " ") == "game:hangman game:sharedhive game:wordrace game:wordcoop game:sharedcross" and label == "OR ANOTHER GAME WITH MAYA AND SAM" and inside(t),
         "three played Word Tiles: \"" .. tostring(t.title) .. "\"; the games for three: " .. table.concat(ids, ", "))
     E.page.again = { kind = "mancala" }
     E.page.room = { id = 45, me = 1, players = { 2, 1 }, winner = 0, seq = 30 }

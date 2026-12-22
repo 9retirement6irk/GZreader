@@ -1958,9 +1958,39 @@ def main():
         fits(m, "Hive Together")
         shot(m, "play-sharedhive-phone")
 
+        step_is("Co-op Word Search")
+        w.goto(base + "/play#words")
+        w.wait_for_selector("button[data-mode=wordcoop]")
+        check(w.locator(".gbsheet [data-mode]").evaluate_all("buttons => buttons.map(b => b.dataset.mode)") == ["wordcoop", "wordrace"]
+              and not w.locator(".gbsheet [data-pace=words]").count(), "Word search offers co-op and race without a second computer tile")
+        w.click("button[data-mode=wordcoop]")
+        w.wait_for_selector("button[data-computer=team]")
+        check(not w.locator(".gbsheet [data-computer=versus]").count(), "Co-op offers a teammate only")
+        w.click(".gbsheet button[data-kind=wordcoop][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector(".tletters button")
+        coop = tables.load(hub.db, int(w.url.rsplit("/", 1)[1]))[0]["puzzle"]
+        for n, entry in enumerate(coop["words"], 1):
+            start = (entry["y"] - 1) * coop["size"] + entry["x"] - 1
+            finish = start + (entry["dx"] + coop["size"] * entry["dy"]) * (len(entry["word"]) - 1)
+            p = m if n % 2 else w
+            for index in (start, finish):
+                p.click(".tletters button[data-cell='%d']" % index)
+            for p in (w, m):
+                p.wait_for_selector(".status:has-text('%d of 8 found')" % n)
+            if n == 2:
+                check(m.locator(".wslist .found").count() == w.locator(".wslist .found").count() == 2,
+                      "teammates see the same two words crossed off")
+                fits(m, "Co-op Word Search")
+                shot(m, "play-wordcoop-phone")
+        check(all("Solved together!" in p.locator(".status").inner_text() for p in (w, m)), "both teammates finish together")
+
         step_is("Word Search Race")
         w.goto(base + "/play#words")
         w.click(".gbsheet button[data-mode=wordrace]")
+        w.wait_for_selector("button[data-computer=versus]")
         w.click(".gbsheet button[data-kind=wordrace][data-seats='2']")
         w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
         m.goto(w.url)

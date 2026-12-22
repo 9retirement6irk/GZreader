@@ -318,6 +318,8 @@ def result_for(result, seats):
     """A table's result as the hub keeps a game's: the winner's id (0: nobody, or a tie) and the scores by person."""
     winner = result.get("winner")
     out = {"winner": seats[winner] if isinstance(winner, int) and not isinstance(winner, bool) and 0 <= winner < len(seats) else 0}
+    if "solved" in result:
+        out["solved"] = result["solved"]
     scores = result.get("scores")
     if isinstance(scores, list) and len(scores) == len(seats):
         out["scores"] = {str(seats[i]): scores[i] for i in range(len(seats))}

@@ -289,6 +289,13 @@
     svg("path", { d: "M74 57h18l-6 -6m6 6l-6 6", stroke: "#111", "stroke-width": 3, fill: "none" }, g);
   };
   PIC.sharedcross = PIC.cross;
+  PIC.wordcoop = function (g) {
+    PIC.words(g);
+    [66, 82].forEach(function (cx) {
+      svg("circle", { cx: cx, cy: 53, r: 6, fill: "#184d48", stroke: "#fff" }, g);
+      svg("rect", { x: cx - 8, y: 60, width: 16, height: 12, rx: 5, fill: "#184d48", stroke: "#fff" }, g);
+    });
+  };
   PIC.wordrace = function (g) {
     PIC.words(g);
     svg("path", { d: "M73 46L63 62H73L68 75L88 56H78L84 46Z", fill: "#ffd43b", stroke: "#111" }, g);
@@ -780,21 +787,23 @@
       b.appendChild(el("span", null, c.themed ? "The same puzzle, from the theme you're playing. Fastest wins" : "The same puzzle for each of you. Fastest wins"));
       b.addEventListener("click", function () { openChallenge(c); });
       tiles.appendChild(b);
-      var pace = el("button", "gbtilebtn");
-      pace.type = "button";
-      pace.setAttribute("data-pace", c.kind);
-      computerMark(pace);
-      pace.appendChild(el("b", null, "Race the computer"));
-      pace.appendChild(el("span", null, "Time to beat · " + c.computer_time));
-      pace.addEventListener("click", function () {
-        pace.disabled = true;
-        ask("POST", "/play/api/challenge/start", { kind: c.kind, invite: [], computer: true }).then(function (s) {
-          if (s.ok) { location.href = prefix + "/play/challenge/" + s.data.id; return; }
-          pace.disabled = false;
-          window.alert((s.data && s.data.why) || "That didn't work.");
+      if (c.computer_time) {
+        var pace = el("button", "gbtilebtn");
+        pace.type = "button";
+        pace.setAttribute("data-pace", c.kind);
+        computerMark(pace);
+        pace.appendChild(el("b", null, "Race the computer"));
+        pace.appendChild(el("span", null, "Time to beat · " + c.computer_time));
+        pace.addEventListener("click", function () {
+          pace.disabled = true;
+          ask("POST", "/play/api/challenge/start", { kind: c.kind, invite: [], computer: true }).then(function (s) {
+            if (s.ok) { location.href = prefix + "/play/challenge/" + s.data.id; return; }
+            pace.disabled = false;
+            window.alert((s.data && s.data.why) || "That didn't work.");
+          });
         });
-      });
-      tiles.appendChild(pace);
+        tiles.appendChild(pace);
+      }
       box.appendChild(tiles);
     }
     if (c.challenges.length) {
@@ -904,7 +913,8 @@
       }
       function selectedTheme() { return preset && preset.value; }
       var shared = c.kind === "sharedcross" || c.kind === "sharedhive";
-      (shared ? ["team", "versus"] : ["versus"]).forEach(function (mode) {
+      var options = c.kind === "wordcoop" ? ["team"] : shared ? ["team", "versus"] : ["versus"];
+      options.forEach(function (mode) {
         var cpu = el("button", "gbtilebtn");
         cpu.type = "button";
         computerMark(cpu);
@@ -965,16 +975,18 @@
         cont.appendChild(el("span", null, "Continue"));
         box.appendChild(cont);
       }
-      var mode = c.mode && cardOf(c.mode);
-      if (mode) {
+      if (c.modes) {
         var tiles = el("div", "gbtiles");
-        var play = el("button", "gbtilebtn gbchallengebtn");
-        play.type = "button";
-        play.setAttribute("data-mode", mode.kind);
-        play.appendChild(el("b", null, mode.title));
-        play.appendChild(el("span", null, mode.badge || mode.what));
-        play.addEventListener("click", function () { openSheet(mode); });
-        tiles.appendChild(play);
+        c.modes.forEach(function (kind) {
+          var mode = cardOf(kind);
+          var play = el("button", "gbtilebtn gbchallengebtn");
+          play.type = "button";
+          play.setAttribute("data-mode", mode.kind);
+          play.appendChild(el("b", null, mode.title));
+          play.appendChild(el("span", null, mode.badge || mode.what));
+          play.addEventListener("click", function () { openSheet(mode); });
+          tiles.appendChild(play);
+        });
         box.appendChild(tiles);
       }
       section(box, "New game");

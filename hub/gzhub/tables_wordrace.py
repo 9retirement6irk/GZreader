@@ -3,6 +3,7 @@ from . import puzzles, tables
 
 
 class WordRace(tables.Rules):
+    TEAM = False
     KIND, TITLE = "wordrace", "Word Search Race"
     MAX, LOOSE = 6, True
     SEAT_CHOICES = (2, 3, 4, 5, 6)
@@ -40,7 +41,8 @@ class WordRace(tables.Rules):
         index = puzzles.word_at(p, a % size + 1, a // size + 1, b % size + 1, b // size + 1)
         word = p["words"][index - 1]["word"] if index else None
         if not word or word in state["claims"]:
-            state["feedback"][seat] = "Already claimed." if word else "Try another pair of letters."
+            repeat = "Already found." if self.TEAM else "Already claimed."
+            state["feedback"][seat] = repeat if word else "Try another pair of letters."
             return tables.Quiet("")
         state["feedback"][seat] = ""
         state["claims"][word] = seat
@@ -64,8 +66,49 @@ class WordRace(tables.Rules):
                     marked.add((w["y"] + i*w["dy"] - 1) * p["size"] + w["x"] + i*w["dx"] - 1)
         grid = dict(type="letters", cols=p["size"], rows=p["size"], cells=p["grid"], words=words, marked=sorted(marked), act="claim" if live else None)
         status = (state["feedback"][seat] or "Draw along a word or tap its ends") if live else self.glance(state, names)
-        return dict(status=status, areas=[grid, dict(type="text", id="remaining", t="  ·  ".join(left) or "All words found!")],
-                    seats=list(map(str, self.scores(state))), buttons=[])
+        areas = [grid, dict(type="text", id="remaining", t="  ·  ".join(left) or "All words found!")]
+        if self.TEAM:
+            if live:
+                status = self.glance(state, names) + " · " + status
+            return dict(status=status, areas=areas, buttons=[],
+                        over="Everyone left." if state.get("abandoned") else "Solved together! " + self.glance(state, names))
+        return dict(status=status, areas=areas, seats=list(map(str, self.scores(state))), buttons=[])
+
+
+class CoopWordSearch(WordRace):
+    KIND, TITLE = "wordcoop", "Co-op Word Search"
+    TEAM = True
+    ICON = "M3 3h18v18H3z M7 7l10 10 M7 17L17 7"
+    WHAT = "Find all the words together"
+    RULES = ("Work together on one grid. Draw along a word or tap its ends in either order. "
+             "Everyone can search at once. A word found by anyone is crossed off for everyone. "
+             "Find the whole list to finish as a team. When playing with the computer, it helps after each find.")
+
+    def new(self, n, setup, rng):
+        state = super().new(n, setup, rng)
+        state["computer"] = bool(setup.get("computer"))
+        return state
+
+    def scores(self, state):
+        return None
+
+    def result(self, state):
+        if len(state["claims"]) == len(state["puzzle"]["words"]):
+            return dict(winner=None, solved=True)
+        if state.get("abandoned"):
+            return dict(winner=None, solved=False)
+
+    def resign(self, state, seat):
+        # Keep every found word, even if its finder leaves.
+        out = state.setdefault("out", [])
+        out.append(seat)
+        if len(out) == state["n"] or state["computer"]:
+            state["abandoned"] = True
+        return "left the team"
+
+    def glance(self, state, names):
+        return "Team · %d of %d found" % (len(state["claims"]), len(state["puzzle"]["words"]))
 
 
 tables.register(WordRace())
+tables.register(CoopWordSearch())

@@ -20,7 +20,7 @@ local function choose(s,v)
     elseif k=="hangman" and not s.word then return "hide",{"PENCIL"}
     elseif k=="wordguess" then return "guess",{s.secret}
     elseif k=="mahjongturns" then return "pair",require("gzreader_mahjong").pairsNow(s.game.tiles)[1]
-    elseif k=="wordrace" then
+    elseif k=="wordrace" or k=="wordcoop" then
         for _,w in ipairs(s.ws.words) do
             if not s.found[w.word] then
                 local i=(w.y-1)*9+w.x-1
@@ -71,6 +71,17 @@ for _,kind in ipairs({"sharedcross","sharedhive","wordrace"}) do
     P.update(s)
     assert(s.scores[2]==1)
 end
+local team=P.new("wordcoop","team")
+local first=P.update(team)
+assert(not P.delay(team) and first.seats[1].text=="" and first.status=="Team · 0 of 8 found")
+local act,pick=choose(team,first)
+local shared=P.update(team,act,pick)
+assert(shared.status=="Team · 2 of 8 found" and shared.note:find("Computer found"))
+team=assert(json.decode(json.encode(team)))
+P.update(team,act,pick)
+assert(team.scores[1]==1 and team.scores[2]==1 and not P.delay(team))
+for _=1,3 do P.update(team,choose(team,P.update(team))) end
+assert(team.over and team.result=="Solved together!" and team.scores[1]==4 and team.scores[2]==4)
 local cards=P.new("lastcard","versus")
 P.update(cards,"start")
 assert(#cards.tops==1 and #cards.deck==45)

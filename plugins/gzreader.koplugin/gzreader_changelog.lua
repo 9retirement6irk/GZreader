@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Co-op Word Search", text = "Find words together on one grid with friends or a computer teammate. The Word search menu now puts co-op beside Word Search Race, where you can still play against the computer." },
             { short = "Draw words in Word Search Race", text = "Use the pen or your finger to draw along a word, circle it on Kindle or tap both ends. The race keeps the same word list as Word search and crosses out each claim." },
             { short = "Tripoly in Cards", text = "Bid, play poker and win the Kitty in Michigan Rummy with friends or the computer." },
             { short = "Last Card has one card in the middle", text = "Match the suit or number of the face-up card. Your play covers it immediately. Sevens still let you call the suit. Play offline on your Kindle or on an updated hub." },

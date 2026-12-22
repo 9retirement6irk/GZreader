@@ -28,13 +28,16 @@ NAMES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "
          "mosaic": "Mosaic", "mancala": "Mancala", "wordtiles": "Word Tiles", "mahjong": "Mahjong", "hangman": "Hangman",
          "battleship": "Battleship", "wordguess": "Five Letters", "groups": "Groups of Four", "hive": "Spelling Hive",
          "square": "Letter Square", "pattern": "Pattern Tiles", "triangles": "Triangles"}
-MODES = {"words": "wordrace", "hive": "sharedhive", "cross": "sharedcross", "mahjong": "mahjongturns"}
+MODES = {"words": ("wordcoop", "wordrace"), "hive": ("sharedhive",), "cross": ("sharedcross",), "mahjong": ("mahjongturns",)}
 ROOMS = ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship") + TABLE_KINDS
 # (the tables the hub referees, gzhub/tables.py: with people only, after the other games)
 for _kind in TABLE_KINDS:
     GAMES.append(_kind)
-    TAB_OF[_kind] = "words" if _kind in ("sharedhive", "wordrace", "sharedcross") else "puzzles" if _kind == "mahjongturns" else "tables"
+    TAB_OF[_kind] = "tables"
     NAMES[_kind] = tables.GAMES[_kind].TITLE
+for _puzzle, _modes in MODES.items():
+    for _mode in _modes:
+        TAB_OF[_mode] = TAB_OF[_puzzle]
 for _kind in ("crazyeights", "gofish", "rummy", "lastcard", "propertysets", "tripoly"):
     TAB_OF[_kind] = "cards"
 # (played on your own and with people too: the card is the game on your own, with the hub's games of it besides)
@@ -275,7 +278,9 @@ def board(hub, me, now=None, manager=False):
         if kind in challenges.GAMES:
             # (Challenge friends…, unless the household has challenges turned off)
             theirs = asked_to.get(kind, [])
-            card.update(challenges=theirs, can_challenge="challenge" not in off, computer_time=challenges.took(challenges.PACE[kind]))
+            card.update(challenges=theirs, can_challenge="challenge" not in off)
+            if kind != "words":
+                card["computer_time"] = challenges.took(challenges.PACE[kind])
             if "badge" not in card:
                 if any(r["invited"] for r in theirs):
                     card["badge"] = "Invite + turn" if any(r["my_turn"] for r in theirs) else "Invite"
@@ -286,11 +291,19 @@ def board(hub, me, now=None, manager=False):
         cards.append(card)
     # Retain room cards for deep links and Keep playing, but group their launchers.
     by_kind = {c["kind"]: c for c in cards}
-    for puzzle, mode in MODES.items():
-        by_kind[puzzle]["mode"] = mode
-        by_kind[mode]["parent"] = puzzle
-        if by_kind[mode].get("badge"):
-            by_kind[puzzle]["badge"] = by_kind[mode]["badge"]
+    for puzzle, modes in MODES.items():
+        card = by_kind[puzzle]
+        card["modes"] = list(modes)
+        for mode in modes:
+            by_kind[mode]["parent"] = puzzle
+        badges = {by_kind[k].get("badge") for k in (puzzle, *modes)}
+        if "Invite + turn" in badges or {"Invite", "Your turn"} <= badges:
+            card["badge"] = "Invite + turn"
+        else:
+            for badge in ("Invite", "Your turn", "Open game"):
+                if badge in badges:
+                    card["badge"] = badge
+                    break
     tabs = [dict(t, count=sum(1 for c in cards if c["tab"] == t["id"] and not c.get("parent"))) for t in TABS]
     season = puzzles.season_now(now)
     tm = time.localtime(now)

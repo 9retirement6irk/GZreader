@@ -297,7 +297,7 @@ local function screenClass()
                 local state
                 if g.state == "over" then
                     local o = GF().outcome(g, me)
-                    state = o == "won" and _("Won") or o == "lost" and _("Lost") or o == "draw" and _("A draw") or o == "closed" and _("Closed") or _("Over")
+                    state = o == "solved" and _("Solved") or o == "won" and _("Won") or o == "lost" and _("Lost") or o == "draw" and _("A draw") or o == "closed" and _("Closed") or _("Over")
                 elseif #g.invited > 0 and g.by == me then state = _("Invited")
                 elseif g.turn == me and #g.players >= 2 then state = _("Your turn")
                 elseif waits then state = _("Your turn")
