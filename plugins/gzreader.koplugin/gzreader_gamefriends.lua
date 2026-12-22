@@ -284,7 +284,7 @@ function Friends.fetch(plugin, kind, cb)
             local sorted = kind and Friends.sort(data.games, me, kind) or all
             local rows = Friends.people(people, me, all)
             Log.info("friends:", #rows, "people,", #sorted.invites, "invite(s),", #sorted.yours, "game(s) your turn")
-            local key = require("gzreader_gameinvites").seen(plugin, all)
+            local key = require("gzreader_gameinvites").seen(plugin, data.games, me, #all.yours)
             local board = Screen().instance
             if board and board.plugin == plugin then board:setNotices(all, key) end
             Friends.note(plugin, nil, Friends.most(all, rows))

@@ -1362,12 +1362,18 @@ end
     check(#shown == 1 and saved_count == 3, "unchanged or withdrawn invites stay quiet, reordered IDs need no save")
     alerts.take(p, { invites = 1, invite_ids = { 11 } })
     check(#shown == 2 and shown[2].text == "New game invite", "a new room at the same count is announced")
-    local key = alerts.seen(p, { invites = { { id = 15 }, { id = 11 } }, yours = { {} } })
+    local key = alerts.seen(p, {
+        { id = 15, invited = { 2, 1 } }, { id = 11, invited = { 1 } },
+        { id = 12, invited = { 2 } }, { id = 13, invited = { 1 }, state = "over" },
+    }, 1, 1)
     alerts.take(p, { invites = 2, invite_ids = { 11, 15 }, your_turn = 1 })
     check(key == "11,15" and #shown == 2, "a check-in skips invites already seen in Friends")
+    local full = {}
+    for i = 1, 100 do full[i] = { id = 100 + i } end
+    check(alerts.seen(p, full, 1, 1) == key, "a full page of recent games cannot re-arm alerts for older invites")
     guest = "Guest"
     alerts.take(p, { invites = 3, invite_ids = { 11, 15, 16 } })
-    alerts.seen(p, { invites = {}, yours = {} })
+    alerts.seen(p, {}, 1, 0)
     shown[2].on_button()
     check(#shown == 2 and opened == 1 and p.store.hub.games.invites == 2, "a guest neither sees nor replaces the owner's invites")
     guest = nil

@@ -1739,7 +1739,7 @@ local function pageClass()
         local previous = self.notices
         self.notices = Screen_.notices(sorted)
         self.invite_key = key
-        if previous or self.invites or (self.friends and self.friends.waiting > 0) or self.notices.invites + self.notices.waiting > 0 then
+        if previous or self.invites or (self.foot.friends and self.foot.friends.waiting > 0) or self.notices.invites + self.notices.waiting > 0 then
             self:rebuild()
         end
     end
@@ -1761,7 +1761,7 @@ local function pageClass()
             self.notice_request = nil
             if code == 200 and type(data) == "table" and type(data.games) == "table" and tonumber(data.me) then
                 local all = require("gzreader_gamefriends").sort(data.games, tonumber(data.me))
-                self:setNotices(all, require("gzreader_gameinvites").seen(plugin, all))
+                self:setNotices(all, require("gzreader_gameinvites").seen(plugin, data.games, tonumber(data.me), #all.yours))
             end
         end)
     end

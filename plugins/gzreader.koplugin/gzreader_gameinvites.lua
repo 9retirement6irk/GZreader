@@ -40,7 +40,7 @@ end
 function Invites.take(plugin, games, quiet)
     local hub = plugin.store.hub
     if type(hub) ~= "table" or HG().guest(plugin) then return end
-    if games.invites ~= nil and games.invite_ids then Invites.unsupported = nil end
+    if games.invites ~= nil then Invites.unsupported = type(games.invite_ids) ~= "table" end
     local prev = type(hub.games) == "table" and hub.games or {}
     local ids = type(games.invite_ids) == "table" and games.invite_ids or nil
     local count = ids and #ids or tonumber(games.invites) or 0
@@ -58,13 +58,30 @@ function Invites.take(plugin, games, quiet)
     if not quiet and added > 0 then notify(plugin, added) end
 end
 
--- A full list already seen on the board or in Friends. Compare in game ID
--- order, as on the hub, even for a Your online games page showing one kind.
-function Invites.seen(plugin, all)
-    local ids = {}
-    for _i, g in ipairs(all.invites) do ids[#ids + 1] = g.id end
+-- Use the unfiltered reply, even if this Kindle only displays one kind or
+-- doesn't know a newer game. /games stops at 100 rooms. In a full page,
+-- let the next poll settle invites which may have fallen off the end.
+function Invites.seen(plugin, games, me, turns)
+    local ids, listed = {}, {}
+    for _i, g in ipairs(games) do
+        local id = type(g) == "table" and tonumber(g.id)
+        if id then
+            listed[id] = true
+            if g.state ~= "over" and type(g.invited) == "table" then
+                for _j, who in ipairs(g.invited) do
+                    if tonumber(who) == me then ids[#ids + 1] = id; break end
+                end
+            end
+        end
+    end
+    local hub = plugin.store.hub
+    if #games >= 100 and hub and hub.games and not HG().guest(plugin) then
+        for _i, id in ipairs(hub.games.invite_ids or {}) do
+            if not listed[id] then ids[#ids + 1] = id end
+        end
+    end
     table.sort(ids)
-    Invites.take(plugin, { invite_ids = ids, your_turn = #all.yours }, true)
+    Invites.take(plugin, { invite_ids = ids, your_turn = turns }, true)
     return table.concat(ids, ",")
 end
 
@@ -78,7 +95,7 @@ end
 -- 15 seconds would keep automatic Wi-Fi on indefinitely.
 function Invites.poll(plugin, view)
     local hub = plugin.store.hub
-    if Invites.busy or Invites.unsupported == hub or not HG().available(plugin) or not require("gzreader_net").connected() then return end
+    if Invites.busy or Invites.unsupported or not HG().available(plugin) or not require("gzreader_net").connected() then return end
     local guest = HG().guest(plugin)
     if guest and not view then return end
     local previous = hub.games
@@ -89,7 +106,7 @@ function Invites.poll(plugin, view)
     end, function(code, data)
         Invites.busy = nil
         if plugin.store.hub ~= hub or hub.games ~= previous or HG().guest(plugin) ~= guest then return end
-        if code == 404 then Invites.unsupported = hub; return end
+        if code == 404 then Invites.unsupported = true; return end
         if code ~= 200 or type(data) ~= "table" or type(data.invite_ids) ~= "table" then return end
         local key = table.concat(data.invite_ids, ",")
         if view and currentView() == view and view.invite_key ~= key and require("gzreader_net").connected() then
@@ -101,8 +118,9 @@ end
 
 -- One clock for the whole run. A board behind a book or a game doesn't
 -- fetch its rooms. A closed screen drops out on the next tick.
-function Invites.start(plugin)
+function Invites.start(plugin, joined)
     if not HG().available(plugin) then return end
+    if joined then Invites.unsupported, Invites.last = nil, nil end
     if Invites.tick then UIManager:unschedule(Invites.tick) end
     local function schedule()
         local board = package.loaded["gzreader_gameboardscreen"]
