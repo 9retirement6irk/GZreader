@@ -245,7 +245,7 @@ add({ shot = "rush-8-maya-done" })
 add({ fn = function(E)
     local w = desk()
     local v = w:view()
-    check(E, says(v) == "Done: Maya · Not yet: you" and v.note == "Maya is done." and target(w, "row:4") ~= nil,
+    check(E, says(v) == "Done: Maya · Not yet: you" and v.note == "Maya finished writing." and target(w, "row:4") ~= nil,
         "this Kindle heard it by itself: Maya is done, Will isn't yet (" .. says(v) .. ")")
     -- Will is typing a line when the time runs out: it isn't kept by him
     press(w, "row:4")

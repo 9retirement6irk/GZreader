@@ -1435,7 +1435,7 @@ class Tables(PlayCase):
                     state["now"] = now + 20
                     if state["phase"] != "write":
                         break
-                    self.assertEqual(rules.act(state, s, "done", None, rng), "is done")
+                    self.assertEqual(rules.act(state, s, "done", None, rng), "finished writing")
                     self.assertRaises(tables.Refused, rules.act, state, s, "answer:0", "late", rng)
                 if quitter is not None:
                     state["now"] = now + 21

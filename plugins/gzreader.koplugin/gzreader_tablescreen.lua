@@ -194,6 +194,12 @@ function Screen_.clean(text, max)
     return (text:gsub(" $", ""))
 end
 
+--- A form's name: what it kept for one isn't another's (a round's answers aren't the next round's).
+function Screen_.formKey(a)
+    if type(a.key) == "string" then return a.key end
+    return type(a.id) == "string" and a.id or ""
+end
+
 --- Why an answer scores nothing, said (nil: it scores, or nothing was written).
 function Screen_.whyNot(why)
     if why == "letter" then return _("not the letter") end
@@ -312,7 +318,7 @@ local function pageClass()
     --- The form on the table that's typed into now (with `key`: only the one of that name), or nil.
     function Page:form(key)
         for _i, a in ipairs(type(self:view().areas) == "table" and self:view().areas or {}) do
-            if type(a) == "table" and a.type == "form" and type(a.rows) == "table" and (key == nil or tostring(a.key or a.id or "") == key) then
+            if type(a) == "table" and a.type == "form" and type(a.rows) == "table" and (key == nil or Screen_.formKey(a) == key) then
                 for _j, row in ipairs(a.rows) do
                     if type(row) == "table" and type(row.act) == "string" and tonumber(row.max) then return a end
                 end
@@ -324,7 +330,7 @@ local function pageClass()
     --- What's typed into form `a` on this Kindle: kept by the form's name (a round's), and dropped when the table has
     --- another. `vals`: a line's text as typed; `sent`: as the hub last took it.
     function Page:drafts(a)
-        local key = tostring(a.key or a.id or "")
+        local key = Screen_.formKey(a)
         if not self.draft or self.draft.key ~= key then self.draft = { key = key, vals = {}, sent = {} } end
         return self.draft
     end
@@ -383,7 +389,7 @@ local function pageClass()
         local row = type(a.rows) == "table" and a.rows[i]
         if type(row) ~= "table" or self.input then return true end
         local InputDialog = require("ui/widget/inputdialog")
-        local key = tostring(a.key or a.id or "")
+        local key = Screen_.formKey(a)
         local after
         for j = i + 1, #a.rows do
             if not after and type(a.rows[j]) == "table" and type(a.rows[j].act) == "string" and tonumber(a.rows[j].max) then after = j end
@@ -392,6 +398,10 @@ local function pageClass()
         local function shut()
             UIManager:close(input)
             self.input = nil
+            if self.stale then
+                self.stale = nil
+                self:redraw()
+            end
         end
         local function keep(onward)
             local text = Screen_.clean(input:getInputText(), row.max)
@@ -408,7 +418,7 @@ local function pageClass()
         if after then keys[#keys + 1] = { text = _("Next"), is_enter_default = true, callback = function() keep(true) end } end
         input = InputDialog:new{
             title = tostring(row.t or ""),
-            description = a.head ~= nil and T(_("Something beginning with %1."), tostring(a.head)) or nil,
+            description = type(a.head) == "string" and T(_("Something beginning with %1."), a.head) or nil,
             input = self:typed(a, i),
             buttons = { keys },
         }
@@ -643,27 +653,27 @@ local function pageClass()
     AREAS.form = {
         want = function(_page, a, _w)
             local n = math.max(1, #(type(a.rows) == "table" and a.rows or {}))
-            local head = (a.head ~= nil or tonumber(a.left) ~= nil) and 1 or 0
+            local head = (type(a.head) == "string" or tonumber(a.left) ~= nil) and 1 or 0
             return { want = head * S(72) + n * S(50), min = head * S(38) + n * S(26) }
         end,
         draw = function(page, bb, a, x, y, w, h)
             local rows = type(a.rows) == "table" and a.rows or {}
             local n = math.max(1, #rows)
             local head_h = 0
-            if a.head ~= nil or tonumber(a.left) ~= nil then head_h = math.max(S(34), math.min(S(72), h - n * S(44))) end
+            if type(a.head) == "string" or tonumber(a.left) ~= nil then head_h = math.max(S(34), math.min(S(72), h - n * S(44))) end
             local row_h = math.max(S(16), math.min(S(58), math.floor((h - head_h) / n)))
             local thin, thick = math.max(1, S(1)), math.max(2, S(2))
             if head_h > 0 then
                 local d = head_h - S(8)
                 local tx = x
-                if a.head ~= nil then
+                if type(a.head) == "string" then
                     -- the round's letter on its tile
                     local r = math.floor(d * 0.18)
                     bb:paintRoundedRect(x + S(3), y + S(3), d, d, shade(0.55), r)
                     bb:paintRoundedRect(x, y, d, d, white, r)
                     GC().rounded(bb, x, y, d, d, GC().YELLOW, nil, r)
                     bb:paintBorder(x, y, d, d, thick + thin, black, r)
-                    local l = page:text(tostring(a.head), Font:getFace("smallinfofontbold", sizeFor(d * 0.6)), d)
+                    local l = page:text(a.head, Font:getFace("smallinfofontbold", sizeFor(d * 0.6)), d)
                     l:paintTo(bb, x + math.floor((d - l:getSize().w) / 2), y + math.floor((d - l:getSize().h) / 2))
                     tx = x + d + S(14)
                 end
@@ -738,7 +748,7 @@ local function pageClass()
             local fit = math.floor((math.floor((h + gap) / math.max(1, #rows)) - gap) / (players + 1))
             local line_h = fit >= S(23) and math.min(S(34), fit) or S(26)
             local per, pages = Screen_.answerPages(#rows, players, h, line_h, gap, pager_h)
-            local key = tostring(a.head) .. ":" .. #rows .. ":" .. players
+            local key = (type(a.head) == "string" and a.head or "") .. ":" .. #rows .. ":" .. players
             if page.answers_key ~= key then page.answers_key, page.answers_at = key, 1 end
             local at = math.max(1, math.min(pages, page.answers_at or 1))
             page.answers_at = at
@@ -1048,7 +1058,9 @@ local function pageClass()
             self.nearly = nil
             self.note = ""
         end
-        self:redraw(flash)
+        -- (not under an open keyboard: someone else's Done would have the whole screen drawn again while this
+        -- Kindle's player types. It's drawn when the keyboard closes)
+        if self.input then self.stale = true else self:redraw(flash) end
         self:clock()
     end
 
@@ -1082,7 +1094,7 @@ local function pageClass()
             -- a form's button (Done): everything on the form goes with it, as it stands on this Kindle. With lines
             -- still empty it asks first: Done can't be taken back
             local form = self:form()
-            if form and tostring(form.id or form.type) == b.pick then
+            if form and form.id == b.pick then
                 local all, empty = {}, 0
                 for i in ipairs(form.rows) do
                     all[i] = self:typed(form, i)

@@ -1311,10 +1311,10 @@ def main():
             m.wait_for_timeout(100)
         m.wait_for_timeout(1200)   # (longer than her page takes to hear of it)
         check(m.locator(".tform input[data-form-row='2']").evaluate("e => e.__same === true && e === document.activeElement && e.value") == letter + "gg"
-              and "will is done" not in m.locator(".playboard").inner_text(), "Maya's page isn't drawn again while she types: the same box, still hers")
+              and "will finished writing" not in m.locator(".playboard").inner_text(), "Maya's page isn't drawn again while she types: the same box, still hers")
         m.keyboard.press("Enter")   # (on to the next box)
         m.locator(".tform input[data-form-row='3']").evaluate("e => e.blur()")
-        m.wait_for_function("() => /will is done/.test((document.querySelector('.tnote') || {}).textContent || '')")
+        m.wait_for_function("() => /will finished writing/.test((document.querySelector('.tnote') || {}).textContent || '')")
         check(m.locator(".tform input").evaluate_all("list => list.map(e => e.value)") == [first, second, letter + "gg", ""]
               and "Done: will" in m.locator(".playboard").inner_text() and answers_of(hers)[2] == letter + "gg",
               "when she leaves the box her page catches up, with everything she typed still in its boxes")

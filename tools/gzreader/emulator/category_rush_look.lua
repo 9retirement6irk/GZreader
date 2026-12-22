@@ -21,7 +21,7 @@ local function writing(count, filled)
     local rows = {}
     for i = 1, count do rows[i] = { t = CATS[i], v = i <= filled and SAID[(i - 1) % #SAID + 1] or "", act = "answer:" .. (i - 1), max = 40 } end
     return { v = 3, kind = "categoryrush", title = "Category Rush", rules = "…", rev = 4, me = 0, my_turn = true, state = "playing",
-        status = "Round 2 of 3. Write something beginning with T for each of the " .. count .. ".", note = "Maya is done.",
+        status = "Round 2 of 3. Write something beginning with T for each of the " .. count .. ".", note = "Maya finished writing.",
         seats = seats(4, { true, false, true, true }),
         areas = { { type = "form", id = "answers", key = "r2", head = "T", left = 205, rows = rows }, { type = "text", t = "Done: Maya · Not yet: you, Grandad, Auntie Josephine" } },
         buttons = { { id = "done", label = "Done", main = true, pick = "answers" } } }

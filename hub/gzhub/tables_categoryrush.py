@@ -98,6 +98,7 @@ class CategoryRush(tables.Rules):
     MIN, MAX = 2, 8
     SEAT_CHOICES = (2, 3, 4, 5, 6)
     LOOSE = True
+    CLOCK = True
     WHAT = "A letter, a list of categories and a clock. Write something beginning with the letter for each one. An answer nobody else wrote scores a point."
     ICON = "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"
     RULES = "\n\n".join((
@@ -268,7 +269,7 @@ class CategoryRush(tables.Rules):
                 raise Refused("bad_move")
             state["ready"].append(seat)
             self.advance(state)
-            return "is ready"
+            return "pressed Ready"  # (said after its subject: "Maya pressed Ready.", "You pressed Ready.")
         if name == "go":
             # (Start anyway: whoever sits first doesn't wait for the rest)
             if phase != "ready" or seat != first:
@@ -303,7 +304,7 @@ class CategoryRush(tables.Rules):
                     state["answers"][seat][i] = text
             state["wrote"].append(seat)
             self.advance(state)
-            return "is done"
+            return "finished writing"
         if name.startswith("object:"):
             parts = name[7:].split(":")
             if not self.reviewing(state) or len(parts) != 2 or not all(p.isdigit() for p in parts):

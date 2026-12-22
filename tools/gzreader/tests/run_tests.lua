@@ -29788,7 +29788,11 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             local struck_ok = struck_r.why == "struck" and struck_r.on == true and struck_r.n == 1 and wr.view.seats[2].text == "0" and wr.view.note == "You objected to an answer."
             page_r:act("object:2:1")
             local back_r = areaOf(wr.view, "answers").rows[3].cells[2]
-            check(struck_ok and back_r.why == nil and back_r.pts == 1 and back_r.on == false and wr.view.seats[2].text == "1", "Will objects and Maya's answer is struck; pressed again, it stands")
+            -- (why: the hub's null, which isn't nil with every JSON reader: it's asked by its words)
+            check(struck_ok and TSR.whyNot(back_r.why) == nil and back_r.pts == 1 and back_r.on == false and wr.view.seats[2].text == "1",
+                "Will objects and Maya's answer is struck; pressed again, it stands")
+            check(TSR.formKey({ key = "r2", id = "answers" }) == "r2" and TSR.formKey({ id = "setup" }) == "setup" and TSR.formKey({ key = function() end }) == "",
+                "a form is known by its name, and a hub's null isn't one")
             -- Ready from both after the last round: the game is over, and Will's win is in his history
             local before_r = #will.store.games.history
             page_r:act("ready")

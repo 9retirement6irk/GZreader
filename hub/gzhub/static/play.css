@@ -354,7 +354,7 @@
 .play .tcat .twho { flex: 0 0 5.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .play .tcat .tsaid { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; text-align: left; }
 .play .tcat button.tsaid { min-height: 34px; margin: 0; padding: 2px 8px; font: inherit; color: var(--ink); background: var(--paper); border: 2px dashed #1c7ed6; border-radius: 8px;
-  box-shadow: none; cursor: pointer; }
+  box-shadow: none; cursor: pointer; justify-content: flex-start; text-align: left; }
 .play .tcat button.tsaid:hover, .play .tcat button.tsaid:focus-visible { border-style: solid; }
 .play .tcat button.tsaid.on { border-style: solid; border-color: #c92a2a; background: #ffe3e3; color: #111; }
 .play .tcat li:is(.struck, .same, .letter) .tsaid { text-decoration: line-through; }

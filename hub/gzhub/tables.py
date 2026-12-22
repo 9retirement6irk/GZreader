@@ -94,6 +94,7 @@ class Rules:
     MIN, MAX = 2, 2          # how many play
     SEAT_CHOICES = (2,)      # ...and what an open game is started for
     LOOSE = False            # several act at once: a move isn't refused for the table having moved on since it was seen
+    CLOCK = False            # it has a clock: `tick` is asked whenever anyone looks at the table or does anything at it
     WHAT = ""                # a line on the game, for its card and its lobby
     ICON = "M4 4h16v16H4z"   # its little picture on the portal: one stroked path, 24 × 24
     RULES = ""               # the rules, as its screen shows them
@@ -351,7 +352,7 @@ def view(hub, game, me, now=None):
     now = int(now if now is not None else time.time())
     rules, g = GAMES[game["kind"]], hub.games
     game, table = begin(hub, game, now)
-    if table is not None and game["state"] != "over" and settle(hub, game["id"], now):
+    if table is not None and game["state"] != "over" and rules.CLOCK and settle(hub, game["id"], now):
         game, table = g.game(game["id"]), load(hub.db, game["id"])  # (the clock moved the table: as it is now)
     people = {p["id"]: p["name"] for p in g.people()}
     out = {"v": 1, "kind": game["kind"], "title": rules.TITLE, "rules": rules.RULES, "rev": 0, "me": None, "my_turn": False,
@@ -456,7 +457,7 @@ def settle(hub, game_id, now):
     g, db = hub.games, hub.db
     with Whole(db) as whole:
         game = g.game(game_id)
-        if not game or game["state"] == "over" or not is_table(game["kind"]):
+        if not game or game["state"] == "over" or not is_table(game["kind"]) or not GAMES[game["kind"]].CLOCK:
             return False
         rules = GAMES[game["kind"]]
         table = load(db, game_id)

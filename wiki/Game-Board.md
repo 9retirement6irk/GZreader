@@ -18,7 +18,7 @@ From the top:
 - **Keep playing:** the games you have going (up to two; the line above says how many there are in all), each one tap from its game. It isn't shown when nothing is going.
 - **Invites** appears just below Keep playing when someone invites you, even if you have no game going. Tap the row or select it with the 5-way and press to see who asked and choose **Play** or **Not now**.
 - With Wi-Fi connected, opening the board checks your hub. Tiles show **Invite**, **Your turn** or **Invite + turn**. Puzzle challenges appear on the puzzle’s own tile. Open Friends to refresh the board while it’s open.
-- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
 - **The footer:** **Trophies** (how many you've won, the latest, and the next one with its progress), **This week** (days running, a square for each day, how many you've finished), and on a device joined to a [Device hub](Device-Hub) **Friends** (games waiting on you, invites, and the **Leaderboard** key). Tap a tile for its full page.
 
 On a colour screen each tab has its own colour, the play marks are blue, the trophy and its progress gold, and a day you played green.
@@ -228,12 +228,31 @@ Two take turns dropping a disc into a frame of seven columns, six high; the firs
 - **Leave** keeps the game for later, or gives up (the other player wins).
 - The hub keeps the frame and checks each move, as in [Five Dice](#five-dice).
 
+## Category Rush
+
+A letter, a list of categories and a clock. Everyone writes something beginning with the letter for each category, at the same time and unseen, and an answer nobody else wrote scores a point. For two to eight people on your [Device hub](Device-Hub): its card on the **Tables** tab opens **New game with friends…**, **Open game** (for 2 to 6) and **Your online games**.
+
+1. **Before the first round** whoever made the game sets it up. Press a line to change it: **Time for a round** (2, 3, 4, 5, 8 or 10 minutes; it starts at 5), **Categories a round** (4, 6, 8, 10 or 12; it starts at 6) and **Rounds** (1 to 5; it starts at 3). Everyone else sees what's set.
+2. **Press Ready.** A round starts when everyone has, so nobody's time runs while they're away. Whoever made the game can press **Start anyway** and not wait for the rest.
+3. **Write.** The round's letter is on its tile, with the time left beside it. Tap a category (with keys: the 5-way, then Press) and type something that begins with the letter. **Next** keeps it and opens the category after; **Keep** keeps it and closes the keyboard. Nobody sees what you write until the round ends.
+4. **Done** when you've finished. If any are still empty it asks first: Done can't be taken back. The round ends when everyone is done, or when the time runs out, with whatever is written then.
+5. **The answers** are then shown, a category at a time with everyone's under it. An answer scores **1** if it begins with the letter and nobody else wrote the same thing. The same thing from two players scores for neither. Capitals, spaces and a leading A, An or The don't count: "The Thames" is under T, and the same answer as "thames".
+6. **Object** to an answer you don't accept: press it (it's outlined). An answer that most of the other players object to is struck out and scores nothing. Press it again to take your objection back.
+7. **Ready** again for the next round. After the last round the highest total wins.
+
+- What you type is kept as you go: each answer goes to the hub when you close the keyboard, so nothing is lost if your Kindle sleeps or you leave the table. With a few seconds left, an open keyboard closes by itself and what's in it is kept.
+- Your answers are never written to the Kindle's log, and the hub doesn't put them in the game's list of moves or in its own log. The other players' devices are given them only when the round ends.
+- The time left is said in whole minutes, then **Less than a minute left** and **The last 30 seconds**: a Kindle's screen isn't drawn again every second.
+- On a small screen the answers are in pages, with **Earlier** and **More** under them.
+- **Leave** keeps the game for later, or gives up. With two at the table giving up is the other's win; with more, the game goes on without you.
+- The name, the categories and the wording are GZreader's own. It needs the hub updated to a version that has it, and this GZreader on every Kindle that plays: an older one says the game needs a newer GZreader.
+
 ## Playing with people on your hub
 
 On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman** and **Battleship** also has:
 
 - **Your online games**: every game of that kind you have on the hub, as **Invites to you**, **Your turn**, **Their turn** and **Finished lately**. Tap one to open its table. You can have several going at once, with the same person or different people.
-- **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 11; Hangman: up to 3; Battleship: 1; Five Letters: 1; Five Dice: up to 5; Four in a Row: 1), then **Invite**. In Word Tiles, **A turn within** sets how long each turn may take: a day, 3 days (the first choice), a week, or no limit. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
+- **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 11; Hangman: up to 3; Battleship: 1; Five Letters: 1; Five Dice: up to 5; Four in a Row: 1; Category Rush: up to 7), then **Invite**. In Word Tiles, **A turn within** sets how long each turn may take: a day, 3 days (the first choice), a week, or no limit. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
 - Each game is a card: its board in miniature (Word Tiles), who's playing, whose turn it is, the scores and how long ago. Finished games say whether you won.
 - **A turn that takes too long**: in a Word Tiles game with a turn limit, once someone's turn has taken longer, any other player can choose **More → Skip their turn**. It counts as a pass for them, and the turn goes to the next player still in the game.
 - **Leave game**: in **Your online games**, every game you're in that's still going has **Leave game** on its card. It asks first and says what leaving does:
