@@ -1368,6 +1368,104 @@ def main():
         check(m.locator(".gbsheet .trules").count() == 6 and "OBJECT." in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
         m.keyboard.press("Escape")
 
+        step_is("Dots and Boxes")
+        # A square of dots: Will starts Dots and Boxes for two from its card and Maya joins on her phone. The hub says
+        # who goes first; a line is a button between its two dots; the fourth side of a box takes it, and whoever
+        # took it goes again
+        hub.table_rng = random.Random(6)
+        w.goto(base + "/play#dotsandboxes")
+        w.wait_for_selector(".gbsheet button[data-kind=dotsandboxes][data-seats='2']")
+        check(tables.GAMES["dotsandboxes"].WHAT in w.locator(".gbsheet .gbwhat").inner_text() and w.locator(".gbsheet button[data-kind=dotsandboxes]").count() == 3
+              and w.locator(".gbcard[data-card=dotsandboxes] svg.gbpic circle").count() == 9, "its card says what the game is, with open games for 2, 3 or 4, and has its picture")
+        w.click(".gbsheet button[data-kind=dotsandboxes][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None and not u.endswith("/play/%d" % rush_id))
+        dots_id = int(w.url.rsplit("/", 1)[1])
+        w.wait_for_selector(".playboard.ttable")
+        m.goto(base + "/play/%d" % dots_id)
+        m.wait_for_selector("text=Join this game")
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector(".tdots")
+        w.wait_for_selector(".tdots", timeout=30000)
+        state, _rev, seats = tables.load(hub.db, dots_id)
+        first, other = (w, m) if seats[state["first"]] == will_id else (m, w)
+        names = ("will", "Maya") if first is w else ("Maya", "will")
+        marks = ("W", "M") if first is w else ("M", "W")
+
+        def draw(page, line):
+            one = page.locator(".tdots button.tline[data-line='%s']" % line) if line else page.locator(".tdots button.tline").first
+            (one.tap if page is m else one.click)()
+
+        def lines_drawn():
+            return tables.load(hub.db, dots_id)[0]["lines"]
+        first.wait_for_selector(".tdots button.tline")
+        check(first.locator(".tdot").count() == 36 and first.locator(".tdots button.tline").count() == 60 and first.locator(".tbox").count() == 25
+              and first.locator(".status").inner_text() == "Your turn: draw a line between two dots." and other.locator(".tdots button.tline").count() == 0
+              and other.locator(".tdots .tline").count() == 60 and other.locator(".status").inner_text() == "%s's turn." % names[0],
+              "whoever is first: thirty-six dots and every one of the sixty lines to draw; the other: the dots, and nothing to press")
+        check(first.locator("[data-line='h:0:0']").get_attribute("aria-label") == "Draw the line from A1 to B1"
+              and first.locator("[data-line='v:0:0']").get_attribute("aria-label") == "Draw the line from A1 to A2"
+              and first.locator("[data-line='h:5:4']").get_attribute("aria-label") == "Draw the line from E6 to F6", "each line says which two dots it joins")
+        fits(m, "Dots and Boxes")
+        # three sides of the top left box, a line each in turn: no box yet
+        draw(first, "h:0:0")
+        other.wait_for_selector(".tdots button.tline", timeout=30000)
+        check(first.locator("span.tline.on.last[data-line='h:0:0']").count() == 1 and first.locator(".tdots button.tline").count() == 0
+              and other.locator("span.tline.on.last").get_attribute("data-line") == "h:0:0" and other.locator(".tdots button.tline").count() == 59
+              and "You drew a line." in first.locator(".tnote").inner_text() and "%s drew a line." % names[0] in other.locator(".tnote").inner_text()
+              and "the last one drawn" in other.locator("[data-line='h:0:0']").get_attribute("aria-label"),
+              "a line drawn: solid on both pages and marked as the last; the turn is the other's, with fifty-nine left to draw")
+        draw(other, "v:0:0")
+        first.wait_for_selector(".tdots button.tline", timeout=30000)
+        draw(first, "h:1:0")
+        other.wait_for_selector(".tdots button.tline", timeout=30000)
+        check(other.locator(".tline.on").count() == 3 and other.locator(".tline.last").count() == 1 and other.locator(".tbox.taken").count() == 0, "three sides of the first box: no box yet")
+        shot(m, "play-dotsandboxes-phone")
+        # the fourth side: the box is theirs, with their letter in it, and they go again
+        draw(other, "v:0:1")
+        other.wait_for_selector(".tbox.taken.mine.new")
+        first.wait_for_selector(".tbox.taken", timeout=30000)
+        check(other.locator(".status").inner_text() == "Your turn again: you took a box. Draw another line." and other.locator(".tbox.taken").inner_text() == marks[1]
+              and other.locator(".tbox.taken").get_attribute("data-box") == "0,0" and other.locator(".tdots button.tline").count() == 56
+              and other.locator(".tbox.taken").get_attribute("aria-label") == "A box of yours",
+              "the fourth side: the box is theirs, with their letter, and they go again: " + other.locator(".status").inner_text())
+        check(first.locator(".tbox.taken:not(.mine)").count() == 1 and first.locator(".tbox.taken").get_attribute("aria-label") == "A box of %s's" % names[1]
+              and first.locator(".tdots button.tline").count() == 0 and "%s drew a line and took a box." % names[1] in first.locator(".tnote").inner_text()
+              and first.locator(".tseat").all_inner_texts() == (["You 0", "%s 1" % names[1]] if first is w else ["%s 1" % names[1], "You 0"]),
+              "the other page shows whose box it is, and the score")
+        shot(w, "play-dotsandboxes-desktop")
+        # the rest, each drawing the first line still free when it's their turn, to the end
+        rules = tables.GAMES["dotsandboxes"]
+        for _move in range(56):
+            state = tables.load(hub.db, dots_id)[0]
+            seat = rules.turn(state)
+            if seat is None:
+                break
+            page = w if seats[seat] == will_id else m
+            page.wait_for_selector(".tdots button.tline", timeout=30000)
+            before = state["lines"]
+            draw(page, None)
+            for _try in range(100):
+                if lines_drawn() > before:
+                    break
+                page.wait_for_timeout(50)
+        m.wait_for_selector(".again", timeout=30000)
+        w.wait_for_selector(".again", timeout=30000)
+        totals = rules.scores(tables.load(hub.db, dots_id)[0])
+        won = w if totals[seats.index(will_id)] > totals[seats.index(maya_id)] else m
+        lost = m if won is w else w
+        check(lines_drawn() == 60 and sum(totals) == 25 and w.locator(".tbox.taken").count() == 25 and m.locator(".tbox.taken").count() == 25
+              and w.locator(".tdots button.tline").count() == 0 and m.locator(".tdots button.tline").count() == 0
+              and won.locator(".status").inner_text().startswith("You won!") and lost.locator(".status").inner_text().startswith(("will" if won is w else "Maya") + " won.")
+              and w.locator(".tbox.mine").count() == totals[seats.index(will_id)]
+              and hub.games.game(dots_id)["result"]["winner"] == (will_id if won is w else maya_id),
+              "sixty lines: every box taken on both pages, and whoever has more won: %r" % totals)
+        fits(m, "Dots and Boxes at the end")
+        shot(m, "play-dotsandboxes-over-phone")
+        m.locator(".tools button", has_text="Rules").tap()
+        m.wait_for_selector(".gbsheet .trules")
+        check(m.locator(".gbsheet .trules").count() == 5 and "A BOX." in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
+        m.keyboard.press("Escape")
+
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))
