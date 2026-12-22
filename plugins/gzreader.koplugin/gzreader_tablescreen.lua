@@ -1334,6 +1334,11 @@ local function pageClass()
                     bottom = by - math.max(S(4), thin * 3)
                 end
             end
+            local panel = page.lanePanel
+            if panel and sp and (not panel.offer or shown == panel.offer.at) and not pick.at and #acts==0 then
+                panel:centre(mx,my,mw,bottom-my,sp)
+                return
+            end
             local dice = type(a.dice) == "table" and a.dice or nil
             if dice and tonumber(dice[1]) and tonumber(dice[2]) then
                 local size = math.max(S(22), math.floor(step * 0.8))
@@ -1778,6 +1783,11 @@ local function pageClass()
         local margin, gap = S(12), S(8)
         local thin = math.max(1, S(1))
         bb:paintRect(x, y, W, H, white)
+        local gameKind = self.room.kind
+        if (gameKind=="lastcard" or gameKind=="propertysets" or gameKind=="propertylane")
+            and require("gzreader_tablelayout").draw(Screen_,self,bb,x,y,W,H,view) then
+            return self:paintFocus(bb,x,y,thin)
+        end
         -- the banner: the game, and the X
         local banner_h = S(40)
         bb:paintRect(x, y, W, banner_h, black)
@@ -1898,6 +1908,10 @@ local function pageClass()
             AREAS[a.type].draw(self, bb, a, x + margin, y + ay, W - margin * 2, heights[i])
             ay = ay + heights[i] + gap
         end
+        self:paintFocus(bb,x,y,thin)
+    end
+
+    function Page:paintFocus(bb,x,y,thin)
         -- keys: the thing the 5-way is on (the one it was on, while that's still there; else the table's main button, or the first)
         if self.keys and #self.targets > 0 then
             -- (a button of the table's that wasn't there a moment ago, your turn come round: the 5-way goes to it)

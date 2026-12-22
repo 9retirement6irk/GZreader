@@ -780,6 +780,12 @@ class PropertyLane(tables.Rules):
             if "price" in space:
                 owner, built = state["owner"][at], state["houses"][at]
                 one["p"] = space["price"]
+                if space["k"] == "street":
+                    one["base_rent"] = s(space["rents"][0])
+                elif space["k"] == "station":
+                    one["base_rent"] = s(STATION_RENT[0])
+                elif space["k"] == "works":
+                    one["base_rent"] = "%d × dice" % WORKS_TIMES[0]
                 if owner is None:
                     one["st"] = "Nobody owns it."
                 else:
@@ -813,7 +819,7 @@ class PropertyLane(tables.Rules):
             elif state["jail"][other]:
                 one["jail"] = True
             players.append(one)
-        area = {"type": "track", "id": "board", "spaces": spaces, "players": players, "marks": marks, "mine": seat, "money": state["names"]["money"],
+        area = {"type": "track", "id": "board", "theme": state["names"]["title"], "spaces": spaces, "players": players, "marks": marks, "mine": seat, "money": state["names"]["money"],
                 "turn": whose, "dice": state["dice"], "focus": state["focus"], "last": state["last"]}
         card = state.get("card")
         if card:

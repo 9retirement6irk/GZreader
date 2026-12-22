@@ -30190,6 +30190,15 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     ;(function()
         local Tables = require("gzreader_tablegames")
         local room = Tables.room("lastcard")
+        local layout = require("gzreader_tablelayout")
+        check(table.concat(layout.counts("HHSPP"))=="212" and table.concat(layout.counts("2 / 1 / 2"))=="212"
+            and table.concat(layout.counts("–"))=="000", "district symbols count buildings on the hub and offline")
+        local track = {mine=1,players={{cash=0},{at=0,cash=320}},spaces={{p=80,k="place"}},money="$"}
+        local sale = layout.offer(track,{{id="buy"},{id="pass"}})
+        check(sale.price=="$80" and sale.rent=="$40" and sale.after=="$240", "quick game shows the buyer's balance after purchase")
+        track.spaces[1].base_rent="$6"
+        check(layout.offer(track,{{id="buy"}}).rent=="$6" and not layout.offer(track,{{id="pass"}}),
+            "the hub supplies base rent and must offer the purchase")
         check(room.setup(9).seats == 6 and room.setup().seats == 2
             and require("gzreader_gameboardscreen").tabOf("lastcard") == 4
             and require("gzreader_gamefriends").MAX.lastcard == 5, "Last Card on Cards for two to six")
