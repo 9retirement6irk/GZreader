@@ -663,8 +663,8 @@
       window.alert((r.data && r.data.why) || "That didn't work.");
     });
   }
-  function startRoom(kind, seats, button) {
-    var body = { kind: kind };
+  function startRoom(kind, seats, button, computer) {
+    var body = { kind: kind, computer: computer };
     if (seats) body.seats = seats;
     if (button) button.disabled = true;
     ask("POST", "/play/api/start", body).then(function (s) {
@@ -882,7 +882,16 @@
       people.addEventListener("click", function () { openInvite(c); });
       tiles.appendChild(people);
       box.appendChild(tiles);
-      if (key && !c.table) box.appendChild(el("p", "note", "Against the computer: on your Kindle."));
+      var shared = c.kind === "sharedcross" || c.kind === "sharedhive";
+      (shared ? ["team", "versus"] : ["versus"]).forEach(function (mode) {
+        var cpu = el("button", "gbtilebtn");
+        cpu.type = "button";
+        cpu.setAttribute("data-computer", mode);
+        cpu.appendChild(el("b", null, mode === "team" ? "With the computer" : "Against the computer"));
+        cpu.appendChild(el("span", null, mode === "team" ? "Solve together" : shared ? "One point per answer" : "Private game"));
+        cpu.addEventListener("click", function () { startRoom(c.kind, 2, cpu, mode); });
+        tiles.appendChild(cpu);
+      });
     }
     section(box, "On your hub");
     var list = el("ul", "gbrooms");

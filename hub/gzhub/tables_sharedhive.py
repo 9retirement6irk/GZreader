@@ -58,6 +58,9 @@ class SharedHive(tables.Rules):
 
     def result(self, state):
         if state["game"]["score"] >= state["goal"] or state.get("abandoned"):
+            if state.get("race"):
+                a, b = state["points"]
+                return {"winner": None if a == b else int(b > a), "scores": [a, b]}
             return {"winner": None}
         return None
 
@@ -77,6 +80,9 @@ class SharedHive(tables.Rules):
                               rows=[dict(t="Your word", v="", act="draft", max=15)]))
             buttons.append(dict(id="add", label="Add word", main=True, pick="word"))
         areas.append(dict(type="text", t="  ·  ".join(sorted(k["found"])).upper() or "No words yet"))
+        if state.get("race"):
+            score = "%s %d · %s %d" % (names[0], state["points"][0], names[1], state["points"][1])
+            return dict(status=status, areas=areas, buttons=buttons, seats=list(map(str, state["points"])), over=score)
         return dict(status=status, areas=areas, buttons=buttons, over="Everyone left." if state.get("abandoned") else "Brilliant! " + status)
 
 

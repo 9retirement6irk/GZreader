@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Play with the computer on Kindle or the hub", text = "Play computer opponents offline on Kindle or on the hub’s Play page. In Hive Together and Crossword Together choose a computer teammate or compete for the most answers." },
             { short = "Play together from the puzzle you choose", text = "Open Word search, Spelling Hive, Crossword or Mahjong to find Word Search Race, Hive Together, Crossword Together or Mahjong Turns on a joined Kindle and on the hub’s Play page." },
             { short = "Make a theme for Property Lane", text = "Use AI theme before you start to name four districts. The hub gives the streets, stations and decks names to match." },
             { short = "Property Sets for two to six on your hub", text = "Pick one building from the shared market each turn. Build a home, a shop and a park in the same district for a bonus." },

@@ -40,6 +40,9 @@ class SharedCross(tables.Rules):
 
     def result(self, state):
         if "." not in state["fill"] or state.get("abandoned"):
+            if state.get("race"):
+                a, b = state["points"]
+                return {"winner": None if a == b else int(b > a), "scores": [a, b]}
             return {"winner": None}
         return None
 
@@ -100,6 +103,9 @@ class SharedCross(tables.Rules):
             areas.append(dict(type="form", id="answer", key="clue-%d" % index, local_only=True,
                               rows=[dict(t="Answer", act="draft", v="", max=len(word["word"]))]))
             buttons = [dict(id="solve:%d" % index, label="Check", main=True, pick="answer"), dict(id="next", label="Next clue")]
+        if state.get("race"):
+            score = "%s %d · %s %d" % (names[0], state["points"][0], names[1], state["points"][1])
+            return dict(status=status, areas=areas, buttons=buttons, seats=list(map(str, state["points"])), over=score)
         return dict(status=status, areas=areas, buttons=buttons, over="Everyone left." if state.get("abandoned") else "Crossword solved together!")
 
 

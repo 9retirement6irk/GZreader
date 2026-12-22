@@ -1578,6 +1578,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 names = {p["id"]: p["name"] for p in g.people()}
                 return self.json(200, {"me": me, "games": [dict(game, may_close=g.may_close(game, me, manager),
                                                                 leave=play.leave_word(self.hub, game, me, names)) for game in g.mine(me)]})
+            if data.get("computer") in ("team", "versus") and isinstance(data.get("kind"), str):
+                from . import computer, play
+                game, why = computer.create(self.hub, me, play.rules(data["kind"]), data["computer"])
+                return self.json(200, {"game": game}) if game else refuse(why)
             asked, turn = data.get("setup"), data.get("turn")
             if isinstance(data.get("kind"), str) and tables.is_table(data["kind"]):
                 # (a table the hub referees: its rules are the hub's, and the first turn is whoever they say)
@@ -1595,6 +1599,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         game = g.game(game_id)
         if not g.may_see(game, me):
             return self.json(404, {"error": "not_found"})
+        if get and game["setup"].get("computer"):
+            from . import computer
+            game = computer.advance(self.hub, game)
         if game["state"] != "over" and game["setup"].get("every"):
             g.auto(game_id)  # (a ball the hub owes, before what's asked)
             game = g.game(game_id)

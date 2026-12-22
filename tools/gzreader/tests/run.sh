@@ -157,6 +157,8 @@ sec "the daily paper (feeds read, an edition a day, Home's widget and Settings)"
 sec "the game board (themed puzzles, words from books, the AI's theme, history, achievements)"
 (cd "$T" && luajit gameboard_test.lua "$REPO/plugins/gzreader.koplugin" "$T/lib") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
+sec "offline computer games"
+luajit "$T/practice_test.lua" "$REPO/plugins/gzreader.koplugin" "$T/lib" || fail
 
 sec "flashcard decks in the Notes tab (the Memos fork's cards, the quiz, its answer choices)"
 (cd "$T" && luajit flashdeck_test.lua "$REPO/plugins/gzreader.koplugin" "$T/lib") 2>&1 | grep -E "FAIL|passed"
