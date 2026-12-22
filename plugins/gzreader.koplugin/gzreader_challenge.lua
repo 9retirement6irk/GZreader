@@ -234,10 +234,35 @@ function Ch.store(plugin)
     return st.challenges
 end
 
+-- Local time trials have one negative id per puzzle and are never sent or pruned with Hub rooms.
+Ch.PACE = { cross=240, words=120, scramble=90, maze=90, sudoku=600, mahjong=420,
+    wordguess=120, groups=180, hive=480, square=120, pattern=240, triangles=240 }
+
+local function positions(plugin, id)
+    if id >= 0 then return Ch.store(plugin) end
+    plugin.store.time_trials = plugin.store.time_trials or {}
+    return plugin.store.time_trials
+end
+
+function Ch.trial(plugin, kind, after)
+    local id
+    for i,k in ipairs(Ch.ORDER) do if k==kind then id=-i end end
+    if not id then return end
+    local all = positions(plugin,id)
+    local kept = all[tostring(id)]
+    if kept and not kept.result then return Ch.play(plugin,{id=id},after) end
+    local spec, why = Ch.spec(plugin,kind)
+    if not spec then
+        return say(why=="lists" and _("Download this puzzle’s word list first.") or _("Start a solo game to choose a theme first."))
+    end
+    all[tostring(id)] = nil
+    return Ch.play(plugin,{id=id,setup=Ch.setup(kind,spec,1)},after)
+end
+
 --- This Kindle's copy of challenge `id` (made from `game.setup` the first time): kept, or nil and why.
 function Ch.mine(plugin, game)
     local id = tonumber(game.id)
-    local all = Ch.store(plugin)
+    local all = positions(plugin,id)
     local key = tostring(id)
     if type(all[key]) == "table" then return all[key] end
     local made, why = Ch.make(id, game.setup)
@@ -375,10 +400,16 @@ end
 --- A challenge's puzzle finished on this Kindle: keep the result and send it.
 --- `d`: seconds from the first move; `h`: help taken; `lost` (a game that can be lost): it counts as not finished.
 function Ch.finish(plugin, id, d, h, lost)
-    local kept = Ch.store(plugin)[tostring(id)]
+    local kept = positions(plugin,id)[tostring(id)]
     if type(kept) ~= "table" or kept.result then return end
     kept.result = { done = not lost, d = math.max(0, math.floor(tonumber(d) or 0)), h = math.max(0, math.floor(tonumber(h) or 0)) }
     if plugin.saveSoon then plugin:saveSoon() else plugin:save() end
+    if id < 0 then
+        local finish = kept.result.d + Ch.HELP * kept.result.h
+        local pace = Ch.PACE[kept.kind]
+        local outcome = lost and _("Not finished") or finish == pace and _("Draw") or finish < pace and _("You win!") or _("Computer wins")
+        return say(T(_("%1 · You %2 · Computer %3"), outcome, Ch.timeText(finish), Ch.timeText(pace)))
+    end
     Ch.send(plugin, id, function(ok, data)
         if not ok then
             if lost then return say(_("That counts as not finished. It goes to your hub when the Kindle can reach it.")) end

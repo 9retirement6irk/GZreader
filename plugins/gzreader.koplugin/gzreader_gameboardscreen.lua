@@ -718,6 +718,10 @@ function Screen_.gameMenu(plugin, kind, h)
         local tables = require("gzreader_tablegames")
         buttons[#buttons + 1] = row(tables.title(mode), h.mode, { group = "new", id = "friends", note = tables.note(mode) })
     end
+    if Ch.PACE and Ch.PACE[kind] and h.after_challenge then
+        local label = T(_("Race the computer (%1)"), Ch.timeText(Ch.PACE[kind]))
+        buttons[#buttons + 1] = row(label, function() Ch.trial(plugin,kind,h.after_challenge) end, { group="extra" })
+    end
     if hub_on and Ch.GAMES[kind] then
         buttons[#buttons + 1] = row(_("Challenge friends…"), function() Ch.ask(plugin, kind, h.after_challenge) end,
             { group = "new", id = "challenge", label = _("Challenge friends"), note = _("The same puzzle, fastest wins") })
@@ -749,7 +753,7 @@ function Screen_.gameMenu(plugin, kind, h)
     if h.practice then
         local saved = plugin.store.practice and plugin.store.practice[kind]
         if saved and not saved.over then
-            buttons[#buttons + 1] = row(_("Continue with computer"), function() h.practice("resume") end, { group = "hub" })
+            buttons[#buttons + 1] = row(_("Continue with computer"), function() h.practice("resume") end, { group = h.continue and "extra" or "main" })
         end
         if kind == "sharedcross" or kind == "sharedhive" then
             buttons[#buttons + 1] = row(_("With the computer"), function() h.practice("team") end,

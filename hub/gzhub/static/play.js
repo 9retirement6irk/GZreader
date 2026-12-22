@@ -776,6 +776,20 @@
       b.appendChild(el("span", null, c.themed ? "The same puzzle, from the theme you're playing. Fastest wins" : "The same puzzle for each of you. Fastest wins"));
       b.addEventListener("click", function () { openChallenge(c); });
       tiles.appendChild(b);
+      var pace = el("button", "gbtilebtn");
+      pace.type = "button";
+      pace.setAttribute("data-pace", c.kind);
+      pace.appendChild(el("b", null, "Race the computer"));
+      pace.appendChild(el("span", null, "Time to beat · " + c.computer_time));
+      pace.addEventListener("click", function () {
+        pace.disabled = true;
+        ask("POST", "/play/api/challenge/start", { kind: c.kind, invite: [], computer: true }).then(function (s) {
+          if (s.ok) { location.href = prefix + "/play/challenge/" + s.data.id; return; }
+          pace.disabled = false;
+          window.alert((s.data && s.data.why) || "That didn't work.");
+        });
+      });
+      tiles.appendChild(pace);
       box.appendChild(tiles);
     }
     if (c.challenges.length) {

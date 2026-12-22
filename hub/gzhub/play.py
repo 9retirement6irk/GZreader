@@ -2502,6 +2502,8 @@ def challenge_state(hub, game, me, manager=False, lists=None):
         status = challenges.WHY.get(cant, challenges.WHY["bad"])
     else:
         status = challenges.how_said(kind, hubgames.CHALLENGE_HELP)
+        if setup.get("computer") == "pace":
+            status = "Beat the computer time of %s. Each hint adds 30 seconds." % challenges.took(challenges.PACE[kind])
     shown = over or sent is not None or not (playing or asked)
     if not shown:
         rows, waiting = [], []
@@ -2521,7 +2523,10 @@ def start_challenge(handler, me, data):
         return refusal(handler, "bad_kind")
     if not isinstance(invite, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in invite) or me in invite or len(set(invite)) != len(invite):
         return refusal(handler, "bad_request")
-    if not invite:
+    timed = data.get("computer") is True
+    if timed and invite:
+        return refusal(handler, "bad_players")
+    if not timed and not invite:
         return challenge_refusal(handler, "nobody_asked")
     if len(invite) > challenges.MAX_ASKED:
         return refusal(handler, "too_many_people")
@@ -2533,7 +2538,15 @@ def start_challenge(handler, me, data):
     spec, why = challenges.spec_for(kind, record, lists=game_lists(hub) if kind in challenges.LISTS else None)
     if not spec:
         return challenge_refusal(handler, why)
-    game, why = hub.games.create(me, hubgames.CHALLENGE, None, challenges.setup_for(kind, spec, len(invite)), None, False, invite=invite)
+    if timed:
+        from . import computer
+        with hub.db.lock:
+            opponent = computer.player(hub.db)
+            game, why = hub.games.create(me, hubgames.CHALLENGE, [opponent], challenges.setup_for(kind, spec, 1), computer="pace")
+            if game:
+                hub.games.add_event(game["id"], opponent, None, "result", {"done": True, "d": challenges.PACE[kind], "h": 0})
+    else:
+        game, why = hub.games.create(me, hubgames.CHALLENGE, None, challenges.setup_for(kind, spec, len(invite)), None, False, invite=invite)
     if not game:
         return refusal(handler, "too_many_people" if why == "bad_players" else why)
     hub.log("play: %s made a %s challenge on the hub's page with %d asked" % (me, kind, len(invite)))

@@ -59,4 +59,16 @@ for i=1,5 do
     for _,k in ipairs(require("gzreader_tablegames").ORDER) do play(k,"versus") end
     for _,k in ipairs({"bingo","hangman","wordguess","sharedcross","sharedhive"}) do play(k,"team") end
 end
+for _,kind in ipairs({"sharedcross","sharedhive","wordrace"}) do
+    local s=P.new(kind,"versus")
+    s.due=os.time()-1
+    P.update(s)
+    assert(s.scores[2]==1 and P.delay(s)>0)
+    P.update(s)
+    assert(s.scores[2]==1)
+end
+local dice=P.new("fivedice","versus")
+P.update(dice,"roll",{})
+P.update(dice,"roll",{0,1,2,3,4})
+assert(dice.rolls==1)
 print(tests.." offline games passed")

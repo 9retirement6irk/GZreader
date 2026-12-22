@@ -125,6 +125,19 @@ class ComputerPlay(PlayCase):
                 self.assertIsNotNone(computer.advance(self.hub, game))
                 self.hub.games.close(game["id"], game["by"])
 
+    def test_race_resume_and_private_seats(self):
+        from gzhub import computer, tables
+        for kind in ("sharedcross", "sharedhive", "wordrace"):
+            game, _ = computer.create(self.hub, self.will_id, play.rules(kind))
+            gid = game["id"]
+            self.hub.db.run("UPDATE games SET created_at=created_at-3600 WHERE id=?", (gid,))
+            computer.advance(self.hub, game)
+            computer.advance(self.hub, game)
+            state, rev, seats = tables.load(self.hub.db, gid)
+            self.assertEqual(len(state["claims"]) if kind == "wordrace" else state["points"][1], 1)
+            self.assertEqual(self.hub.games.create(self.maya_id, kind, [seats[1]], {"seats": 2})[1], "bad_players")
+            self.assertEqual(self.hub.games.create(self.maya_id, kind, None, {"computer": "team"})[1], "bad_setup")
+
     def test_computer_tables_play_through(self):
         from gzhub import computer, tables
         for kind in tables.GAMES:
@@ -743,6 +756,18 @@ class ChallengesOnThePage(PlayCase):
         """A player's copy of the challenge's puzzle (made from the setup until their first move keeps it)."""
         from gzhub import challenges
         return challenges.mine(self.hub.db, self.hub.games.game(gid), who_id, play.game_lists(self.hub))[0]["record"]
+
+    def test_computer_time_trial(self):
+        from gzhub import challenges
+        self.assertEqual(set(challenges.GAMES), set(challenges.PACE))
+        status, data = self.will.ask("/play/api/challenge/start", {"kind": "sudoku", "invite": [], "computer": True})
+        self.assertEqual(status, 200, data)
+        g = self.hub.games
+        game = g.game(data["id"])
+        self.assertFalse(game["open"])
+        self.assertEqual(g.results_of(game["id"])[game["players"][1]]["d"], 600)
+        g.add_event(game["id"], self.will_id, None, "result", {"done": True, "d": 590, "h": 1})
+        self.assertEqual(g.settle(game["id"])["result"]["winner"], game["players"][1])
 
     def test_a_sudoku_challenge_from_start_to_ranking(self):
         from gzhub import challenges

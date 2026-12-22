@@ -43,10 +43,10 @@ function W.sharedhive(P,s,act,pick)
     end
     if g.over then solved(P,s) end
     local a = form(s,"Your word",15)
-    a.head = g.letters:sub(1,1):upper()
+    local centre = g.letters:sub(1,1):upper()
     local status = g.letters:upper().."   "..g.score.." / "..H.goal(g).." points"
     return P.view(s,status,"Use the first letter in every word of four letters or more. Repeat letters freely. Reach Brilliant together or compete for most words.",
-        {P.text("Centre: "..a.head.."     "..g.letters:sub(2):upper()),a,P.text(table.concat(g.found," · "):upper())},
+        {P.text("Centre: "..centre.."     "..g.letters:sub(2):upper()),a,P.text(table.concat(g.found," · "):upper())},
         {P.button("add","Add word","answer")})
 end
 

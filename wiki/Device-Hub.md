@@ -200,6 +200,8 @@ Each device brings its changes when it checks in and takes the others'. If you p
 
 ## Computer games
 
+For all twelve timed puzzle challenges, **Race the computer** sets a fixed time to beat, shown before you start. Each help adds 30 seconds to your time. On Kindle, choose the same option again to resume the offline trial. A themed puzzle uses the theme of your solo game.
+
 Open a game and choose **Against the computer** on the hub’s Play page or on the Kindle. On a Kindle this works offline. Mancala, Mosaic, Battleship and Word Tiles use their existing local opponents. Install the Word Tiles dictionary before going offline. Offline saves stay on that Kindle. Choose **Continue with computer** in the same menu to return to a practice table.
 
 For Word Search Race, Hive Together, Crossword Together and Mahjong Turns, first open Word search, Spelling Hive, Crossword or Mahjong. Hive and Crossword offer two computer modes. **With the computer** gives you a partner who adds an answer after each of yours. **Against the computer** awards a point per answer. The computer searches every 35 seconds, or every 18 seconds in Word Search Race.

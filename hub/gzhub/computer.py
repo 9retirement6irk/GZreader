@@ -10,12 +10,7 @@ from . import tables_propertylane, tables_rummy, tilegames
 RNG = random.SystemRandom()
 
 
-def create(hub, me, kind, mode="versus"):
-    if not kind:
-        return None, "bad_kind"
-    if kind.KIND not in ("sharedcross", "sharedhive"):
-        mode = "versus"
-    db = hub.db
+def player(db):
     with db.lock:
         # A non-login player, its own host so it is never in anyone's guest picker.
         row = db.one("SELECT user_id FROM guests WHERE host = user_id")
@@ -26,6 +21,17 @@ def create(hub, me, kind, mode="versus"):
                          ("~guest~computer", "Computer", int(time.time()))).lastrowid
             db.run("INSERT INTO guests (user_id,host,name,last_used) VALUES (?,?,?,?)",
                    (bot, bot, "Computer", int(time.time())))
+        return bot
+
+
+def create(hub, me, kind, mode="versus"):
+    if not kind:
+        return None, "bad_kind"
+    if kind.KIND not in ("sharedcross", "sharedhive"):
+        mode = "versus"
+    db = hub.db
+    with db.lock:
+        bot = player(db)
         setup = dict(kind.setup(2) if getattr(kind, "SEAT_CHOICES", None) else kind.setup(), seats=2)
         game, why = hub.games.create(me, kind.KIND, [bot], setup, me if kind.TURNS else None, computer=mode)
     if game:
@@ -72,7 +78,7 @@ def table_move(k, s, seat=1):
         boxes = [b for b in tables_fivedice.BOXES if b not in s["cards"][seat]]
         points = lambda b: tables_fivedice.score(b, dice)
         box = max(boxes, key=points)
-        if s["rolls"] < 3 and points(box) < 24:
+        if s["rolls"] < 3 and len(set(dice)) > 1 and points(box) < 24:
             keep = max(dice, key=lambda d: (dice.count(d), d))
             return "roll", [i for i, v in enumerate(dice) if v == keep]
         return "score:" + box, None
@@ -206,7 +212,7 @@ def classic(hub, game, bot):
 def advance(hub, game):
     """Run forced turns on demand. No background worker or client-side bot state."""
     mode = game["setup"].get("computer")
-    if mode not in ("team", "versus") or game["state"] == "over" or len(game["players"]) != 2:
+    if game["kind"] == "challenge" or mode not in ("team", "versus") or game["state"] == "over" or len(game["players"]) != 2:
         return game
     gid, kind = game["id"], game["kind"]
     db, g = hub.db, hub.games
@@ -221,7 +227,10 @@ def advance(hub, game):
                 break
             if tables.is_table(kind):
                 tables.settle(hub, gid, now)
-                state, rev, seats = tables.load(db, gid)
+                saved = tables.load(db, gid)
+                if saved is None:
+                    break
+                state, rev, _ = saved
                 if 1 not in tables.GAMES[kind].waits(state):
                     break
                 if kind in ("sharedcross", "sharedhive", "wordrace"):
@@ -230,8 +239,8 @@ def advance(hub, game):
                         if scores[1] >= scores[0]:
                             break
                     else:
-                        done = list(state["claims"].values()).count(1) if kind == "wordrace" else scores[1]
-                        if now - game["created"] < (done + 1) * (18 if kind == "wordrace" else 35):
+                        # A room resumed after a pause owes at most one answer.
+                        if now - state.get("last_computer", game["created"]) < (18 if kind == "wordrace" else 35):
                             break
                 name, pick = table_move(kind, state)
                 with tables.Whole(db) as whole:

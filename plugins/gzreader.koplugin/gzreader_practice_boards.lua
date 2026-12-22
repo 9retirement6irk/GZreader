@@ -194,9 +194,11 @@ function B.mahjongturns(P,s,act,pick)
     end
     local tiles = {}
     local w,h = M.size(M.layout(g.layout))
+    local free = {}
+    for _,i in ipairs(M.freeTiles(g.tiles)) do free[i] = true end
     for i,t in ipairs(g.tiles) do
         if not t.gone then
-            tiles[#tiles+1] = {id=i, x=t.x,y=t.y,z=t.z,s=t.s,n=t.n,free=M.free(g.tiles,i)}
+            tiles[#tiles+1] = {id=i, x=t.x,y=t.y,z=t.z,s=t.s,n=t.n,free=free[i]}
         end
     end
     return P.view(s,"Choose a matching pair","Take a matching pair with nothing above and a free side. Most pairs wins.",
@@ -228,17 +230,32 @@ function B.fivedice(P,s,act,pick)
     if act == "roll" and s.rolls < 3 then
         local keep = {}
         for _,at in ipairs(pick or {}) do keep[at+1] = true end
-        s.dice = P.array(5,function(i) return s.dice and keep[i] and s.dice[i] or roll() end)
-        s.rolls = s.rolls+1
+        if s.dice and #(pick or {}) == 5 then
+            s.note = "Release at least one die or choose a score"
+        else
+            s.dice = P.array(5,function(i) return s.dice and keep[i] and s.dice[i] or roll() end)
+            s.rolls = s.rolls+1
+        end
     end
     local at = act and tonumber(act:match("^score:(%d+)$"))
     if at and s.dice and not s.cards[1][names[at]] then
         s.cards[1][names[at]] = score(s.dice)[at]
-        local best, box = -1
-        for _=1,3 do
-            for i,v in ipairs(score(P.array(5,roll))) do
+        -- Each roll replaces the previous one. Keep a common face or bank a good score.
+        local best, box
+        local dice = P.array(5,roll)
+        for turn=1,3 do
+            best = -1
+            for i,v in ipairs(score(dice)) do
                 if v > best and not s.cards[2][names[i]] then best,box = v,i end
             end
+            if best >= 24 or turn == 3 then break end
+            local counts, face = {},dice[1]
+            for _,d in ipairs(dice) do
+                counts[d] = (counts[d] or 0)+1
+                if counts[d] > counts[face] then face = d end
+            end
+            if counts[face] == 5 then break end
+            for i,d in ipairs(dice) do if d ~= face then dice[i] = roll() end end
         end
         s.cards[2][names[box]] = best
         s.dice,s.round,s.rolls = nil,s.round+1,0
