@@ -267,6 +267,10 @@
     svg("ellipse", { cx: 58, cy: 40, rx: 29, ry: 24, fill: "#226aa3", stroke: "#111", "stroke-width": 2 }, g);
     svg("circle", { cx: 70, cy: 35, r: 5, fill: "#fff" }, g);
   };
+  PIC.sharedhive = function (g) {
+    PIC.hive(g);
+    svg("path", { d: "M76 63h16 M84 55v16", stroke: "#111", "stroke-width": 4 }, g);
+  };
   PIC.crazyeights = function (g) {
     [28, 50].forEach(function (x, i) {
       svg("rect", { x: x, y: 9 + i * 9, width: 35, height: 51, rx: 4, stroke: "#111", fill: i ? "#fffdf8" : "#22538a" }, g);
@@ -1392,7 +1396,7 @@
   // What's typed and not yet with the hub: one answer at a time.
   function formFlush() {
     var a = formNow();
-    if (formDraft.busy || !a) return;
+    if (formDraft.busy || !a || a.local_only) return;
     var at = -1;
     a.rows.forEach(function (r, i) {
       if (at < 0 && r.act && r.max && formDraft.vals[i] !== undefined && formDraft.vals[i] !== formDraft.sent[i]) at = i;

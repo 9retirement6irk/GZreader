@@ -30,7 +30,7 @@ function on the page (static/play.js's tableBoard) draw them all:
        where a disc would land), act}], col_acts: [an act a column, or None] (a tap anywhere in the column), mine
        (the viewer's tone)}                                                                            (layout 2)
 
-      {type: "form", id, key (a name for what's being filled in: a device drops what it kept of another), head (a
+      {type: "form", id, local_only (keep typing on this device until submitted), key (a name for what's being filled in: a device drops what it kept of another), head (a
        big letter or word over it), left (seconds the round has left, when it's timed), rows: [{t (what's asked),
        v (what the player has put), act, press: true (a tap does the act: a choice that goes round its values) or
        max (a text the player types, at most so long, sent as the act's `pick`)}]}. A button that names the form
@@ -604,4 +604,4 @@ def move(hub, game_id, me, name, data, now):
 
 
 # ---------------------------------------------------------------- the games
-from . import tables_fivedice, tables_fourinarow, tables_categoryrush, tables_dotsandboxes, tables_checkers, tables_propertylane, tables_crazyeights, tables_gofish, tables_rummy  # noqa: E402,F401  (each registers itself)
+from . import tables_fivedice, tables_fourinarow, tables_categoryrush, tables_dotsandboxes, tables_checkers, tables_propertylane, tables_crazyeights, tables_gofish, tables_rummy, tables_sharedhive  # noqa: E402,F401  (each registers itself)

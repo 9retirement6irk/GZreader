@@ -18,7 +18,7 @@ From the top:
 - **Keep playing:** the games you have going (up to two; the line above says how many there are in all), each one tap from its game. It isn't shown when nothing is going.
 - **Invites** appears just below Keep playing when someone invites you, even if you have no game going. Tap the row or select it with the 5-way and press to see who asked and choose **Play** or **Not now**.
 - With Wi-Fi connected, opening the board checks your hub. Tiles show **Invite**, **Your turn** or **Invite + turn**. Puzzle challenges appear on the puzzle’s own tile. Open Friends to refresh the board while it’s open.
-- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane, Crazy Eights, Go Fish, Rummy). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square, Hive Together), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane, Crazy Eights, Go Fish, Rummy). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
 - **The footer:** **Trophies** (how many you've won, the latest, and the next one with its progress), **This week** (days running, a square for each day, how many you've finished), and on a device joined to a [Device hub](Device-Hub) **Friends** (games waiting on you, invites, and the **Leaderboard** key). Tap a tile for its full page.
 
 On a colour screen each tab has its own colour, the play marks are blue, the trophy and its progress gold, and a day you played green.
@@ -301,6 +301,12 @@ Choose **Tables → Rummy** for one round of closed Rummy for two to six. Everyo
 - Draw from the deck or take the top discard. Then discard one card. A card taken from the discard pile has to stay in your hand this turn.
 - Sets are three or four of the same rank. Runs are three or more consecutive cards in one suit with ace low. A card can only belong to one group. The hub picks the grouping that leaves you the fewest points outside groups.
 - Finish a turn with every card grouped to win. When the deck runs out or everyone has taken 30 turns, lowest unmatched score wins. Aces count one, face cards ten and other cards their number. Equal lowest scores tie.
+
+## Hive Together
+
+Choose **Words → Hive Together** for two to six. This is separate from solo Spelling Hive and puzzle challenges. Everyone can type at once. Enter a word of at least four letters using the centre letter, then choose **Add word**. Letters can repeat.
+
+Everyone sees the same accepted words. If two people submit the same word, the first submission counts once. A four-letter word earns one point, longer words earn one per letter, and a word using all seven earns seven extra. The team finishes at **Brilliant**, 70% of the available points. There is no individual winner. The hub records the shared finish as a draw.
 
 ## Property Lane
 
