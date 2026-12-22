@@ -1738,7 +1738,9 @@
       var o = s.out.charAt(c - 1), shown = s.revealed ? s.revealed[c - 1] : 0;
       var lastCls = last.mine && last.cell === c ? " last" : "";
       if (o === "o") return { cls: "miss" + lastCls, mark: "○", label: "a miss" };
-      if (o !== ".") return { cls: "hit" + (sunkAt[c] ? " sunk" : "") + lastCls, mark: "✕", label: sunkAt[c] ? "a hit: their " + SHIP_NAMES[sunkAt[c]] + ", sunk" : "a hit" };
+      // (a hit says whose ship it was once that's known: sunk, or shown at the end)
+      if (o !== ".") return { cls: "hit" + (sunkAt[c] ? " sunk" : "") + lastCls, mark: "✕",
+        label: sunkAt[c] ? "a hit: their " + SHIP_NAMES[sunkAt[c]] + ", sunk" : shown ? "a hit: their " + SHIP_NAMES[shown] : "a hit" };
       return { cls: shown ? "ship" : "", can: s.my_turn, label: shown ? "their " + SHIP_NAMES[shown] : "" };
     }, s.my_turn ? function (c) { send("/move", { at: c }); } : null, theirs));
     var mine = shipsIn(s.mine, s.back);
