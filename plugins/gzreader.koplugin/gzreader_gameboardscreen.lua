@@ -168,7 +168,7 @@ Screen_.TAB_OF = {
     bingo = "tables", mancala = "tables", battleship = "tables",
 }
 for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.TAB_OF[kind] = "tables" end
-for _, kind in ipairs({ "crazyeights", "gofish", "rummy", "lastcard", "propertysets" }) do Screen_.TAB_OF[kind] = "cards" end
+for _, kind in ipairs({ "crazyeights", "gofish", "rummy", "lastcard", "propertysets", "tripoly" }) do Screen_.TAB_OF[kind] = "cards" end
 Screen_.TAB_OF.sharedhive = "words"
 Screen_.TAB_OF.wordrace = "words"
 Screen_.TAB_OF.sharedcross = "words"

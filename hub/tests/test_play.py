@@ -1101,6 +1101,159 @@ class Tables(PlayCase):
         watch = tables.view(self.hub, self.hub.games.game(gid), None)
         self.assertEqual([a["type"] for a in watch["areas"]], ["text"])
 
+    def test_tripoly_auctions_privacy_and_betting(self):
+        from gzhub import tables
+        rules, rng = tables.GAMES["tripoly"], random.Random(64)
+        s = rules.new(3, {}, rng)
+        names = ["A", "B", "C"]
+
+        def move(p, action):
+            return rules.act(s, p, action, None, rng)
+
+        def view(p):
+            return rules.view(s, p, names)
+
+        hands = [h[:] for h in s["hands"]]
+        extra = s["ghost"][:]
+        self.assertEqual(len(set(sum(hands, extra))), 52)
+        self.assertEqual([len(h) for h in hands + [extra]], [13] * 4)
+        self.assertEqual((s["chips"], s["board"], s["kitty"]), ([94] * 3, dict.fromkeys("TJQKA", 3), 3))
+        self.assertFalse(any(a.get("cards") and not a.get("mat") for a in view(None)["areas"]))
+        move(0, "sell")
+        self.assertCountEqual(rules.waits(s), [1, 2])
+        with self.assertRaises(tables.Refused):
+            move(0, "bid:1")
+        move(1, "bid:5")
+        with self.assertRaises(tables.Refused):
+            move(1, "bid:5")
+        move(2, "bid:1")
+        move(1, "pass")
+        self.assertEqual((s["hands"][2], s["ghost"], s["chips"]), (extra, hands[2], [100, 94, 88]))
+        self.assertCountEqual(rules.waits(s), [0, 1, 2])
+        move(2, "bid:1")
+        move(1, "pass")
+        move(0, "bid:5")
+        move(2, "pass")
+        self.assertEqual((s["turn"], s["kitty"], s["chips"]), (0, 9, [94, 94, 88]))
+        move(0, "suit:H")
+        self.assertEqual(s["turn"], 2)
+        before = view(1)
+        card = s["five"][2][0]
+        self.assertIsInstance(move(2, "pick:" + card), tables.Quiet)
+        self.assertEqual(before, view(1))
+        with self.assertRaises(tables.Refused):
+            move(2, "call")
+        with self.assertRaises(tables.Refused):
+            move(2, "pick:" + s["ghost"][0])
+        move(2, "best")
+        self.assertEqual(sum(c["selected"] for c in view(2)["areas"][-1]["cards"]), 5)
+        move(2, "bet:1")
+        move(1, "bet:5")
+        move(0, "fold")
+        self.assertEqual((s["turn"], s["pot"]), (2, 7))
+        move(2, "call")
+        self.assertEqual((s["phase"], s["pot"], sum(s["chips"])), ("show", 0, 276))
+        revealed = json.dumps(view(None))
+        for i in [1, 2]:
+            self.assertIn(" ".join(s["five"][i]).replace("T", "10"), revealed)
+        self.assertNotIn(" ".join(s["five"][0]).replace("T", "10"), revealed)
+        for i in [2, 0, 1]:
+            move(i, "rummy")
+        self.assertEqual((s["phase"], s["turn"], s["hands"]), ("rummy", 2, hands[:2] + [extra]))
+
+    def test_tripoly_poker_scores(self):
+        from gzhub.tables_tripoly import best, poker, showdown
+        examples = ["2C 3C 5C 6H 7S", "2C 2H 5C 6H 7S", "2C 2H 5C 5H 7S", "2C 2H 2D 6H 7S",
+                    "AC 2H 3D 4S 5C", "2C 3C 5C 6C 7C", "2C 2H 2D 6H 6S", "2C 2H 2D 2S 7S", "TH JH QH KH AH"]
+        self.assertEqual([poker(h.split())[0] for h in examples], list(range(9)))
+        self.assertGreater(poker("2S 3S 4C 5C 6D".split()), poker(examples[4].split()))
+        self.assertGreater(poker("2D 2S 5S 6C AH".split()), poker(examples[1].split()))
+        self.assertEqual(poker(best("2S 3S 4S 5S 6S TH JH QH KH AH".split())), (8, 12))
+        s = dict(n=3, out=[], dealer=0, folded=[0], chips=[0, 0, 0], pot=5,
+                 five=[[], "2H 3H 4C 5D 6S".split(), "2S 3S 4D 5H 6C".split()])
+        showdown(s)
+        self.assertEqual(s["chips"], [0, 2, 3])
+
+    def test_tripoly_sequences_and_settlement(self):
+        from gzhub import tables
+        rules, rng = tables.GAMES["tripoly"], random.Random(9)
+        s = rules.new(3, {}, rng)
+        s.update(phase="rummy", suit="D", turn=2, need="any", ghost=["8D"],
+                 hands=[["3S", "4S", "7S"], ["2H", "4H"], ["7D", "TD"]])
+
+        def move(p, action):
+            return rules.act(s, p, action, None, rng)
+
+        move(2, "play:7D")
+        self.assertEqual(s["need"], "black")
+        with self.assertRaises(tables.Refused):
+            move(2, "play:TD")
+        move(2, "void")
+        move(1, "void")
+        with self.assertRaises(tables.Refused):
+            move(0, "play:7S")
+        move(0, "play:3S")
+        self.assertEqual((s["turn"], s["need"]), (0, "4S"))
+        move(0, "play:4S")
+        move(0, "void")
+        move(2, "play:TD")
+        self.assertEqual((s["chips"], s["kitty"], s["board"]["T"]), ([93, 92, 103], 0, 0))
+        for p in [2, 1, 0]:
+            move(p, "next")
+        self.assertEqual((s["dealer"], s["round"], s["board"]["T"], s["board"]["A"]), (2, 2, 3, 6))
+        self.assertEqual(sum(s["chips"]) + sum(s["board"].values()) + s["kitty"], 300)
+        rules.resign(s, 2)
+        self.assertEqual(s["chips"], [93, 92, 103])
+        self.assertCountEqual(rules.waits(s), [0, 1])
+        move(1, "finish")
+        self.assertEqual(rules.result(s)["winner"], 0)
+
+    def test_tripoly_every_size(self):
+        from gzhub import tables
+        rules, rng = tables.GAMES["tripoly"], random.Random(92)
+        for n in rules.SEAT_CHOICES:
+            s = rules.new(n, {}, rng)
+            names = [str(i) for i in range(n)]
+            for _ in range(200):
+                self.assertEqual(sum(s["chips"]) + sum(s["board"].values()) + s["kitty"] + s["pot"], 100 * n)
+                self.assertGreaterEqual(min(s["chips"]), 0)
+                if rules.result(s):
+                    break
+                p = rng.choice(rules.waits(s))
+                v = rules.view(s, p, names)
+                move = rules.computer(s, p)
+                offered = [c["act"] for a in v["areas"] for c in a.get("cards", []) if c.get("act")]
+                self.assertIn(move, offered + [b["id"] for b in v["buttons"]])
+                rules.act(s, p, move, None, rng)
+                s = json.loads(json.dumps(s))
+            self.assertEqual(s["phase"], "end")
+
+    def test_tripoly_on_page_and_kindle(self):
+        self.hub.table_rng = random.Random(0)
+        kindle = self.kindle(self.maya)
+        status, lobby = self.will.ask("/play/api/start", {"kind": "tripoly", "invite": [self.maya_id]})
+        self.assertEqual(status, 200)
+        gid = lobby["id"]
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        path = "/api/v1/games/%d/table" % gid
+        web = "/play/api/%d/act" % gid
+        first = kindle(path)[1]["table"]
+        self.assertFalse(first["my_turn"])
+        self.assertEqual(len(first["areas"][-1]["cards"]), 18)
+        self.will.ask(web, {"act": "swap"})
+        self.assertEqual(kindle(path, {"act": "pass", "rev": first["rev"]})[1]["error"], "stale")
+        kindle(path, {"act": "pass"})
+        self.will.ask(web, {"act": "pass"})
+        self.will.ask(web, {"act": "suit:D"})
+        poker = kindle(path)[1]["table"]
+        self.assertTrue(poker["my_turn"])
+        self.assertEqual([c["chips"] for c in poker["areas"][1]["cards"]], [2] * 5)
+        self.assertEqual(kindle(path, {"act": "bet:500"})[1]["error"], "bad_move")
+        kindle(path, {"act": "fold"})
+        self.will.ask(web, {"act": "rummy"})
+        rummy = kindle(path, {"act": "rummy"})[1]["table"]
+        self.assertTrue(all(c["act"].startswith("play:") for c in rummy["areas"][-1]["cards"]))
+
     def test_rummy_melds(self):
         from gzhub.tables_rummy import best
         # A run and a set compete for 3C. Giving it to the run still leaves a full set.
@@ -4921,7 +5074,7 @@ class BoardGames(PlayCase):
     def test_the_board(self):
         b, cards = self.board()
         self.assertEqual([c["kind"] for c in b["games"]], gameboard.GAMES)
-        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", len(hub_games.TABLE_KINDS) - 6), ("cards", 5)])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
+        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", len(hub_games.TABLE_KINDS) - 7), ("cards", 6)])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
         self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["maze"]["note"], cards["mancala"]["note"]), ("none", "Choose a theme", None, None))
         self.assertEqual((b["going"], b["trophies"]["won"], b["trophies"]["of"], b["trophies"]["next"]["title"]), ([], 0, 54, "Ten down"))
         self.assertEqual((len(b["week"]["days"]), b["week"]["run"], b["friends"]), (7, 0, {"waiting": 0, "invites": 0, "open": 0, "names": []}))

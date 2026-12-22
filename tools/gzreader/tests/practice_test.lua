@@ -1,12 +1,16 @@
 -- Offline positions survive a save and resume. Play through the choices actually offered by each table.
 package.path = arg[1].."/?.lua;"..arg[2].."/?.lua;"..package.path
 package.loaded.gettext = function(t) return t end
-package.loaded["ffi/util"] = {}
+package.loaded["ffi/util"] = { template = function(t, ...)
+    local args = {...}
+    return (t:gsub("%%(%d)",function(i) return tostring(args[tonumber(i)]) end))
+end }
 local json = require("dkjson")
 local P = require("gzreader_practice")
 local tests = 0
 local function choose(s,v)
     local k = s.kind
+    if k=="tripoly" and s.phase=="poker" then return "call" end
     if k=="sharedhive" then
         for _,word in ipairs(s.hive.words) do
             if require("gzreader_hive").check(s.hive,word) then return "add",{word} end
@@ -102,6 +106,34 @@ assert(sets.cash[1]==4 and sets.cash[2]==0)
 P.update(sets,"bank")
 P.update(sets,"play:2")
 assert(sets.cash[1]==6 and #sets.hands[1]==4 and sets.round==2)
+local trip=P.new("tripoly","versus")
+assert(trip.scores[1]==94 and trip.kitty==2 and #trip.ghost==17)
+local extra=table.concat(trip.ghost)
+P.update(trip,"swap")
+assert(table.concat(trip.hands[1])==extra)
+P.update(trip,"bid:10")
+assert(trip.phase=="choose")
+trip.hands={{"TH","JH","QH","KH","AH","4S"},{"2C","3C","4C","5C","6C"}}
+P.update(trip,"suit:H")
+assert(not table.concat(trip.five[1]):find("4S"))
+trip=assert(json.decode(json.encode(trip)))
+P.update(trip,"pick:TH")
+assert(#trip.five[1]==4)
+P.update(trip,"best")
+local chips=trip.scores[1]
+P.update(trip,"bet:1")
+assert(trip.phase=="show" and trip.scores[1]==chips+2)
+trip.hands={{"TH","3H"},{"4H","6H"}}
+trip.phase,trip.need,trip.turn="rummy","any",1
+P.update(trip,"play:TH")
+assert(trip.need=="black" and trip.board[1]==0)
+P.update(trip,"void")
+assert(trip.need=="low" and trip.turn==1)
+local kitty=trip.kitty
+P.update(trip,"play:3H")
+assert(trip.phase=="round" and trip.scores[1]==chips+6+kitty)
+P.update(trip,"next")
+assert(trip.round==2 and trip.dealer==2 and trip.board[1]==2 and trip.board[5]==4)
 local dice=P.new("fivedice","versus")
 P.update(dice,"roll",{})
 P.update(dice,"roll",{0,1,2,3,4})

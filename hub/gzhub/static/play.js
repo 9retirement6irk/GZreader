@@ -256,6 +256,12 @@
     });
     svg("path", { d: "M39.2 50.6 l-0.7 -4.6 l2.1 1.9 l1.4 -3 l1.4 3 l2.1 -1.9 l-0.7 4.6 Z", fill: "#111" }, g);
   };
+  PIC.tripoly = function (g) {
+    svg("rect", { x: 15, y: 5, width: 42, height: 58, rx: 5, stroke: "#111", fill: "#fffdf8", "stroke-width": 2 }, g);
+    svg("path", { d: "M36 17L47 34L36 51L25 34Z", fill: "#b32337" }, g);
+    svg("circle", { cx: 63, cy: 51, r: 23, stroke: "#111", fill: "#ffda65", "stroke-width": 2 }, g);
+    svg("circle", { cx: 63, cy: 51, r: 14, stroke: "#51361c", fill: "none", "stroke-width": 3, "stroke-dasharray": "8 3" }, g);
+  };
   PIC.rummy = function (g) {
     [14, 36, 58].forEach(function (x, i) {
       svg("rect", { x: x, y: 5 + i * 9, width: 32, height: 50, rx: 4, stroke: "#111", fill: "#fffdf8", "stroke-width": 2 }, g);
@@ -1546,7 +1552,7 @@
     board.appendChild(area);
   };
   AREAS.hand = function (t, a, board) {
-    var hand = el("div", "thand");
+    var hand = el("div", a.mat ? "tmat" : "thand");
     if (a.id === "discard") {
       hand.classList.add("tdiscard");
       hand.setAttribute("role", "group");
@@ -1554,10 +1560,14 @@
     }
     a.cards.forEach(function (c) {
       var card = el(c.act ? "button" : "span", "tcard");
+      if (c.selected) card.classList.add("selected");
+      if (c.suit === "Hearts" || c.suit === "Diamonds") card.classList.add("red");
+      if (a.mat && c.chips === 0) card.classList.add("empty");
+      if (c.act && typeof c.selected === "boolean") card.setAttribute("aria-pressed", String(c.selected));
       var action = a.id === "discard" && /^(\d+) (.+)$/.exec(c.t);
       card.appendChild(el("strong", null, action ? action[1] : c.t));
       if (action) card.appendChild(el("b", null, action[2]));
-      if (c.suit) card.appendChild(el("span", null, c.suit));
+      if (a.mat || c.suit) card.appendChild(el("span", null, a.mat ? String(c.chips) : c.suit));
       if (c.act) {
         card.type = "button";
         card.setAttribute("data-act", c.act);

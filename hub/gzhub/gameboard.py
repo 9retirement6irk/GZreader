@@ -35,7 +35,7 @@ for _kind in TABLE_KINDS:
     GAMES.append(_kind)
     TAB_OF[_kind] = "words" if _kind in ("sharedhive", "wordrace", "sharedcross") else "puzzles" if _kind == "mahjongturns" else "tables"
     NAMES[_kind] = tables.GAMES[_kind].TITLE
-for _kind in ("crazyeights", "gofish", "rummy", "lastcard", "propertysets"):
+for _kind in ("crazyeights", "gofish", "rummy", "lastcard", "propertysets", "tripoly"):
     TAB_OF[_kind] = "cards"
 # (played on your own and with people too: the card is the game on your own, with the hub's games of it besides)
 BOTH = ("wordguess",)

@@ -691,7 +691,21 @@ body:has(.gbback) { overflow: hidden; }
 .thand.tdiscard .tcard span { border-top: 1.5px solid; min-width: 80%; text-align: center; padding-top: .4rem; font-size: 1.05rem; font-weight: 650; }
 .thand button.tcard { border: 3px solid currentColor; cursor: pointer; }
 .thand button.tcard:hover { background: rgba(128,128,128,.28); }
-.tcard strong:not(:only-child) { font-size: 1.65rem; }
+.thand .tcard.red strong { color: #cc3649; }
+.thand .tcard.selected, .thand button.tcard.selected:hover { color: #fff; background: #1e3551; border-color: #1e3551; }
+.thand .tcard.selected.red strong { color: #ffb3b9; }
+.tmat { display: flex; justify-content: space-evenly; max-width: 34rem; margin: .5rem auto; padding: .55rem 0;
+  border-block: 1px solid #8887; }
+.tmat .tcard { display: flex; align-items: center; gap: .25rem; font-variant-numeric: tabular-nums; }
+.tmat .tcard span { display: grid; place-items: center; width: 2rem; height: 2rem; border: 2px dashed #704d1e;
+  border-radius: 50%; background: #ffda65; color: #261d11; font-weight: bold; }
+.tmat .tcard.empty { opacity: .55; }
+.tmat .tcard.empty span { background: transparent; color: inherit; border: 1px solid; }
+@media (max-width: 460px) {
+  .tmat .tcard { flex-direction: column; }
+  .tmat ~ .thand .tcard { min-height: 4.2rem; }
+}
+.thand .tcard strong:not(:only-child) { font-size: 1.65rem; }
 .play .tletters { display: grid; max-width: 29rem; margin: 0 auto .7rem; }
 .play .tletters.wsgrid { max-width: none; }
 .play .wsgrid button.wsc { min-height: 0; min-width: 0; padding: 0; border: none; box-shadow: none; }
