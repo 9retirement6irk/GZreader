@@ -1983,6 +1983,34 @@ def main():
         fits(m, "Mahjong Turns")
         shot(m, "play-mahjongturns-phone")
 
+        step_is("Last Card")
+        hub.table_rng = random.Random(1)
+        w.goto(base + "/play#lastcard")
+        w.click(".gbsheet button[data-kind=lastcard][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        w.wait_for_selector("button[data-act='custom']")
+        w.evaluate("""() => {
+            Object.defineProperty(window, 'LanguageModel', { configurable: true, value: {
+                create: async () => ({prompt: async () => 'Garden\\nLeaf\\nRose\\nVine\\nBee', destroy: () => {}})
+            } });
+        }""")
+        w.once("dialog", lambda d: d.accept("flowers"))
+
+        def confirm_theme(dialog):
+            if "Check the names" in dialog.message:
+                dialog.accept(dialog.default_value)
+        w.on("dialog", confirm_theme)
+        w.click("button[data-act='custom']")
+        m.wait_for_selector(".tformv:has-text('Garden')")
+        w.remove_listener("dialog", confirm_theme)
+        w.click("button[data-act='startgame']")
+        w.click("button[data-act='48']")
+        m.wait_for_selector(".tnote:has-text('played Leaf 6')")
+        fits(m, "Last Card")
+        shot(m, "play-lastcard-phone")
+
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))
