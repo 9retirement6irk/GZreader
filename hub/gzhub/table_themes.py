@@ -25,11 +25,12 @@ def checked(pick):
 
 
 class Themed(tables.Rules):
+    THEME_NAMES = tuple(t[0] for t in THEMES)
     MAX = 6
     SEAT_CHOICES = (2, 3, 4, 5, 6)
 
     def new(self, n, setup, rng):
-        return dict(n=n, turn=0, theme=list(THEMES[0]), setting=True)
+        return dict(n=n, turn=0, theme=list(next((t for t in THEMES if t[0] == setup.get("theme")), THEMES[0])), setting=True)
 
     def setup_view(self, state, seat, names):
         mine = not state.get("done") and seat == state["turn"]

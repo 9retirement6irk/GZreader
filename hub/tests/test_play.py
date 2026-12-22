@@ -1380,6 +1380,56 @@ class Tables(PlayCase):
             self.assertEqual(len(got["table"]["areas"][0]["tiles"]), 78 - i * 2)
         self.assertEqual(tables.load(self.hub.db, gid)[0]["scores"], [1, 1])
 
+    def test_start_preset(self):
+        from gzhub import tables
+        for key, preset, fields in (("lastcard", "Night Sky", {"computer": "versus"}),
+                                    ("propertysets", "Garden", {"invite": [self.maya_id]}),
+                                    ("propertylane", "Outer Space", {"seats": 2})):
+            status, game = self.will.ask("/play/api/start", dict(kind=key, theme=preset, **fields))
+            self.assertEqual(status, 200)
+            setup = self.hub.games.game(game["id"])["setup"]
+            self.assertEqual(setup["theme"], preset)
+            state = tables.GAMES[key].new(2, setup, random.Random(1))
+            self.assertEqual(state["opts"]["theme"] if key == "propertylane" else state["theme"][0],
+                             "space" if key == "propertylane" else preset)
+            self.assertNotIn("theme", tables.setup_for(key, {"theme": ["untrusted"]}))
+            self.assertEqual(tables.setup_for(key, {"theme": preset})["theme"], preset)
+
+    def test_last_card_actions(self):
+        from gzhub import tables
+        g, rng = tables.GAMES["lastcard"], random.Random(7)
+        for card, next_seat in ((0, 2), (8, 2), (16, 1), (27, 1)):
+            s = g.new(3, {}, rng)
+            g.act(s, 0, "startgame", None, rng)
+            s.update(tops=[28, 5], hands=[[card, 13], [15], [14]])
+            g.act(s, 0, str(card), None, rng)
+            if card == 27:
+                with self.assertRaises(tables.Refused):
+                    g.act(s, 0, "suit:9", None, rng)
+                g.act(s, 0, "suit:4", None, rng)
+                self.assertEqual(s["called"], 4)
+            self.assertEqual(s["turn"], next_seat)
+            self.assertEqual(len(s["hands"][1]), 3 if card == 16 else 1)
+            self.assertEqual(bool(s.get("backwards")), card == 8)
+
+    def test_property_actions(self):
+        from gzhub import tables
+        rules, rng = tables.GAMES["propertysets"], random.Random(2)
+        s = rules.new(2, {}, rng)
+        rules.act(s, 0, "startgame", None, rng)
+        s.update(plots=[[3, 4, 5], [6, 0, 1, 2]], hands=[[12, 13, 3, 4], [0, 3, 5, 6]])
+        rules.act(s, 0, "play:0", None, rng)
+        self.assertEqual(s["cash"], [4, 0])
+        rules.act(s, 1, "bank", None, rng)
+        rules.act(s, 1, "play:0", None, rng)
+        rules.act(s, 0, "play:1", None, rng)
+        self.assertEqual(s["cash"], [2, 4])
+        self.assertEqual(s["plots"], [[3, 4, 5, 6], [0, 1, 2]])
+        # A room dealt before the update is still playable.
+        old = dict(n=2, setting=False, theme=s["theme"], turn=0, plots=[[], []], market=[1, 2, 3, 4], deck=[5])
+        rules.act(old, 0, "buy:2", None, rng)
+        self.assertEqual(old["plots"][0], [3])
+
     def test_last_card_rounds(self):
         from gzhub import tables
         g = tables.GAMES["lastcard"]
@@ -1449,17 +1499,20 @@ class Tables(PlayCase):
             s = rules.new(n, {}, rng)
             names = list("ABCDEF")[:n]
             rules.act(s, 0, "startgame", None, rng)
-            for _ in range(8 * n):
+            for _ in range(12 * n):
                 seat = s["turn"]
                 view = rules.view(s, seat, names)
                 moves = [c["act"] for c in view["areas"][0]["cards"]]
                 self.assertEqual(len(moves), 4)
                 rules.act(s, seat, rng.choice(moves), None, rng)
-                self.assertEqual(sorted(s["deck"] + s["market"] + sum(s["plots"], [])), sorted(list(range(12)) * 5))
+                self.assertEqual(sorted(s["deck"] + sum(s["hands"], []) + sum(s["plots"], []) + s["used"]),
+                                 sorted(list(range(12)) * 7 + [12, 13] * 12))
+                self.assertTrue(all(n >= 0 for n in s["cash"]))
+                self.assertFalse(rules.view(s, None, names)["areas"][0]["cards"])
             points = rules.scores(s)
             expected = points.index(max(points)) if points.count(max(points)) == 1 else None
             self.assertEqual(rules.result(s)["winner"], expected)
-            self.assertEqual(list(map(len, s["plots"])), [8] * n)
+            self.assertEqual(s["plays"], [12] * n)
 
     def test_property_sets_page_and_kindle(self):
         kindle = self.kindle(self.maya)
@@ -1468,13 +1521,14 @@ class Tables(PlayCase):
         gid = lobby["id"]
         self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
         path = "/api/v1/games/%d/table" % gid
-        for name in ("startgame", "buy:1"):
+        for name in ("startgame", "bank", "play:1"):
             self.assertEqual(self.will.ask("/play/api/%d/act" % gid, {"act": name})[0], 200)
         turn = kindle(path)[1]["table"]
         self.assertTrue(turn["my_turn"])
         self.assertEqual(kindle(path, {"act": "buy:4"})[1]["error"], "bad_move")
-        moved = kindle(path, {"act": "buy:3", "rev": turn["rev"]})[1]["table"]
-        self.assertEqual([seat["text"] for seat in moved["seats"]], ["1", "1"])
+        turn = kindle(path, {"act": "bank", "rev": turn["rev"]})[1]["table"]
+        moved = kindle(path, {"act": "play:3", "rev": turn["rev"]})[1]["table"]
+        self.assertEqual([seat["text"] for seat in moved["seats"]], ["2", "2"])
 
     def test_crazy_eights(self):
         from gzhub import tables
@@ -4831,7 +4885,7 @@ class BoardGames(PlayCase):
     def test_the_board(self):
         b, cards = self.board()
         self.assertEqual([c["kind"] for c in b["games"]], gameboard.GAMES)
-        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", len(hub_games.TABLE_KINDS) - 1)])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
+        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", len(hub_games.TABLE_KINDS) - 6), ("cards", 5)])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
         self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["maze"]["note"], cards["mancala"]["note"]), ("none", "Choose a theme", None, None))
         self.assertEqual((b["going"], b["trophies"]["won"], b["trophies"]["of"], b["trophies"]["next"]["title"]), ([], 0, 54, "Ten down"))
         self.assertEqual((len(b["week"]["days"]), b["week"]["run"], b["friends"]), (7, 0, {"waiting": 0, "invites": 0, "open": 0, "names": []}))

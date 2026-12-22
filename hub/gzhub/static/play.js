@@ -663,8 +663,8 @@
       window.alert((r.data && r.data.why) || "That didn't work.");
     });
   }
-  function startRoom(kind, seats, button, computer) {
-    var body = { kind: kind, computer: computer };
+  function startRoom(kind, seats, button, computer, theme) {
+    var body = { kind: kind, computer: computer, theme: theme };
     if (seats) body.seats = seats;
     if (button) button.disabled = true;
     ask("POST", "/play/api/start", body).then(function (s) {
@@ -779,6 +779,7 @@
       var pace = el("button", "gbtilebtn");
       pace.type = "button";
       pace.setAttribute("data-pace", c.kind);
+      computerMark(pace);
       pace.appendChild(el("b", null, "Race the computer"));
       pace.appendChild(el("span", null, "Time to beat · " + c.computer_time));
       pace.addEventListener("click", function () {
@@ -862,6 +863,12 @@
 
   // A game with people, on its card's sheet: the game going (a table game's own key: `key`), New game (an open game, or
   // with people asked), and your games of it on the hub. A game played on your own too (Five Letters) has both.
+  function computerMark(button) {
+    var mark = svg("svg", { viewBox: "0 0 32 32", width: 32, height: 32, "aria-hidden": "true" }, button);
+    svg("path", { d: "M3 4H29V22H3Z M16 22V27 M10 27H22 M11 11V12 M21 11V12 M13 16H19",
+      fill: "none", stroke: "currentColor", "stroke-width": 2.4, "stroke-linecap": "round", "stroke-linejoin": "round" }, mark);
+  }
+
   function roomParts(box, c, key) {
     var mine = c.rooms.filter(function (g) { return !g.invited && !g.can_join; });
     var first = c.rooms.filter(function (g) { return g.my_turn; })[0] || mine[0];
@@ -877,6 +884,32 @@
     if (c.off) box.appendChild(el("p", "note", "This game is turned off on this hub."));
     else {
       var tiles = el("div", "gbtiles");
+      var preset;
+      if (c.table_themes) {
+        var wrap = el("div", "gbnew");
+        var label = el("label", null, "Theme");
+        preset = el("select");
+        label.htmlFor = preset.id = "gbtheme-" + c.kind;
+        c.table_themes.forEach(function (name) { preset.appendChild(el("option", null, name)); });
+        var kept = remember("theme-" + c.kind);
+        if (c.table_themes.indexOf(kept) >= 0) preset.value = kept;
+        preset.addEventListener("change", function () { remember("theme-" + c.kind, preset.value); });
+        wrap.appendChild(label);
+        wrap.appendChild(preset);
+        box.appendChild(wrap);
+      }
+      function selectedTheme() { return preset && preset.value; }
+      var shared = c.kind === "sharedcross" || c.kind === "sharedhive";
+      (shared ? ["team", "versus"] : ["versus"]).forEach(function (mode) {
+        var cpu = el("button", "gbtilebtn");
+        cpu.type = "button";
+        computerMark(cpu);
+        cpu.setAttribute("data-computer", mode);
+        cpu.appendChild(el("b", null, mode === "team" ? "With the computer" : "Against the computer"));
+        cpu.appendChild(el("span", null, mode === "team" ? "Solve together" : shared ? "One point per answer" : "Private game"));
+        cpu.addEventListener("click", function () { startRoom(c.kind, 2, cpu, mode, selectedTheme()); });
+        tiles.appendChild(cpu);
+      });
       var seats = c.seat_choices || [null];
       seats.forEach(function (n) {
         var b = el("button", "gbtilebtn");
@@ -885,7 +918,7 @@
         if (n) b.setAttribute("data-seats", n);
         b.appendChild(el("b", null, n ? "Open game, " + n + " players" : "Open game"));
         b.appendChild(el("span", null, "Anyone on your hub can join"));
-        b.addEventListener("click", function () { startRoom(c.kind, n, b); });
+        b.addEventListener("click", function () { startRoom(c.kind, n, b, undefined, selectedTheme()); });
         tiles.appendChild(b);
       });
       var people = el("button", "gbtilebtn gbpeoplebtn");
@@ -893,19 +926,9 @@
       people.setAttribute("data-people", c.kind);
       people.appendChild(el("b", null, "With people…"));
       people.appendChild(el("span", null, "Invite people on your hub, or people without a Kindle"));
-      people.addEventListener("click", function () { openInvite(c); });
-      tiles.appendChild(people);
+      people.addEventListener("click", function () { openInvite(c, selectedTheme()); });
+      tiles.insertBefore(people, tiles.querySelector("[data-kind]"));
       box.appendChild(tiles);
-      var shared = c.kind === "sharedcross" || c.kind === "sharedhive";
-      (shared ? ["team", "versus"] : ["versus"]).forEach(function (mode) {
-        var cpu = el("button", "gbtilebtn");
-        cpu.type = "button";
-        cpu.setAttribute("data-computer", mode);
-        cpu.appendChild(el("b", null, mode === "team" ? "With the computer" : "Against the computer"));
-        cpu.appendChild(el("span", null, mode === "team" ? "Solve together" : shared ? "One point per answer" : "Private game"));
-        cpu.addEventListener("click", function () { startRoom(c.kind, 2, cpu, mode); });
-        tiles.appendChild(cpu);
-      });
     }
     section(box, "On your hub");
     var list = el("ul", "gbrooms");
@@ -969,7 +992,7 @@
   // New game with people, as a Kindle's New game with friends: people on the hub to ask (they answer on their Kindle, or
   // on this page on a phone or a computer), and seats for people without a Kindle, who join with a code (their game's
   // page makes it when it opens: #code).
-  function openInvite(c) {
+  function openInvite(c, theme) {
     var box = sheet("New " + c.title + " game with people", null);
     box.setAttribute("data-sheet", c.kind + "-people");
     var wait = el("p", "note", "Loading the people on your hub…");
@@ -1049,7 +1072,7 @@
       go.addEventListener("click", function () {
         var ids = Object.keys(chosen).map(Number);
         go.disabled = true;
-        ask("POST", "/play/api/start", { kind: c.kind, invite: ids, extra: extra, pace: pace }).then(function (s) {
+        ask("POST", "/play/api/start", { kind: c.kind, invite: ids, extra: extra, pace: pace, theme: theme }).then(function (s) {
           if (s.ok) { location.href = prefix + "/play/" + s.data.id + (extra ? "#code" : ""); return; }
           go.disabled = false;
           window.alert((s.data && s.data.why) || "That didn't work.");

@@ -24,7 +24,7 @@ def player(db):
         return bot
 
 
-def create(hub, me, kind, mode="versus"):
+def create(hub, me, kind, mode="versus", theme=None):
     if not kind:
         return None, "bad_kind"
     if kind.KIND not in ("sharedcross", "sharedhive"):
@@ -33,6 +33,7 @@ def create(hub, me, kind, mode="versus"):
     with db.lock:
         bot = player(db)
         setup = dict(kind.setup(2) if getattr(kind, "SEAT_CHOICES", None) else kind.setup(), seats=2)
+        setup = tables.with_theme(kind.KIND, setup, theme)
         game, why = hub.games.create(me, kind.KIND, [bot], setup, me if kind.TURNS else None, computer=mode)
     if game:
         if tables.is_table(kind.KIND):

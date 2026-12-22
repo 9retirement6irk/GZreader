@@ -20,7 +20,7 @@ from .games import TABLE_KINDS
 GAMES = ["cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship",
          "wordguess", "groups", "hive", "square", "pattern", "triangles"]
 TABS = [{"id": "words", "title": "Words", "colour": "#1c7ed6"}, {"id": "puzzles", "title": "Puzzles", "colour": "#2b8a3e"},
-        {"id": "tables", "title": "Tables", "colour": "#e8590c"}]
+        {"id": "tables", "title": "Tables", "colour": "#e8590c"}, {"id": "cards", "title": "Cards", "colour": "#7048a8"}]
 TAB_OF = {"cross": "words", "words": "words", "scramble": "words", "wordtiles": "words", "hangman": "words", "wordguess": "words",
           "groups": "words", "hive": "words", "square": "words", "maze": "puzzles", "sudoku": "puzzles", "mosaic": "puzzles",
           "mahjong": "puzzles", "pattern": "puzzles", "triangles": "puzzles", "bingo": "tables", "mancala": "tables", "battleship": "tables"}
@@ -35,6 +35,8 @@ for _kind in TABLE_KINDS:
     GAMES.append(_kind)
     TAB_OF[_kind] = "words" if _kind in ("sharedhive", "wordrace", "sharedcross") else "puzzles" if _kind == "mahjongturns" else "tables"
     NAMES[_kind] = tables.GAMES[_kind].TITLE
+for _kind in ("crazyeights", "gofish", "rummy", "lastcard", "propertysets"):
+    TAB_OF[_kind] = "cards"
 # (played on your own and with people too: the card is the game on your own, with the hub's games of it besides)
 BOTH = ("wordguess",)
 KEEP = 2
@@ -239,6 +241,8 @@ def board(hub, me, now=None, manager=False):
             card.update(how=how, note="Started" if mine else None, room=True, off=kind in off, table=kind in TABLE_KINDS,
                         what=tables.GAMES[kind].WHAT if kind in TABLE_KINDS else None,
                         rooms=sorted(rooms.get(kind, []), key=lambda r: (not r["my_turn"], not r["invited"], r["can_join"], -r["updated"])))
+            if kind in TABLE_KINDS and tables.GAMES[kind].THEME_NAMES:
+                card["table_themes"] = tables.GAMES[kind].THEME_NAMES
             if asked:
                 card["badge"] = "Invite + turn" if yours else "Invite"
             elif yours:

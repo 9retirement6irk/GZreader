@@ -59,6 +59,11 @@ function P.open(plugin, kind, mode, after)
     local saved = store.practice[kind]
     local function start()
         local s = mode == "resume" and saved or P.new(kind, mode, require("gzreader_gameboardscreen").gameName(kind))
+        local themes = require("gzreader_tablethemes")
+        if mode ~= "resume" and themes.names[kind] then
+            s.theme = themes.index(plugin, kind)
+            P.update(s, "start")
+        end
         store.practice[kind] = s
         return require("gzreader_tablescreen").show(plugin, { room = { kind = kind, practice = s }, on_close = after })
     end

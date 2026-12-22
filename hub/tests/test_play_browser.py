@@ -86,8 +86,8 @@ def main():
         w.goto(base + "/play")
         w.wait_for_selector(".gbcard")
         check(w.locator("h1").inner_text() == "Games" and w.locator(".subtab.on").inner_text().strip() == "Play", "the Games tab opens on Play")
-        # the game board, as a Kindle's: three tabs, a card each game
-        check([t.inner_text().split()[0] for t in w.locator(".gbtab").all()] == ["Words", "Puzzles", "Tables"], "the board's tabs")
+        # the game board, as a Kindle's: four tabs, a card each game
+        check([t.inner_text().split()[0] for t in w.locator(".gbtab").all()] == ["Words", "Puzzles", "Tables", "Cards"], "the board's tabs")
         check(w.locator(".gbcard").count() == 9 and w.locator(".gbtab.on").get_attribute("data-tab") == "words", "the Words tab: nine games")
         check(w.locator(".gbfoot .gbtile").count() == 3, "Trophies, This week, Friends")
         w.keyboard.press("Tab")
@@ -1989,11 +1989,14 @@ def main():
         step_is("Last Card")
         hub.table_rng = random.Random(1)
         w.goto(base + "/play#lastcard")
+        w.select_option("#gbtheme-lastcard", "Night Sky")
+        check(w.locator(".gbsheet .gbtiles button").first.get_attribute("data-computer") == "versus", "Computer comes first")
         w.click(".gbsheet button[data-kind=lastcard][data-seats='2']")
         w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
         m.goto(w.url)
         m.locator("button", has_text="Join this game").tap()
         w.wait_for_selector("button[data-act='custom']")
+        w.wait_for_selector(".tformv:has-text('Night Sky')")
         w.evaluate("""() => {
             Object.defineProperty(window, 'LanguageModel', { configurable: true, value: {
                 create: async () => ({prompt: async () => 'Garden\\nLeaf\\nRose\\nVine\\nBee', destroy: () => {}})
@@ -2021,10 +2024,12 @@ def main():
         m.goto(w.url)
         m.locator("button", has_text="Join this game").tap()
         w.click("button[data-act='startgame']")
-        w.click("button[data-act='buy:0']")
-        m.tap("button[data-act='buy:1']")
-        w.wait_for_selector("button[data-act='buy:0']")
-        check(w.locator(".tsheet tr").last.locator("td").all_text_contents() == ["1", "1"], "both properties scored")
+        w.click("button[data-act='bank']")
+        w.click("button[data-act='play:0']")
+        m.tap("button[data-act='bank']")
+        m.tap("button[data-act='play:1']")
+        w.wait_for_selector("button[data-act='play:0']")
+        check(w.locator(".tsheet tr").last.locator("td").all_text_contents() == ["2", "2"], "both banked a card")
         fits(m, "Property Sets")
         shot(m, "play-propertysets-phone")
 

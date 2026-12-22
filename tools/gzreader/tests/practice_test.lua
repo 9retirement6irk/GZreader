@@ -67,6 +67,23 @@ for _,kind in ipairs({"sharedcross","sharedhive","wordrace"}) do
     P.update(s)
     assert(s.scores[2]==1)
 end
+local cards=P.new("lastcard","versus")
+P.update(cards,"start")
+cards.hands={{28,14},{16}}
+cards.tops={1,6}
+local wild=P.update(cards,"play:1")
+assert(cards.choose and #wild.buttons==4)
+P.update(cards,"suit:4")
+assert(not cards.choose)
+local sets=P.new("propertysets","versus")
+P.update(sets,"start")
+sets.hands={{13,14,4,5},{1,2,3,4}}
+sets.plots={{4,5,6},{7,1,2,3}}
+P.update(sets,"play:1")
+assert(sets.cash[1]==4 and sets.cash[2]==0)
+P.update(sets,"bank")
+P.update(sets,"play:2")
+assert(sets.cash[1]==6 and #sets.hands[1]==4 and sets.round==2)
 local dice=P.new("fivedice","versus")
 P.update(dice,"roll",{})
 P.update(dice,"roll",{0,1,2,3,4})

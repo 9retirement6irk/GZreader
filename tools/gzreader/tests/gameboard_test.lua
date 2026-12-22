@@ -548,14 +548,15 @@ do
         and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none"
         and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's 33 games; none begun")
     plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
-    -- the games are shown a kind at a time, under three tabs
+    -- the games are shown a kind at a time, under four tabs
     local t1, n1 = GS.inTab(1)
     local t2, n2 = GS.inTab(2)
     local t3, n3 = GS.inTab(3)
-    check(#GS.TABS == 3 and GS.TABS[1].id == "words" and GS.TABS[2].id == "puzzles" and GS.TABS[3].id == "tables" and n1 == 1 and n2 == 2 and n3 == 3
+    check(#GS.TABS == 4 and GS.TABS[4].id == "cards" and GS.TABS[1].id == "words" and GS.TABS[2].id == "puzzles" and GS.TABS[3].id == "tables" and n1 == 1 and n2 == 2 and n3 == 3
         and table.concat(t1, " ") == "cross words scramble wordtiles hangman wordguess groups hive square"
-        and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights gofish rummy lastcard propertysets",
-        "three tabs: nine word games, six puzzles, 14 table games, each in the board's order")
+        and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship fivedice fourinarow categoryrush dotsandboxes checkers propertylane"
+        and table.concat(GS.inTab(4), " ") == "crazyeights gofish rummy lastcard propertysets",
+        "four tabs: nine word games, six puzzles, nine table games, five card games, each in the board's order")
     local every, twice = 0, false
     local seen_kind = {}
     for n = 1, #GS.TABS do
@@ -572,9 +573,9 @@ do
     local tabbed = true
     for _i, k in ipairs(GS.GAMES) do if not GS.TAB_OF[k] or not seen_kind[k] then tabbed = false end end
     check(every == #GS.GAMES and not twice and tabbed, "every game is under one tab, and only one")
-    check(select(2, GS.inTab(9)) == 3 and select(2, GS.inTab(0)) == 1 and select(2, GS.inTab("x")) == 1 and GS.inTab(9)[1] == "bingo", "a tab that isn't there: the nearest one")
+    check(select(2, GS.inTab(9)) == 4 and select(2, GS.inTab(0)) == 1 and select(2, GS.inTab("x")) == 1 and GS.inTab(9)[1] == "crazyeights", "a tab that isn't there: the nearest one")
     check(GS.tabOf("cross") == 1 and GS.tabOf("square") == 1 and GS.tabOf("triangles") == 2 and GS.tabOf("battleship") == 3 and GS.tabOf("nope") == nil
-        and GS.mostInTab() == 14, "the tab each game is under; the fullest tab has 14")
+        and GS.mostInTab() == 9, "the tab each game is under; the fullest tab has nine")
     local all_games = GS.GAMES
     GS.GAMES = { "cross", "newgame" }
     local unknown = GS.tabOf("newgame") == 1 and #GS.inTab(1) == 2 and #GS.inTab(2) == 0 and GS.mostInTab() == 2
@@ -710,6 +711,19 @@ do
     check(rows() == "Theme: The ocean… | Difficulty: Normal… | Word Search Race | Race the computer (2:00) | New game | Cancel" and menu.title == "Word search · The ocean", "a word game finished: no Continue, its theme still offered")
     GS.cardMenu(plugin, "maze", page)
     check(rows() == "Continue | Difficulty: Normal… | Race the computer (1:30) | New game | Cancel", "the maze: no theme, a difficulty")
+    GS.cardMenu(plugin, "lastcard", page)
+    check(rows() == "Theme: Harbour… | Against the computer | Cancel" and menu.buttons[2][1].id == "computer",
+        "Last Card has a preset and a dedicated computer tile")
+    press("Theme: Harbour…")
+    press("Garden")
+    local body = { kind = "lastcard", setup = { seats = 2 } }
+    require("gzreader_tablethemes").apply(plugin, body)
+    check(menu.buttons[1][1].text == "Theme: Garden…" and body.setup.theme == "Garden" and body.setup.seats == 2,
+        "a theme chosen in the menu follows a new room")
+    GS.cardMenu(plugin, "propertysets", page)
+    check(menu.buttons[1][1].text == "Theme: Harbour…", "table themes are kept separately")
+    GS.cardMenu(plugin, "battleship", page)
+    check(menu.buttons[1][1].id == "computer", "Battleship also gets the computer tile")
     GS.cardMenu(plugin, "mancala", page)
     check(rows() == "New game vs computer | Cancel" and menu.title == "Mancala", "Mancala not begun, not on a hub: New game vs computer, Cancel")
     GS.cardMenu(plugin, "bingo", page)

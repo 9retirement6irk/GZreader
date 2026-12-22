@@ -2673,7 +2673,7 @@ def join(handler, path, get):
 PACE_KINDS = ("wordtiles",)  # (a turn limit to choose, as a Kindle's New game with friends has: gzreader_gamefriends.lua)
 
 
-def start_with_people(handler, kind, me, invite, extra, pace):
+def start_with_people(handler, kind, me, invite, extra, pace, theme=None):
     """New game with people, from a person's page (the owner, 2026-12-20: "invite people on the hub to a game and also
     invite people [without a Kindle] to play on their phones"): those on the hub asked (`invite`: their ids; they answer
     on their Kindle or on this page), and `extra` seats kept for people without a Kindle, who join with a code (the
@@ -2691,6 +2691,7 @@ def start_with_people(handler, kind, me, invite, extra, pace):
     if n > kind.SEATS:
         return refusal(handler, "too_many_people")
     setup = kind.setup(n) if getattr(kind, "SEAT_CHOICES", None) else kind.setup()
+    setup = tables.with_theme(kind.KIND, setup, theme)
     if "seats" in setup and kind.SEATS > 2:
         setup = dict(setup, seats=max(2, n))
     if kind.KIND in PACE_KINDS and pace in (1, 3, 7):
@@ -3012,13 +3013,14 @@ def handle(handler, path, get, user, session):
             return refuse("bad_kind")
         if data.get("computer") in ("team", "versus"):
             from . import computer
-            game, why = computer.create(hub, me, kind, data["computer"])
+            game, why = computer.create(hub, me, kind, data["computer"], data.get("theme"))
             return handler.json(200, room_state(hub, game, me)) if game else refuse(why)
         invite, extra = data.get("invite"), number(data.get("extra")) or 0
         if invite is not None or extra:
-            return start_with_people(handler, kind, me, invite, extra, data.get("pace"))
+            return start_with_people(handler, kind, me, invite, extra, data.get("pace"), data.get("theme"))
         seats = number(data.get("seats"))
-        game, why = g.create(me, kind.KIND, None, kind.setup(seats) if seats else kind.setup(), me if kind.TURNS else None, True)
+        setup = tables.with_theme(kind.KIND, kind.setup(seats) if seats else kind.setup(), data.get("theme"))
+        game, why = g.create(me, kind.KIND, None, setup, me if kind.TURNS else None, True)
         if not game:
             return refuse(why)
         hub.log("play: %s started a game of %s on the hub's page" % (me, kind.KIND))

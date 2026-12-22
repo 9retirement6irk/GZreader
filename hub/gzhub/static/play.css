@@ -188,10 +188,11 @@
 .play .gb .gbinv b { align-self: stretch; display: flex; align-items: center; padding: 0 16px; background: var(--gbred); color: #fff; font-size: 16px; white-space: nowrap; }
 .play .gb .gbinv span { flex: 1; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .play .gb .gbinv i { font-style: normal; font-size: 22px; font-weight: 700; }
-.play .gb .gbtabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.play .gb .gbtabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
 .play .gb .gbtab { min-height: 48px; padding: 0 8px; border-radius: 10px 10px 4px 4px; background: var(--gbcard); color: var(--gbink); border: 2px solid var(--gbline);
   box-shadow: inset 0 -5px 0 var(--tabc, var(--gbwords)); font-size: clamp(15px, 3.6vw, 18px); gap: 6px; }
 .play .gb .gbtab[data-colour=puzzles] { --tabc: var(--gbpuzzles); } .play .gb .gbtab[data-colour=tables] { --tabc: var(--gbtables); }
+.play .gb .gbtab[data-colour=cards] { --tabc: #7048a8; }
 .play .gb .gbtab small { font-weight: 400; font-size: 13px; }
 .play .gb .gbtab.on { background: var(--tabc, var(--gbwords)); border-color: var(--tabc, var(--gbwords)); color: #fff; box-shadow: none; }
 .play .gb .gbtab:focus-visible, .play .gb .gbcard:focus-visible, .play .gb .gbk:focus-visible { outline: 3px solid var(--gbblue); outline-offset: 2px; }
@@ -257,9 +258,11 @@
 @media (prefers-color-scheme: dark) { .gbsheet .gbseg button.on { background: #f2f2f2; color: #111; border-color: #f2f2f2; } }
 .gbsheet .gbstart { width: 100%; margin-top: 14px; min-height: 50px; border-radius: 12px; background: #111; color: #fff; box-shadow: none; font-size: 17px; }
 @media (prefers-color-scheme: dark) { .gbsheet .gbstart { background: #f2f2f2; color: #111; } }
-.gbsheet .gbtiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.gbsheet .gbtiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px; }
 .gbsheet .gbtilebtn { flex-direction: column; gap: 2px; min-height: 76px; padding: 8px; background: transparent; color: inherit; border: 2px solid currentColor; border-radius: 12px; box-shadow: none; }
 .gbsheet .gbtilebtn span { font-weight: 400; font-size: 13px; }
+.gbsheet .gbnew + .gbtiles { margin-top: 12px; }
+.gbsheet .gbtilebtn[data-computer], .gbsheet .gbtilebtn[data-pace] { background: #176bc40e; gap: 5px; }
 /* New game with people (play.js openInvite): people to tick, seats for people without a Kindle, a turn limit */
 .gbsheet .gbpeople { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 14px; margin: 2px 0 6px; }
 .gbsheet .gbperson { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0; font: 600 17px var(--sans, sans-serif); color: inherit;
@@ -644,7 +647,8 @@ body:has(.gbback) { overflow: hidden; }
   .play .gb .gbnote { font-size: 12px; }
   .play .gb .gbring { width: 26px; height: 26px; right: 3px; top: 3px; border-width: 2px; }
   .play .gb .gbbadge { font-size: 11px; top: 3px; left: 3px; padding: 2px 4px; }
-  .play .gb .gbtab { padding: 0 2px; gap: 4px; }
+  .play .gb .gbtabs { gap: 4px; }
+  .play .gb .gbtab { padding: 4px 0 7px; gap: 1px; flex-direction: column; font-size: 14px; }
   .play > .card { padding: 10px 6px; }
   .play .status, .play .note, .play > .card:not(.playcard) { padding-inline: 10px; }
 }
