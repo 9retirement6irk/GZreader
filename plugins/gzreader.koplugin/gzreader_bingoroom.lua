@@ -270,7 +270,7 @@ function Room.lines(room)
         earlier = lobby and Room.readyLine(room) or #earlier > 0 and (_("Before it: ") .. table.concat(earlier, " · ")) or "",
         banner = others ~= "" and T(_("with %1"), others) or _("waiting for players"),
         -- (under them, when there's no news: how it starts)
-        hint = lobby and (Room.mayStart(room) and T(_("Once everyone's ready, or when you press Start anyway: a ball every %1 seconds."), room.every)
+        hint = lobby and (Room.mayStart(room) and T(_("Or press Start anyway: a ball every %1 seconds."), room.every)
             or T(_("Once everyone's ready: a ball every %1 seconds."), room.every)) or nil,
     }
 end

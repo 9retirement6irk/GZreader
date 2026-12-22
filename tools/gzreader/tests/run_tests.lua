@@ -26921,7 +26921,7 @@ print("Bingo's Ready and call time: everyone's Ready starts the calling; whoever
         BR.apply(sa2, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } }, { seq = 2, by = 2, kind = "ready", body = { ready = true } } } })
         local sa_open, sa_label = BR.callButton(sa1)
         check(before_ready == false and BR.mayStart(sa1) and sa_open == true and sa_label == "Start anyway" and BR.notYet(sa1) == "P2, P3 (asked)"
-            and BR.lines(sa1).hint == "Once everyone's ready, or when you press Start anyway: a ball every 8 seconds.",
+            and BR.lines(sa1).hint == "Or press Start anyway: a ball every 8 seconds.",
             "whoever made the room, ready, with someone to wait for: the button turns to Start anyway, and says who it won't wait for")
         check(not BR.mayStart(sa2) and select(2, BR.callButton(sa2)) == "You're ready" and BR.lines(sa2).hint == "Once everyone's ready: a ball every 8 seconds.",
             "nobody else in the room is offered it")
