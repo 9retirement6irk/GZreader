@@ -2022,8 +2022,11 @@ function DrawScreen:repaintArea(area, quiet)
     local zp = sk.zoomed and self._zoom_paper
     if sk.zoomed and not (zp and sameView(zp.view, DrawScreen.viewOf(sk)) and not self.color_bb and not self.tint_bb
         and zp.locked_n == #sk.locked and zp.locked_last == sk.locked[#sk.locked]) then return false end
-    local x0, y0 = math.max(0, area.x0), math.max(0, area.y0)
-    local x1, y1 = math.min(c.w, area.x1), math.min(c.h, area.y1)
+    -- Selected pictures can have fractional canvas bounds. Clear and replay
+    -- the same whole pixels. A fractional clip would index between disc rows.
+    if area.x1 <= area.x0 or area.y1 <= area.y0 then return true end
+    local x0, y0 = math.max(0, math.floor(area.x0)), math.max(0, math.floor(area.y0))
+    local x1, y1 = math.min(c.w, math.ceil(area.x1)), math.min(c.h, math.ceil(area.y1))
     local w, h = x1 - x0, y1 - y0
     if w <= 0 or h <= 0 then return true end
     if w * h > 0.5 * c.w * c.h then return false end -- (most of the page: all of it is as quick)

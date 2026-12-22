@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Keep drawing when a selection crosses ink", text = "Moving a picture over a pen line or shading could interrupt drawing when the edge of the selection fell between pixels. The page now redraws all the pixels the selection touches." },
             { short = "Less work when erasing or undoing over long lines", text = "When a small area needs redrawing, the eraser and Undo skip distant parts of long strokes. Pressure, tilt, shading and the order of overlapping colours stay the same." },
             { short = "Keep shading and nearby colours intact when erasing", text = "Erasing or undoing a line restores the shading underneath it. Redrawing a small area no longer paints over other colours farther along a crossing line." },
         },

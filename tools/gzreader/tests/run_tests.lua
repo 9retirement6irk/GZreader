@@ -18018,7 +18018,15 @@ print("Notes (Memos v0.31)")
                     local ok = sh:repaintArea(area, true)
                     check(ok and snapshot(sh) == before and sh._gray_visited - visited <= 48,
                         "a shader returns after a partial repaint, with no extra shade outside it")
+                    local function fractional(d)
+                        local box = d.sketch:selectionArea({ pictures = { { x = 12.5, y = 15.25, width = 7, height = 2.5 } } })
+                        local original = snapshot(d)
+                        local painted, x, y, w, h = d:repaintArea(box, true)
+                        return painted and x == 12 and y == 15 and w == 8 and h == 3 and snapshot(d) == original
+                    end
                     local solid = page(nil)
+                    check(fractional(sh) and fractional(solid),
+                        "a fractional picture selection crossing shader and solid ink restores whole pixels in every buffer")
                     -- A later red mark outside the area must stay over the crossing blue line.
                     local red = DS.rgb32("#e03131")
                     solid.canvas_bb:paintRectRGB32(30, 15, 1, 1, red)
