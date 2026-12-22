@@ -1346,6 +1346,17 @@
     var at = document.activeElement;
     return !!(at && at.getAttribute && at.getAttribute("data-form-row") !== null && root.contains(at) && formNow());
   }
+  // Leaving a box by pressing a button (Done) leaves it at the press's start, and a page drawn again then would take
+  // the button from under the finger before the press ends: the press would do nothing. So while a finger or the
+  // mouse is down the page that waits to be drawn goes on waiting, till just after the press is over.
+  var pressing = false;
+  function pressOver() {
+    pressing = false;
+    if (drawWaits) setTimeout(function () { if (drawWaits && !pressing) draw(); }, 60);
+  }
+  document.addEventListener("pointerdown", function () { pressing = true; }, true);
+  document.addEventListener("pointerup", pressOver, true);
+  document.addEventListener("pointercancel", pressOver, true);
   function clockText(ms) {
     var secs = Math.max(0, Math.ceil(ms / 1000));
     return Math.floor(secs / 60) + ":" + ("0" + (secs % 60)).slice(-2);
@@ -1422,7 +1433,7 @@
         });
         input.addEventListener("blur", function () {
           formFlush();
-          if (drawWaits) setTimeout(draw, 0);
+          if (drawWaits && !pressing) setTimeout(function () { if (drawWaits && !pressing) draw(); }, 0);
         });
         row.appendChild(input);
       } else row.appendChild(el("span", "tformv" + (r.v ? "" : " none"), r.v || "\u2014"));

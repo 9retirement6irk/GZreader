@@ -1286,40 +1286,41 @@ def main():
         told = w.content() + json.dumps(hub.games.events(rush_id, 0, will_id)) + json.dumps(play_rules.room_state(hub, hub.games.game(rush_id), will_id))
         check("pple pie" not in told and "ntelope" not in told, "and Will is given nothing of them: not on his page, not in the game's list")
         shot(m, "play-categoryrush-phone")
-        # Will writes the first the same thing another way, one of his own and one under another letter, and presses
-        # Done with a box empty: it asks first
+        # Will writes the first the same thing another way, one of his own, and is typing one under another letter
+        # when Maya finishes: his page isn't drawn again under the box he's in
         w.locator(".tform input[data-form-row='0']").fill("the %sPPLE PIE!" % letter.lower())
         w.locator(".tform input[data-form-row='2']").fill(letter + "rchway")
-        w.locator(".tform input[data-form-row='3']").fill("Zebra")
+        w.locator(".tform input[data-form-row='3']").evaluate("e => { e.focus(); e.__same = true; }")
+        w.keyboard.type("Zebra")
         shot(w, "play-categoryrush-desktop")
+        m.locator(".tform input[data-form-row='2']").fill(letter + "gg")
         asked = []
-        w.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
-        w.click("button[data-act=done]")
-        check(asked == ["1 of 4 is still empty. Done anyway?"] and w.locator(".tform input").count() == 4, "Done with a box empty asks first; not yet: %r" % asked)
-        # (Maya is in the middle of a box when Will finishes: her page isn't drawn again under her, so her phone's
-        # keyboard stays up; it catches up when she leaves the box, with what she typed still in it)
-        m.locator(".tform input[data-form-row='2']").evaluate("e => { e.focus(); e.__same = true; }")
-        m.keyboard.type(letter + "gg")
-        w.once("dialog", lambda d: d.accept())
-        w.click("button[data-act=done]")
-        w.wait_for_function("() => /You're done\\. Waiting for Maya\\./.test((document.querySelector('.status') || {}).textContent || '')")
-        check(w.locator(".tform input").count() == 0 and w.locator(".tformrow .tformv").all_inner_texts() == ["the %sPPLE PIE!" % letter.lower(), "\u2014", letter + "rchway", "Zebra"]
-              and w.locator("button[data-act=done]").count() == 0, "Will is done: his answers as the hub has them, nothing more to type")
+        m.once("dialog", lambda d: (asked.append(d.message), d.accept()))
+        m.locator("button[data-act=done]").tap()
+        m.wait_for_function("() => /You're done\\. Waiting for will\\./.test((document.querySelector('.status') || {}).textContent || '')")
+        check(asked == ["1 of 4 is still empty. Done anyway?"] and m.locator(".tform input").count() == 0
+              and m.locator(".tformrow .tformv").all_inner_texts() == [first, second, letter + "gg", "\u2014"] and m.locator("button[data-act=done]").count() == 0,
+              "Maya's Done with a box empty asks first; then her answers as the hub has them, and nothing more to type: %r" % asked)
         for _try in range(60):
             if hub.games.game(rush_id)["seq"] > seq_then:
                 break
-            m.wait_for_timeout(100)
-        m.wait_for_timeout(1200)   # (longer than her page takes to hear of it)
-        check(m.locator(".tform input[data-form-row='2']").evaluate("e => e.__same === true && e === document.activeElement && e.value") == letter + "gg"
-              and "will finished writing" not in m.locator(".playboard").inner_text(), "Maya's page isn't drawn again while she types: the same box, still hers")
-        m.keyboard.press("Enter")   # (on to the next box)
-        m.locator(".tform input[data-form-row='3']").evaluate("e => e.blur()")
-        m.wait_for_function("() => /will finished writing/.test((document.querySelector('.tnote') || {}).textContent || '')")
-        check(m.locator(".tform input").evaluate_all("list => list.map(e => e.value)") == [first, second, letter + "gg", ""]
-              and "Done: will" in m.locator(".playboard").inner_text() and answers_of(hers)[2] == letter + "gg",
-              "when she leaves the box her page catches up, with everything she typed still in its boxes")
-        m.once("dialog", lambda d: d.accept())
-        m.locator("button[data-act=done]").tap()
+            w.wait_for_timeout(100)
+        w.wait_for_timeout(1200)   # (longer than his page takes to hear of it)
+        check(hub.games.game(rush_id)["seq"] > seq_then
+              and w.locator(".tform input[data-form-row='3']").evaluate("e => e.__same === true && e === document.activeElement && e.value") == "Zebra"
+              and "Maya finished writing" not in w.locator(".playboard").inner_text(), "Will's page isn't drawn again while he types: the same box, still his")
+        # he presses Done straight from the box, the mouse held a moment as a hand holds it: the page catches up only
+        # once the press has landed, so the press isn't lost. A box is empty, so it asks; he goes back to writing
+        asked = []
+        w.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+        w.click("button[data-act=done]", delay=150)
+        w.wait_for_function("() => /Maya finished writing/.test((document.querySelector('.tnote') || {}).textContent || '')")
+        check(asked == ["1 of 4 is still empty. Done anyway?"], "a press on Done straight from a box isn't lost to the page catching up: %r" % asked)
+        check(w.locator(".tform input").evaluate_all("list => list.map(e => e.value)") == ["the %sPPLE PIE!" % letter.lower(), "", letter + "rchway", "Zebra"]
+              and "Done: Maya" in w.locator(".playboard").inner_text() and w.locator(".tform input[data-form-row='3']").evaluate("e => e.__same") is None,
+              "the page has caught up (Maya is done), drawn again with everything he typed still in its boxes")
+        w.once("dialog", lambda d: d.accept())
+        w.click("button[data-act=done]")
         # both done: the answers, on both pages
         m.wait_for_selector(".tanswers")
         w.wait_for_selector(".tanswers", timeout=30000)
