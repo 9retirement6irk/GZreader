@@ -386,6 +386,58 @@
 .play .tboard .tsq.to::after { content: none; }
 .play .tboard button.tsq:hover, .play .tboard button.tsq:focus-visible { background: #2f6fb0; }
 .play .tboard button.tsq:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+/* the board of Property Lane (tables.py's "track"): forty spaces round a square of eleven by eleven, the corners
+   bigger, and a panel in the middle. What's inside a space is placed by its edges (a per cent of a button's size
+   comes to nothing) */
+.play .ttrack { display: grid; grid-template-columns: 1.6fr repeat(9, minmax(0, 1fr)) 1.6fr; grid-template-rows: 1.6fr repeat(9, minmax(0, 1fr)) 1.6fr; gap: 1px;
+  width: min(100%, 640px); aspect-ratio: 1; margin: 0 auto 10px; box-sizing: border-box; border: 2px solid #111; background: #111; box-shadow: 3px 4px 0 rgba(0, 0, 0, .25); }
+.play .ttrack .tspace { position: relative; display: block; width: auto; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none;
+  background: #fffdf8; color: #111; font: 700 clamp(8px, 2.2cqw, 13px)/1.05 system-ui, sans-serif; overflow: hidden; cursor: pointer; }
+.play .ttrack .tspace.corner { background: #efe6d5; }
+.play .ttrack .tspace.k-luck, .play .ttrack .tspace.k-fund, .play .ttrack .tspace.k-tax { background: #f3efe6; }
+.play .ttrack .tspace.mort { background: repeating-linear-gradient(45deg, #fffdf8 0 4px, #d9d2c3 4px 6px); }
+.play .ttrack .tspace.last { box-shadow: inset 0 0 0 2px #1c7ed6; }
+.play .ttrack .tspace.shown { box-shadow: inset 0 0 0 3px #111; }
+.play .ttrack .tspace:focus-visible { outline: 3px solid #1c7ed6; outline-offset: -3px; z-index: 2; }
+/* a street's set, along the board's outer edge; its houses are in it */
+.play .ttrack .tband { position: absolute; display: flex; align-items: center; justify-content: center; gap: 1px; }
+.play .ttrack .s0 .tband { left: 0; right: 0; bottom: 0; height: 24%; border-top: 1px solid #111; }
+.play .ttrack .s2 .tband { left: 0; right: 0; top: 0; height: 24%; border-bottom: 1px solid #111; }
+.play .ttrack .s1 .tband { top: 0; bottom: 0; left: 0; width: 24%; border-right: 1px solid #111; flex-direction: column; }
+.play .ttrack .s3 .tband { top: 0; bottom: 0; right: 0; width: 24%; border-left: 1px solid #111; flex-direction: column; }
+.play .ttrack .tband b { display: block; width: clamp(3px, 1cqw, 6px); height: clamp(3px, 1cqw, 6px); background: #111; }
+.play .ttrack .tband b.hotel { width: clamp(6px, 2cqw, 12px); height: clamp(4px, 1.2cqw, 7px); background: #111; outline: 1px solid #fff; }
+.play .ttrack .s1 .tband b.hotel, .play .ttrack .s3 .tband b.hotel { width: clamp(4px, 1.2cqw, 7px); height: clamp(6px, 2cqw, 12px); }
+/* what's in a space, beside its set's band: its price, a sign or its owner's letter, and who stands on it (towards
+   the middle of the board) */
+.play .ttrack .tin { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 2px; pointer-events: none; text-align: center; }
+.play .ttrack .s0 .tin { bottom: 24%; flex-direction: column-reverse; } .play .ttrack .s2 .tin { top: 24%; flex-direction: column; }
+.play .ttrack .s1 .tin { left: 24%; flex-direction: row; } .play .ttrack .s3 .tin { right: 24%; flex-direction: row-reverse; }
+.play .ttrack .corner .tin { inset: 2px; flex-direction: column; justify-content: space-between; }
+.play .ttrack .corner .tlabel { font-size: 82%; font-weight: 600; overflow-wrap: anywhere; }
+.play .ttrack .towner { padding: 1px 3px; border: 1.5px solid #111; border-radius: 4px; background: #fff; }
+.play .ttrack .mort .towner { text-decoration: line-through; border-style: dashed; }
+.play .ttrack .tsign { display: block; width: clamp(10px, 3.2cqw, 20px); height: clamp(10px, 3.2cqw, 20px); }
+/* who stands on it */
+.play .ttoken { display: inline-grid; place-items: center; min-width: 1.5em; height: 1.5em; padding: 0 2px; box-sizing: border-box; border-radius: 999px; background: #111; color: #fff;
+  font: 700 clamp(7px, 1.9cqw, 11px)/1 system-ui, sans-serif; font-style: normal; }
+.play .ttoken.me { background: #ffd43b; color: #111; box-shadow: 0 0 0 1.5px #111; }
+.play .ttoken.held { border-radius: 2px; box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px #111; }
+.play .ttrack .ttokens { display: flex; flex-wrap: wrap; gap: 1px; justify-content: center; align-content: center; }
+/* the middle */
+.play .ttrack .tpanel { grid-row: 2 / 11; grid-column: 2 / 11; min-width: 0; min-height: 0; overflow: auto; padding: clamp(5px, 2cqw, 16px); box-sizing: border-box;
+  background: var(--card, #fffdf8); color: var(--ink, #111); font-size: clamp(11px, 2.5cqw, 15px); line-height: 1.3; text-align: left; }
+.play .ttrack .troll { margin: 0 0 2px; font-size: clamp(22px, 7cqw, 40px); line-height: 1; letter-spacing: 2px; }
+.play .ttrack .tcard { margin: 0 0 6px; padding: 5px 7px; border: 1.5px solid currentColor; border-radius: 6px; }
+.play .ttrack .tdeed { margin: 2px 0 2px; padding-left: 7px; border-left: 7px solid transparent; font-size: 118%; line-height: 1.15; }
+.play .ttrack .tstate { margin: 0 0 3px; font-weight: 700; }
+.play .ttrack .tfact { margin: 0; }
+.play .ttrack .tact { display: block; width: 100%; margin: 5px 0 0; min-height: 38px; }
+.play .tplayers { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; width: min(100%, 640px); margin: 0 auto 8px; padding: 0; font-size: 14px; }
+.play .tplayers li { display: inline-flex; align-items: center; gap: 4px; padding-bottom: 1px; border-bottom: 3px solid transparent; }
+.play .tplayers li.turn { border-bottom-color: currentColor; }
+.play .tplayers li.gone { opacity: .6; }
+.play .tplayers .ttoken { font-size: 11px; }
 /* a form to fill in and a round's answers (tables.py's "form" and "answers": Category Rush) */
 .play .tform, .play .tanswers { width: min(100%, 540px); margin: 4px auto 12px; }
 .play .tform { display: grid; gap: 8px; }

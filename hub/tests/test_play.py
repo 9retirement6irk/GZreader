@@ -2114,6 +2114,705 @@ class Tables(PlayCase):
         self.assertIn("moved a piece", page)
         self.assertTrue(took > 0 and "took a piece" in page)
 
+    # ---------------------------------------------------------------- Property Lane (gzhub/tables_propertylane.py)
+    class LoadedDice:
+        """The hub's dice, loaded: the numbers to come, in order. A deck isn't shuffled (its cards come in their own
+        order), and whoever sits first goes first."""
+        def __init__(self, *rolls):
+            self.rolls = list(rolls)
+
+        def randint(self, _low, _high):
+            return self.rolls.pop(0)
+
+        def shuffle(self, _items):
+            pass
+
+        def choice(self, items):
+            return items[0]
+
+    def lane(self, n=2, **put):
+        """A game of Property Lane begun, with loaded dice (none rolled yet), and `put` on its table: owner, houses and
+        mort as {space: value}, anything else as it is in the state."""
+        from gzhub import tables
+        rules = tables.GAMES["propertylane"]
+        state = rules.new(n, rules.setup(n), self.LoadedDice())
+        state["n"] = n
+        rules.act(state, 0, "go", None, self.LoadedDice())
+        for key, value in put.items():
+            if key in ("owner", "houses", "mort"):
+                for at, what in value.items():
+                    state[key][at] = what
+            else:
+                state[key] = value
+        return rules, state
+
+    @staticmethod
+    def lane_offers(view):
+        """What a view lets its player do: its buttons, and what its places offer."""
+        board = next((a for a in view["areas"] if a["type"] == "track"), None)
+        return [b["id"] for b in view["buttons"]], [act["id"] for space in (board["spaces"] if board else []) for act in space.get("acts", [])]
+
+    def test_property_lane_by_the_rules(self):
+        """Many games played through by chance with whatever the table offers, two to six at it, each way of ending.
+        After every move the table still makes sense: nobody below nothing, houses only on whole sets and evenly,
+        whoever is out owning nothing, a debt only where there isn't the money. Only whoever's go it is is offered
+        anything; everything offered is taken; the winner is who the game's ending says."""
+        import collections
+        from gzhub import tables, tables_propertylane as pl
+        rules = tables.GAMES["propertylane"]
+        seen = collections.Counter()
+        for game in range(48):
+            rng = random.Random(400 + game)
+            n = rng.randint(2, 6)
+            names = ["p%d" % i for i in range(n)]
+            state = rules.new(n, rules.setup(n), rng)
+            state["n"] = n
+            for _press in range(game % 4):
+                rules.act(state, 0, "opt:length", None, rng)
+            for _press in range(game % 3):
+                rules.act(state, 0, "opt:theme", None, rng)
+            self.assertEqual((rules.turn(state), self.lane_offers(rules.view(state, 0, names))[0], self.lane_offers(rules.view(state, 1, names))), (0, ["go"], ([], [])))
+            rules.act(state, 0, "go", None, rng)
+            length, steps = state["opts"]["length"], 0
+            self.assertEqual((state["cash"], state["pos"], len(set(state["decks"]["luck"])), len(set(state["decks"]["fund"])), length), ([1500] * n, [0] * n, 16, 16, pl.LENGTHS[game % 4]))
+            while rules.result(state) is None:
+                steps += 1
+                seat = rules.turn(state)
+                away = pl.gone(state)
+                self.assertTrue(seat is not None and seat not in away)
+                if steps > 2500:
+                    # (a game by chance can go on for ever: the players left give up one by one)
+                    rules.resign(state, seat)
+                    seen["given up"] += 1
+                    continue
+                view = rules.view(state, seat, names)
+                buttons, places = self.lane_offers(view)
+                self.assertTrue(buttons, "whoever's go it is always has a button")
+                if steps % 7 == 0:
+                    for other in range(n):
+                        if other != seat:
+                            self.assertEqual(self.lane_offers(rules.view(state, other, names)), ([], []), "nobody else is offered anything")
+                    other = (seat + 1) % n
+                    if other not in away:
+                        self.assertRaises(tables.Refused, rules.act, state, other, buttons[0], None, rng)
+                    for bad in ("build:1", "sell:39", "mortgage:0", "redeem:5", "build:99", "mortgage:x", "nothing"):
+                        if bad not in places:
+                            before = json.dumps(state, sort_keys=True)
+                            self.assertRaises(tables.Refused, rules.act, state, seat, bad, None, rng)
+                            self.assertEqual(json.dumps(state, sort_keys=True), before, "a move refused changes nothing")
+                # (by chance, but with a taste for building: games with no hotel in them would say little)
+                builds = [act for act in places if act.startswith("build")]
+                if state["debts"]:
+                    choice = rng.choice(places) if places and rng.random() < 0.9 else "bust"
+                elif builds and rng.random() < 0.5:
+                    choice = rng.choice(builds)
+                elif places and rng.random() < 0.1:
+                    choice = rng.choice(places)
+                elif "buy" in buttons and rng.random() < 0.85:
+                    choice = "buy"
+                else:
+                    choice = rng.choice(buttons)
+                owing = [list(debt) for debt in state["debts"]]
+                said = rules.act(state, seat, choice, None, rng)
+                seen[choice.split(":")[0]] += 1
+                self.assertTrue(isinstance(said, str) and said and all(int(m) < n for m in re.findall(r"\{(\d)\}", said)), said)
+                # the table still makes sense
+                away = pl.gone(state)
+                self.assertTrue(all(cash >= 0 for cash in state["cash"]), "nobody has less than nothing")
+                for at in range(40):
+                    owner, built = state["owner"][at], state["houses"][at]
+                    self.assertTrue(owner is None or (owner not in away and at in pl.OWNABLE))
+                    self.assertTrue(not state["mort"][at] or owner is not None)
+                    self.assertTrue(0 <= built <= 5 and (not built or pl.BOARD[at]["k"] == "street"))
+                for group in pl.GROUPS:
+                    built = [state["houses"][at] for at in group]
+                    if any(built):
+                        self.assertTrue(len({state["owner"][at] for at in group}) == 1 and not any(state["mort"][at] for at in group) and max(built) - min(built) <= 1,
+                                        "houses stand on a whole set, none of it mortgaged, and evenly")
+                for other in range(n):
+                    self.assertTrue(0 <= state["pos"][other] < 40 and 0 <= state["jail"][other] <= 3 and (not state["jail"][other] or state["pos"][other] == 10))
+                    if other in away:
+                        self.assertEqual((state["cash"][other], [at for at in range(40) if state["owner"][at] == other], other in state["held"].values()), (0, [], False))
+                for debtor, to, amount in state["debts"]:
+                    self.assertTrue(debtor not in away and to not in away and amount > 0)
+                if state["debts"]:
+                    self.assertTrue(state["cash"][state["debts"][0][0]] < state["debts"][0][2], "a debt that can be paid is paid")
+                if owing and not state["debts"] and choice != "bust":
+                    seen["raised"] += 1
+                if state["step"] == "buy" and not state["debts"]:
+                    self.assertTrue(state["owner"][state["pos"][state["turn"]]] is None)
+                seen["hotel"] += 1 if choice.startswith("build") and "hotel" in said else 0
+                seen["third double"] += 1 if "third double" in said else 0
+                seen["jail"] += 1 if "went to" in said else 0
+                seen["card drawn"] += 1 if "drew a" in said else 0
+                seen["owes"] += 1 if "couldn't pay" in said else 0
+            over, left = state["over"], pl.playing(state)
+            seen["ended " + over["why"]] += 1
+            worths = sorted((pl.worth(state, other) for other in left), reverse=True)
+            if over["why"] == "last":
+                self.assertEqual((left, over["winner"]), ([over["winner"]], left[0]))
+            else:
+                self.assertEqual(over["why"], "first" if length == "first" else "rounds")
+                self.assertTrue(len(left) > 1 and (over["winner"] is None) == (worths[0] == worths[1]))
+                self.assertTrue(over["winner"] is None or pl.worth(state, over["winner"]) == worths[0])
+                self.assertTrue(length != "first" or len(pl.gone(state)) == 1)
+                self.assertTrue(length == "first" or state["round"] == int(length[1:]))
+            self.assertEqual(rules.result(state), {"winner": over["winner"], "scores": [pl.worth(state, other) for other in range(n)]})
+            self.assertEqual((self.lane_offers(rules.view(dict(state, done=True), 0, names)), rules.turn(state)), (([], []), None))
+            self.assertRaises(tables.Refused, rules.act, state, left[0] if left else 0, "roll", None, rng)
+        if os.environ.get("GZ_LANE_SEEN"):
+            print(sorted(seen.items()))
+        for what in ("buy", "pass", "build", "sell", "mortgage", "redeem", "pay", "card", "bust", "raised", "hotel", "third double", "jail", "card drawn", "owes",
+                     "ended last", "ended first", "ended rounds"):
+            self.assertTrue(seen[what] > 0, "the games had this in them: %s (%r)" % (what, sorted(seen.items())))
+
+    def test_property_lane_a_turn(self):
+        """Setting the game up; then a turn at a time with loaded dice: buying, rent, doubles, jail, the first corner, a tax."""
+        from gzhub import tables, tables_propertylane as pl
+        Dice, names = self.LoadedDice, ["will", "Maya", "Mo"]
+        rules = tables.GAMES["propertylane"]
+        # whoever sits first sets it up: a theme and how the game ends; then Start
+        state = rules.new(3, rules.setup(3), Dice())
+        state["n"] = 3
+        self.assertRaises(tables.Refused, rules.act, state, 1, "opt:theme", None, Dice())
+        self.assertRaises(tables.Refused, rules.act, state, 1, "go", None, Dice())
+        self.assertRaises(tables.Refused, rules.act, state, 0, "roll", None, Dice(1, 2))
+        self.assertEqual(rules.act(state, 0, "opt:theme", None, Dice()), "chose the theme Outer Space")
+        mine, theirs = rules.view(state, 0, names), rules.view(state, 1, names)
+        self.assertEqual((mine["areas"][0], mine["buttons"], mine["status"], mine["areas"][1]["t"]),
+                         ({"type": "form", "id": "setup", "rows": [{"t": "Theme", "v": "Outer Space", "act": "opt:theme", "press": True},
+                                                                  {"t": "The game ends", "v": "Until one player is left", "act": "opt:length", "press": True}]},
+                          [{"id": "go", "label": "Start", "main": True}], "Yours to set up: press a line to change it. Then press Start.",
+                          "Outer Space: from Dust Crater to Milky Way."))
+        self.assertEqual((theirs["areas"][0]["rows"], theirs["buttons"], theirs["status"], rules.view(state, None, names)["status"]),
+                         ([{"t": "Theme", "v": "Outer Space"}, {"t": "The game ends", "v": "Until one player is left"}], [], "will sets the game up.", "will sets the game up."))
+        self.assertEqual([rules.act(state, 0, "opt:theme", None, Dice()) for _press in range(3)],
+                         ["chose the theme Storybook", "chose the theme Winter Holiday", "chose the theme Harbour Town"])
+        self.assertEqual([rules.act(state, 0, "opt:length", None, Dice()) for _press in range(4)],
+                         ["set the game's end: until the first player is out", "set the game's end: 15 rounds", "set the game's end: 30 rounds",
+                          "set the game's end: until one player is left"])
+        self.assertEqual((rules.glance(state, names), rules.scores(state), rules.act(state, 0, "go", None, Dice())), ("Not started yet", None, "started the game"))
+        spaces = state["names"]["spaces"]
+        self.assertEqual((state["phase"], state["turn"], state["first"], state["cash"], state["pos"], [spaces[at] for at in (0, 1, 2, 4, 5, 7, 10, 12, 20, 30, 38, 39)]),
+                         ("play", 0, 0, [1500] * 3, [0] * 3, ["Start", "Mill Lane", "Town Fund", "Harbour dues", "Ferry Terminal", "Luck", "Jail", "Tidal Mill", "The Bandstand",
+                                                             "Go to jail", "Mooring fee", "Crown Esplanade"]))
+        self.assertEqual((len(set(spaces)), state["decks"]["luck"][:2], state["decks"]["fund"][-1]), (40 - 2 - 2, ["L1", "L2"], "F16"))
+        # a turn: roll, land on a place nobody owns, buy it, end the turn
+        self.assertRaises(tables.Refused, rules.act, state, 1, "roll", None, Dice(1, 2))
+        self.assertEqual(rules.act(state, 0, "roll", None, Dice(1, 2)), "rolled 1 and 2, landed on Ferry Lane")
+        mine, theirs = rules.view(state, 0, names), rules.view(state, 1, names)
+        self.assertEqual((state["step"], mine["status"], mine["buttons"], theirs["status"], self.lane_offers(theirs)),
+                         ("buy", "Ferry Lane is for sale at $60. You have $1500.", [{"id": "buy", "label": "Buy ($60)", "main": True}, {"id": "pass", "label": "Don't buy"}],
+                          "will's turn.", ([], [])))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "roll", None, Dice(1, 2))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "end", None, Dice())
+        self.assertEqual((rules.act(state, 0, "buy", None, Dice()), state["cash"][0], state["owner"][3], state["step"]), ("bought Ferry Lane for $60", 1440, 0, "end"))
+        mine = rules.view(state, 0, names)
+        board = mine["areas"][0]
+        self.assertEqual((mine["status"], self.lane_offers(mine), [a["type"] for a in mine["areas"]], mine["areas"][1]["t"], mine["seats"]),
+                         ("Press a place of yours to build or mortgage. Then end your turn.", (["end"], ["mortgage:3"]), ["track", "text"], "Round 1. Until one player is left.",
+                          [{"t": "$1440"}, {"t": "$1500"}, {"t": "$1500"}]))
+        self.assertEqual((board["spaces"][3], board["spaces"][0]["w"], board["players"], board["marks"], board["mine"], board["turn"], board["dice"], board["focus"], board["last"]),
+                         ({"k": "street", "t": "Ferry Lane", "g": 0, "p": 60, "o": 0, "st": "Yours.", "w": [0], "acts": [{"id": "mortgage:3", "label": "Mortgage (+$30)"}],
+                           "lines": ["Price $60", "Rent $4, or $8 with the whole set", "With 1 house $20, 2 houses $60", "3 houses $180, 4 houses $320", "With a hotel $450",
+                                     "A house costs $50. Mortgage $30", "A set with Mill Lane"]},
+                          [1, 2], [{"cash": 1440, "at": 3}, {"cash": 1500, "at": 0}, {"cash": 1500, "at": 0}], ["W", "Ma", "Mo"], 0, 0, [1, 2], 3, [0, 3]))
+        self.assertEqual(board["spaces"][9]["lines"][-1], "A set with Quay Street and Anchor Row")
+        self.assertEqual((len(board["spaces"]), [space["k"] for space in board["spaces"]].count("street"), board["spaces"][5]["lines"], board["spaces"][12]["lines"][1:3],
+                          board["spaces"][4]["lines"], board["spaces"][7]["lines"], board["spaces"][5]["st"], rules.view(state, 1, names)["areas"][0]["spaces"][3]["st"]),
+                         (40, 22, ["Price $200", "Rent $25 with one station, $50 with two", "$100 with three, $200 with all four", "Mortgage $100"],
+                          ["Rent: 4 times the dice", "With both works: 10 times the dice"], ["Pay the bank $200."], ["Turn over the top card and do what it says."],
+                          "Nobody owns it.", "will's."))
+        self.assertEqual((rules.act(state, 0, "end", None, Dice()), state["turn"], state["step"], state["round"]), ("ended the turn", 1, "roll", 0))
+        # the next player lands there: rent, paid at once, and said with the owner's name ("you" to the owner)
+        said = rules.act(state, 1, "roll", None, Dice(2, 1))
+        self.assertEqual((said, state["cash"], state["step"], tables.named(said, names, 0), tables.named(said, names), tables.named(said, names, 1)),
+                         ("rolled 2 and 1, landed on Ferry Lane, paid {0} $4 rent", [1444, 1496, 1500], "end", "rolled 2 and 1, landed on Ferry Lane, paid you $4 rent",
+                          "rolled 2 and 1, landed on Ferry Lane, paid will $4 rent", "rolled 2 and 1, landed on Ferry Lane, paid will $4 rent"))
+        state["owner"][1] = 0   # (with the whole set the rent is twice that)
+        state.update(turn=2, step="roll")
+        self.assertEqual((rules.act(state, 2, "roll", None, Dice(1, 2)), state["cash"]), ("rolled 1 and 2, landed on Ferry Lane, paid {0} $8 rent", [1452, 1496, 1492]))
+        # not buying leaves it with the bank; landing on your own place costs nothing
+        rules, state = self.lane(2)
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), rules.act(state, 0, "pass", None, Dice()), state["owner"][3], state["step"], state["cash"]),
+                         ("rolled 1 and 2, landed on Ferry Lane", "didn't buy Ferry Lane", None, "end", [1500, 1500]))
+        rules, state = self.lane(2, owner={3: 0})
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["step"], state["cash"]), ("rolled 1 and 2, landed on Ferry Lane", "end", [1500, 1500]))
+        # too little to buy with: no Buy until something is mortgaged
+        rules, state = self.lane(2, owner={5: 0}, cash=[40, 1500])
+        rules.act(state, 0, "roll", None, Dice(1, 2))
+        mine = rules.view(state, 0, names)
+        self.assertEqual((mine["status"], self.lane_offers(mine)), ("Ferry Lane is for sale at $60, and you have $40. Mortgage something to buy it, or leave it.", (["pass"], ["mortgage:5"])))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "buy", None, Dice())
+        rules.act(state, 0, "mortgage:5", None, Dice())
+        self.assertEqual((self.lane_offers(rules.view(state, 0, names))[0], rules.act(state, 0, "buy", None, Dice()), state["cash"][0]), (["buy", "pass"], "bought Ferry Lane for $60", 80))
+        # a double: another roll. A third double in a turn: to jail, and the turn is over
+        rules, state = self.lane(2)
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(5, 5)), state["step"], state["again"], state["doubles"], state["jail"][0]),
+                         ("rolled 5 and 5, landed on Jail", "roll", True, 1, 0))
+        mine = rules.view(state, 0, names)
+        self.assertEqual((mine["status"], mine["buttons"]), ("You rolled a double: roll again.", [{"id": "roll", "label": "Roll again", "main": True}]))
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(5, 5)), state["pos"][0], state["doubles"]), ("rolled 5 and 5, landed on The Bandstand", 20, 2))
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 1)), state["pos"][0], state["jail"][0], state["step"], state["again"]),
+                         ("rolled a third double, went to jail", 10, 1, "end", False))
+        # in jail: a roll that isn't a double stays; on the third turn the fine is paid and the roll is moved
+        state.update(turn=0, step="roll")
+        mine = rules.view(state, 0, names)
+        self.assertEqual((mine["status"], [b["id"] for b in mine["buttons"]], mine["buttons"][1]["label"], mine["areas"][0]["players"][0]),
+                         ("You're in jail (turn 1 of 3): roll a double, pay $50, or use a card.", ["roll", "pay"], "Pay $50", {"cash": 1500, "at": 10, "jail": True}))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "card", None, Dice())
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["jail"][0], state["pos"][0], state["step"]), ("rolled 1 and 2 and stayed in jail", 2, 10, "end"))
+        state.update(turn=0, step="roll")
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(6, 2)), state["jail"][0]), ("rolled 6 and 2 and stayed in jail", 3))
+        state.update(turn=0, step="roll")
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["jail"][0], state["pos"][0], state["cash"][0], state["step"]),
+                         ("rolled 1 and 2, paid the bank $50 to leave jail, landed on Cooper's Yard", 0, 13, 1450, "buy"))
+        # ...or: a double gets out and moves, with no second roll; the fine paid first; a card used
+        rules, state = self.lane(2, pos=[10, 0], jail=[1, 0])
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(3, 3)), state["jail"][0], state["pos"][0], state["again"], state["step"]),
+                         ("rolled 3 and 3, a double: out of jail, landed on Orchard Road", 0, 16, False, "buy"))
+        rules.act(state, 0, "buy", None, Dice())
+        self.assertEqual(state["step"], "end")
+        rules, state = self.lane(2, pos=[10, 0], jail=[2, 0], held={"luck": None, "fund": 0})
+        self.assertEqual([b["id"] for b in rules.view(state, 0, names)["buttons"]], ["roll", "pay", "card"])
+        self.assertEqual((rules.act(state, 0, "pay", None, Dice()), state["jail"][0], state["cash"][0], state["step"], state["held"]["fund"]), ("paid $50 to leave jail", 0, 1450, "roll", 0))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "pay", None, Dice())
+        rules, state = self.lane(2, pos=[10, 0], jail=[2, 0], held={"luck": None, "fund": 0}, cash=[20, 1500])
+        self.assertEqual([b["id"] for b in rules.view(state, 0, names)["buttons"]], ["roll", "card"])
+        self.assertRaises(tables.Refused, rules.act, state, 0, "pay", None, Dice())
+        self.assertEqual((rules.act(state, 0, "card", None, Dice()), state["jail"][0], state["held"], state["step"]), ("used a card to leave jail", 0, {"luck": None, "fund": None}, "roll"))
+        # the corner that sends you there (a double doesn't give another roll); past the first corner, 200; a tax
+        rules, state = self.lane(2, pos=[28, 0])
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 1)), state["pos"][0], state["jail"][0], state["step"], state["last"]),
+                         ("rolled 1 and 1, landed on Go to jail, went to jail", 10, 1, "end", [28, 10]))
+        rules, state = self.lane(2, pos=[38, 0])
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["pos"][0], state["cash"][0]), ("rolled 1 and 2, passed Start (+$200), landed on Mill Lane", 1, 1700))
+        rules, state = self.lane(2, pos=[37, 0])
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["pos"][0], state["cash"][0], state["step"]), ("rolled 1 and 2, reached Start (+$200)", 0, 1700, "end"))
+        rules, state = self.lane(2, pos=[1, 0])
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["cash"][0], state["step"]), ("rolled 1 and 2, landed on Harbour dues, paid the bank $200", 1300, "end"))
+        # in another theme the same things have other names
+        state = rules.new(2, rules.setup(2), Dice())
+        state["n"] = 2
+        rules.act(state, 0, "opt:theme", None, Dice())
+        rules.act(state, 0, "go", None, Dice())
+        state["pos"][0] = 28
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 1)), state["names"]["spaces"][10], rules.view(state, 0, ["a", "b"])["areas"][0]["spaces"][30]["lines"]),
+                         ("rolled 1 and 1, landed on Go to the brig, went to the brig", "The brig", ["Go straight to the brig."]))
+        self.assertTrue(all(pl.themes.problems(theme) == [] for theme in pl.themes.THEMES) and len({theme["id"] for theme in pl.themes.THEMES}) == 4)
+
+    def test_property_lane_rents_and_cards(self):
+        """What landing on someone's place costs; and each of the thirty-two cards, turned over in turn."""
+        from gzhub import tables_propertylane as pl
+        Dice, names = self.LoadedDice, ["will", "Maya"]
+        # rents: a street bare, with the set, with houses; stations by how many; the works by the dice; nothing when mortgaged
+        rules, state = self.lane(2, owner={at: 1 for at in pl.OWNABLE})
+        rent = pl.rent_of
+        self.assertEqual(([rent(state, at) for at in (1, 3, 9, 19, 29, 37, 39)], rent(state, 5), rent(state, 5, card="station"), rent(state, 12, 7), rent(state, 28, 12)),
+                         ([4, 8, 16, 32, 48, 70, 100], 200, 400, 70, 120))
+        state["houses"].__setitem__(39, 5)
+        state["houses"].__setitem__(37, 4)
+        state["houses"].__setitem__(1, 1)
+        state["houses"].__setitem__(3, 1)
+        self.assertEqual([rent(state, at) for at in (39, 37, 1, 3)], [2000, 1300, 10, 20])
+        rules, state = self.lane(2, owner={1: 1, 5: 1, 15: 1, 12: 1, 6: 1, 8: 0, 9: 1})
+        self.assertEqual((rent(state, 1), rent(state, 6), rent(state, 5), rent(state, 5, card="station"), rent(state, 12, 7), rent(state, 12, 7, card="works"), rent(state, 3), rent(state, 8)),
+                         (2, 6, 50, 100, 28, 70, 0, 6))
+        state["mort"][1] = state["mort"][5] = True
+        self.assertEqual((rent(state, 1), rent(state, 5), rent(state, 15)), (0, 0, 50))
+        self.assertEqual((pl.mortgage_of(1), pl.redeem_of(1), pl.mortgage_of(39), pl.redeem_of(39), pl.mortgage_of(12), pl.redeem_of(12), pl.redeem_of(9)), (30, 33, 200, 220, 75, 83, 66))
+        # a mortgaged place charges nothing: landed on, and that's all
+        rules, state = self.lane(2, owner={3: 1}, mort={3: True})
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["cash"], state["step"]), ("rolled 1 and 2, landed on Ferry Lane", [1500, 1500], "end"))
+        # the works charge by the roll that brought you
+        rules, state = self.lane(2, owner={12: 1}, pos=[5, 0])
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(3, 4)), state["cash"]), ("rolled 3 and 4, landed on Tidal Mill, paid {1} $28 rent", [1472, 1528]))
+
+        # the cards. Luck's are met from space 4 with a 1 and a 2 (space 7); the Fund's from 14 (space 17)
+        def turned(card, dice=(1, 2), **put):
+            deck = "luck" if card.startswith("L") else "fund"
+            at = [c[0] for c in pl.DECKS[deck]].index(card)
+            rules_, state_ = self.lane(2, pos=[4 if deck == "luck" else 14, 0], at={"luck": at if deck == "luck" else 0, "fund": at if deck == "fund" else 0}, **put)
+            said = rules_.act(state_, 0, "roll", None, Dice(*dice))
+            self.assertEqual((state_["card"], said.startswith("rolled 1 and 2, drew a %s card" % ("Luck" if deck == "luck" else "Town Fund"))), ({"deck": deck, "id": card, "seat": 0}, True))
+            return state_, said[len("rolled 1 and 2, drew a %s card" % ("Luck" if deck == "luck" else "Town Fund")):]
+        built = {"owner": {1: 0, 3: 0}, "houses": {1: 5, 3: 4}}
+        for card, want_said, want in (
+            ("L1", ", reached Start (+$200)", {"pos": 0, "cash": [1700, 1500], "step": "end", "focus": 0}),
+            ("L2", ", landed on Clocktower Place", {"pos": 24, "cash": [1500, 1500], "step": "buy"}),
+            ("L3", ", landed on Baker's Row", {"pos": 11, "step": "buy"}),
+            ("L4", ", landed on Tidal Mill", {"pos": 12, "step": "buy"}),
+            ("L5", ", landed on Tram Depot", {"pos": 15, "step": "buy"}),
+            ("L6", ", landed on Tram Depot", {"pos": 15, "step": "buy"}),
+            ("L7", ", collected $50", {"pos": 7, "cash": [1550, 1500], "step": "end"}),
+            ("L8", ", kept it", {"pos": 7, "held": {"luck": 0, "fund": None}}),
+            ("L9", ", landed on Harbour dues, paid the bank $200", {"pos": 4, "cash": [1300, 1500], "last": [4, 4]}),
+            ("L10", ", went to jail", {"pos": 10, "jail": [1, 0], "step": "end", "focus": 10}),
+            ("L11", "", {"pos": 7, "cash": [1500, 1500]}),
+            ("L12", ", paid the bank $15", {"cash": [1485, 1500]}),
+            ("L13", ", passed Start (+$200), landed on Ferry Terminal", {"pos": 5, "cash": [1700, 1500], "step": "buy"}),
+            ("L14", ", landed on Crown Esplanade", {"pos": 39, "step": "buy"}),
+            ("L15", ", paid everyone $50", {"cash": [1450, 1550]}),
+            ("L16", ", collected $150", {"cash": [1650, 1500]}),
+            ("F1", ", reached Start (+$200)", {"pos": 0, "cash": [1700, 1500]}),
+            ("F2", ", collected $200", {"pos": 17, "cash": [1700, 1500]}),
+            ("F3", ", paid the bank $50", {"cash": [1450, 1500]}),
+            ("F4", ", collected $50", {"cash": [1550, 1500]}),
+            ("F5", ", kept it", {"held": {"luck": None, "fund": 0}}),
+            ("F6", ", went to jail", {"pos": 10, "jail": [1, 0]}),
+            ("F7", ", collected $100", {"cash": [1600, 1500]}),
+            ("F8", ", collected $20", {"cash": [1520, 1500]}),
+            ("F9", ", collected $10 from everyone", {"cash": [1510, 1490]}),
+            ("F10", ", collected $100", {"cash": [1600, 1500]}),
+            ("F11", ", paid the bank $100", {"cash": [1400, 1500]}),
+            ("F12", ", paid the bank $50", {"cash": [1450, 1500]}),
+            ("F13", ", collected $25", {"cash": [1525, 1500]}),
+            ("F14", "", {"cash": [1500, 1500]}),
+            ("F15", ", collected $10", {"cash": [1510, 1500]}),
+            ("F16", ", collected $100", {"cash": [1600, 1500]}),
+        ):
+            state, said = turned(card)
+            got = {key: (state[key][0] if key == "pos" else state[key]) for key in want}
+            self.assertEqual((card, said, got), (card, want_said, want))
+        self.assertEqual(len(pl.CARDS), 32)
+        # repairs, with a hotel and four houses; a station and one of the works that someone owns
+        state, said = turned("L11", **built)
+        self.assertEqual((said, state["cash"]), (", paid the bank $200", [1300, 1500]))
+        state, said = turned("F14", **built)
+        self.assertEqual((said, state["cash"]), (", paid the bank $275", [1225, 1500]))
+        state, said = turned("L5", owner={15: 1})
+        self.assertEqual((said, state["cash"], state["step"]), (", landed on Tram Depot, paid {1} $50 rent", [1450, 1550], "end"))
+        state, said = turned("L4", dice=(1, 2, 3, 4), owner={12: 1})
+        self.assertEqual((said, state["cash"], state["dice"]), (", landed on Tidal Mill, rolled 3 and 4 for it, paid {1} $70 rent", [1430, 1570], [1, 2]))
+        state, said = turned("L13", owner={5: 1, 15: 1})
+        self.assertEqual((said, state["cash"]), (", passed Start (+$200), landed on Ferry Terminal, paid {1} $50 rent", [1650, 1550]))
+        # the last Luck space sends a station card past the first corner; three back from it is a Fund space
+        rules, state = self.lane(2, pos=[33, 0], at={"luck": 4, "fund": 0})
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["pos"][0], state["cash"][0]),
+                         ("rolled 1 and 2, drew a Luck card, passed Start (+$200), landed on Ferry Terminal", 5, 1700))
+        rules, state = self.lane(2, pos=[33, 0], at={"luck": 8, "fund": 1})
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["pos"][0], state["cash"][0], state["card"]["id"]),
+                         ("rolled 1 and 2, drew a Luck card, drew a Town Fund card, collected $200", 33, 1700, "F2"))
+        # a card someone keeps isn't in its deck until it's used; the deck comes round again
+        rules, state = self.lane(2, pos=[4, 0], at={"luck": 7, "fund": 0}, held={"luck": 1, "fund": None})
+        rules.act(state, 0, "roll", None, Dice(1, 2))
+        self.assertEqual((state["card"]["id"], state["at"]["luck"], state["held"]["luck"]), ("L9", 9, 1))
+        rules, state = self.lane(2, pos=[4, 0], at={"luck": 16 + 6, "fund": 0})
+        rules.act(state, 0, "roll", None, Dice(1, 2))
+        self.assertEqual((state["card"]["id"], state["cash"][0]), ("L7", 1550))
+        # how a card reads: its own first sentence, then what it does, with the theme's names; the table shows the last one
+        self.assertEqual((rules.card_text(state, "L2"), rules.card_text(state, "L10"), rules.card_text(state, "F9"), rules.card_text(state, "L11")),
+                         ("You're wanted across town. Go on to Clocktower Place. If you pass Start, collect $200.", "Caught! Go straight to jail. You don't pass Start.",
+                          "It's your birthday. Collect $10 from every other player.", "Your buildings need looking after. Pay $25 for each house you have and $100 for each hotel."))
+        self.assertEqual(rules.view(state, 1, names)["areas"][0]["card"], {"t": "Luck", "x": "Your stall does well at the market. Collect $50."})
+        state["names"]["cards"] = {"L7": "Your moon rocks sell well."}
+        self.assertEqual(rules.card_text(state, "L7"), "Your moon rocks sell well. Collect $50.")
+        for card in pl.CARDS:
+            text = rules.card_text(state, card)
+            self.assertTrue(20 < len(text) < 190 and text.endswith(".") and "%" not in text and "{" not in text, text)
+        # the next roll clears the card away
+        rules.act(state, 0, "end", None, Dice())
+        rules.act(state, 1, "roll", None, Dice(1, 2))
+        self.assertTrue("card" not in rules.view(state, 0, names)["areas"][0] and state["card"] is None)
+
+    def test_property_lane_building_owing_and_the_end(self):
+        """Houses and mortgages; owing more than you have, raising it, going bankrupt; and each way the game ends."""
+        from gzhub import tables, tables_propertylane as pl
+        Dice, names = self.LoadedDice, ["will", "Maya", "Mo"]
+
+        def places(view):
+            return {int(act["id"].split(":")[1]): [a["id"].split(":")[0] for a in space["acts"]] for space in view["areas"][0]["spaces"] for act in space.get("acts", [])[:1]}
+        # building: on a whole set only, evenly, the fifth a hotel; selling evenly, for half
+        rules, state = self.lane(2, owner={1: 0, 3: 0, 6: 0, 8: 0, 9: 1}, cash=[500, 1500])
+        self.assertEqual(places(rules.view(state, 0, names)), {1: ["build", "mortgage"], 3: ["build", "mortgage"], 6: ["mortgage"], 8: ["mortgage"]})
+        self.assertEqual((rules.act(state, 0, "build:1", None, Dice()), state["cash"][0], state["houses"][1], state["focus"]), ("built a house on Mill Lane", 450, 1, 1))
+        for refused, who in (("build:1", 0), ("build:6", 0), ("mortgage:1", 0), ("mortgage:3", 0), ("sell:3", 0), ("build:3", 1), ("sell:1", 1), ("mortgage:9", 1), ("redeem:1", 0)):
+            self.assertRaises(tables.Refused, rules.act, state, who, refused, None, Dice())
+        self.assertEqual(places(rules.view(state, 0, names)), {1: ["sell"], 3: ["build"], 6: ["mortgage"], 8: ["mortgage"]})
+        said = [rules.act(state, 0, "build:%d" % at, None, Dice()) for at in (3, 1, 3, 1, 3, 1, 3, 1, 3)]
+        view = rules.view(state, 0, names)
+        self.assertEqual((said[5:], state["houses"][1], state["houses"][3], state["cash"][0], places(view), view["areas"][0]["spaces"][1]["acts"], view["areas"][0]["spaces"][1]["st"],
+                          rules.view(state, 1, names)["areas"][0]["spaces"][3]["st"], view["areas"][0]["spaces"][1]["h"]),
+                         (["built a house on Mill Lane", "built a house on Ferry Lane", "built a hotel on Mill Lane", "built a hotel on Ferry Lane"], 5, 5, 0,
+                          {1: ["sell"], 3: ["sell"], 6: ["mortgage"], 8: ["mortgage"]}, [{"id": "sell:1", "label": "Sell a hotel (+$25)"}], "Yours, with a hotel.",
+                          "will's, with a hotel.", 5))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "build:1", None, Dice())
+        self.assertEqual((rules.act(state, 0, "sell:1", None, Dice()), state["cash"][0], state["houses"][1], rules.view(state, 0, names)["areas"][0]["spaces"][1]["st"]),
+                         ("sold a hotel on Mill Lane", 25, 4, "Yours, with 4 houses."))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "sell:1", None, Dice())   # (Ferry Lane's hotel first: evenly)
+        self.assertRaises(tables.Refused, rules.act, state, 0, "build:1", None, Dice())  # (and no money for it)
+        self.assertEqual(rules.view(state, 0, names)["areas"][0]["spaces"][3]["acts"][0]["label"], "Sell a hotel (+$25)")
+        state["cash"][0] = 60
+        self.assertEqual(rules.view(state, 0, names)["areas"][0]["spaces"][1]["acts"], [{"id": "build:1", "label": "Build a hotel ($50)"}])
+        state["houses"][3] = 4
+        self.assertEqual(rules.view(state, 0, names)["areas"][0]["spaces"][1]["acts"], [{"id": "build:1", "label": "Build a hotel ($50)"}, {"id": "sell:1", "label": "Sell a house (+$25)"}])
+        # mortgages: half the price in hand, no rent, a tenth more to pay off; a mortgaged street stops building on its set
+        self.assertEqual((rules.act(state, 0, "mortgage:6", None, Dice()), state["cash"][0], state["mort"][6], pl.rent_of(state, 6)), ("mortgaged Quay Street", 110, True, 0))
+        view = rules.view(state, 0, names)
+        self.assertEqual((view["areas"][0]["spaces"][6]["acts"], view["areas"][0]["spaces"][6]["st"], view["areas"][0]["spaces"][6]["m"]),
+                         ([{"id": "redeem:6", "label": "Pay off the mortgage ($55)"}], "Yours, mortgaged.", True))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "mortgage:6", None, Dice())
+        self.assertEqual((rules.act(state, 0, "redeem:6", None, Dice()), state["cash"][0], state["mort"][6]), ("paid off the mortgage on Quay Street", 55, False))
+        rules, state = self.lane(2, owner={1: 0, 3: 0}, mort={3: True})
+        self.assertEqual(places(rules.view(state, 0, names)), {1: ["mortgage"], 3: ["redeem"]})
+        self.assertRaises(tables.Refused, rules.act, state, 0, "build:1", None, Dice())
+        # only on your own turn
+        self.assertRaises(tables.Refused, rules.act, state, 1, "mortgage:1", None, Dice())
+        state["owner"][5] = 1
+        self.assertRaises(tables.Refused, rules.act, state, 1, "mortgage:5", None, Dice())
+        self.assertEqual(places(rules.view(state, 1, names)), {})
+
+        # owing more than you have: the game waits for you. Enough raised and it's paid at once, and the turn goes on
+        rules, state = self.lane(3, owner={5: 0, 15: 1, 25: 1}, cash=[30, 1500, 1500], pos=[12, 0, 0])
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["debts"], rules.turn(state), state["step"], state["cash"]),
+                         ("rolled 1 and 2, landed on Tram Depot, couldn't pay {1} $50 rent", [[0, 1, 50]], 0, "end", [30, 1500, 1500]))
+        mine, hers, his = (rules.view(state, seat, names) for seat in (0, 1, 2))
+        self.assertEqual((mine["status"], mine["buttons"], places(mine), hers["status"], his["status"], self.lane_offers(hers), mine["areas"][0]["turn"]),
+                         ("You owe Maya $50 and have $30. Press your places to sell houses or mortgage, until you have it.", [{"id": "bust", "label": "Go bankrupt", "main": False, "ask": "Go bankrupt? Everything you own goes to Maya, and you are out of the game."}],
+                          {5: ["mortgage"]}, "Waiting for will, who owes you $50.", "Waiting for will, who owes Maya $50.", ([], []), 0))
+        for refused in ("end", "roll", "buy", "redeem:5", "build:5"):
+            self.assertRaises(tables.Refused, rules.act, state, 0, refused, None, Dice(1, 2))
+        self.assertRaises(tables.Refused, rules.act, state, 1, "bust", None, Dice())
+        self.assertEqual((rules.act(state, 0, "mortgage:5", None, Dice()), state["debts"], state["cash"], rules.turn(state), self.lane_offers(rules.view(state, 0, names))[0]),
+                         ("mortgaged Ferry Terminal, paid {1} $50", [], [80, 1550, 1500], 0, ["end"]))
+        # going bankrupt to another player: the houses are sold, and everything goes to them
+        rules, state = self.lane(3, owner={39: 1, 37: 1, 1: 0, 3: 0, 5: 0}, houses={39: 5, 1: 1, 3: 1}, cash=[100, 1500, 1500], pos=[32, 0, 0], held={"luck": 0, "fund": None},
+                                 mort={5: True})
+        self.assertEqual(rules.act(state, 0, "roll", None, Dice(3, 4)), "rolled 3 and 4, landed on Crown Esplanade, couldn't pay {1} $2000 rent")
+        mine = rules.view(state, 0, names)
+        self.assertEqual((mine["status"], mine["buttons"], places(mine), pl.can_raise(state, 0)),
+                         ("You owe Maya $2000 and have $100. You can't raise that much.", [{"id": "bust", "label": "Go bankrupt", "main": True, "ask": "Go bankrupt? Everything you own goes to Maya, and you are out of the game."}], {1: ["sell"], 3: ["sell"]}, 210))
+        said = rules.act(state, 0, "bust", None, Dice())
+        self.assertEqual((said, state["bust"], state["cash"], [state["owner"][at] for at in (1, 3, 5)], state["mort"][5], state["houses"][1], state["held"]["luck"], state["debts"],
+                          state["turn"], state["step"], rules.result(state), pl.gone(state), pl.playing(state)),
+                         ("went bankrupt, owing {1} $2000", [0], [0, 1650, 1500], [1, 1, 1], True, 0, 1, [], 1, "roll", None, [0], [1, 2]))
+        view = rules.view(state, 0, names)
+        self.assertEqual((view["seats"], view["areas"][0]["players"][0], self.lane_offers(view), view["status"], "w" in view["areas"][0]["spaces"][39], rules.glance(state, names)),
+                         ([{"t": "bankrupt"}, {"t": "$1650"}, {"t": "$1500"}], {"cash": 0, "at": 39, "gone": "bankrupt"}, ([], []), "Maya's turn.", False, "Maya $1650 · Mo $1500"))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "roll", None, Dice(1, 2))
+        self.assertRaises(tables.Refused, rules.resign, state, 0)
+        # ...to the bank: the places go back to it, unmortgaged
+        rules, state = self.lane(3, owner={1: 0, 5: 0}, mort={5: True}, cash=[20, 1500, 1500], pos=[1, 0, 0], held={"luck": None, "fund": 0})
+        rules.act(state, 0, "roll", None, Dice(1, 2))
+        self.assertEqual((state["debts"], rules.view(state, 2, names)["status"]), ([[0, None, 200]], "Waiting for will, who owes the bank $200."))
+        self.assertEqual((rules.act(state, 0, "bust", None, Dice()), state["owner"][1], state["owner"][5], state["mort"][5], state["held"]["fund"], state["cash"], state["turn"]),
+                         ("went bankrupt, owing the bank $200", None, None, False, None, [0, 1500, 1500], 1))
+        # a card that has everyone pay: whoever can't is waited for, out of turn; then the turn goes on where it was
+        rules, state = self.lane(3, owner={5: 1}, cash=[1500, 5, 1500], pos=[14, 0, 0], at={"luck": 0, "fund": 8})
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["cash"], state["debts"], rules.turn(state), state["turn"], state["step"]),
+                         ("rolled 1 and 2, drew a Town Fund card, asked everyone for $10", [1510, 5, 1490], [[1, 0, 10]], 1, 0, "end"))
+        mine, hers = rules.view(state, 0, names), rules.view(state, 1, names)
+        self.assertEqual((mine["status"], self.lane_offers(mine), hers["status"], places(hers)),
+                         ("Waiting for Maya, who owes you $10.", ([], []), "You owe will $10 and have $5. Press your places to sell houses or mortgage, until you have it.",
+                          {5: ["mortgage"]}))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "end", None, Dice())
+        self.assertEqual((rules.act(state, 1, "mortgage:5", None, Dice()), state["cash"], rules.turn(state), self.lane_offers(rules.view(state, 0, names))[0]),
+                         ("mortgaged Ferry Terminal, paid {0} $10", [1520, 95, 1490], 0, ["end"]))
+        # a card that has you pay everyone, without enough for all: paid to the first, owed to the next
+        rules, state = self.lane(3, cash=[70, 1500, 1500], pos=[4, 0, 0], at={"luck": 14, "fund": 0})
+        self.assertEqual((rules.act(state, 0, "roll", None, Dice(1, 2)), state["cash"], state["debts"]),
+                         ("rolled 1 and 2, drew a Luck card, couldn't pay everyone $50", [20, 1550, 1500], [[0, 2, 50]]))
+        self.assertEqual((rules.act(state, 0, "bust", None, Dice()), state["cash"]), ("went bankrupt, owing {2} $50", [0, 1550, 1520]))
+
+        # the end. One player left: they win
+        rules, state = self.lane(2, cash=[20, 1500], pos=[1, 0])
+        rules.act(state, 0, "roll", None, Dice(1, 2))
+        self.assertEqual((rules.act(state, 0, "bust", None, Dice()), state["over"], rules.result(state), rules.turn(state)),
+                         ("went bankrupt, owing the bank $200", {"winner": 1, "why": "last"}, {"winner": 1, "scores": [0, 1500]}, None))
+        self.assertTrue("scores" not in rules.view(dict(state, done=True), 1, names[:2]))
+        rules, state = self.lane(2)
+        self.assertEqual((rules.resign(state, 1), state["over"]["winner"], state["out"], state["bust"]), ("gave up", 0, [1], []))
+        # giving up in the middle: the places go back to the bank, and it's the next player's turn
+        rules, state = self.lane(3, owner={1: 0, 3: 0, 5: 1}, houses={1: 2, 3: 2})
+        self.assertEqual((rules.resign(state, 0), state["out"], state["owner"][1], state["houses"][1], state["turn"], state["step"], "over" in state, rules.view(state, 1, names)["seats"]),
+                         ("gave up", [0], None, 0, 1, "roll", False, [{"t": ""}, {"t": "$1500"}, {"t": "$1500"}]))
+        # until the first player is out: the richest of the rest wins; level, nobody does
+        rules, state = self.lane(3, opts={"theme": "harbour", "length": "first"}, owner={5: 1})
+        rules.resign(state, 2)
+        over = rules.view(dict(state, done=True), 0, names)
+        self.assertEqual((state["over"], rules.result(state), over["scores"], over["over"]),
+                         ({"winner": 1, "why": "first"}, {"winner": 1, "scores": [1500, 1700, 0]}, "Worth: will $1500, Maya $1700", "Nobody is ahead: a tie."))
+        rules, state = self.lane(3, opts={"theme": "harbour", "length": "first"})
+        rules.resign(state, 2)
+        self.assertEqual(state["over"], {"winner": None, "why": "first"})
+        # what you're worth: money, places at their prices (half when mortgaged), houses at what they cost
+        rules, state = self.lane(2, owner={1: 0, 3: 0, 5: 0}, houses={1: 5, 3: 4}, mort={5: True}, cash=[10, 0])
+        self.assertEqual((pl.worth(state, 0), pl.can_raise(state, 0), pl.buildings(state, 0)), (10 + 60 + 60 + 100 + 9 * 50, 10 + 9 * 25 + 30 + 30, (4, 1)))
+        # a number of rounds: over when the turn comes back to whoever went first for the last time
+        rules, state = self.lane(3, opts={"theme": "harbour", "length": "r15"}, round=14, turn=1, step="end", owner={39: 2})
+        self.assertEqual((rules.view(state, 1, names)["areas"][1]["t"], rules.act(state, 1, "end", None, Dice()), state["round"], state["turn"], "over" in state),
+                         ("Round 15 of 15. The richest wins.", "ended the turn", 14, 2, False))
+        state["step"] = "end"
+        self.assertEqual((rules.act(state, 2, "end", None, Dice()), state["round"], state["over"]), ("ended the turn", 15, {"winner": 2, "why": "rounds"}))
+        # a round is counted past whoever went first even when they're out of the game
+        rules, state = self.lane(3, bust=[0], turn=2, step="end")
+        state["cash"][0] = 0
+        self.assertEqual((rules.act(state, 2, "end", None, Dice()), state["turn"], state["round"]), ("ended the turn", 1, 1))
+        # giving up while owing another player is no way round it: everything goes to them, as in a bankruptcy; owing
+        # nobody (or the bank), the places go back to the bank
+        rules, state = self.lane(3, owner={1: 0, 3: 0, 5: 0, 6: 2}, houses={1: 1, 3: 1}, cash=[20, 1500, 1500], debts=[[0, 1, 300]], held={"luck": 0, "fund": None})
+        self.assertEqual((rules.resign(state, 0), state["cash"], [state["owner"][at] for at in (1, 3, 5, 6)], [state["houses"][at] for at in (1, 3)], state["held"]["luck"], state["debts"],
+                          state["out"], "over" in state, rules.turn(state)),
+                         ("gave up, leaving everything to {1}", [0, 1500 + 20 + 50, 1500], [1, 1, 1, 2], [0, 0], 1, [], [0], False, 1))
+        rules, state = self.lane(3, owner={1: 0, 6: 2}, mort={1: True}, cash=[20, 1500, 1500], debts=[[0, None, 200]])
+        self.assertEqual((rules.resign(state, 0), state["cash"], state["owner"][1], state["mort"][1], state["debts"]), ("gave up", [0, 1500, 1500], None, False, []))
+        self.assertRaises(tables.Refused, rules.resign, state, 0)
+        # someone who leaves before the game is set up: the next sets it up, and it starts without them
+        state = rules.new(3, rules.setup(3), Dice())
+        state["n"] = 3
+        self.assertEqual((rules.resign(state, 0), rules.turn(state), "over" in state, rules.view(state, 2, names)["status"]), ("gave up", 1, False, "Maya sets the game up."))
+        self.assertRaises(tables.Refused, rules.act, state, 0, "go", None, Dice())
+        rules.act(state, 1, "go", None, Dice())
+        self.assertEqual((state["turn"], state["first"], state["cash"], pl.playing(state)), (1, 1, [0, 1500, 1500], [1, 2]))
+        state = rules.new(2, rules.setup(2), Dice())
+        state["n"] = 2
+        self.assertEqual((rules.resign(state, 0), state["over"]), ("gave up", {"winner": 1, "why": "last"}))
+
+    def test_property_lane_on_a_kindle_and_the_page(self):
+        """A game set up on the page and played from the page and a Kindle with the hub's dice loaded: what each is
+        shown and told, the others' names in what's said, a place bought, rent, cards, doubles, jail; then one gives up."""
+        from gzhub import tables, tables_propertylane as pl
+        self.hub.table_rng = self.LoadedDice(1, 2, 2, 1, 2, 2, 3, 4, 6, 6, 5, 5, 4, 4)
+        kindle = self.kindle(self.maya)
+        g = self.hub.games
+        status, lobby = self.will.ask("/play/api/start", {"kind": "propertylane", "invite": [self.maya_id]})
+        gid = lobby["id"]
+        card = next(c for c in self.will.ask("/play/api/board")[1]["games"] if c["kind"] == "propertylane")
+        self.assertEqual((status, lobby["table"]["state"], card["tab"], card["title"], card.get("seat_choices"), card["what"]),
+                         (200, "lobby", "tables", "Property Lane", [2, 3, 4, 5, 6], tables.GAMES["propertylane"].WHAT))
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+
+        def his():
+            return self.will.ask("/play/api/%d" % gid)[1]["table"]
+
+        def hers():
+            return kindle("/api/v1/games/%d/table" % gid)[1]["table"]
+
+        def move(will, act, rev=None):
+            body = {"act": act}
+            if rev is not None:
+                body["rev"] = rev
+            status, got = self.will.ask("/play/api/%d/act" % gid, body) if will else kindle("/api/v1/games/%d/table" % gid, body)
+            return got["table"] if status == 200 else (status, got["error"])
+
+        def board(view):
+            return next(area for area in view["areas"] if area["type"] == "track")
+        # set up by whoever made it: a press on a line goes round its choices; the other watches
+        a, b = his(), hers()
+        self.assertEqual((a["v"], a["state"], a["my_turn"], b["my_turn"], a["status"], b["status"], a["areas"][0]["rows"], b["areas"][0]["rows"], self.lane_offers(a)[0], b["buttons"]),
+                         (3, "playing", True, False, "Yours to set up: press a line to change it. Then press Start.", "will sets the game up.",
+                          [{"t": "Theme", "v": "Harbour Town", "act": "opt:theme", "press": True}, {"t": "The game ends", "v": "Until one player is left", "act": "opt:length", "press": True}],
+                          [{"t": "Theme", "v": "Harbour Town"}, {"t": "The game ends", "v": "Until one player is left"}], ["go"], []))
+        self.assertEqual((move(True, "opt:theme")["note"], hers()["note"], move(True, "opt:length")["note"], [row["v"] for row in hers()["areas"][0]["rows"]], hers()["areas"][1]["t"]),
+                         ("You chose the theme Outer Space.", "will chose the theme Outer Space.", "You set the game's end: until the first player is out.",
+                          ["Outer Space", "Until the first player is out"], "Outer Space: from Dust Crater to Milky Way."))
+        self.assertEqual((move(False, "go"), move(False, "opt:theme")), ((409, "not_maker"),) * 2)
+        # started: everyone on the first corner with 1500; whoever sat down first goes first (the dice are loaded)
+        a = move(True, "go")
+        b = hers()
+        track = board(a)
+        self.assertEqual((a["v"], [x["type"] for x in a["areas"]], a["status"], b["status"], a["note"], b["note"], self.lane_offers(a), self.lane_offers(b),
+                          [s["text"] for s in a["seats"]], track["players"], track["marks"], track["mine"], board(b)["mine"], track["money"], track["turn"], len(track["spaces"]),
+                          track["spaces"][0], a["areas"][1]["t"], g.game(gid)["turn"], g.game(gid)["glance"]["text"]),
+                         (6, ["track", "text"], "Your turn: roll the dice.", "will's turn.", "You started the game.", "will started the game.", (["roll"], []), ([], []),
+                          ["$1500", "$1500"], [{"cash": 1500, "at": 0}, {"cash": 1500, "at": 0}], ["W", "M"], 0, 1, "$", 0, 40,
+                          {"k": "start", "t": "Launch Pad", "lines": ["Collect $200 each time you pass."], "w": [0, 1]}, "Round 1. Until the first player is out.",
+                          self.will_id, "will $1500 · Maya $1500"))
+        self.assertEqual((move(False, "roll"), move(True, "buy"), move(True, "end"), move(True, "build:1"), move(True, "nothing")),
+                         ((409, "not_your_turn"), (409, "bad_move"), (409, "bad_move"), (409, "bad_move"), (409, "bad_move")))
+        # 1 and 2: a street nobody owns. Bought; then it's the buyer's to mortgage, and nobody else's
+        a = move(True, "roll")
+        self.assertEqual((a["note"], a["status"], [(x["id"], x["label"], x.get("main")) for x in a["buttons"]], board(a)["dice"], board(a)["focus"], board(a)["last"],
+                          board(a)["spaces"][3]["w"], board(a)["spaces"][3]["st"], hers()["note"]),
+                         ("You rolled 1 and 2, landed on Rubble Ridge.", "Rubble Ridge is for sale at $60. You have $1500.", [("buy", "Buy ($60)", True), ("pass", "Don't buy", None)],
+                          [1, 2], 3, [0, 3], [0], "Nobody owns it.", "will rolled 1 and 2, landed on Rubble Ridge."))
+        a = move(True, "buy")
+        b = hers()
+        mine, theirs = board(a)["spaces"][3], board(b)["spaces"][3]
+        self.assertEqual((a["note"], b["note"], [s["text"] for s in b["seats"]], mine["o"], mine["st"], theirs["st"], mine["acts"], "acts" in theirs, self.lane_offers(a), self.lane_offers(b),
+                          mine["lines"][0], mine["lines"][-1]),
+                         ("You bought Rubble Ridge for $60.", "will bought Rubble Ridge for $60.", ["$1440", "$1500"], 0, "Yours.", "will's.", [{"id": "mortgage:3", "label": "Mortgage (+$30)"}],
+                          False, (["end"], ["mortgage:3"]), ([], []), "Price $60", "A set with Dust Crater"))
+        self.assertEqual((move(True, "end", a["rev"] - 1), move(False, "mortgage:3")), ((409, "stale"), (409, "not_your_turn")))  # (a double tap; and out of turn)
+        # a turn ended is said and kept, but it's no news: the note goes on saying what the turn did. The lines kept
+        # are offered as a list to read (`log`), which a game with only a few lines kept doesn't say
+        a = move(True, "end")
+        self.assertEqual((a["note"], a["said"][-2:], a.get("log"), hers()["note"], hers()["said"][-1], a["status"], self.events(gid)[-1]["body"]["t"]),
+                         ("You bought Rubble Ridge for $60.", ["You bought Rubble Ridge for $60.", "You ended the turn."], True, "will bought Rubble Ridge for $60.",
+                          "will ended the turn.", "Maya's turn.", "ended the turn"))
+        # the other lands on it: rent, and each is told of it with the other's name
+        b = move(False, "roll")
+        a = his()
+        self.assertEqual((b["note"], a["note"], [s["text"] for s in a["seats"]], self.events(gid)[-1]["kind"], self.events(gid)[-1]["body"]["t"], g.game(gid)["glance"]["text"],
+                          board(a)["spaces"][3]["w"], self.lane_offers(b)),
+                         ("You rolled 2 and 1, landed on Rubble Ridge, paid will $4 rent.", "Maya rolled 2 and 1, landed on Rubble Ridge, paid you $4 rent.", ["$1444", "$1496"], "table",
+                          "rolled 2 and 1, landed on Rubble Ridge, paid will $4 rent", "will $1444 · Maya $1496", [0, 1], (["end"], [])))
+        move(False, "end")
+        # a double: a card from the first deck (the first corner, and 200), and another roll; then a card that sends
+        # him on to a street, which he leaves
+        a = move(True, "roll")
+        self.assertEqual((a["note"], a["status"], [(x["id"], x["label"]) for x in a["buttons"]], board(a)["card"], board(a)["players"][0], board(hers())["card"]["t"]),
+                         ("You rolled 2 and 2, drew a Signal card, reached Launch Pad (+$200).", "You rolled a double: roll again.", [("roll", "Roll again")],
+                          {"t": "Signal", "x": "%s Go on to Launch Pad and collect $200." % (pl.themes.by_id("space").get("cards", {}).get("L1") or pl.CARDS["L1"][2])},
+                          {"cash": 1644, "at": 0}, "Signal"))
+        a = move(True, "roll")
+        self.assertEqual((a["note"], a["status"], board(a)["players"][0]["at"], move(True, "pass")["note"]),
+                         ("You rolled 3 and 4, drew a Signal card, landed on Gas Giant Junction.", "Gas Giant Junction is for sale at $240. You have $1644.", 24, "You didn't buy Gas Giant Junction."))
+        # his place: no houses without the whole set; mortgaged and paid off again (a tenth more)
+        self.assertEqual(move(True, "build:3"), (409, "bad_move"))
+        a = move(True, "mortgage:3")
+        self.assertEqual((a["note"], board(a)["spaces"][3].get("m"), board(a)["spaces"][3]["st"], board(a)["spaces"][3]["acts"], a["seats"][0]["text"], board(hers())["spaces"][3]["st"]),
+                         ("You mortgaged Rubble Ridge.", True, "Yours, mortgaged.", [{"id": "redeem:3", "label": "Pay off the mortgage ($33)"}], "$1674", "will's, mortgaged."))
+        a = move(True, "redeem:3")
+        self.assertEqual((a["note"], "m" in board(a)["spaces"][3], a["seats"][0]["text"]), ("You paid off the mortgage on Rubble Ridge.", False, "$1641"))
+        move(True, "end")
+        # two doubles, a station bought each time; the third double is jail
+        self.assertEqual((move(False, "roll")["status"], move(False, "buy")["status"], move(False, "roll")["note"], move(False, "buy")["note"]),
+                         ("Beta Spaceport is for sale at $200. You have $1496.", "You rolled a double: roll again.", "You rolled 5 and 5, landed on Gamma Spaceport.",
+                          "You bought Gamma Spaceport for $200."))
+        b = move(False, "roll")
+        a = his()
+        self.assertEqual((b["note"], a["note"], board(a)["players"][1], board(a)["spaces"][10]["w"], board(a)["focus"], self.lane_offers(b), [s["text"] for s in a["seats"]],
+                          board(a)["spaces"][15]["st"], board(b)["spaces"][25]["st"]),
+                         ("You rolled a third double, went to the brig.", "Maya rolled a third double, went to the brig.", {"cash": 1096, "at": 10, "jail": True}, [1], 10,
+                          (["end"], ["mortgage:15", "mortgage:25"]), ["$1641", "$1096"], "Maya's.", "Yours."))
+        # she gives up from her Kindle: the game is over, his
+        status, left = kindle("/api/v1/games/%d/leave" % gid, {"leave": True})
+        a, b = his(), hers()
+        game = g.game(gid)
+        self.assertEqual((status, left["left"], game["state"], game["result"], a["state"], a["winner"], a["status"], b["status"], a["note"], b["note"], self.lane_offers(a),
+                          self.lane_offers(b), board(a)["players"][1], [at for at, space in enumerate(board(a)["spaces"]) if "o" in space], [s["text"] for s in a["seats"]],
+                          game["glance"]),
+                         (200, "forfeit", "over", {"winner": self.will_id, "scores": {str(self.will_id): 1641 + 60, str(self.maya_id): 0}}, "over", 0, "You won!", "will won.",
+                          "Maya gave up.", "You gave up.", ([], []), ([], []), {"cash": 0, "at": 10, "gone": "gave up"}, [3], ["$1641", ""],
+                          {"text": "will $1641", "winner": self.will_id}))
+        self.assertEqual(move(True, "roll"), (409, "over"))
+        again = self.will.ask("/play/api/%d" % gid)[1]["again"]
+        self.assertEqual((again["kinds"][0], "checkers" in [k["kind"] for k in again["kinds"]]), ({"kind": "propertylane", "title": "Property Lane"}, True))
+        page = self.web.get("/games/%d" % gid)[1]
+        for line in ("chose the theme Outer Space", "landed on Rubble Ridge, paid will $4 rent", "rolled a third double, went to the brig"):
+            self.assertTrue(line in page, "the game's page on the portal says: " + line)
+        self.assertTrue("{0}" not in page and "{1}" not in page, "a line on the portal names a player, not a seat")
+        # what's kept of what happened: the newest thirty lines here (six at a table that doesn't ask for more)
+        state = {}
+        for line in range(40):
+            tables.said(state, line % 2, tables.Minor("ended the turn") if line % 4 == 3 else "did %d" % line, pl.PropertyLane.SAID)
+        kept, news = tables.said_lines(state, ["will", "Maya"], 0), tables.said_lines(state, ["will", "Maya"], 0, True)
+        self.assertEqual((len(kept), kept[0], kept[-1], kept[-2], len(news), news[-1], len(state["said"][-1]), json.loads(json.dumps(state)) == state),
+                         (30, "You did 10.", "Maya ended the turn.", "You did 38.", 22, "You did 38.", 3, True))
+        tables.said(state, 0, "did one more")
+        self.assertEqual((len(state["said"]), tables.GAMES["checkers"].SAID, tables.GAMES["fivedice"].SAID, pl.PropertyLane.SAID), (6, 6, 6, 30))
+        # a name in a line that names nobody's seat, and one past the table: as they are
+        self.assertEqual((tables.named("paid {1} $4, then {0} and {7}", ["will", "Maya"], 0), tables.named("paid {1} $4", ["will", "Maya"], 1), tables.named("a {b} c", ["will"])),
+                         ("paid Maya $4, then you and Someone", "paid you $4", "a {b} c"))
+        # a theme made elsewhere is checked before it's kept: every name there, none twice, no braces
+        theme = json.loads(json.dumps(pl.themes.by_id("space")))
+        self.assertEqual(pl.themes.problems(theme), [])
+        theme["streets"][4] = "Comet {1} Trail"
+        theme["stations"][0] = theme["stations"][1]
+        theme["money"] = ""
+        self.assertEqual(pl.themes.problems(dict(theme, jail="x" * 27)), ["jail", "money", "streets", "twice"])
+
     def test_someone_without_a_kindle_at_the_table(self):
         """A guest with a link plays a table like anyone: the hub referees, so their page needs nothing more."""
         self.hub.table_rng = random.Random(7)

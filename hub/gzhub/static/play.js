@@ -256,6 +256,19 @@
     });
     svg("path", { d: "M39.2 50.6 l-0.7 -4.6 l2.1 1.9 l1.4 -3 l1.4 3 l2.1 -1.9 l-0.7 4.6 Z", fill: "#111" }, g);
   };
+  PIC.propertylane = function (g) {
+    // (a corner of the board: spaces round its edge, a house on one, and the dice)
+    svg("rect", { x: 14, y: 6, width: 72, height: 68, rx: 3, fill: "#fffdf8", stroke: "#111", "stroke-width": 1.4 }, g);
+    svg("path", { d: "M14 56 H86 M32 56 V74 M50 56 V74 M68 56 V74 M32 6 V56 M14 38 H32 M14 20 H32", fill: "none", stroke: "#111", "stroke-width": 1.2 }, g);
+    [[32, "#22b8cf"], [50, "#22b8cf"], [68, "#fd7e14"]].forEach(function (b) { svg("rect", { x: b[0], y: 68, width: 18, height: 6, fill: b[1], stroke: "#111", "stroke-width": 0.8 }, g); });
+    svg("path", { d: "M36 66 v-5 l5 -4 l5 4 v5 Z", fill: "#111" }, g);
+    [[46, 18, 3], [62, 30, 5]].forEach(function (d) {
+      svg("rect", { x: d[0], y: d[1], width: 16, height: 16, rx: 3, fill: "#fff", stroke: "#111", "stroke-width": 1.2 }, g);
+      (d[2] === 3 ? [[-1, -1], [0, 0], [1, 1]] : [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]]).forEach(function (q) {
+        svg("circle", { cx: d[0] + 8 + q[0] * 4, cy: d[1] + 8 + q[1] * 4, r: 1.5, fill: "#111" }, g);
+      });
+    });
+  };
   PIC.categoryrush = function (g) {
     // (a list being filled in, and the round's letter on its tile)
     svg("rect", { x: 38, y: 9, width: 46, height: 62, rx: 5, fill: "#fff", stroke: "#111", "stroke-width": 1.4 }, g);
@@ -1653,6 +1666,121 @@
     });
     board.appendChild(grid);
   };
+  // The board of Property Lane (tables.py's "track"): forty spaces round a square, each a button, and in the middle
+  // what the space chosen is: its name, who owns it, what it costs, and what its owner may do with it now (the hub's
+  // `acts`). The space shown is the one the hub points at (where someone just landed) until another is pressed; the
+  // one pressed is kept here, and let go when the hub points somewhere new.
+  var trackPick = { id: null, at: null, focus: null };
+  var SET_HUES = ["#868e96", "#22b8cf", "#be4bdb", "#fd7e14", "#12b886", "#fab005", "#e64980", "#4c6ef5"];
+  var DICE_FACES = ["", "\u2680", "\u2681", "\u2682", "\u2683", "\u2684", "\u2685"];
+  // (where space i sits in a grid of eleven by eleven: its row, its column, and which side of the board it's on)
+  function trackCell(i) {
+    if (i % 10 === 0) return [i === 0 || i === 10 ? 11 : 1, i === 0 || i === 30 ? 11 : 1, "corner"];
+    if (i < 10) return [11, 11 - i, "s0"];
+    if (i < 20) return [21 - i, 1, "s1"];
+    if (i < 30) return [1, i - 19, "s2"];
+    return [i - 29, 11, "s3"];
+  }
+  function trackSign(kind, into) {
+    // (a station: rails and sleepers; one of the works: a wheel)
+    var s = svg("svg", { viewBox: "0 0 20 20", "class": "tsign", "aria-hidden": "true", focusable: "false" }, into);
+    if (kind === "station") svg("path", { d: "M6 2 V18 M14 2 V18 M3 5 H17 M3 10 H17 M3 15 H17", fill: "none", stroke: "#111", "stroke-width": 1.8 }, s);
+    else { svg("circle", { cx: 10, cy: 10, r: 6.5, fill: "none", stroke: "#111", "stroke-width": 2 }, s); svg("path", { d: "M10 3.5 V16.5 M3.5 10 H16.5", stroke: "#111", "stroke-width": 1.6 }, s); }
+  }
+  AREAS.track = function (t, a, board) {
+    var spaces = a.spaces || [], marks = a.marks || [], money = a.money || "", players = a.players || [];
+    var names = (t.seats || []).map(function (s) { return s.me ? "You" : s.name; });
+    if (trackPick.id !== a.id || trackPick.focus !== a.focus) trackPick = { id: a.id, at: null, focus: a.focus };
+    var shown = trackPick.at !== null ? trackPick.at : (typeof a.focus === "number" ? a.focus : null);
+    var grid = el("div", "ttrack");
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-label", t.title + ": the board");
+    spaces.forEach(function (sp, i) {
+      var at = trackCell(i), owned = typeof sp.o === "number";
+      var cell = el("button", "tspace " + at[2] + " k-" + sp.k + (i === shown ? " shown" : "") + (sp.m ? " mort" : "") + (a.last && a.last[1] === i ? " last" : ""));
+      cell.type = "button";
+      cell.style.gridRow = at[0];
+      cell.style.gridColumn = at[1];
+      cell.setAttribute("data-space", i);
+      cell.setAttribute("aria-pressed", i === shown ? "true" : "false");
+      if (typeof sp.g === "number") {
+        var band = el("i", "tband");
+        band.style.background = SET_HUES[sp.g % SET_HUES.length];
+        for (var h = 0; h < (sp.h === 5 ? 1 : sp.h || 0); h++) band.appendChild(el("b", sp.h === 5 ? "hotel" : "house"));
+        cell.appendChild(band);
+      }
+      var inside = el("span", "tin");
+      var label = el("span", "tlabel");
+      if (at[2] === "corner") label.appendChild(document.createTextNode(sp.t));
+      else if (owned) label.appendChild(el("b", "towner", marks[sp.o] || "?"));
+      else if (sp.k === "station" || sp.k === "works") trackSign(sp.k, label);
+      else if (sp.k === "luck") label.appendChild(document.createTextNode("?"));
+      else if (sp.k === "fund") label.appendChild(document.createTextNode("!"));
+      else if (sp.k === "tax") label.appendChild(document.createTextNode("\u2212" + (sp.pay || "")));
+      else if (sp.p) label.appendChild(document.createTextNode(String(sp.p)));
+      inside.appendChild(label);
+      var here = sp.w || [];
+      if (here.length) {
+        var tokens = el("span", "ttokens");
+        // (whoever is held in the jail, not visiting it: their token is squared off, a cell round it)
+        here.forEach(function (s) { tokens.appendChild(el("i", "ttoken" + (s === a.mine ? " me" : "") + (players[s] && players[s].jail ? " held" : ""), marks[s] || "")); });
+        inside.appendChild(tokens);
+      }
+      cell.appendChild(inside);
+      cell.setAttribute("aria-label", sp.t + (sp.p ? ", " + money + sp.p : "") + (sp.st ? ". " + sp.st : ".")
+        + (here.length ? " Here: " + here.map(function (s) { return names[s] || "someone"; }).join(", ") + "." : ""));
+      cell.addEventListener("click", function () {
+        trackPick.at = shown === i && trackPick.at === i ? null : i;
+        draw();
+        var again = root.querySelector(".ttrack [data-space='" + i + "']");
+        if (again && again.focus) again.focus();
+      });
+      grid.appendChild(cell);
+    });
+    // the middle: the dice, the card just turned over, and the space chosen
+    var panel = el("div", "tpanel");
+    panel.setAttribute("role", "region");
+    panel.setAttribute("aria-label", "The dice, and the space chosen");
+    if (a.dice && a.dice.length === 2) {
+      var roll = el("p", "troll", (DICE_FACES[a.dice[0]] || "") + " " + (DICE_FACES[a.dice[1]] || ""));
+      roll.setAttribute("role", "img");
+      roll.setAttribute("aria-label", "The dice: " + a.dice[0] + " and " + a.dice[1]);
+      panel.appendChild(roll);
+    }
+    if (a.card && trackPick.at === null) {
+      var card = el("p", "tcard");
+      card.appendChild(el("b", null, a.card.t + ": "));
+      card.appendChild(document.createTextNode(a.card.x));
+      panel.appendChild(card);
+    }
+    var sp = shown !== null ? spaces[shown] : null;
+    if (sp) {
+      var head = el("h3", "tdeed", sp.t);
+      if (typeof sp.g === "number") head.style.borderColor = SET_HUES[sp.g % SET_HUES.length];
+      panel.appendChild(head);
+      if (sp.st) panel.appendChild(el("p", "tstate", sp.st));
+      (sp.lines || []).forEach(function (line) { panel.appendChild(el("p", "tfact", line)); });
+      (sp.acts || []).forEach(function (act) {
+        var key = el("button", "plain tact", act.label);
+        key.type = "button";
+        key.setAttribute("data-act", act.id);
+        key.addEventListener("click", function () { tableSend(t, act.id); });
+        panel.appendChild(key);
+      });
+    } else panel.appendChild(el("p", "tfact", "Press a space to see what it is."));
+    grid.appendChild(panel);
+    board.appendChild(grid);
+    // who is where
+    var who = el("ul", "tplayers");
+    players.forEach(function (p, s) {
+      var li = el("li", (a.turn === s ? "turn" : "") + (p.gone ? " gone" : ""));
+      li.appendChild(el("i", "ttoken" + (s === a.mine ? " me" : "") + (p.jail ? " held" : ""), marks[s] || ""));
+      var where = p.gone ? p.gone : (p.jail ? "held in " : "on ") + (spaces[p.at] ? spaces[p.at].t : "");
+      li.appendChild(document.createTextNode(" " + (names[s] || "") + ": " + where));
+      who.appendChild(li);
+    });
+    board.appendChild(who);
+  };
   // Who's at the table: in a game with pieces, a disc of each seat's tone by its name; in one that keeps score with
   // no sheet to show it, each seat's score. Whose turn it is is underlined (everyone the table waits for, in a game
   // where all play at once).
@@ -1683,6 +1811,8 @@
       key.setAttribute("data-act", b.id);
       key.addEventListener("click", function () {
         var pick = null;
+        // (a button that can't be taken back, Property Lane's Go bankrupt: the hub words what to ask first)
+        if (b.ask && !window.confirm(b.ask)) return;
         if (b.pick) {
           var area = (t.areas || []).filter(function (a) { return a.id === b.pick; })[0];
           pick = area && area.pick ? Object.keys(picked(t, area)).map(Number) : [];

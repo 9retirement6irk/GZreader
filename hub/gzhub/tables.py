@@ -13,9 +13,12 @@ Close are what they are for every game.
 What a view says to draw is the same for every game, so one screen on a Kindle (gzreader_tablescreen.lua) and one
 function on the page (static/play.js's tableBoard) draw them all:
 
-    {v (the layout its areas need), kind, title, rev, state: "lobby"|"playing"|"over", status, note, me (seat or None), my_turn,
+    {v (the layout its areas need), kind, title, rev, state: "lobby"|"playing"|"over", status, note (the newest line of
+     what happened that is news), said: [the lines kept, oldest first], log: true (a game with much between a
+     player's turns: the device offers `said` as a list to read), me (seat or None), my_turn,
      seats: [{name, me, turn, text, out, tone (0 the dark pieces, 1 the light, in a game with pieces)}], areas: [...],
-     buttons: [{id, label, main, pick}], rules, winner (once it's over: the seat that won, or None)}
+     buttons: [{id, label, main, pick, ask (a question to put first, for a press that can't be taken back: the
+     device sends it only when the player says yes)}], rules, winner (once it's over: the seat that won, or None)}
 
     an area is one of
       {type: "dice", id, dice: [{v (0: not rolled), held}], pick: true (the player may tap dice to keep)}
@@ -48,6 +51,17 @@ function on the page (static/play.js's tableBoard) draw them all:
        sees them)}], mine (the viewer's tone)}. A piece is pressed, then one of its squares: the device keeps
        which piece is picked.                                                                           (layout 5)
 
+      {type: "track", id, spaces: [40, round a square: the first is the corner at the foot on the right, then
+       clockwise along the foot, up the left, along the top and down the right, every tenth a corner; each {k
+       ("start", "jail", "rest", "gotojail", "street", "station", "works", "luck", "fund", "tax"), t (its name),
+       lines: [what's on its card], g (a street's set, from 0), p (what it costs), pay (what a tax takes), o (the
+       seat that owns it), h (its houses; 5 a hotel), m: true (mortgaged), st (how it stands, a line), acts:
+       [{id, label}] (what the viewer may do with it now), w: [the seats standing on it]}], players: [{cash, at,
+       jail: true, gone: "bankrupt"|"gave up"}], marks: [a letter or two a seat], mine (the viewer's seat), money
+       (its sign), turn, dice: [two, or None], focus (the space to show: where the last move ended), last: [from,
+       to], card: {t (its deck), x (what it says)} (the card just turned over)}. A space is pressed to see its
+       card and what may be done with it: the device keeps which.                                       (layout 6)
+
 `act` on a cell or a button's `id` is what the device sends back: {act, rev, pick}. `rev` is the table's number as
 the device saw it (a move made on an older table is refused, `stale`: a double tap can't roll twice); `pick`, for a
 button that says so, is what the player chose in the area it names (the dice kept).
@@ -58,6 +72,10 @@ it was), so nobody's Kindle is woken for another's answer. A game with a clock h
 clock whenever anyone looks at the table or does anything at it, and what the clock did (a round's time ran out) is
 a move like any other, the hub's own.
 
+What a move did is said without its subject ("rolled 3 5 5 6 1"): the table puts the player's name before it, or
+"You" for the player's own. Another player in it is written {0}, {1}… by seat ("paid {1} $40 rent"), and reads as
+that player's name, or "you" (`named`).
+
 A game starts when its seats are taken and nobody asked is still to answer; whoever made it can start it sooner
 with those who are there, once there are enough (`start`). Giving up is `resign`.
 
@@ -65,10 +83,11 @@ Nothing of a table is logged but its number and how many played.
 """
 import json
 import random
+import re
 import time
 
-VIEW = 5  # how a view is laid out (a device that knows only an older one says to update)
-AREA_V = {"dice": 1, "sheet": 1, "text": 1, "grid": 2, "form": 3, "answers": 3, "dots": 4, "board": 5}  # the layout each kind of area came with: a view says the newest its own areas need
+VIEW = 6  # how a view is laid out (a device that knows only an older one says to update)
+AREA_V = {"dice": 1, "sheet": 1, "text": 1, "grid": 2, "form": 3, "answers": 3, "dots": 4, "board": 5, "track": 6}  # the layout each kind of area came with: a view says the newest its own areas need
 SAID = 6  # lines of what happened kept on a table
 GAMES = {}  # kind → its rules
 
@@ -84,6 +103,11 @@ class Refused(Exception):
 class Quiet(str):
     """What a player did that nobody else is told of, and that changes nothing the others see (an answer written
     down, unseen till the round ends): the table is kept, with no line on the game's list and its number as it was."""
+
+
+class Minor(str):
+    """What a player did that everyone is told of, but that is no news by itself (a turn ended): a line like any
+    other on the table and on the game's list, but the table's note goes on saying the news before it."""
 
 
 WHY = {
@@ -108,6 +132,7 @@ class Rules:
     SEAT_CHOICES = (2,)      # ...and what an open game is started for
     LOOSE = False            # several act at once: a move isn't refused for the table having moved on since it was seen
     CLOCK = False            # it has a clock: `tick` is asked whenever anyone looks at the table or does anything at it
+    SAID = SAID              # how many lines of what happened a table keeps; with more than the usual few, its view says `log`
     WHAT = ""                # a line on the game, for its card and its lobby
     ICON = "M4 4h16v16H4z"   # its little picture on the portal: one stroked path, 24 × 24
     RULES = ""               # the rules, as its screen shows them
@@ -195,19 +220,28 @@ def who(names, seat, viewer, cap=False):
     return names[seat] if 0 <= seat < len(names) else "Someone"
 
 
-def said(state, seat, text):
-    """What `seat` just did, kept on the table for its note (the newest few)."""
+SEAT_IN_A_LINE = re.compile(r"\{(\d)\}")
+
+
+def named(text, names, viewer=None):
+    """A line that names other players as "{seat}", with their names in ("you" for whoever reads it)."""
+    return SEAT_IN_A_LINE.sub(lambda found: who(names, int(found.group(1)), viewer), str(text))
+
+
+def said(state, seat, text, keep=SAID):
+    """What `seat` just did, kept on the table for its note (the newest few: `keep`). A Minor line is marked."""
     log = state.setdefault("said", [])
-    log.append([seat, text])
-    del log[:-SAID]
+    log.append([seat, str(text), 1] if isinstance(text, Minor) else [seat, text])
+    del log[:-max(1, keep)]
 
 
-def said_lines(state, names, viewer):
+def said_lines(state, names, viewer, news=False):
+    """The lines kept on a table, oldest first, as `viewer` reads them. `news`: without the Minor ones."""
     out = []
     for item in state.get("said") or []:
-        if isinstance(item, list) and len(item) == 2:
-            seat, text = item
-            out.append(str(text) if seat is None else "%s %s." % (who(names, seat, viewer, True), text))
+        if isinstance(item, list) and len(item) in (2, 3) and not (news and len(item) == 3):
+            seat, text = item[0], item[1]
+            out.append(named(text, names, viewer) if seat is None else "%s %s." % (who(names, seat, viewer, True), named(text, names, viewer)))
     return out
 
 
@@ -422,8 +456,12 @@ def view(hub, game, me, now=None):
     # (a Kindle that knows only older layouts plays on what it can draw: Five Dice's table stays a 1 whatever comes later)
     out["v"] = max([1] + [AREA_V.get(a.get("type"), VIEW) for a in out["areas"]])
     lines = said_lines(state, names, seat)
-    out["note"] = lines[-1] if lines else ""
+    # (the note: the newest line that is news; "ended the turn" isn't, while anything else is kept)
+    news = said_lines(state, names, seat, True) or lines
+    out["note"] = news[-1] if news else ""
     out["said"] = lines
+    if rules.SAID > SAID:
+        out["log"] = True
     out["winner"] = None
     if over:
         winner = result.get("winner")
@@ -493,14 +531,14 @@ def commit(hub, game, rules, state, rev, seats, seat, text, now):
     put there in the name of whoever made the game, with `clock` in it), the table kept one number on, the lists
     of games told. None, or why not. Called inside a Whole."""
     g, game_id = hub.games, game["id"]
-    said(state, seat, text)
+    said(state, seat, text, rules.SAID)
     result = rules.result(state)
     if result is None and "gave_up" in state:
         # (everyone else gave up: whoever is left wins, with the scores as they stand)
         result = {"winner": state["gave_up"], "scores": rules.scores(state)}
     rev += 1
     turn = None if result is not None else rules.turn(state)
-    body = {"rev": rev, "seat": seat, "t": str(text)[:300]}
+    body = {"rev": rev, "seat": seat, "t": named(text, names_in(hub, seats))[:300]}
     if seat is None:
         body["clock"] = True
     seq, why = g.add_event(game_id, seats[seat] if seat is not None else game["by"], None, "table", body,
@@ -565,4 +603,4 @@ def move(hub, game_id, me, name, data, now):
 
 
 # ---------------------------------------------------------------- the games
-from . import tables_fivedice, tables_fourinarow, tables_categoryrush, tables_dotsandboxes, tables_checkers  # noqa: E402,F401  (each registers itself)
+from . import tables_fivedice, tables_fourinarow, tables_categoryrush, tables_dotsandboxes, tables_checkers, tables_propertylane  # noqa: E402,F401  (each registers itself)
