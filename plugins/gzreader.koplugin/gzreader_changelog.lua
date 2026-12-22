@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Notes: the tab no longer redraws itself over and over when its pictures don't fit the attachment limit", text = "When the pictures of the notes on the page came to more than the attachment limit had room for (25 MB unless you changed it), each picture that arrived pushed out another one the page was showing. The tab was drawn again, found that one missing and downloaded it again, and so on for as long as Wi-Fi was up, which also kept Wi-Fi on. Now what the Notes tab is showing is never removed for the limit and isn't counted while it's shown, so each picture is downloaded once. Pictures that arrive together draw the tab once (it was drawn again for each, as many times as it had been drawn while the picture was coming, which could stop it answering for seconds), and a picture for a note that isn't on the page no longer draws the page again." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

@@ -21,6 +21,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - On touch Kindles (Paperwhite, Scribe) a region redrawn with `"fast"` can leave pieces of what was there: use `Touch.liveRefresh()` (`"fast"` with keys, `"ui"` on touch). The emulator can't show this.
 - The file browser's list has its own `onMenuSelect` / `onMenuHold` set on the instance (ZenOS's tab bar): wrapping `FileChooser.onMenuSelect` on the class isn't reached. Wrap the instance's too (`View.hookPlayers` in `gzreader_shelfview.lua`).
 - A black `Button` needs its label's `fgcolor` set white after it's made, and its own focus mark (the default turns it inside out).
+- **A function handed over at every draw is called once for every draw.** The Notes board asked for a missing picture each time it was drawn (`Notes.fetchFile(plugin, att, redrawBoard)`), and each ask was added to the download's list: when the picture came, the board was drawn again once for each, and every one of those draws added to the lists of the pictures still coming (hundreds of draws for a dozen pictures; the tab stopped answering for 3, 5, then 9 seconds). List an asker once (`Notes.alsoTell`), and draw once for what arrives together, a moment later (`Notes.arrived`).
 
 **Books and servers**
 - BookOrbit's main API (`/api/v1/books/query`) counts pages from 0; its e-reader catalog (`/api/koreader/…`) from 1.
@@ -29,6 +30,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - Grimmory's "Similar" is `GET /api/v1/books/{id}/recommendations?limit=` (1–25): the web app's Books (`metadata`, `primaryFile.bookType`).
 - The notes queue is sent in order and stops at the first "unreachable".
 - crengine: a picture keeps its shape only when one side is given; an EPUB id is `#_doc_fragment_<spine index>_ <id>` (with the space); it reads its layout cache index once per process.
+- **A limit on files kept on the Kindle must leave alone what's on the screen.** The attachment limit removed the files used longest ago, the Notes tab's own pictures among them: the tab was drawn again, found one missing, fetched it, and that pushed out the next (the owner's Scribe Colorsoft, 2026-12-21: the same eleven pictures every twelve seconds for as long as Wi-Fi was up). `Notes.boardFiles()` is what the tab shows and draws ahead; `Notes.pruneFiles` neither removes nor counts it. Anything that removes kept files to make room needs the same question asked: who shows this now, and what will they do when it's gone?
 - Don't copy code from Aleph or BookOrbit's KOReader plugin (AGPL; BookOrbit adds terms): look and idea only.
 
 **Tests and the emulator**

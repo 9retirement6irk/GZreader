@@ -15,6 +15,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Remotes, game pads and keyboards over Bluetooth** are switched off on Kindles (ZenOS's setup changes the root filesystem).
 - **BookOrbit plan** step 8 (the sync page with BookOrbit): not started.
 - README, the landing page and the setup guide's first screen still lean on Grimmory.
+- **Notes tab's pictures:** the whole file of each picture a note shows is kept for the small copy the board draws of it (a phone's photo of several megabytes for a thumbnail), so a page of photos can take more than the attachment limit by itself, and the tab keeps it over the limit while it shows it; a note above the page that gains or loses its picture moves the notes under it at the next draw; a picture that can't be downloaded is asked for again at every draw; an open note's own pictures and a PDF's written pages aren't kept from the limit as the tab's are.
 - Emulator scenarios that aren't in CI go stale (`live_scroll.lua` fails on main). Run the ones for the part you change.
 
 ## Never run against the real thing

@@ -669,10 +669,8 @@ function Notes.fitPicture(a, w, h, max_w, max_h)
     return { w = fw, h = fh, grow = grow }
 end
 
---- Draws the board again (a picture arrived).
-function Notes.redrawBoard()
-    if Notes.board and not Notes.board._gz_closed then Notes.board:updateItems() end
-end
+--- A picture the board asked for is here (`path`: its file, when that's known): Notes.arrived.
+function Notes.redrawBoard(path) return Notes.arrived(path) end
 
 --- A drawing, as big as fits max_w x max_h (enlarged up to DRAWING_GROW
 --- times), framed; nil when it isn't on the Kindle yet: then it's fetched
@@ -1340,6 +1338,8 @@ function StickyItem:draw()
             TextBoxWidget:new{ text = self.entry.text, face = Sticky.hand(20), width = w - S(20), alignment = "center" } }
         return
     end
+    -- (a note of the page being drawn: its pictures are what the tab shows now, see Notes.boardFiles)
+    if Notes.filling then Notes.noteFiles(m, self.part ~= nil, Notes.filling) end
     local key = Notes.imageKey(self, m)
     local kept = Notes.images[key]
     if kept then
@@ -1598,7 +1598,7 @@ function Notes.makePreview(plugin, pv, on_done)
     local path = Memos.filePath(pv)
     local waiting = Notes.fetching[path]
     if waiting then
-        if on_done then waiting[#waiting + 1] = on_done end
+        Notes.alsoTell(waiting, on_done)
         return
     end
     local pdf = pv.preview_of
@@ -1618,12 +1618,52 @@ function Notes.makePreview(plugin, pv, on_done)
             Log.warn("notes: a PDF's first page not drawn for the board")
             return
         end
-        for _i, fn in ipairs(waiting) do if fn then fn() end end
+        for _i, fn in ipairs(waiting) do if fn then fn(path) end end
     end)
 end
 
-local function redrawBoard()
-    if Notes.board and not Notes.board._gz_closed then Notes.board:updateItems() end
+local function redrawBoard(path) return Notes.arrived(path) end
+
+--- A picture the board asked for is on the Kindle now (`path`: its file; nil: not known which).
+---   * For a note on the page: the board is drawn again, once for the pictures that arrive
+---     together (Notes.ARRIVE_GAP apart or less), and while more of the page's are on their way
+---     only every Notes.ARRIVE_MAX. It was drawn again for each one, at once, as many times as it
+---     had been drawn while the picture was coming (Notes.alsoTell): with a dozen pictures on
+---     their way that was hundreds of draws, and the tab stopped answering for seconds.
+---   * For a note that isn't on the page (drawn ahead; scrolled past): the page stays as it is.
+---     Only the notes drawn ahead are gone over again, so that one is painted with its picture.
+--- True when the board will be drawn again for it.
+Notes.ARRIVE_GAP = 0.3 -- (s)
+Notes.ARRIVE_MAX = 2   -- (s)
+function Notes.arrived(path)
+    local m = Notes.board
+    if not m or m._gz_closed then return false end
+    if path and m._gz_files and not m._gz_files[path] then
+        Notes.drawAhead(m)
+        return false
+    end
+    local wait = Notes.arriving
+    if wait and wait.board == m then return true end -- (a draw is already on its way)
+    wait = { board = m, rounds = 0 }
+    Notes.arriving = wait
+    local function draw()
+        if Notes.arriving ~= wait then return end
+        if Notes.board ~= m or m._gz_closed then
+            Notes.arriving = nil
+            return
+        end
+        wait.rounds = wait.rounds + 1
+        if wait.rounds * Notes.ARRIVE_GAP < Notes.ARRIVE_MAX then
+            -- (more of the page's pictures still coming: drawn once they're here too)
+            for coming in pairs(Notes.fetching) do
+                if m._gz_files and m._gz_files[coming] then return UIManager:scheduleIn(Notes.ARRIVE_GAP, draw) end
+            end
+        end
+        Notes.arriving = nil
+        m:updateItems()
+    end
+    UIManager:scheduleIn(Notes.ARRIVE_GAP, draw)
+    return true
 end
 
 --- A picture for note `m` (its first image), shrunk: an ImageWidget or nil.
@@ -1634,7 +1674,7 @@ function Notes.picture(plugin, m, max_w, max_h, small, fetch_only)
     if not att then return nil end
     local path = Memos.filePath(att)
     if lfs.attributes(path, "mode") ~= "file" then
-        if small then -- on the board: redraw it once the picture is here
+        if small then -- on the board: drawn again once the picture is here (Notes.arrived)
             Notes.fetchFile(plugin, att, redrawBoard)
         end
         return nil
@@ -1781,19 +1821,59 @@ function Notes.storage()
     return notes, bytes, files
 end
 
+--- The attachment files note `m` shows on the board, added to `into` ({ [path] = true }): its
+--- first picture (a photo, a drawing, a PDF's first page), or every picture (`all`: a note in
+--- the full view shows them all).
+function Notes.noteFiles(m, all, into)
+    local list = Notes.pictureAttachments(m)
+    for i = 1, all and #list or math.min(1, #list) do into[Memos.filePath(list[i])] = true end
+    return into
+end
+
+--- The attachment files the board needs as it stands: the pictures of the notes on its page (as
+--- it was drawn last: `_gz_files`) and of the notes it draws ahead (Notes.aheadSpecs).
+--- { [path] = true }; empty while there's no board.
+function Notes.boardFiles()
+    local files = {}
+    local m = Notes.board
+    if not m or m._gz_closed then return files end
+    for path in pairs(m._gz_files or {}) do files[path] = true end
+    for path in pairs(Notes.filling or {}) do files[path] = true end -- (a page being drawn right now: what it has so far)
+    if Notes.keepImages() then
+        local ok, specs = pcall(Notes.aheadSpecs, m)
+        for _i, spec in ipairs(ok and specs or {}) do
+            if spec.entry and spec.entry.memo then pcall(Notes.noteFiles, spec.entry.memo, spec.part ~= nil, files) end
+        end
+    end
+    return files
+end
+
 --- Keep downloaded attachments under Settings → Notes → limit: the ones
 --- used longest ago go first (never `keep`, the one just downloaded).
+---
+--- What the Notes tab is showing (Notes.boardFiles) is never removed, and isn't counted while
+--- it's shown. It was: when the pictures of the notes on the page came to more than the limit
+--- had room for, each one that arrived pushed out another the page was showing; the tab was
+--- drawn again, found that one missing and asked for it again, and so on for as long as Wi-Fi was
+--- up (the owner's Scribe Colorsoft, 2026-12-21: the same eleven pictures downloaded every
+--- twelve seconds, the tab redrawn each time). So the folder can hold the limit and the page's
+--- own pictures; what a page no longer shows counts again at the next download.
 function Notes.pruneFiles(plugin, keep)
     local limit = Notes.prefs(plugin).files_mb * 1024 * 1024
     if limit <= 0 then return 0 end
     local dir = Memos.filesDir()
-    local list, total = {}, 0
+    local shown = Notes.boardFiles()
+    local list, total, held = {}, 0, 0
     for name in lfs.dir(dir) do
         local path = dir .. "/" .. name
         local a = name ~= "." and name ~= ".." and lfs.attributes(path)
         if a and a.mode == "file" then
-            list[#list + 1] = { path = path, size = a.size, t = math.max(a.modification or 0, a.access or 0) }
-            total = total + a.size
+            if shown[path] then
+                held = held + a.size
+            else
+                list[#list + 1] = { path = path, size = a.size, t = math.max(a.modification or 0, a.access or 0) }
+                total = total + a.size
+            end
         end
     end
     table.sort(list, function(x, y) return x.t < y.t end)
@@ -1807,6 +1887,15 @@ function Notes.pruneFiles(plugin, keep)
         end
     end
     if removed > 0 then Log.info("notes: removed", removed, "old attachments (limit", Notes.prefs(plugin).files_mb, "MB)") end
+    -- (said when it changes: how much the tab's own pictures hold over the limit)
+    local over = total + held > limit and math.floor(held / (1024 * 1024) + 0.5) or 0
+    if over ~= (Notes.held_mb or 0) then
+        Notes.held_mb = over
+        if over > 0 then
+            Log.info("notes: the pictures the tab is showing are kept over the limit:", over, "MB of theirs,",
+                math.floor((total + held) / (1024 * 1024) + 0.5), "MB in all (limit", Notes.prefs(plugin).files_mb, "MB)")
+        end
+    end
     return removed
 end
 
@@ -1833,14 +1922,14 @@ function Notes.prefetchPictures(plugin)
 end
 
 --- Download an attachment in the background (only while Wi-Fi is up), then
---- on_done(). Asked again while it's coming (the board asking for a picture
+--- on_done(its file). Asked again while it's coming (the board asking for a picture
 --- the sync's prefetch is already fetching): on_done waits for that download.
 function Notes.fetchFile(plugin, att, on_done)
     if att.preview_of then return Notes.makePreview(plugin, att, on_done) end -- (made here, not downloaded)
     local path = Memos.filePath(att)
     local waiting = Notes.fetching[path]
     if waiting then
-        if on_done then waiting[#waiting + 1] = on_done end
+        Notes.alsoTell(waiting, on_done)
         return
     end
     local ok_net, Net = pcall(require, "gzreader_net")
@@ -1851,8 +1940,21 @@ function Notes.fetchFile(plugin, att, on_done)
         Notes.fetching[path] = nil
         if not got then Log.warn("notes: attachment not downloaded:", tostring(err)) end
         if got then Notes.pruneFiles(plugin, path) end
-        if got then for _i, fn in ipairs(waiting) do fn() end end
+        if got then for _i, fn in ipairs(waiting) do fn(path) end end
     end, "notes: attachment")
+end
+
+--- `on_done` added to those `waiting` for a file that's coming, unless it's among them already.
+--- The board asks for a missing picture each time it's drawn, always with the same function:
+--- added each time, it was called as many times when the picture came, and every one of those
+--- calls drew the board again.
+function Notes.alsoTell(waiting, on_done)
+    if not on_done then return false end
+    for _i, fn in ipairs(waiting) do
+        if fn == on_done then return false end
+    end
+    waiting[#waiting + 1] = on_done
+    return true
 end
 
 -- A note's entry on the board: its `text` (the note made plain) is worked
@@ -2269,12 +2371,14 @@ local function drawBoard(m, select_number)
     m._gz_pages, m._gz_keyed, m._gz_ahead = nil, {}, nil
     local page = m.page
     m:_recalculateDimen(false) -- (the room for the notes)
+    Notes.filling = {} -- (the pictures of the notes on this page: each note adds its own as it's made)
     if view.display == "full" and m.item_table[1] and m.item_table[1].memo then
         m.page = page -- (Menu counted pages of equal notes: drawFull counts them itself)
         select_number = drawFull(m, select_number, cols, max_items)
     else
         select_number = drawCompact(m, select_number, cols, max_items)
     end
+    m._gz_files, Notes.filling = Notes.filling, nil
     m._gz_goto = nil
     m:updatePageInfo(select_number) -- (5-way: the focused note's image, kept too)
     m:mergeTitleBarIntoLayout()

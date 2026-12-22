@@ -14577,6 +14577,162 @@ print("Notes (Memos v0.31)")
     put("a.png", 600, 1); put("b.png", 600, 1)
     check(Notes.pruneFiles(plugin) == 0, "no limit: nothing removed")
     Notes.prefs(plugin).files_mb = 25
+    -- What the Notes tab is showing is never removed for the limit, and a picture that arrives draws the tab
+    -- once. (The owner's Scribe Colorsoft, 2026-12-21: the pictures of the notes on the page came to more
+    -- than the limit had room for, so each that arrived pushed out another the page showed; the tab was drawn
+    -- again, as many times as it had been drawn while the picture was coming, and asked for the one pushed out.)
+    ;(function()
+        local lfs_ = require("libs/libkoreader-lfs")
+        local UIMa = require("ui/uimanager")
+        local Lay = require("gzreader_layout")
+        local NetF, AsyncF = require("gzreader_net"), require("gzreader_async")
+        local saved = { board = Notes.board, specs = Notes.aheadSpecs, mem = Lay.memTotalKB, sched = UIMa.scheduleIn, ahead = Notes.drawAhead,
+            fetching = Notes.fetching, connected = NetF.connected, run = AsyncF.run }
+        local function att(uid, file, typ) return { name = "attachments/" .. uid, filename = file, type = typ or "image/png" } end
+        local function memo(uid, ...)
+            local list = {}
+            for i, file in ipairs({ ... }) do list[i] = att(uid .. i, file) end
+            return { name = "memos/" .. uid, content = "note " .. uid, attachments = list }
+        end
+        local function at(m, i) return Memos.filePath(m.attachments[i or 1]) end
+        local function there(file) return lfs_.attributes(file, "mode") == "file" end
+        local function keep(m, kb, age) put(at(m):match("([^/]+)$"), kb, age) end
+        local pa, pb, pc, pd = memo("pa", "one.png", "extra.png"), memo("pb", "two.png"), memo("pc", "three.png"), memo("pd", "four.png")
+
+        -- which files a note shows
+        local first, all = Notes.noteFiles(pa, false, {}), Notes.noteFiles(pa, true, {})
+        check(first[at(pa)] and not first[at(pa, 2)] and all[at(pa)] and all[at(pa, 2)] and next(Notes.noteFiles({ content = "words only" }, true, {})) == nil,
+            "a note's files on the board: its first picture; in the full view every one; none for a note without")
+        local planner = { name = "memos/plan", content = "# Planner", attachments = { att("plan", "Plan.pdf", "application/pdf") } }
+        local shows = Notes.noteFiles(planner, false, {})
+        check(shows[Memos.filePath(Notes.pictureAttachments(planner)[1])] and not shows[Memos.filePath(planner.attachments[1])],
+            "…a planner's: the picture made of its PDF's first page, not the PDF")
+
+        -- what the board needs as it stands: its page's notes, and the notes it draws ahead
+        Lay.memTotalKB = function() return 512 * 1024 end
+        Notes.board = nil
+        check(next(Notes.boardFiles()) == nil, "no Notes tab: nothing of it to keep")
+        local board = { item_table = {}, _gz_files = Notes.noteFiles(pa, false, Notes.noteFiles(pb, false, {})) }
+        Notes.board = board
+        Notes.aheadSpecs = function(m) return m == board and { { entry = { memo = pc } }, { entry = { memo = pa }, part = { note = 1 } }, { entry = {} } } or {} end
+        local used = Notes.boardFiles()
+        check(used[at(pa)] and used[at(pb)] and used[at(pc)] and used[at(pa, 2)] and not used[at(pd)],
+            "the tab's own files: the pictures of the notes on its page and of those it draws ahead (all of a note's in the full view)")
+        Lay.memTotalKB = function() return 125 * 1024 end
+        used = Notes.boardFiles()
+        check(used[at(pa)] and used[at(pb)] and not used[at(pc)], "…on a Kindle that draws nothing ahead: the page's only")
+        Lay.memTotalKB = function() return 512 * 1024 end
+        Notes.aheadSpecs = function() error("no layout yet") end
+        used = Notes.boardFiles()
+        check(used[at(pa)] and used[at(pb)] and not used[at(pc)], "…the page's still, when what's ahead can't be told")
+        board._gz_closed = true
+        check(next(Notes.boardFiles()) == nil, "…none once the tab is closed")
+        board._gz_closed = nil
+
+        -- the limit leaves them alone, and doesn't count them
+        Notes.aheadSpecs = function() return { { entry = { memo = pc } } } end -- (the page: a and b; ahead: c)
+        os.execute("rm -f '" .. dir .. "'/*")
+        Notes.prefs(plugin).files_mb = 1
+        Notes.held_mb = nil
+        keep(pa, 600, 5000); keep(pb, 600, 4000); keep(pc, 600, 3000) -- (the oldest files of all)
+        put("other-old.png", 600, 2000); put("other-new.png", 600, 10)
+        local cut = Notes.pruneFiles(plugin)
+        check(cut == 1 and there(at(pa)) and there(at(pb)) and there(at(pc)) and not there(dir .. "/other-old.png") and there(dir .. "/other-new.png"),
+            "over the limit: what the tab shows stays, though it's the oldest; of the rest the oldest goes, down to the limit (" .. cut .. " removed)")
+        check(Notes.held_mb == 2, "…and the log says how much of the tab's is kept over the limit (" .. tostring(Notes.held_mb) .. " MB)")
+        -- the page's own pictures are more than the limit: none pushes another out as they arrive
+        os.execute("rm -f '" .. dir .. "'/*")
+        board._gz_files = {}
+        for _i, m in ipairs({ pa, pb, pc, pd }) do Notes.noteFiles(m, false, board._gz_files) end
+        Notes.aheadSpecs = function() return {} end
+        local gone = 0
+        for i, m in ipairs({ pa, pb, pc, pd }) do
+            keep(m, 600, 50 - 10 * i)
+            gone = gone + Notes.pruneFiles(plugin, at(m))
+        end
+        local bytes = select(2, Notes.storage())
+        check(gone == 0 and there(at(pa)) and there(at(pb)) and there(at(pc)) and there(at(pd)) and bytes == 4 * 600 * 1024,
+            "a page whose pictures are more than the limit (2.3 MB of 1 MB): each stays as the others arrive (" .. gone .. " removed)")
+        -- the page turned: what it no longer shows counts again at the next download
+        board._gz_files = Notes.noteFiles(pd, false, {})
+        put("next.png", 100, 0)
+        local n2 = Notes.pruneFiles(plugin, dir .. "/next.png")
+        check(n2 == 2 and not there(at(pa)) and not there(at(pb)) and there(at(pc)) and there(at(pd)) and there(dir .. "/next.png"),
+            "the page turned: the pictures it no longer shows count again, and the oldest of them go (" .. n2 .. " removed)")
+        Notes.board = nil
+        check(Notes.pruneFiles(plugin) == 1 and Notes.held_mb == 0, "the tab closed: all of it counts, as before")
+
+        -- a picture that's coming: asked for at each draw of the board, told of once
+        local finish
+        NetF.connected = function() return true end
+        AsyncF.run = function(_c, _job, finished) finish = function() finished(true) end end
+        local coming = att("once1", "once.png")
+        local told, told_of, told_other = 0, nil, 0
+        local function boardAsks(file) told = told + 1; told_of = file end
+        for _i = 1, 5 do Notes.fetchFile(plugin, coming, boardAsks) end -- (the board drawn five times while it's on its way)
+        Notes.fetchFile(plugin, coming, function() told_other = told_other + 1 end)
+        if finish then finish() end
+        check(told == 1 and told_other == 1 and told_of == Memos.filePath(coming),
+            "a picture asked for by every draw while it's coming: the board is told once that it's here, and which file (" .. told .. " times)")
+        local waiting = {}
+        check(Notes.alsoTell(waiting, boardAsks) == true and Notes.alsoTell(waiting, boardAsks) == false and Notes.alsoTell(waiting, nil) == false
+            and #waiting == 1, "…the same asker is listed once")
+
+        -- a picture arrived: one draw for those that come together; none for a note that isn't on the page
+        local timers = {}
+        UIMa.scheduleIn = function(_u, sec, fn) timers[#timers + 1] = { s = sec, fn = fn } end
+        local function fire() local t = table.remove(timers, 1); if t then t.fn() end; return t end
+        local draws, aheads = 0, 0
+        board = { item_table = {}, _gz_files = Notes.noteFiles(pa, false, Notes.noteFiles(pb, false, {})), updateItems = function() draws = draws + 1 end }
+        Notes.board, Notes.fetching, Notes.arriving = board, {}, nil
+        Notes.drawAhead = function(m) if m == board then aheads = aheads + 1 end end
+        check(Notes.arrived(at(pc)) == false and Notes.redrawBoard(at(pd)) == false and draws == 0 and #timers == 0 and aheads == 2,
+            "a picture for a note that isn't on the page: the page isn't drawn again, only the notes drawn ahead are gone over")
+        check(Notes.arrived(at(pa)) == true and Notes.arrived(at(pb)) == true and Notes.redrawBoard(at(pa)) == true and draws == 0 and #timers == 1
+            and timers[1].s == Notes.ARRIVE_GAP, "pictures of the page arriving together: one draw on its way for them all")
+        fire()
+        check(draws == 1 and #timers == 0 and Notes.arriving == nil, "…the board drawn once")
+        Notes.fetching[at(pb)] = {}
+        Notes.arrived(at(pa))
+        fire()
+        check(draws == 1 and #timers == 1, "another of the page's still on its way: the draw waits for it")
+        Notes.fetching[at(pb)] = nil
+        fire()
+        check(draws == 2 and #timers == 0, "…and comes when it's here")
+        Notes.fetching[at(pb)] = {}
+        Notes.fetching[at(pc)] = {} -- (one for a note that isn't on the page: not waited for)
+        Notes.arrived(at(pa))
+        local waits = 0
+        while #timers > 0 and waits < 50 do fire(); waits = waits + 1 end
+        check(draws == 3 and waits == math.ceil(Notes.ARRIVE_MAX / Notes.ARRIVE_GAP),
+            "one that doesn't come: the board is drawn with what it has after " .. Notes.ARRIVE_MAX .. " s (" .. waits .. " waits)")
+        Notes.fetching = { [at(pc)] = {} }
+        Notes.arrived(at(pa)); fire()
+        check(draws == 4 and #timers == 0, "…and at once when only pictures for other notes are coming")
+        Notes.arrived(nil); fire()
+        check(draws == 5, "a picture arrived and it isn't known which: drawn again, as before")
+        Notes.arrived(at(pa)); board._gz_closed = true; fire()
+        check(draws == 5 and Notes.arriving == nil and #timers == 0, "the tab closed before the draw: nothing drawn")
+        board._gz_closed = nil
+        Notes.board = nil
+        check(Notes.arrived(at(pa)) == false and #timers == 0, "no Notes tab: nothing to draw")
+
+        local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+        check(nsrc:find("    Notes.filling = {} -- (the pictures of the notes on this page", 1, true)
+            and nsrc:find("    m._gz_files, Notes.filling = Notes.filling, nil\n", 1, true)
+            and nsrc:find("    if Notes.filling then Notes.noteFiles(m, self.part ~= nil, Notes.filling) end\n    local key = Notes.imageKey(self, m)", 1, true),
+            "the board's draw: each note it makes adds its pictures to the page's own")
+        check(nsrc:find("local function redrawBoard(path) return Notes.arrived(path) end", 1, true)
+            and nsrc:find("function Notes.redrawBoard(path) return Notes.arrived(path) end", 1, true)
+            and nsrc:find("if got then for _i, fn in ipairs(waiting) do fn(path) end end", 1, true)
+            and nsrc:find("for _i, fn in ipairs(waiting) do if fn then fn(path) end end", 1, true),
+            "a picture downloaded, or a PDF's first page made: the board is told which file it is")
+
+        os.execute("rm -f '" .. dir .. "'/*")
+        Notes.prefs(plugin).files_mb = 25
+        Notes.board, Notes.aheadSpecs, Lay.memTotalKB, UIMa.scheduleIn, Notes.drawAhead = saved.board, saved.specs, saved.mem, saved.sched, saved.ahead
+        Notes.fetching, NetF.connected, AsyncF.run, Notes.arriving, Notes.held_mb = saved.fetching, saved.connected, saved.run, nil, nil
+    end)()
     local items = NS.items(plugin)
     check(#items == 6 and items[1].text_func():match("Will") and items[6].text_func():match("^Storage used: ")
         and items[3].text == "Full screen: no tab bar" and items[3].sub_item_table == nil and items[3].checked_func() == false
