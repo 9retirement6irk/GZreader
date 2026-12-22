@@ -1,5 +1,5 @@
 """The game board on the hub's Play tab, laid out as a Kindle lays its own out (gzreader_gameboardscreen.lua): "Keep
-playing", the invites, the games under three tabs (Words, Puzzles, Tables) with how each stands, and Trophies, This
+playing", the invites, the games under four tabs (Words, Puzzles, Tables, Cards) with how each stands, and Trophies, This
 week and Friends at the foot. /play/api/board gives it to the page's script (static/play.js), which draws it.
 
 Every game on a Kindle's board is here. The ones played on your own (the crossword, the word search, the scramble, the
@@ -30,7 +30,7 @@ NAMES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "
          "square": "Letter Square", "pattern": "Pattern Tiles", "triangles": "Triangles"}
 MODES = {"words": "wordrace", "hive": "sharedhive", "cross": "sharedcross", "mahjong": "mahjongturns"}
 ROOMS = ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship") + TABLE_KINDS
-# (the tables the hub referees, gzhub/tables.py: with people only, after the others on the Tables tab)
+# (the tables the hub referees, gzhub/tables.py: with people only, after the other games)
 for _kind in TABLE_KINDS:
     GAMES.append(_kind)
     TAB_OF[_kind] = "words" if _kind in ("sharedhive", "wordrace", "sharedcross") else "puzzles" if _kind == "mahjongturns" else "tables"

@@ -1761,6 +1761,10 @@ class Tables(PlayCase):
         self.assertEqual((again["kinds"][0], again["with"]), ({"kind": "fivedice", "title": "Five Dice"}, ["will"]))
         page = self.web.get("/games/%d" % gid)[1]
         self.assertTrue('data-board="table"' in page and "scored %d in Chance." % sum(kept) in page and "The game began." in page, "the portal's page of a table")
+        self.assertEqual(again["category"], "tables")
+        choices = {c["id"]: c["kinds"] for c in again["categories"]}
+        self.assertIn("propertysets", choices["cards"])
+        self.assertNotIn("fivedice", choices["tables"])
         status, nxt = self.maya.ask("/play/api/%d/again" % gid, {"kind": "fivedice"})
         self.assertEqual((status, nxt["table"]["state"], nxt["table"]["status"]), (200, "lobby", "Waiting for will to answer."))
 

@@ -2730,10 +2730,12 @@ def play_again(hub, game, me, data, guest=False):
     if not again or want not in [k["kind"] for k in again["kinds"]]:
         return None, "not_again"
     kind = KIND_RULES[want]
+    theme = data.get("theme") or (game["setup"].get("theme") if want == game["kind"] else None)
     if game["setup"].get("computer"):
         from . import computer
-        return computer.create(hub, me, kind, game["setup"]["computer"])
+        return computer.create(hub, me, kind, game["setup"]["computer"], theme)
     setup = kind.setup(len(game["players"])) if getattr(kind, "SEAT_CHOICES", None) else kind.setup()
+    setup = tables.with_theme(want, setup, theme)
     if want == game["kind"] and "pace" in game["setup"]:
         setup = dict(setup, pace=game["setup"]["pace"])  # (the same turn limit, as a Kindle's Play again)
     return g.create(me, kind.KIND, None, setup, me if kind.TURNS else None, False, [p for p in game["players"] if p != me], after=game["id"])

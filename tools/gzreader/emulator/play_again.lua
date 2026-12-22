@@ -1,7 +1,5 @@
--- Play again at the end of a game with people (gzreader_gameagain.lua), on the game menu's sheet: a Battleship game
--- won against Maya (Play again, and the other seven games as tiles with their pictures), Maya asking first for
--- Mancala (Play, No thanks, Not now), a three-player Word Tiles game (the games for three: Hangman, Bingo, Five
--- Dice), and a Mancala game drawn (the other seven, Battleship's ship among them).
+-- Rematches on touch and 5-way Kindles. Check the first category, switch to Cards, receive an invitation,
+-- then try a three-player word game and a drawn Mancala game.
 -- No hub is asked: the people's names are set here, and nothing is tapped.
 --   GZ_EMU_MODEL=scribe|pw3 GZ_EMU_TREE=<tree>/koreader ./run.sh play_again.lua <out>
 -- GZ_EMU_COLOUR=1: colour is switched on and each shot is also painted in colour (<name>-colour.png).

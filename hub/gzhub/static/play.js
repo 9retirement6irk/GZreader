@@ -1245,7 +1245,7 @@
   function playAgain(kind) {
     if (busy) return;
     busy = true;
-    ask("POST", "/play/api/" + gameId + "/again", { kind: kind }).then(function (r) {
+    ask("POST", "/play/api/" + gameId + "/again", { kind: kind, theme: remember("theme-" + kind) }).then(function (r) {
       busy = false;
       if (r.ok) { openGame(r.data.id); return; }
       note = r.data && r.data.error === "next_taken" ? "" : (r.data && r.data.why) || "That didn't work.";
