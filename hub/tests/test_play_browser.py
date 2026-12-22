@@ -1444,10 +1444,9 @@ def main():
             page.wait_for_selector(".tdots button.tline", timeout=30000)
             before = state["lines"]
             draw(page, None)
-            for _try in range(100):
-                if lines_drawn() > before:
-                    break
-                page.wait_for_timeout(50)
+            # Completing a box leaves the same page in play. Wait for its new board before
+            # selecting another free line, even if the database already has this move.
+            page.wait_for_function("n => document.querySelectorAll('.tdots .tline.on').length === n", arg=before + 1)
         m.wait_for_selector(".again", timeout=30000)
         w.wait_for_selector(".again", timeout=30000)
         totals = rules.scores(tables.load(hub.db, dots_id)[0])
