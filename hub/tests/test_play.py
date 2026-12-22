@@ -1373,6 +1373,44 @@ class Tables(PlayCase):
         self.assertEqual(table["areas"][1]["cards"][1], {"t": "6", "suit": "Moon"})
         self.assertEqual([seat["text"] for seat in table["seats"]], ["4", "5"])
 
+    def test_property_sets_games(self):
+        from gzhub import tables, tables_propertysets as ps
+        self.assertEqual(ps.score([0, 1, 2, 0, 1, 3, 4, 6]), 15)
+        self.assertEqual(ps.score([0, 0, 0, 1, 2, 2]), 12)
+        self.assertEqual(ps.score([0, 1, 2] * 2), 16)
+        rules = tables.GAMES["propertysets"]
+        for seed in range(50):
+            rng, n = random.Random(seed), 2 + seed % 5
+            s = rules.new(n, {}, rng)
+            names = list("ABCDEF")[:n]
+            rules.act(s, 0, "startgame", None, rng)
+            for _ in range(8 * n):
+                seat = s["turn"]
+                view = rules.view(s, seat, names)
+                moves = [c["act"] for c in view["areas"][0]["cards"]]
+                self.assertEqual(len(moves), 4)
+                rules.act(s, seat, rng.choice(moves), None, rng)
+                self.assertEqual(sorted(s["deck"] + s["market"] + sum(s["plots"], [])), sorted(list(range(12)) * 5))
+            points = rules.scores(s)
+            expected = points.index(max(points)) if points.count(max(points)) == 1 else None
+            self.assertEqual(rules.result(s)["winner"], expected)
+            self.assertEqual(list(map(len, s["plots"])), [8] * n)
+
+    def test_property_sets_page_and_kindle(self):
+        kindle = self.kindle(self.maya)
+        status, lobby = self.will.ask("/play/api/start", {"kind": "propertysets", "invite": [self.maya_id]})
+        self.assertEqual(status, 200)
+        gid = lobby["id"]
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        path = "/api/v1/games/%d/table" % gid
+        for name in ("startgame", "buy:1"):
+            self.assertEqual(self.will.ask("/play/api/%d/act" % gid, {"act": name})[0], 200)
+        turn = kindle(path)[1]["table"]
+        self.assertTrue(turn["my_turn"])
+        self.assertEqual(kindle(path, {"act": "buy:4"})[1]["error"], "bad_move")
+        moved = kindle(path, {"act": "buy:3", "rev": turn["rev"]})[1]["table"]
+        self.assertEqual([seat["text"] for seat in moved["seats"]], ["1", "1"])
+
     def test_crazy_eights(self):
         from gzhub import tables
         rules = tables.GAMES["crazyeights"]

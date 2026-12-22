@@ -2011,6 +2011,20 @@ def main():
         fits(m, "Last Card")
         shot(m, "play-lastcard-phone")
 
+        step_is("Property Sets")
+        w.goto(base + "/play#propertysets")
+        w.click(".gbsheet button[data-kind=propertysets][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        w.click("button[data-act='startgame']")
+        w.click("button[data-act='buy:0']")
+        m.tap("button[data-act='buy:1']")
+        w.wait_for_selector("button[data-act='buy:0']")
+        check(w.locator(".tsheet tr").last.locator("td").all_text_contents() == ["1", "1"], "both properties scored")
+        fits(m, "Property Sets")
+        shot(m, "play-propertysets-phone")
+
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))

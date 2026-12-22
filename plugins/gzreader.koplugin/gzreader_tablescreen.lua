@@ -1594,7 +1594,7 @@ local function pageClass()
                 if suit == "" or bh < S(47) then
                     line(rank .. suit:sub(1, 1), bx, by + math.floor(bh / 2), math.min(S(17), bh * 0.58))
                 else
-                    line(rank, bx, by + math.floor(bh * 0.36), math.min(S(30), bh * 0.42))
+                    line(rank, bx, by + math.floor(bh * 0.36), math.min(S(#rank > 2 and 17 or 30), bh * 0.42))
                     line(suit, bx, by + math.floor(bh * 0.74), math.min(S(14), bh * 0.24))
                 end
             end
@@ -2231,6 +2231,17 @@ function Screen_.picture(bb, x, y, d, kind)
             bb:paintRoundedRect(cx, cy, w, h, i == 0 and black or white, thin * 3)
             bb:paintBorder(cx, cy, w, h, thin * 2, black, thin * 3)
             GC().disc(bb, cx + math.floor(w / 2), cy + math.floor(h / 2), math.floor(w * 0.27), i == 0 and white or black)
+        end
+    elseif kind == "propertysets" then
+        local w = math.floor(d * 0.26)
+        for i = 0, 2 do
+            local bx = x + math.floor(d * (0.05 + i * 0.32))
+            local h = math.floor(d * (i == 1 and 0.74 or 0.5))
+            local by = y + math.floor(d * 0.9) - h
+            bb:paintRect(bx, by, w, h, black)
+            for j = 1, (i == 1 and 3 or 2) do
+                bb:paintRect(bx + math.floor(w / 4), by + math.floor(d * (j * 0.19 - 0.1)), math.floor(w / 2), math.floor(w / 3), white)
+            end
         end
     elseif kind == "mahjongturns" then
         local w, h = math.floor(d * 0.43), math.floor(d * 0.7)

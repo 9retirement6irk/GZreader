@@ -267,6 +267,12 @@
     svg("ellipse", { cx: 58, cy: 40, rx: 29, ry: 24, fill: "#226aa3", stroke: "#111", "stroke-width": 2 }, g);
     svg("circle", { cx: 70, cy: 35, r: 5, fill: "#fff" }, g);
   };
+  PIC.propertysets = function (g) {
+    [27, 10, 27].forEach(function (y, i) {
+      svg("rect", { x: 12 + 26 * i, y: y, width: 22, height: 69 - y, fill: ["#1e7699", "#204865", "#dd8536"][i], stroke: "#111" }, g);
+      for (var j = y + 6; j < 61; j += 14) svg("rect", { x: 18 + i * 26, y: j, width: 10, height: 7, fill: "white" }, g);
+    });
+  };
   PIC.lastcard = function (g) {
     [13, 53].forEach(function (x, i) {
       svg("rect", { x: x, y: 12, width: 34, height: 56, rx: 4, stroke: "#111", fill: i ? "#fffdf8" : "#265483" }, g);
