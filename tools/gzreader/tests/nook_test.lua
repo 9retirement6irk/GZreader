@@ -740,7 +740,7 @@ print("Nook Simple Touch: KOReader's screen classes and the driver, over the ker
         "the first page is the one shown, and choosing it refreshed nothing (the Nook's picture until GZreader's first)")
     check(all(k.mem, 0xFF) and all(k.mem + PAGE, 0x22), "GZreader's page is white to start with; Android's other page isn't touched")
     check(k.sysfs.pgflip_refresh == "0" and k.sysfs.epd_percent == "0" and k.sysfs.epd_delay == "0" and k.mask == 0 and not k.mask_as_number,
-        "no flash forced, nothing held back, no region in use (the mask passed as an integer)")
+        "no flash forced, nothing held back, no region in use (the mask given as an integer)")
     s.bb:paintRect(0, 0, 600, 800, BB.COLOR_BLACK)
     s:refreshPartial(0, 0, 600, 800)
     local u = last(k)
