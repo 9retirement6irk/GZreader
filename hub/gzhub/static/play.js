@@ -256,6 +256,14 @@
     });
     svg("path", { d: "M39.2 50.6 l-0.7 -4.6 l2.1 1.9 l1.4 -3 l1.4 3 l2.1 -1.9 l-0.7 4.6 Z", fill: "#111" }, g);
   };
+  PIC.crazyeights = function (g) {
+    [28, 50].forEach(function (x, i) {
+      svg("rect", { x: x, y: 9 + i * 9, width: 35, height: 51, rx: 4, stroke: "#111", fill: i ? "#fffdf8" : "#22538a" }, g);
+      if (i) [36, 51].forEach(function (y) {
+        svg("circle", { cx: x + 17, cy: y, r: 7.5, stroke: "#b32337", "stroke-width": 3, fill: "none" }, g);
+      });
+    });
+  };
   PIC.propertylane = function (g) {
     // (a corner of the board: spaces round its edge, a house on one, and the dice)
     svg("rect", { x: 14, y: 6, width: 72, height: 68, rx: 3, fill: "#fffdf8", stroke: "#111", "stroke-width": 1.4 }, g);
@@ -1304,6 +1312,21 @@
     });
     board.appendChild(row);
     if (a.pick) board.appendChild(el("p", "note", "Tap the dice to keep. The others are rolled again."));
+  };
+  AREAS.hand = function (t, a, board) {
+    var hand = el("div", "thand");
+    a.cards.forEach(function (c) {
+      var card = el(c.act ? "button" : "span", "tcard");
+      card.appendChild(el("strong", null, c.t));
+      if (c.suit) card.appendChild(el("span", null, c.suit));
+      if (c.act) {
+        card.type = "button";
+        card.setAttribute("data-act", c.act);
+        card.addEventListener("click", function () { tableSend(t, c.act); });
+      }
+      hand.appendChild(card);
+    });
+    board.appendChild(hand);
   };
   AREAS.sheet = function (t, a, board) {
     var wrap = el("div", "tsheetwrap");

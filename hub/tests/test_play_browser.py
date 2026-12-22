@@ -1853,6 +1853,25 @@ def main():
         check(m.locator(".gbsheet .trules").count() == len(lane.RULES.split("\n\n")) == 10 and "MORTGAGES." in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
         m.keyboard.press("Escape")
 
+        step_is("Crazy Eights")
+        hub.table_rng = random.Random(0)
+        w.goto(base + "/play#crazyeights")
+        w.click(".gbsheet button[data-kind=crazyeights][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector("button[data-act='play:8S']")
+        w.wait_for_selector(".thand")
+        check(w.locator(".tcard").count() == m.locator(".tcard").count() == 7 and not w.locator(".thand button").count(),
+              "both have seven cards, only the phone can play")
+        fits(m, "Crazy Eights")
+        shot(m, "play-eights-phone")
+        m.tap("button[data-act='play:8S']")
+        m.tap("button[data-act='suit:C']")
+        w.wait_for_selector("button[data-act='play:3C']")
+        w.click("button[data-act='play:3C']")
+        m.wait_for_selector(".tnote:has-text('3 of Clubs')")
+
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))

@@ -543,10 +543,10 @@ do
     plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
-    -- (the last six, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers and Property Lane, are tables the hub referees: gzreader_tablegames.lua)
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles fivedice fourinarow categoryrush dotsandboxes checkers propertylane"
-        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's twenty-four games; none begun")
+    -- (the last seven, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane and Crazy Eights, are tables the hub referees: gzreader_tablegames.lua)
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights"
+        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none none none none none none none none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's twenty-five games; none begun")
     plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
     -- the games are shown a kind at a time, under three tabs
     local t1, n1 = GS.inTab(1)
@@ -554,8 +554,8 @@ do
     local t3, n3 = GS.inTab(3)
     check(#GS.TABS == 3 and GS.TABS[1].id == "words" and GS.TABS[2].id == "puzzles" and GS.TABS[3].id == "tables" and n1 == 1 and n2 == 2 and n3 == 3
         and table.concat(t1, " ") == "cross words scramble wordtiles hangman wordguess groups hive square"
-        and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship fivedice fourinarow categoryrush dotsandboxes checkers propertylane",
-        "three tabs: nine word games, six puzzles, nine table games, each in the board's order")
+        and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights",
+        "three tabs: nine word games, six puzzles, ten table games, each in the board's order")
     local every, twice = 0, false
     local seen_kind = {}
     for n = 1, #GS.TABS do
@@ -570,7 +570,7 @@ do
     check(every == #GS.GAMES and not twice and tabbed, "every game is under one tab, and only one")
     check(select(2, GS.inTab(9)) == 3 and select(2, GS.inTab(0)) == 1 and select(2, GS.inTab("x")) == 1 and GS.inTab(9)[1] == "bingo", "a tab that isn't there: the nearest one")
     check(GS.tabOf("cross") == 1 and GS.tabOf("square") == 1 and GS.tabOf("triangles") == 2 and GS.tabOf("battleship") == 3 and GS.tabOf("nope") == nil
-        and GS.mostInTab() == 9, "the tab each game is under; the fullest tab has nine")
+        and GS.mostInTab() == 10, "the tab each game is under; the fullest tab has ten")
     local all_games = GS.GAMES
     GS.GAMES = { "cross", "newgame" }
     local unknown = GS.tabOf("newgame") == 1 and #GS.inTab(1) == 2 and #GS.inTab(2) == 0 and GS.mostInTab() == 2

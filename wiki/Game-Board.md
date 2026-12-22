@@ -18,7 +18,7 @@ From the top:
 - **Keep playing:** the games you have going (up to two; the line above says how many there are in all), each one tap from its game. It isn't shown when nothing is going.
 - **Invites** appears just below Keep playing when someone invites you, even if you have no game going. Tap the row or select it with the 5-way and press to see who asked and choose **Play** or **Not now**.
 - With Wi-Fi connected, opening the board checks your hub. Tiles show **Invite**, **Your turn** or **Invite + turn**. Puzzle challenges appear on the puzzle’s own tile. Open Friends to refresh the board while it’s open.
-- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane, Crazy Eights). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
 - **The footer:** **Trophies** (how many you've won, the latest, and the next one with its progress), **This week** (days running, a square for each day, how many you've finished), and on a device joined to a [Device hub](Device-Hub) **Friends** (games waiting on you, invites, and the **Leaderboard** key). Tap a tile for its full page.
 
 On a colour screen each tab has its own colour, the play marks are blue, the trophy and its progress gold, and a day you played green.
@@ -276,6 +276,15 @@ The old game for two, on the dark squares of a board of eight by eight, twelve p
 - **With keys:** the 5-way goes through the pieces you can move as the board is read, left to right and on to the next row; up and down go to the nearest row with something to press. **Press** picks a piece up and puts the 5-way on the first square it can go to; **Press** there moves it. Going off the foot of the board reaches **Rules** and **Leave**.
 - **Leave** keeps the game for later, or gives up: the other player wins.
 - The hub keeps the board and checks each move, as in [Five Dice](#five-dice). It needs the hub updated to a version that has it, and this GZreader on every Kindle that plays: an older one says the game needs a newer GZreader.
+
+## Crazy Eights
+
+On **Tables**, invite up to five friends or start an open game. Anyone can join from a Kindle or the hub’s **Play** page. Each player sees their own hand and a count beside each name.
+
+- Two players get seven cards each. With three to six players, everyone gets five.
+- Press an outlined card matching the rank or suit on top. An eight always fits. Press the suit you want next.
+- When nothing fits, press **Draw**. Play the new card if it fits. Otherwise your turn passes automatically. Old discards get shuffled back into the deck.
+- First to empty their hand wins. If the deck runs out and everyone has to **Pass**, the smallest hand wins. Equal smallest hands tie.
 
 ## Property Lane
 
