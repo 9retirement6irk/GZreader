@@ -473,30 +473,38 @@ function Friends.leaveGame(plugin, g, done)
     end)
 end
 
---- Ask, then leave game `g`: after() once it's left. One that's also yours to close (you started it, or you manage
---- the hub) asks which: leave it, or close it for everyone.
+--- Ask, then leave game `g`: after() once it's left.
 function Friends.askLeave(plugin, g, me, after)
-    local function leave() Friends.leaveGame(plugin, g, function(left) if left and after then after() end end) end
-    if g.may_close then
-        local ButtonDialog = require("ui/widget/buttondialog")
-        local d
-        d = ButtonDialog:new{ title = Friends.leaveText(g, me), title_align = "center", buttons = {
-            { { text = _("Leave the game"), callback = function() UIManager:close(d); leave() end } },
-            { { text = _("Close it for everyone…"), callback = function() UIManager:close(d); Friends.askClose(plugin, g, me, after) end } },
-            { { text = _("Cancel"), callback = function() UIManager:close(d) end } },
-        } }
-        UIManager:show(d)
-        return d
-    end
     local ConfirmBox = require("ui/widget/confirmbox")
     local box = ConfirmBox:new{
         text = Friends.leaveText(g, me),
         ok_text = _("Leave the game"),
         cancel_text = _("Cancel"),
-        ok_callback = leave,
+        ok_callback = function()
+            Friends.leaveGame(plugin, g, function(left) if left and after then after() end end)
+        end,
     }
     UIManager:show(box)
     return box
+end
+
+--- Leave game on a card (where the screen is touched, a card has room for one key). A game that's also yours to
+--- close (you started it, or you manage the hub) asks which, under what leaving does: leave it, or close it for
+--- everyone; any other asks only before leaving. after() once it's left or closed.
+function Friends.askLeaveOrClose(plugin, g, me, after)
+    if not g.may_close then return Friends.askLeave(plugin, g, me, after) end
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local d
+    d = ButtonDialog:new{ title = Friends.leaveText(g, me), title_align = "center", buttons = {
+        { { text = _("Leave the game"), callback = function()
+            UIManager:close(d)
+            Friends.leaveGame(plugin, g, function(left) if left and after then after() end end)
+        end } },
+        { { text = _("Close it for everyone…"), callback = function() UIManager:close(d); Friends.askClose(plugin, g, me, after) end } },
+        { { text = _("Cancel"), callback = function() UIManager:close(d) end } },
+    } }
+    UIManager:show(d)
+    return d
 end
 
 --- Take back the invites still waiting in game `g` (yours).

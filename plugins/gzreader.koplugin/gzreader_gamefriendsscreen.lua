@@ -534,22 +534,25 @@ local function screenClass()
             -- (asked first; then it's over for everyone, and the list is fetched again)
             GF().askClose(self.plugin, g, self.me, function() self:reload() end)
         elseif what == "leave" then
-            -- (said first what leaving does: forfeit, or out of a room; then the list is fetched again)
+            -- (said first what leaving does: forfeit, or out of a room; one that's yours to close has Close under
+            -- it; then the list is fetched again)
+            GF().askLeaveOrClose(self.plugin, g, self.me, function() self:reload() end)
+        elseif what == "leave only" then
             GF().askLeave(self.plugin, g, self.me, function() self:reload() end)
         end
         return true
     end
 
     --- A game you can leave or close, on a Kindle with keys (its card has no key to press): open it, leave it, or
-    --- close it?
+    --- (yours to close) close it? Each asks before it's done.
     function Screen:openOrClose(g, open)
         local ButtonDialog = require("ui/widget/buttondialog")
         local d
         local buttons = { { { text = _("Open"), callback = function() UIManager:close(d); open() end } } }
         if GF().cardKey(g) == "leave" then
-            -- (asked there what leaving does; one that's yours to close has Close under it)
-            buttons[#buttons + 1] = { { text = _("Leave the game…"), callback = function() UIManager:close(d); self:act("leave", g) end } }
-        else
+            buttons[#buttons + 1] = { { text = _("Leave the game…"), callback = function() UIManager:close(d); self:act("leave only", g) end } }
+        end
+        if g.may_close then
             buttons[#buttons + 1] = { { text = _("Close the game…"), callback = function() UIManager:close(d); self:act("close", g) end } }
         end
         buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(d) end } }
