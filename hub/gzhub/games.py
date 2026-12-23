@@ -1423,6 +1423,12 @@ class Games:
         out["people"] = [{"id": uid, "name": names[uid]} for uid in sorted(people, key=lambda u: names[u].lower())]
         return out
 
+    def invite_ids(self, user_id):
+        """Pending incoming invites, independent of the room list's sort order and 100-game limit."""
+        rows = self.db.all("SELECT game_id FROM game_invites JOIN games ON games.id = game_id "
+                           "WHERE user_id = ? AND state != 'over' ORDER BY game_id", (user_id,))
+        return [row["game_id"] for row in rows]
+
     def summary(self, user_id):
         """What a check-in tells a device: unread messages, and games waiting for this person's move."""
         turn = self.db.one("SELECT COUNT(*) AS n FROM games WHERE turn = ? AND state = 'playing'", (user_id,))["n"]
@@ -1430,5 +1436,5 @@ class Games:
         for row in self.db.all("SELECT gl.body FROM game_glance gl JOIN games ON games.id = gl.game_id "
                                "JOIN game_players p ON p.game_id = games.id AND p.user_id = ? WHERE games.state = 'playing' AND games.turn IS NULL", (user_id,)):
             turn += 1 if user_id in waiting_in(row["body"]) else 0
-        invites = self.db.one("SELECT COUNT(*) AS n FROM game_invites JOIN games ON games.id = game_id WHERE user_id = ? AND state != 'over'", (user_id,))["n"]
-        return {"unread": self.unread(user_id), "your_turn": turn, "invites": invites}
+        ids = self.invite_ids(user_id)
+        return {"unread": self.unread(user_id), "your_turn": turn, "invites": len(ids), "invite_ids": ids}

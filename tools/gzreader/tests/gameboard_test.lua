@@ -1338,6 +1338,112 @@ do
     check(fixed == 0 and not trsrc:find("hand(%d"), "…every size on it goes through Trophies.size")
 end
 
+-- Incoming invite IDs are shared by the check-in, the board and the light poll.
+;(function()
+    local ui = require("ui/uimanager")
+    local old = {}
+    local function stub(name, obj)
+        old[name] = package.loaded[name] or false
+        package.loaded[name] = obj
+    end
+    local saved = { ui.show, ui.scheduleIn, ui.unschedule, ui.getTopmostVisibleWidget }
+    local shown, timers, top, opened, saved_count = {}, {}, nil, 0, 0
+    function ui:show(w) shown[#shown + 1] = w end
+    function ui:getTopmostVisibleWidget() return top end
+    function ui:scheduleIn(s, fn) timers[fn] = s end
+    function ui:unschedule(fn) timers[fn] = nil end
+    local p = { store = { hub = {} }, saveSoon = function() saved_count = saved_count + 1 end }
+    local touch, online, available, guest = true, true, true, nil
+    local polls, pending, reply = 0, nil, {}
+    stub("gzreader_downloadbanner", { on = function() return touch end, READY_FOR = 8 })
+    stub("gzreader_printbanner", { new = function(_, b)
+        function b:finish(text, ok, secs) self.text, self.ok, self.secs = text, ok, secs end
+        return b
+    end })
+    stub("ui/widget/infomessage", { new = function(_, o) return o end })
+    stub("gzreader_gamefriends", { show = function(who) if who == p then opened = opened + 1 end end })
+    stub("gzreader_hub", { connected = function() return p.store.hub ~= nil end })
+    stub("gzreader_net", { connected = function() return online end })
+    stub("gzreader_ticks", { untilNext = function(s) return s end })
+    stub("gzreader_hubgames", {
+        guest = function() return guest end, available = function() return available end,
+        raw = function(_, _, method, path)
+            if method == "GET" and path == "/api/v1/games/invites" then polls = polls + 1 end
+            return 200, reply
+        end,
+    })
+    stub("gzreader_async", { background = function(fn, cb) pending = function() cb(fn()) end end })
+    stub("gzreader_gameinvites", nil)
+    local alerts = require("gzreader_gameinvites")
+    alerts.take(p, { invites = 0, invite_ids = {}, your_turn = 2 })
+    alerts.take(p, { invites = 2, invite_ids = { 9, 10 }, your_turn = 2 })
+    check(#shown == 1 and shown[1].text == "2 new game invites" and shown[1].button == "Open" and shown[1].secs == 8,
+        "check-in: one download-style Open bar for two new invites")
+    shown[1].on_button()
+    check(opened == 1, "Open goes to Friends")
+    alerts.take(p, { invites = 2, invite_ids = { 10, 9 }, your_turn = 2 })
+    alerts.take(p, { invites = 1, invite_ids = { 10 } })
+    check(#shown == 1 and saved_count == 3, "unchanged or withdrawn invites stay quiet, reordered IDs need no save")
+    alerts.take(p, { invites = 1, invite_ids = { 11 } })
+    check(#shown == 2 and shown[2].text == "New game invite", "a new room at the same count is announced")
+    local key = alerts.seen(p, {
+        { id = 15, invited = { 2, 1 } }, { id = 11, invited = { 1 } },
+        { id = 12, invited = { 2 } }, { id = 13, invited = { 1 }, state = "over" },
+    }, 1, 1)
+    alerts.take(p, { invites = 2, invite_ids = { 11, 15 }, your_turn = 1 })
+    check(key == "11,15" and #shown == 2, "a check-in skips invites already seen in Friends")
+    local full = {}
+    for i = 1, 100 do full[i] = { id = 100 + i } end
+    check(alerts.seen(p, full, 1, 1) == key, "a full page of recent games cannot re-arm alerts for older invites")
+    guest = "Guest"
+    alerts.take(p, { invites = 3, invite_ids = { 11, 15, 16 } })
+    alerts.seen(p, {}, 1, 0)
+    shown[2].on_button()
+    check(#shown == 2 and opened == 1 and p.store.hub.games.invites == 2, "a guest neither sees nor replaces the owner's invites")
+    guest = nil
+    local board, redraws = { plugin = p, invite_key = key }, 0
+    function board:refreshInvites() redraws = redraws + 1 end
+    top = { _gz_page = board }
+    stub("gzreader_gameboardscreen", { instance = board })
+    alerts.start(p)
+    local first = alerts.tick
+    alerts.start(p)
+    check(not timers[first] and timers[alerts.tick] == 15, "one 15-second timer on the Games tab")
+    online = false
+    alerts.tick()
+    online, available = true, false
+    alerts.tick()
+    check(not pending, "no invite requests offline or over USB")
+    available = true
+    reply = { invite_ids = { 11, 15 } }
+    alerts.tick()
+    local request = pending
+    alerts.tick()
+    check(request == pending, "a slow poll cannot overlap another")
+    pending()
+    check(polls == 1 and redraws == 0 and #shown == 2, "unchanged IDs leave the e-ink screen alone")
+    reply = { invite_ids = { 11, 17 } }
+    alerts.tick()
+    pending()
+    check(redraws == 1 and #shown == 3 and p.store.hub.games.your_turn == 1, "changed IDs refresh the open board and preserve turns")
+    alerts.tick()
+    board.closed = true
+    alerts.take(p, { invites = 0, invite_ids = {} })
+    pending()
+    check(redraws == 1 and p.store.hub.games.invites == 0, "a late poll cannot undo a check-in or refresh a closed page")
+    alerts.tick()
+    check(timers[alerts.tick] == 120, "the clock slows down outside Games")
+    touch = false
+    alerts.take(p, { invites = 1 })
+    alerts.take(p, { invites = 1 })
+    check(#shown == 4 and shown[4].timeout == 8, "older count-only hub and a Kindle with keys: one timed message")
+    p.store.hub = nil
+    alerts.tick()
+    check(not alerts.tick, "leaving the hub stops the timer")
+    ui.show, ui.scheduleIn, ui.unschedule, ui.getTopmostVisibleWidget = unpack(saved)
+    for name, obj in pairs(old) do package.loaded[name] = obj or nil end
+end)()
+
 print("== friends and games on the hub")
 do
     local saved_hg = package.loaded["gzreader_hubgames"]

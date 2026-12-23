@@ -51,17 +51,28 @@ add({ fn = function(E)
     E.g1, E.g2 = g1.game and g1.game.id, g2.game and g2.game.id
     check(E, ok == true and E.g1 and E.g2, "Will on the hub; Maya invites him to Word Tiles and Mancala " .. tostring(err))
     require("gzreader_hub").checkin(p, { force = true })
-end, after = 6 })
+end, after = 1 })
+add({ wait_for = function() return GF().counts(plugin()).invites == 2 end, timeout = 15 })
+add({ shot = "friends-0-alert", after = 0.5 })
 add({ fn = function(E)
     local c = GF().counts(plugin())
     check(E, c.invites == 2, "the check-in brings the invites (" .. c.invites .. ")")
-    E.board = require("gzreader_gameboardscreen").show(plugin())
-end, after = 5 })
-add({ shot = "friends-1-board" })
-add({ fn = function(E)
-    check(E, E.board.friends ~= nil and E.board.friends.invites == 2, "the board's Friends card")
-    E.board.friends.run()
-end, after = 6 })
+    E.board = require("gzreader_gameboardscreen").showTab(plugin())
+    -- Tap before waiting for the whole Scribe screen to repaint under the timed bar.
+    local card = E.board.foot.friends
+    check(E, card and card.invites == 2, "the board's Friends card")
+    if require("gzreader_downloadbanner").on() then
+        local b = find("game invite banner")
+        check(E, b and b.done and b.text == "2 new game invites" and b.button == "Open", "new invites on the top bar with Open")
+        if b then
+            local x, y = b:cancelBox()
+            b:tapped({ ges = "tap", pos = { x = x + 1, y = y + 1 } })
+            return
+        end
+    end
+    card.run()
+end, after = 0.1 })
+add({ shot = "friends-1-board", after = 6 })
 add({ shot = "friends-2-list" })
 add({ fn = function(E)
     local m = find("gz_friends")
@@ -75,7 +86,19 @@ end, after = 6 })
 add({ fn = function(E)
     local _, g = maya("GET", "/api/v1/games/" .. E.g2)
     check(E, g.game and #g.game.invited == 0 and #g.game.players == 1, "Not now: Will's invite to Mancala is gone")
+    -- A new invite while Friends stays open. No manual check-in or reopening.
+    local _, more = maya("POST", "/api/v1/games", { kind = "mancala", invite = { E.will },
+        setup = require("gzreader_mancalaroom").setup(), turn = E.maya })
+    E.more = more.game.id
+end, after = 1 })
+add({ wait_for = function(E)
     local m = find("gz_friends")
+    for _i, row in ipairs(m.sorted.invites) do if row.id == E.more then return true end end
+end, timeout = 24 })
+add({ fn = function(E)
+    local m = find("gz_friends")
+    check(E, #m.sorted.invites == 2 and E.board.foot.friends.invites == 2, "Friends and the board pick up a new invite while open")
+    maya("POST", "/api/v1/games/" .. E.more .. "/uninvite", { who = E.will })
     -- Play on the Word Tiles card
     for _i, row in ipairs(m and m.sorted.invites or {}) do if row.kind == "wordtiles" then m:act("play", row) end end
 end, after = 10 })

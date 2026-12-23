@@ -122,6 +122,7 @@ A member's own page lists, for each category, what their Kindles say they're con
 | | |
 |---|---|
 | `GET /api/v1/people` | `{me, people: [{id, name, stats: {<game>: {<field>: number or short text}}, together, guest_of?}]}`. Totals come from `checkin`'s `game_stats: {<game>: {…}}`; `together`: how many games that person has finished with the one asking, `wins`/`losses`: how many of those the one asking won and lost against them (the game's result's `winner`, or its glance's); `guest_of`: a guest's person |
+| `GET /api/v1/games/invites` | `{invite_ids: […]}` lists this player's pending game IDs, also returned as `games.invite_ids` alongside the count at check-in. |
 | `GET /api/v1/messages?after=<id>` | `{messages: [{id, from, to, text, at, read}]}`: those to or from this person |
 | `POST /api/v1/messages` | `{to, text}` (500 characters at most) → `{id}` |
 | `POST /api/v1/messages/read` | `{upto}` → `{unread}` |
@@ -166,7 +167,7 @@ A member's own page lists, for each category, what their Kindles say they're con
 
 **Playing again.** A game made with `after: <id>` (a game the asker played in: `404 not_found` otherwise; `400 bad_request` when it isn't a number) is that game's `next` (table `game_next`; one made `after` the same game later takes its place). When the asker is still asked to the `next` that game has (it isn't over, and they haven't joined or said no), nothing is made: `409 next_taken`, with `game` that `next`, so two who press Play again at once play one game. The events' answer carries `next` (`{id, kind, by, players, invited, state}`, when the asker may see it; else null) and `follow: true` (this hub can). With `follow=1` and `wait`, a finished game's request is held until it has a `next` the asker may see; without `follow`, a finished game's request isn't held (as before). GZreader's tables ask at a game's end and follow it for ten minutes after (`gzreader_gameagain.lua`); a game's page on the hub asks too (`again`, `POST /play/api/<id>/again {kind}`; a guest: the same game only) and follows it for half an hour.
 
-`checkin` answers `games: {unread, your_turn, invites}`. Message texts and events are kept readable in the database and never logged. What a move means is the devices' business: the hub can't tell a legal move from an illegal one.
+`checkin` answers `games: {unread, your_turn, invites, invite_ids}`. Message texts and events are kept readable in the database and never logged. What a move means is the devices' business: the hub can't tell a legal move from an illegal one.
 
 ## The AI gateway
 

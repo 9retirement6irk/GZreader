@@ -293,27 +293,26 @@ end
 
 local function say(text) UIManager:show(require("ui/widget/infomessage"):new{ text = text, timeout = 4 }) end
 
---- Fetch the games and the people: cb(sorted, people_rows, me) (nil when the hub can't be reached).
+--- Fetch the games and the people: cb(sorted, people_rows, me, invite_key) (nil when the hub can't be reached).
 function Friends.fetch(plugin, kind, cb)
-    HG().people(plugin, function(_names, me)
-        HG().request(plugin, "GET", "/api/v1/people", nil, function(pcode, pdata)
-            HG().request(plugin, "GET", "/api/v1/games", nil, function(code, data)
-                if code ~= 200 or not me then return cb(nil) end
-                me = tonumber(data.me) or me
-                local sorted = Friends.sort(data.games, me, kind)
-                local rows = Friends.people(pcode == 200 and pdata.people or {}, me, Friends.sort(data.games, me))
-                Log.info("friends:", #rows, "people,", #sorted.invites, "invite(s),", #sorted.yours, "game(s) your turn")
-                -- (the board's Friends card says how many, till the next check-in)
-                local all = Friends.sort(data.games, me)
-                local st = plugin.store.hub
-                if type(st) == "table" then st.games = { your_turn = #all.yours, invites = #all.invites } end
-                local board = Screen().instance
-                if board and board.plugin == plugin then board:setNotices(all) end
-                Friends.note(plugin, nil, Friends.most(all, rows))
-                -- (a challenge's time kept while the hub couldn't be reached: sent now)
-                pcall(function() require("gzreader_challenge").flush(plugin) end)
-                cb(sorted, rows, me)
-            end)
+    local hub, guest = plugin.store.hub, HG().guest(plugin)
+    local function current() return plugin.store.hub == hub and HG().guest(plugin) == guest end
+    HG().people(plugin, function(_names, me, people)
+        if not me or not current() then return cb(nil) end
+        HG().request(plugin, "GET", "/api/v1/games", nil, function(code, data)
+            if code ~= 200 or not current() or type(data.games) ~= "table" then return cb(nil) end
+            me = tonumber(data.me) or me
+            local all = Friends.sort(data.games, me)
+            local sorted = kind and Friends.sort(data.games, me, kind) or all
+            local rows = Friends.people(people, me, all)
+            Log.info("friends:", #rows, "people,", #sorted.invites, "invite(s),", #sorted.yours, "game(s) your turn")
+            local key = require("gzreader_gameinvites").seen(plugin, data.games, me, #all.yours)
+            local board = Screen().instance
+            if board and board.plugin == plugin then board:setNotices(all, key) end
+            Friends.note(plugin, nil, Friends.most(all, rows))
+            -- (a challenge's time kept while the hub couldn't be reached: sent now)
+            pcall(function() require("gzreader_challenge").flush(plugin) end)
+            cb(sorted, rows, me, key)
         end)
     end)
 end

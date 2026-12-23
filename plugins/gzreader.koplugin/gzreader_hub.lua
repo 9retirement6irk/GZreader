@@ -500,6 +500,7 @@ function Hub.connect(plugin, server_input, code)
     plugin.store.hub = { server = server, token = data.token, id = dev.id, name = Hub.cleanName(dev.name) or report.name,
         owner = type(data.owner) == "string" and data.owner or nil, at = os.time(), changed = {}, priv = priv, pub = pub }
     plugin:save()
+    require("gzreader_gameinvites").start(plugin, true)
     Log.info("hub: joined", host(server), "as device", tostring(dev.id))
     return true
 end
@@ -573,7 +574,7 @@ function Hub.apply(plugin, answer, sent)
     if type(answer) == "table" and type(answer.ai) == "table" then Hub.applyAi(plugin, answer.ai) end
     -- (games waiting on this person and invites to them: the game board's Friends card, gzreader_gamefriends.lua)
     local g = type(answer) == "table" and type(answer.games) == "table" and answer.games or nil
-    if g then st.games = { your_turn = tonumber(g.your_turn) or 0, invites = tonumber(g.invites) or 0 } end
+    if g then require("gzreader_gameinvites").take(plugin, g) end
     -- (changed again while the check-in was on its way: that goes with the next one)
     local now_changed = type(st.changed) == "table" and st.changed or {}
     local was = {}
