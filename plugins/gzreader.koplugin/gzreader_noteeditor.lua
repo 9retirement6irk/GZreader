@@ -1810,6 +1810,7 @@ function Editor:openDrawing(page)
     DrawScreen.show{
         plugin = self.plugin, -- (the quick panel, pulled down from the top)
         pages = list,
+        draft_id = self.drawing_draft_id,
         choose_paper = not self.floating, -- (a new drawing: which paper first; a sticky note's is blank)
         -- (the quick note: a sticky note of its own to draw on, in a window, not the whole screen)
         pane = self.drawing_rect or nil,
@@ -2210,6 +2211,10 @@ function NoteEditor.show(opts)
     -- (Draw, Edit on drawings: the drawing screen goes up with the editor, so
     -- only it is drawn; the text page shows when Done or Cancel goes back to it)
     e.drawing_first = opts.open_drawing and e:canDraw() or nil
+    if e.drawing_first and opts.markup_pages then
+        e.pages, e.drawing_draft_id = opts.markup_pages, opts.draft_id
+        e.draw_title = opts.draft_title
+    end
     -- a new drawing: Done opens the New drawing window, the note's page never shows
     if opts.new_drawing and e.drawing_first then e.popup_only, e.covers_fullscreen = true, false end
     -- a book's page marked up: named for the book and chapter, tagged in the top bar; Done saves it (no text after)

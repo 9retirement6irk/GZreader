@@ -4034,7 +4034,11 @@ function Notes.edit(plugin, memo, opts)
         -- Draw (a new note): a page to draw on at once. (Writing on its PDFs isn't among
         -- them: it opens on its PDF, Notes.writeOnPdf.)
         drawing_atts = memo and Notes.ownDrawings(memo) or nil,
-        open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and opts.draw))
+        -- Pages supplied by drawing recovery or a book's Mark up action.
+        markup_pages = memo == nil and opts and opts.markup_pages or nil,
+        draft_id = memo == nil and opts and opts.draft_id or nil,
+        draft_title = memo == nil and opts and opts.draft_title or nil,
+        open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and (opts.draw or opts.markup_pages)))
             and Notes.canDraw(plugin),
         -- Draw (a new note): after Done, the New drawing window (title, tags, Save)
         new_drawing = memo == nil and opts and opts.draw or nil,

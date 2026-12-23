@@ -146,6 +146,7 @@ return {
             { short = "Tripoly gets a round board and playing cards", text = "See your cards and the live chip stacks on the Kindle and Hub. Each deal costs eight chips, including the King–Queen and 8–9–10 bonuses." },
             { short = "Keep drawing when a selection crosses ink", text = "Moving a picture over a pen line or shading could interrupt drawing when the edge of the selection fell between pixels. The page now redraws all the pixels the selection touches." },
             { short = "House fits more rooms on one Scribe screen and has a new touch editor", text = "House uses one continuous board on touch Kindles. Large screens can show two columns of room switches. Tap Edit to show or hide cards and rooms, tap a room name to choose devices, or tap Featured room to change how it is picked. Changes save immediately." },
+            { short = "Reopen unsaved drawing pages after a restart", text = "If a drawing closes unexpectedly, GZreader keeps a local copy including your latest changes. Choose Open it after restarting to see the original pages and tap Done to save them as a new note. Marking up a book also starts on the captured page." },
         },
     },
     {

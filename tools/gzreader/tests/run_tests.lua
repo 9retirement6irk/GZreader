@@ -17434,7 +17434,7 @@ print("Notes (Memos v0.31)")
         check(#after.attachments == 1 and after.attachments[1].filename == d4.filename, "…and on the note in Memos")
         local esrc2 = io.open(PLUGIN .. "/gzreader_noteeditor.lua"):read("*a")
         local nsrc3 = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
-        check(nsrc3:find("open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and opts.draw))", 1, true)
+        check(nsrc3:find("open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and (opts.draw or opts.markup_pages)))", 1, true)
             and esrc2:find("e.drawing_first = opts.open_drawing and e:canDraw() or nil", 1, true)
             and esrc2:find("if e.drawing_first then e:openDrawing() end", 1, true)
             and esrc2:find("if not self.drawing_first and not self.draw_first and not offered then self:keyboardSoon() end", 1, true),
@@ -18387,6 +18387,26 @@ print("Notes (Memos v0.31)")
                 and #Drawing.liveElements(again.pages[1]) == 4 and again.journal.state.body == "x",
                 "…the drawing screen keeps every page, a journal entry's under the entry's id (the entry crosses it off)")
             check(DS.keepNow({ changed = false, pages = {} }) == false, "…nothing changed: nothing written")
+            -- A restart can close the widget without calling its own close().
+            do
+                local function interrupted()
+                    return { changed = true, pages = { { scene = sceneWith(2) }, { scene = sceneWith(1) } },
+                        meta = { title = "Two pages" }, keepNow = DS.keepNow, keptPages = DS.keptPages,
+                        keptRecord = DS.keptRecord, unhook = DS.unhook, freePictures = DS.freePictures }
+                end
+                local d = interrupted()
+                DS.onCloseWidget(d)
+                local copy = d.draft_id and Draft.read(d.draft_id)
+                check(copy and copy.kind == "note" and copy.title == "Two pages" and #copy.pages == 2
+                    and #Drawing.liveElements(copy.pages[2]) == 1, "unexpected close keeps even the last stroke before the pause")
+                Draft.clear(d.draft_id, "test")
+                local leave = interrupted()
+                local close = UIMk.close
+                UIMk.close = function(_, w) DS.onCloseWidget(w) end
+                DS.close(leave)
+                UIMk.close = close
+                check(leave._closed and not leave.draft_id, "a deliberate close after save or discard never makes a fresh copy")
+            end
             -- kept between strokes only, and in a background process: written on the screen's
             -- thread a page of handwriting took a second or more, and the pen froze (2026-11-18)
             local tm = require("ui/time")
@@ -28387,8 +28407,16 @@ print("Mark up a book's page: the page as a drawing's background, the note in Me
     local was_enqueue, was_soon, was_reload = Notes.enqueue, Notes.sendSoon, Notes.reloadBoard
     Notes.enqueue = function(_p, q) queued = q; q.id = "q1"; return q end
     Notes.sendSoon, Notes.reloadBoard = function() end, function() end
-    Notes.edit(plugin, nil, { markup_pages = {}, markup_title = "T — Ch 1" })
-    check(got and got.markup_title == "T — Ch 1", "…the editor is given the drawing's name")
+    local can_draw = Notes.canDraw
+    Notes.canDraw = function() return true end
+    local recovered = require("gzreader_drawing").newScene()
+    require("gzreader_drawdraft").open(plugin, "recovered", { kind = "note", title = "Recovered", pages = { recovered, recovered } })
+    check(got and got.open_drawing and got.new_drawing and got.draft_id == "recovered" and got.draft_title == "Recovered"
+        and #got.markup_pages == 2 and got.markup_pages[2].scene == recovered, "recovery hands every page and its own id to the editor")
+    Notes.edit(plugin, nil, { markup_pages = {pg}, markup_title = "T — Ch 1" })
+    Notes.canDraw = can_draw
+    check(got and got.open_drawing and got.markup_title == "T — Ch 1" and got.markup_pages[1] == pg and not got.draft_id,
+        "the editor gets the captured book page and its name without inheriting another drawing's recovery id")
     got.on_save("# T — Ch 1\n\n#reading", "PRIVATE", false, nil, false, nil, nil, nil)
     check(queued and queued.op == "create" and queued.content == "# T — Ch 1\n\n#reading", "saved: the note is the drawing's name and the tags chosen")
     NE.show = was_show_ne
