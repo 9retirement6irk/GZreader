@@ -38,6 +38,7 @@ When this guide and the repository disagree, the repository wins: `wiki/` is the
 - Never push to `main`, `beta` or `updates`. `beta` and `updates` are written by workflows.
 - Never force-push, and never push to another agent's branch, without the owner saying so.
 - One change per PR where possible: the owner tests on devices and judges each on its own.
+- "Make sure all new games and modes are playable on the web ui": a game, or a way of playing one, made for the Kindles is made for the hub's Play page too, in the same PR.
 - No migration steps by default. Don't convert, move or keep reading what an older build left. If a change would lose the owner's data or a setting he relies on, say so in the PR.
 
 ## 3. From a branch to a device

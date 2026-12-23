@@ -1,6 +1,6 @@
 --[[--
 The table games the device hub referees (the hub's gzhub/tables.py): Five
-Dice, and the games after it.
+Dice, Four in a Row, Category Rush, and the games after them.
 
 The games with people before these keep their rules here on the Kindle:
 every device plays each move again from the game's list of events. These
@@ -29,12 +29,13 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local Tables = {
-    VIEW = 2, -- how the hub lays a table out for drawing (a hub that sends a newer one: this GZreader says to update)
+    VIEW = 3, -- how the hub lays a table out for drawing (a hub that sends a newer one: this GZreader says to update)
     --- the games, in the board's order
-    ORDER = { "fivedice", "fourinarow" },
+    ORDER = { "fivedice", "fourinarow", "categoryrush" },
     GAMES = {
         fivedice = { min = 2, max = 6, seats = { 2, 3, 4 } },
         fourinarow = { min = 2, max = 2, seats = { 2 } },
+        categoryrush = { min = 2, max = 8, seats = { 2, 3, 4, 5, 6 } },
     },
 }
 
@@ -50,6 +51,7 @@ function Tables.is(kind) return Tables.GAMES[kind] ~= nil end
 function Tables.title(kind)
     if kind == "fivedice" then return _("Five Dice") end
     if kind == "fourinarow" then return _("Four in a Row") end
+    if kind == "categoryrush" then return _("Category Rush") end
     return nil
 end
 
@@ -57,6 +59,7 @@ end
 function Tables.note(kind)
     if kind == "fivedice" then return _("Roll for the best boxes") end
     if kind == "fourinarow" then return _("Four in a line wins") end
+    if kind == "categoryrush" then return _("A letter, a list and a clock") end
     return nil
 end
 
@@ -141,7 +144,8 @@ function Tables.fetch(plugin, room, done)
                 room.logged_state = view.state
                 Log.info("tables: game", room.id, kind_of(room), "is", tostring(view.state), "at", tostring(view.rev), "layout", tostring(view.v))
             end
-            room.view = view
+            -- (when it came, by this Kindle's clock: a round's time left is counted from then)
+            room.view, room.view_at = view, os.time()
         else
             Log.info("tables: game", room.id, kind_of(room), "table not fetched:", tostring(code), type(data) == "table" and tostring(data.error) or "")
         end
@@ -157,7 +161,8 @@ function Tables.act(plugin, room, act, pick, done)
     HG().request(plugin, "POST", "/api/v1/games/" .. room.id .. "/table", body, function(code, data)
         room.sending = false
         if code == 200 and type(data) == "table" and type(data.table) == "table" then
-            room.view = data.table
+            room.view, room.view_at = data.table, os.time()
+            -- (what was pressed, by its name: an answer written is "answer:<its row>", and never what it says)
             Log.info("tables: game", room.id, "did", tostring(act), "now at", tostring(room.view.rev))
             return done("")
         end

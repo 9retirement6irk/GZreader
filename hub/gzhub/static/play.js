@@ -236,6 +236,15 @@
       svg("circle", { cx: 26 + c * 12, cy: 19 + r * 14, r: 4.6, fill: discs[r + "," + c] || "#fffdf8", stroke: "#111", "stroke-width": 0.9 }, g);
     }
   };
+  PIC.categoryrush = function (g) {
+    // (a list being filled in, and the round's letter on its tile)
+    svg("rect", { x: 38, y: 9, width: 46, height: 62, rx: 5, fill: "#fff", stroke: "#111", "stroke-width": 1.4 }, g);
+    [21, 33, 45, 57].forEach(function (y, i) {
+      svg("path", { d: "M54 " + y + " H" + (i === 3 ? 64 : 76), fill: "none", stroke: i === 3 ? "#adb5bd" : "#111", "stroke-width": 2.2, "stroke-linecap": "round" }, g);
+    });
+    svg("rect", { x: 14, y: 22, width: 32, height: 32, rx: 7, fill: "#ffe066", stroke: "#111", "stroke-width": 1.6 }, g);
+    svgText(g, 30, 46.5, "A", { "font-size": 24, "font-weight": 700, "text-anchor": "middle", fill: "#111" });
+  };
   function picture(kind, cls) {
     var s = svg("svg", { viewBox: "0 0 100 80", "class": cls || "gbpic", "aria-hidden": "true", focusable: "false" });
     (PIC[kind] || function () {})(svg("g", {}, s));
@@ -1291,6 +1300,191 @@
     board.appendChild(wrap);
   };
   AREAS.text = function (t, a, board) { board.appendChild(el("p", "note", a.t)); };
+  // A form to fill in (tables.py's "form": Category Rush). A row with `press` is a choice that goes round its values
+  // at a tap; one with `max` is typed into. What's typed is kept here (formDraft), so a page drawn again loses
+  // nothing, and goes to the hub as it's written, quietly: nobody else is told, and the page isn't drawn again for
+  // it. The button that names the form (Done) sends all of it. A form with a clock (`left`) counts down; when the
+  // time runs out the page asks for the table again, which is when the hub ends the round.
+  var formDraft = { key: null, vals: {}, sent: {}, busy: false };
+  var formClock = { of: null, ends: 0, timer: 0, asked: false };
+  var formSoon = 0;
+  var drawWaits = false;
+  function formKey(a) { return gameId + ":" + (a.key || a.id || ""); }
+  function formTyped(a) { return a.type === "form" && (a.rows || []).some(function (r) { return r.act && r.max; }); }
+  function formNow() {
+    var t = state && state.table;
+    return (t && (t.areas || []).filter(function (a) { return formTyped(a) && formKey(a) === formDraft.key; })[0]) || null;
+  }
+  function formValue(a, i) {
+    var v = formDraft.key === formKey(a) ? formDraft.vals[i] : undefined;
+    return v !== undefined ? v : (a.rows[i].v || "");
+  }
+  function tableAgain() {
+    ask("GET", "/play/api/" + gameId).then(function (s) { if (s.ok) { state = s.data; draw(); poll(); } });
+  }
+  // What's typed and not yet with the hub: one answer at a time.
+  function formFlush() {
+    var a = formNow();
+    if (formDraft.busy || !a) return;
+    var at = -1;
+    a.rows.forEach(function (r, i) {
+      if (at < 0 && r.act && r.max && formDraft.vals[i] !== undefined && formDraft.vals[i] !== formDraft.sent[i]) at = i;
+    });
+    if (at < 0) return;
+    var text = formDraft.vals[at], key = formDraft.key;
+    formDraft.busy = true;
+    ask("POST", "/play/api/" + gameId + "/act", { act: a.rows[at].act, pick: text }).then(function (r) {
+      if (formDraft.key !== key) return;
+      formDraft.busy = false;
+      if (r.ok) { formDraft.sent[at] = text; formFlush(); return; }
+      tableAgain();  // (refused: the round has ended, most likely. The table as it is now.)
+    }, function () { if (formDraft.key === key) formDraft.busy = false; });
+  }
+  // Is someone typing into a form the table still has? Then the page isn't drawn again under them (a phone would put
+  // its keyboard away): it's drawn when they leave the box, or when the form has gone.
+  function typing() {
+    var at = document.activeElement;
+    return !!(at && at.getAttribute && at.getAttribute("data-form-row") !== null && root.contains(at) && formNow());
+  }
+  // Leaving a box by pressing a button (Done) leaves it at the press's start, and a page drawn again then would take
+  // the button from under the finger before the press ends: the press would do nothing. So while a finger or the
+  // mouse is down the page that waits to be drawn goes on waiting, till just after the press is over.
+  var pressing = false;
+  function pressOver() {
+    pressing = false;
+    if (drawWaits) setTimeout(function () { if (drawWaits && !pressing) draw(); }, 60);
+  }
+  document.addEventListener("pointerdown", function () { pressing = true; }, true);
+  document.addEventListener("pointerup", pressOver, true);
+  document.addEventListener("pointercancel", pressOver, true);
+  function clockText(ms) {
+    var secs = Math.max(0, Math.ceil(ms / 1000));
+    return Math.floor(secs / 60) + ":" + ("0" + (secs % 60)).slice(-2);
+  }
+  function clockTick() {
+    var node = root.querySelector(".tclock b");
+    if (!node || !formClock.ends) { clearInterval(formClock.timer); formClock.timer = 0; return; }
+    var left = formClock.ends - Date.now();
+    node.textContent = clockText(left);
+    node.parentNode.classList.toggle("soon", left <= 30000);
+    if (left <= 2500) formFlush();  // (what's typed, in before the time is up)
+    if (left <= -1000 && !formClock.asked) { formClock.asked = true; tableAgain(); }
+  }
+  AREAS.form = function (t, a, board) {
+    var box = el("div", "tform");
+    box.setAttribute("data-form", a.id || "");
+    if (formTyped(a) && formDraft.key !== formKey(a)) formDraft = { key: formKey(a), vals: {}, sent: {}, busy: false };
+    if (a.head || typeof a.left === "number") {
+      var top = el("div", "tformhead");
+      if (a.head) {
+        var big = el("span", "tletter", a.head);
+        big.setAttribute("role", "img");
+        big.setAttribute("aria-label", "The letter " + a.head);
+        top.appendChild(big);
+      }
+      if (typeof a.left === "number") {
+        // (the time left is the hub's, counted from when this table came: not from each drawing of it)
+        if (formClock.of !== t) { formClock.of = t; formClock.ends = Date.now() + a.left * 1000; formClock.asked = false; }
+        var clock = el("span", "tclock");
+        clock.appendChild(el("b", null, clockText(formClock.ends - Date.now())));
+        clock.appendChild(document.createTextNode(" left"));
+        if (formClock.ends - Date.now() <= 30000) clock.classList.add("soon");
+        top.appendChild(clock);
+        if (!formClock.timer) formClock.timer = setInterval(clockTick, 500);
+      }
+      box.appendChild(top);
+    }
+    (a.rows || []).forEach(function (r, i) {
+      if (r.act && r.press) {
+        var b = el("button", "tformrow press");
+        b.type = "button";
+        b.setAttribute("data-act", r.act);
+        b.setAttribute("aria-label", r.t + ": " + r.v + ". Press to change it");
+        b.appendChild(el("span", "tformq", r.t));
+        b.appendChild(el("span", "tformv", r.v));
+        b.addEventListener("click", function () { tableSend(t, r.act); });
+        box.appendChild(b);
+        return;
+      }
+      var typed = !!(r.act && r.max);
+      var row = el(typed ? "label" : "div", "tformrow");
+      row.appendChild(el("span", "tformq", r.t));
+      if (typed) {
+        var input = el("input");
+        input.type = "text";
+        input.maxLength = r.max;
+        input.value = formValue(a, i);
+        input.autocomplete = "off";
+        input.setAttribute("autocapitalize", "sentences");
+        input.setAttribute("enterkeyhint", i + 1 < a.rows.length ? "next" : "done");
+        input.setAttribute("data-form-row", i);
+        input.addEventListener("input", function () {
+          formDraft.vals[i] = input.value;
+          // (sent a moment after the typing stops, too: a box nobody leaves isn't lost with a page that's closed)
+          clearTimeout(formSoon);
+          formSoon = setTimeout(formFlush, 1500);
+        });
+        input.addEventListener("change", formFlush);
+        input.addEventListener("keydown", function (e) {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          var next = box.querySelector('input[data-form-row="' + (i + 1) + '"]');
+          if (next) next.focus(); else input.blur();
+        });
+        input.addEventListener("blur", function () {
+          formFlush();
+          if (drawWaits && !pressing) setTimeout(function () { if (drawWaits && !pressing) draw(); }, 0);
+        });
+        row.appendChild(input);
+      } else row.appendChild(el("span", "tformv" + (r.v ? "" : " none"), r.v || "\u2014"));
+      box.appendChild(row);
+    });
+    board.appendChild(box);
+  };
+  // A round's answers (tables.py's "answers"): a category, and under it what each player put. One that scores has
+  // its point; one that doesn't says why. Someone else's answer that stands is a button: press it to object, and
+  // again to take that back.
+  var WHY_NOT = { letter: "not the letter", same: "same as another", struck: "struck out" };
+  AREAS.answers = function (t, a, board) {
+    var box = el("div", "tanswers");
+    if (a.head) {
+      var top = el("div", "tformhead");
+      var big = el("span", "tletter", a.head);
+      big.setAttribute("role", "img");
+      big.setAttribute("aria-label", "The letter " + a.head);
+      top.appendChild(big);
+      box.appendChild(top);
+    }
+    (a.rows || []).forEach(function (r) {
+      var sec = el("section", "tcat");
+      sec.appendChild(el("h3", null, r.t));
+      var list = el("ul");
+      (r.cells || []).forEach(function (c) {
+        var li = el("li", (c.me ? "me " : "") + (c.why || (c.pts ? "scores" : "blank")));
+        var name = c.me ? "You" : c.name;
+        li.appendChild(el("span", "twho", name));
+        var said = c.t || "\u2014";
+        var tail = [];
+        if (c.n) tail.push(c.on && c.n === 1 ? "you object" : c.on ? "you and " + (c.n - 1) + " more object" : c.n === 1 ? "1 objection" : c.n + " objections");
+        if (c.why) tail.push(WHY_NOT[c.why] || c.why);
+        if (c.act) {
+          var b = el("button", "tsaid" + (c.on ? " on" : ""), said);
+          b.type = "button";
+          b.setAttribute("data-act", c.act);
+          b.setAttribute("aria-pressed", c.on ? "true" : "false");
+          b.setAttribute("aria-label", name + ", for " + r.t + ": " + said + (c.on ? ". You object. Press to take that back" : ". Press to object"));
+          b.addEventListener("click", function () { tableSend(t, c.act); });
+          li.appendChild(b);
+        } else li.appendChild(el("span", "tsaid", said));
+        if (tail.length) li.appendChild(el("span", "ttail", tail.join(" \u00b7 ")));
+        li.appendChild(el("span", "tpts", c.pts ? "+" + c.pts : ""));
+        list.appendChild(li);
+      });
+      sec.appendChild(list);
+      box.appendChild(sec);
+    });
+    board.appendChild(box);
+  };
   // A board of places in rows: "holes", a frame the discs drop into. A place with something to do is a button, and
   // so is every place of a column that has something to do (col_acts).
   var TONES = ["dark", "light"];
@@ -1318,13 +1512,17 @@
     });
     board.appendChild(grid);
   };
-  // Who has which pieces, in a game with pieces: a disc of each seat's tone by its name; whose turn it is underlined.
+  // Who's at the table: in a game with pieces, a disc of each seat's tone by its name; in one that keeps score with
+  // no sheet to show it, each seat's score. Whose turn it is is underlined (everyone the table waits for, in a game
+  // where all play at once).
   function tableSeats(t, board) {
-    if (!(t.seats || []).some(function (s) { return s.tone === 0 || s.tone === 1; })) return;
+    var toned = (t.seats || []).some(function (s) { return s.tone === 0 || s.tone === 1; });
+    var scored = (t.seats || []).some(function (s) { return s.text; }) && !(t.areas || []).some(function (a) { return a.type === "sheet"; });
+    if (!toned && !scored) return;
     var row = el("p", "tseats");
     t.seats.forEach(function (s) {
       var one = el("span", "tseat" + (s.turn ? " turn" : "") + (s.out ? " out" : ""));
-      one.appendChild(el("i", "tdisc " + (TONES[s.tone] || "")));
+      if (toned) one.appendChild(el("i", "tdisc " + (TONES[s.tone] || "")));
       one.appendChild(document.createTextNode((s.me ? "You" : s.name) + (s.text ? " " + s.text : "") + (s.out ? " (gave up)" : "")));
       row.appendChild(one);
     });
@@ -1347,6 +1545,14 @@
         if (b.pick) {
           var area = (t.areas || []).filter(function (a) { return a.id === b.pick; })[0];
           pick = area && area.pick ? Object.keys(picked(t, area)).map(Number) : [];
+          // (a form's button: everything on it, as it's typed now. With boxes still empty it asks first: Done can't
+          // be taken back)
+          if (area && area.type === "form") {
+            pick = area.rows.map(function (r, i) { return formValue(area, i).trim(); });
+            var empty = pick.filter(function (v) { return !v; }).length;
+            var said = empty === pick.length ? "Nothing is written yet." : empty === 1 ? "1 of " + pick.length + " is still empty." : empty + " of " + pick.length + " are still empty.";
+            if (empty && !window.confirm(said + " " + b.label + " anyway?")) return;
+          }
         }
         tableSend(t, b.id, pick);
       });
@@ -1364,6 +1570,8 @@
   }
 
   function draw() {
+    if (typing()) { drawWaits = true; return; }
+    drawWaits = false;
     clear(root);
     var head = el("div", "userhead");
     if (guestLink === null) {

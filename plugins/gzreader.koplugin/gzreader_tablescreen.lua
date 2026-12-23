@@ -1,11 +1,12 @@
 --[[--
-A table the device hub referees, drawn: Five Dice and the games after it
-(gzreader_tablegames.lua; the hub's gzhub/tables.py).
+A table the device hub referees, drawn: Five Dice, Four in a Row, Category
+Rush and the games after them (gzreader_tablegames.lua; the hub's
+gzhub/tables.py).
 
 One screen for all of them. The hub says what is on the table for this
 player (the view: a status line, what just happened, and `areas`: dice, a
-score sheet, text…) and what they may do (an area's `act`s, the
-`buttons`). This screen draws that and sends back what was pressed, with
+score sheet, a board, a form to fill in, a round's answers, text…) and
+what they may do (an area's `act`s, the `buttons`). This screen draws that and sends back what was pressed, with
 the table's number as it was seen (`rev`), so a second press on a table
 that has moved on does nothing. What the player picks for a button that
 asks (the dice kept for Roll again) is kept here until the table moves on.
@@ -14,10 +15,19 @@ From the top: the game's name, who's at the table (whose turn it is is
 underlined), the status and what just happened, the areas, and along the
 bottom the table's buttons, Rules and Leave.
 
-- Touch: tap a die to keep it, a box on the sheet to fill it, a button.
-  The X closes.
+- Touch: tap a die to keep it, a box on the sheet to fill it, a line of a
+  form to write on it, a button. The X closes.
 - Keys: the 5-way goes to the nearest thing that can be pressed in that
   direction; Press does it. Back closes.
+
+A form (Category Rush) is typed into a line at a time: the keyboard opens
+for the line pressed, with Keep, and Next for the line after it. What's
+typed is kept on this Kindle at once and goes to the hub quietly, an
+answer at a time (never to the log: it's written unseen); the form's
+button (Done) sends all of it again. A round that's timed says how long is
+left, a minute at a time; a few seconds before the end what's being typed
+is kept, and at the end the table is fetched again, which is when the hub
+ends the round.
 
 The others' moves come from the hub while the table is open (the game's
 watcher: gzreader_hubgames.lua), and the table is fetched again when
@@ -93,17 +103,18 @@ function Screen_.lines(view)
     return out
 end
 
---- The seats in a line: "You 63 · Maya 48", and which one's turn it is (its place in the list, or nil).
+--- The seats in a line: "You 63 · Maya 48", which one's turn it is (its place in the list, or nil), and every
+--- seat the table waits for ({ [place] = true }: more than one in a game where everyone plays at once).
 function Screen_.seatsText(view)
-    local parts, turn = {}, nil
+    local parts, turn, waits = {}, nil, {}
     for i, s in ipairs(type(view.seats) == "table" and view.seats or {}) do
         local name = s.me and _("You") or tostring(s.name or "?")
         if type(s.text) == "string" and s.text ~= "" then name = name .. " " .. s.text end
         if s.out then name = T(_("%1 (gave up)"), name) end
         parts[#parts + 1] = name
-        if s.turn then turn = turn or i end
+        if s.turn then turn = turn or i; waits[i] = true end
     end
-    return parts, turn
+    return parts, turn, waits
 end
 
 --- The nearest of `targets` ({ x, y, w, h }) to target `from` in a direction ("n", "s", "w", "e"): its place in
@@ -145,6 +156,75 @@ function Screen_.share(wants, room, gap)
         else out[i] = math.floor(a.min + (a.want - a.min) * (room - least) / (want - least)) end
     end
     return out
+end
+
+--- The time a round has left, said: whole minutes while there's more than one, then less.
+function Screen_.leftText(left)
+    left = tonumber(left) or 0
+    if left <= 0 then return _("Time's up") end
+    if left <= 30 then return _("The last 30 seconds") end
+    if left < 60 then return _("Less than a minute left") end
+    local minutes = math.ceil(left / 60)
+    if minutes == 1 then return _("1 minute left") end
+    return T(_("%1 minutes left"), minutes)
+end
+
+--- With `left` seconds of a round to go, the next time there's something to do, in seconds left: each whole minute
+--- and 30 (what's said changes), 4 (what's being typed is kept), then -1 (the round is over: ask the hub).
+function Screen_.nextMark(left)
+    if left > 60 then return math.floor((left - 1) / 60) * 60 end
+    if left > 30 then return 30 end
+    if left > 4 then return 4 end
+    return -1
+end
+
+--- What was typed, as it's kept: one line, its spaces single, at most `max` characters.
+function Screen_.clean(text, max)
+    text = tostring(text or ""):gsub("%s+", " ")
+    text = text:gsub("^ ", "")
+    max = tonumber(max)
+    if max then
+        local out = {}
+        for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+            if #out >= max then break end
+            out[#out + 1] = ch
+        end
+        text = table.concat(out)
+    end
+    return (text:gsub(" $", ""))
+end
+
+--- A form's name: what it kept for one isn't another's (a round's answers aren't the next round's).
+function Screen_.formKey(a)
+    if type(a.key) == "string" then return a.key end
+    return type(a.id) == "string" and a.id or ""
+end
+
+--- Why an answer scores nothing, said (nil: it scores, or nothing was written).
+function Screen_.whyNot(why)
+    if why == "letter" then return _("not the letter") end
+    if why == "same" then return _("same as another") end
+    if why == "struck" then return _("struck out") end
+    return nil
+end
+
+--- Who objects to an answer, said (nil: nobody).
+function Screen_.objects(cell)
+    local n = tonumber(cell.n) or 0
+    if n < 1 then return nil end
+    if cell.on then return n == 1 and _("you object") or T(_("you and %1 more object"), n - 1) end
+    return n == 1 and _("1 objection") or T(_("%1 objections"), n)
+end
+
+--- A round's answers in pages: `count` categories, each its name and a line a player, in a height of `h` with
+--- lines `line_h` high and `gap` between categories. Returns how many categories a page has and how many pages
+--- (more than one: `pager_h` of the height is kept for Earlier and More).
+function Screen_.answerPages(count, players, h, line_h, gap, pager_h)
+    local block = (players + 1) * line_h + gap
+    local per = math.max(1, math.floor((h + gap) / block))
+    if per >= count then return math.max(1, count), 1 end
+    per = math.max(1, math.floor((h - pager_h + gap) / block))
+    return per, math.ceil(count / per)
 end
 
 local Page
@@ -233,6 +313,160 @@ local function pageClass()
             self.picks[id] = p
         end
         return p.set
+    end
+
+    --- The form on the table that's typed into now (with `key`: only the one of that name), or nil.
+    function Page:form(key)
+        for _i, a in ipairs(type(self:view().areas) == "table" and self:view().areas or {}) do
+            if type(a) == "table" and a.type == "form" and type(a.rows) == "table" and (key == nil or Screen_.formKey(a) == key) then
+                for _j, row in ipairs(a.rows) do
+                    if type(row) == "table" and type(row.act) == "string" and tonumber(row.max) then return a end
+                end
+            end
+        end
+        return nil
+    end
+
+    --- What's typed into form `a` on this Kindle: kept by the form's name (a round's), and dropped when the table has
+    --- another. `vals`: a line's text as typed; `sent`: as the hub last took it.
+    function Page:drafts(a)
+        local key = Screen_.formKey(a)
+        if not self.draft or self.draft.key ~= key then self.draft = { key = key, vals = {}, sent = {} } end
+        return self.draft
+    end
+
+    --- Line `i` of form `a` as it stands: what was typed here, else what the hub has.
+    function Page:typed(a, i)
+        local v = self:drafts(a).vals[i]
+        if v ~= nil then return v end
+        local row = type(a.rows) == "table" and a.rows[i]
+        return type(row) == "table" and tostring(row.v or "") or ""
+    end
+
+    --- The seconds a timed round has left: what the hub said when the table came, less the time since. nil: no clock.
+    function Page:left()
+        for _i, a in ipairs(type(self:view().areas) == "table" and self:view().areas or {}) do
+            if type(a) == "table" and a.type == "form" and tonumber(a.left) then
+                return tonumber(a.left) - math.max(0, os.time() - (tonumber(self.room.view_at) or os.time()))
+            end
+        end
+        return nil
+    end
+
+    --- A timed round's clock: what's said of the time left is drawn again as it runs down (each minute, then at 30
+    --- seconds); a few seconds before the end what's being typed is kept; at the end the table is fetched again,
+    --- which is when the hub ends the round for everyone.
+    function Page:clock()
+        if self.tick then UIManager:unschedule(self.tick); self.tick = nil end
+        if self.closed then return end
+        local left = self:left()
+        if not left then return end
+        if left <= -1 then
+            -- (asked once a table: a hub whose clock runs behind this Kindle's is asked again when its table comes)
+            if self.clock_asked == self.room.view then return end
+            self.clock_asked = self.room.view
+            return self:fetch()
+        end
+        local mark = Screen_.nextMark(left)
+        self.tick = function()
+            self.tick = nil
+            if self.closed then return end
+            if mark == 4 and self.input then
+                -- (nearly out of time with the keyboard open: what's typed is kept, not lost with the round)
+                self.nearly = self.input.key
+                self.input.keep()
+                self.note = _("Time's nearly up: what you were typing is kept.")
+            end
+            if not self.input then self:redraw() end
+            self:clock()
+        end
+        UIManager:scheduleIn(math.max(0.2, left - mark), self.tick)
+    end
+
+    --- A line of a form that's typed: the keyboard, with what's there now. Keep puts it on the form; Next keeps it
+    --- and opens the line after.
+    function Page:write(a, i)
+        local row = type(a.rows) == "table" and a.rows[i]
+        if type(row) ~= "table" or self.input then return true end
+        local InputDialog = require("ui/widget/inputdialog")
+        local key = Screen_.formKey(a)
+        local after
+        for j = i + 1, #a.rows do
+            if not after and type(a.rows[j]) == "table" and type(a.rows[j].act) == "string" and tonumber(a.rows[j].max) then after = j end
+        end
+        local input
+        local function shut()
+            UIManager:close(input)
+            self.input = nil
+            if self.stale then
+                self.stale = nil
+                self:redraw()
+            end
+        end
+        local function keep(onward)
+            local text = Screen_.clean(input:getInputText(), row.max)
+            shut()
+            local form = self:form(key)
+            if not form then return self:redraw() end -- (the round ended while it was open)
+            self:put(form, i, text)
+            if onward and after then return self:write(form, after) end
+        end
+        local keys = {
+            { text = _("Cancel"), id = "close", callback = shut },
+            { text = _("Keep"), is_enter_default = after == nil, callback = function() keep(false) end },
+        }
+        if after then keys[#keys + 1] = { text = _("Next"), is_enter_default = true, callback = function() keep(true) end } end
+        input = InputDialog:new{
+            title = tostring(row.t or ""),
+            description = type(a.head) == "string" and T(_("Something beginning with %1."), a.head) or nil,
+            input = self:typed(a, i),
+            buttons = { keys },
+        }
+        self.input = { dialog = input, key = key, keep = function() keep(false) end }
+        UIManager:show(input)
+        input:onShowKeyboard()
+        return true
+    end
+
+    --- Something typed on line `i` of form `a`: on the screen at once, and on its way to the hub.
+    function Page:put(a, i, text)
+        self:drafts(a).vals[i] = text
+        self.note = ""
+        self:redraw()
+        self:flush()
+    end
+
+    --- What's typed and not yet with the hub goes there, an answer at a time, quietly: nothing is drawn again for it
+    --- (it's on the screen already) and nobody else's Kindle is told. The log has that a line was written, by its
+    --- number, and never what it says.
+    function Page:flush()
+        if self.closed or self.room.sending then return end
+        local a = self:form()
+        if not a then return end
+        local d = self:drafts(a)
+        for i, row in ipairs(a.rows) do
+            local v = d.vals[i]
+            if v ~= nil and v ~= d.sent[i] and type(row) == "table" and type(row.act) == "string" and tonumber(row.max) then
+                self.quiet = true
+                Tables().act(self.plugin, self.room, row.act, v, function(note, failed)
+                    self.quiet = false
+                    if self.closed or note == nil then return end
+                    local waiting = self.pending
+                    self.pending = nil
+                    if failed then
+                        -- (refused: the round has ended, most likely. The table as it is now says.)
+                        self.note = note
+                        return self:fetch()
+                    end
+                    if self.draft == d then d.sent[i] = v end
+                    self:clock()
+                    -- (a button pressed while this was on its way: now)
+                    if waiting then return self:act(waiting[1], waiting[2]) end
+                    return self:flush()
+                end)
+                return
+            end
+        end
     end
 
     function Page:redraw(flash)
@@ -413,6 +647,199 @@ local function pageClass()
         end,
     }
 
+    -- A form to fill in (Category Rush): a line what's asked and what's put. A line with `press` is a choice that
+    -- goes round its values at a press; one with `max` is typed: a press opens the keyboard for it. `head`: a big
+    -- letter on a tile over the lines; `left`: the time the round has left, beside the tile.
+    AREAS.form = {
+        want = function(_page, a, _w)
+            local n = math.max(1, #(type(a.rows) == "table" and a.rows or {}))
+            local head = (type(a.head) == "string" or tonumber(a.left) ~= nil) and 1 or 0
+            return { want = head * S(72) + n * S(50), min = head * S(38) + n * S(26) }
+        end,
+        draw = function(page, bb, a, x, y, w, h)
+            local rows = type(a.rows) == "table" and a.rows or {}
+            local n = math.max(1, #rows)
+            local head_h = 0
+            if type(a.head) == "string" or tonumber(a.left) ~= nil then head_h = math.max(S(34), math.min(S(72), h - n * S(44))) end
+            local row_h = math.max(S(16), math.min(S(58), math.floor((h - head_h) / n)))
+            local thin, thick = math.max(1, S(1)), math.max(2, S(2))
+            if head_h > 0 then
+                local d = head_h - S(8)
+                local tx = x
+                if type(a.head) == "string" then
+                    -- the round's letter on its tile
+                    local r = math.floor(d * 0.18)
+                    bb:paintRoundedRect(x + S(3), y + S(3), d, d, shade(0.55), r)
+                    bb:paintRoundedRect(x, y, d, d, white, r)
+                    GC().rounded(bb, x, y, d, d, GC().YELLOW, nil, r)
+                    bb:paintBorder(x, y, d, d, thick + thin, black, r)
+                    local l = page:text(a.head, Font:getFace("smallinfofontbold", sizeFor(d * 0.6)), d)
+                    l:paintTo(bb, x + math.floor((d - l:getSize().w) / 2), y + math.floor((d - l:getSize().h) / 2))
+                    tx = x + d + S(14)
+                end
+                local left = page:left()
+                if left then
+                    local t = page:text(Screen_.leftText(left), Font:getFace("smallinfofontbold", sizeFor(math.min(S(22), d * 0.42))), x + w - tx)
+                    t:paintTo(bb, tx, y + math.floor((d - t:getSize().h) / 2))
+                end
+            end
+            local label_w = math.floor(w * 0.44)
+            local bx, bw = x + label_w + S(8), w - label_w - S(8)
+            local px = math.min(S(19), row_h * 0.38)
+            local face, bold = Font:getFace("smallinfofont", sizeFor(px)), Font:getFace("smallinfofontbold", sizeFor(px))
+            local first_empty
+            for i, row in ipairs(rows) do
+                local ry = y + head_h + (i - 1) * row_h
+                local typed = type(row.act) == "string" and tonumber(row.max) ~= nil
+                local pressed = type(row.act) == "string" and row.press == true
+                local value = typed and page:typed(a, i) or tostring(row.v or "")
+                local q = page:box(tostring(row.t or ""), face, label_w, row_h - S(2))
+                q:paintTo(bb, x, ry + math.floor((row_h - q:getSize().h) / 2))
+                local bh = row_h - math.max(4, S(6))
+                local by = ry + math.floor((row_h - bh) / 2)
+                if typed or pressed then
+                    -- (a line to press: an outline, as a box on a score sheet has)
+                    bb:paintRoundedRect(bx, by, bw, bh, white, S(6))
+                    bb:paintBorder(bx, by, bw, bh, thick, shade(0.7), S(6))
+                    GC().border(bb, bx, by, bw, bh, thick, GC().BLUE, nil, S(6))
+                else
+                    bb:paintRect(bx, by + bh - thin, bw, thin, shade(0.3))
+                end
+                local hint_w = 0
+                if pressed then
+                    -- (a choice: pressing it changes it, and it says so)
+                    local c = page:text(_("Change"), face, math.floor(bw * 0.4))
+                    hint_w = c:getSize().w + S(10)
+                    c:paintTo(bb, bx + bw - S(10) - c:getSize().w, by + math.floor((bh - c:getSize().h) / 2))
+                end
+                if value ~= "" then
+                    local v = page:box(value, bold, bw - S(16) - hint_w, bh - S(2))
+                    v:paintTo(bb, bx + S(8), by + math.floor((bh - v:getSize().h) / 2))
+                end
+                if typed then
+                    if value == "" then first_empty = first_empty or ("row:" .. i) end
+                    page:target("row:" .. i, x, ry, w, row_h, function() return page:write(a, i) end)
+                elseif pressed then
+                    local act = row.act
+                    page:target("row:" .. i, x, ry, w, row_h, function() return page:act(act) end)
+                end
+            end
+            -- (keys: the 5-way starts on the first line still to write, and goes on to the next as each is written)
+            if first_empty then page.prefer_first = page.prefer_first or first_empty end
+        end,
+    }
+
+    -- A round's answers: a category, and under it what each player put, a line each. One that scores has its point
+    -- at the end of its line; one that doesn't is struck through and says why. Someone else's answer that stands is
+    -- outlined: press it to object, and again to take that back. More categories than fit are in pages, with
+    -- Earlier and More under them.
+    AREAS.answers = {
+        want = function(_page, a, _w)
+            local rows = type(a.rows) == "table" and a.rows or {}
+            local players = #(type(rows[1]) == "table" and type(rows[1].cells) == "table" and rows[1].cells or {})
+            return { want = #rows * ((players + 1) * S(32) + S(8)), min = (players + 1) * S(24) + S(48) }
+        end,
+        draw = function(page, bb, a, x, y, w, h)
+            local rows = type(a.rows) == "table" and a.rows or {}
+            local players = #(type(rows[1]) == "table" and type(rows[1].cells) == "table" and rows[1].cells or {})
+            local gap, pager_h = S(8), S(44)
+            local thin, thick = math.max(1, S(1)), math.max(2, S(2))
+            -- (lines as tall as fit them all on one page, up to a comfortable height; else pages of ordinary lines)
+            local fit = math.floor((math.floor((h + gap) / math.max(1, #rows)) - gap) / (players + 1))
+            local line_h = fit >= S(23) and math.min(S(34), fit) or S(26)
+            local per, pages = Screen_.answerPages(#rows, players, h, line_h, gap, pager_h)
+            local key = (type(a.head) == "string" and a.head or "") .. ":" .. #rows .. ":" .. players
+            if page.answers_key ~= key then page.answers_key, page.answers_at = key, 1 end
+            local at = math.max(1, math.min(pages, page.answers_at or 1))
+            page.answers_at = at
+            local px = math.min(S(19), line_h * 0.6)
+            local face, bold = Font:getFace("smallinfofont", sizeFor(px)), Font:getFace("smallinfofontbold", sizeFor(px))
+            local small = Font:getFace("smallinfofont", sizeFor(px * 0.82))
+            local name_w, pts_w = math.floor(w * 0.22), S(40)
+            local ay = y
+            for c = (at - 1) * per + 1, math.min(#rows, at * per) do
+                local row = type(rows[c]) == "table" and rows[c] or {}
+                local title = page:text(tostring(row.t or ""), bold, w)
+                title:paintTo(bb, x, ay + math.floor((line_h - title:getSize().h) / 2))
+                bb:paintRect(x, ay + line_h - thick, w, thick, black)
+                ay = ay + line_h
+                for i, cell in ipairs(type(row.cells) == "table" and row.cells or {}) do
+                    if cell.me then
+                        -- (your own line, shaded: as your column on a score sheet)
+                        bb:paintRect(x, ay, w, line_h, shade(0.08))
+                        GC().rect(bb, x, ay, w, line_h, GC().PALE, nil)
+                    end
+                    local name = page:text(cell.me and _("You") or tostring(cell.name or "?"), bold, name_w - S(8))
+                    name:paintTo(bb, x + S(4), ay + math.floor((line_h - name:getSize().h) / 2))
+                    if (tonumber(cell.pts) or 0) > 0 then
+                        local p = page:text("+" .. tostring(cell.pts), bold, pts_w)
+                        p:paintTo(bb, x + w - S(4) - p:getSize().w, ay + math.floor((line_h - p:getSize().h) / 2))
+                    end
+                    -- who objects, and why it scores nothing
+                    local tail, tail_w = {}, 0
+                    local objects, why = Screen_.objects(cell), Screen_.whyNot(cell.why)
+                    if objects then tail[#tail + 1] = objects end
+                    if why then tail[#tail + 1] = why end
+                    if #tail > 0 then
+                        local t = page:text(table.concat(tail, " · "), small, math.floor(w * 0.4))
+                        tail_w = t:getSize().w + S(8)
+                        t:paintTo(bb, x + w - pts_w - t:getSize().w, ay + math.floor((line_h - t:getSize().h) / 2))
+                    end
+                    local sx, sw = x + name_w, w - name_w - pts_w - tail_w
+                    if type(cell.act) == "string" then
+                        local bh = line_h - math.max(2, S(4))
+                        local by = ay + math.floor((line_h - bh) / 2)
+                        bb:paintRoundedRect(sx, by, sw, bh, cell.on and shade(0.25) or white, S(6))
+                        if cell.on then
+                            GC().rounded(bb, sx, by, sw, bh, "#ffc9c9", nil, S(6))
+                            bb:paintBorder(sx, by, sw, bh, thick + thin, black, S(6))
+                        else
+                            bb:paintBorder(sx, by, sw, bh, thick, shade(0.7), S(6))
+                            GC().border(bb, sx, by, sw, bh, thick, GC().BLUE, nil, S(6))
+                        end
+                        local act = cell.act
+                        page:target("obj:" .. c .. ":" .. i, sx, by, sw, bh, function() return page:act(act) end)
+                    end
+                    local said = tostring(cell.t or "")
+                    if said ~= "" then
+                        local t = page:text(said, face, sw - S(16))
+                        local ty = ay + math.floor((line_h - t:getSize().h) / 2)
+                        t:paintTo(bb, sx + S(8), ty)
+                        -- (one that scores nothing: a line through it)
+                        if why then bb:paintRect(sx + S(6), ay + math.floor(line_h / 2), t:getSize().w + S(4), thick, black) end
+                    else
+                        bb:paintRect(sx + S(8), ay + math.floor(line_h / 2), S(14), thin, shade(0.5))
+                    end
+                    bb:paintRect(x, ay + line_h - thin, w, thin, shade(0.2))
+                    ay = ay + line_h
+                end
+                ay = ay + gap
+            end
+            if pages > 1 then
+                -- Earlier, which page this is, More
+                local kw, kh = math.floor(w * 0.3), pager_h - S(10)
+                local ky = y + h - kh
+                local function pager(label, kx, to)
+                    local on = to >= 1 and to <= pages
+                    bb:paintRoundedRect(kx, ky, kw, kh, white, S(8))
+                    bb:paintBorder(kx, ky, kw, kh, on and thick or thin, on and black or shade(0.4), S(8))
+                    local l = page:text(label, on and bold or face, kw - S(10), on and black or shade(0.5))
+                    l:paintTo(bb, kx + math.floor((kw - l:getSize().w) / 2), ky + math.floor((kh - l:getSize().h) / 2))
+                    if on then
+                        page:target(to < at and "pg:earlier" or "pg:more", kx, ky, kw, kh, function()
+                            page.answers_at = to
+                            return page:redraw()
+                        end)
+                    end
+                end
+                pager(_("Earlier"), x, at - 1)
+                pager(_("More"), x + w - kw, at + 1)
+                local where = page:text(T(_("%1 of %2"), at, pages), face, w - kw * 2 - S(16))
+                where:paintTo(bb, x + math.floor((w - where:getSize().w) / 2), ky + math.floor((kh - where:getSize().h) / 2))
+            end
+        end,
+    }
+
     -- A line or two of words.
     AREAS.text = {
         want = function(page, a, w)
@@ -435,7 +862,7 @@ local function pageClass()
         self.dimen.x, self.dimen.y = x, y
         self:freeWidgets()
         self.targets = {}
-        self.prefer_key = nil
+        self.prefer_key, self.prefer_first = nil, nil
         local view = self:view()
         local W, H = self.dimen.w, self.dimen.h
         local margin, gap = S(12), S(8)
@@ -458,10 +885,11 @@ local function pageClass()
             self.close = { x = W - margin - d - S(8), y = 0, w = d + S(16), h = banner_h }
         end
         local top = banner_h + gap
-        -- who's at the table (unless a sheet on it says so already): whose turn it is is underlined
+        -- who's at the table (unless a sheet on it says so already): whose turn it is is underlined (in a game where
+        -- everyone plays at once, everyone the table waits for)
         local has_sheet = false
         for _i, a in ipairs(type(view.areas) == "table" and view.areas or {}) do if type(a) == "table" and a.type == "sheet" then has_sheet = true end end
-        local seats, turn = Screen_.seatsText(view)
+        local seats, turn, waits = Screen_.seatsText(view)
         if #seats > 0 and not has_sheet then
             local face = Font:getFace("smallinfofontbold", 13)
             local sx = x + margin
@@ -476,7 +904,7 @@ local function pageClass()
                     sx = sx + disc * 2 + S(5)
                 end
                 t:paintTo(bb, sx, y + top)
-                if i == turn then bb:paintRect(sx, y + top + t:getSize().h, t:getSize().w, math.max(2, S(2)), black) end
+                if i == turn or waits[i] then bb:paintRect(sx, y + top + t:getSize().h, t:getSize().w, math.max(2, S(2)), black) end
                 sx = sx + t:getSize().w + S(8)
                 if i < #seats then
                     local dot = self:text("·", face)
@@ -560,14 +988,16 @@ local function pageClass()
         if self.keys and #self.targets > 0 then
             -- (a button of the table's that wasn't there a moment ago, your turn come round: the 5-way goes to it)
             -- (a table with no button to press says where its board would have the 5-way start: prefer_key)
+            -- (a form with a line still to write: the 5-way goes to that line, before any button: Done is last)
             local main
             for _i, t in ipairs(self.targets) do if t.key:sub(1, 4) == "btn:" then main = main or t.key end end
-            main = main or self.prefer_key
+            main = self.prefer_first or main or self.prefer_key
             if main and main ~= self.main_was then self.focus_key = main end
             self.main_was = main
             local at
             for i, t in ipairs(self.targets) do if t.key == self.focus_key then at = i end end
             if not at then
+                for i, t in ipairs(self.targets) do if t.key == self.prefer_first then at = at or i end end
                 for i, t in ipairs(self.targets) do if t.key:sub(1, 4) == "btn:" or t.key == self.prefer_key then at = at or i end end
                 at = at or 1
                 self.focus_key = self.targets[at].key
@@ -618,12 +1048,33 @@ local function pageClass()
                 if ok and type(new) == "table" and #new > 0 then pcall(function() require("gzreader_puzzlescreen").unlocked(new) end) end
             end
         end
-        self:redraw(flash)
+        -- (the form that was being written has gone: the round ended. Its keyboard goes with it, and what this
+        -- Kindle said of the time)
+        if self.input and not self:form(self.input.key) then
+            UIManager:close(self.input.dialog)
+            self.input = nil
+        end
+        if self.nearly and not self:form(self.nearly) then
+            self.nearly = nil
+            self.note = ""
+        end
+        -- (not under an open keyboard: someone else's Done would have the whole screen drawn again while this
+        -- Kindle's player types. It's drawn when the keyboard closes)
+        if self.input then self.stale = true else self:redraw(flash) end
+        self:clock()
     end
 
     --- Something the table offers, pressed: to the hub, and the table it answers with drawn.
     function Page:act(act, pick)
-        if self.room.sending then return true end
+        if self.room.sending then
+            -- (an answer just written is on its way to the hub: this goes after it, not nowhere)
+            if self.quiet then
+                self.pending = { act, pick }
+                self.note = _("One moment…")
+                self:redraw()
+            end
+            return true
+        end
         self.note = _("One moment…")
         self:redraw()
         Tables().act(self.plugin, self.room, act, pick, function(note, failed)
@@ -631,6 +1082,7 @@ local function pageClass()
             self.note = note
             if failed then return self:fetch() end
             self:took()
+            self:flush()
         end)
         return true
     end
@@ -639,6 +1091,25 @@ local function pageClass()
     function Page:press(b)
         local pick
         if type(b.pick) == "string" then
+            -- a form's button (Done): everything on the form goes with it, as it stands on this Kindle. With lines
+            -- still empty it asks first: Done can't be taken back
+            local form = self:form()
+            if form and form.id == b.pick then
+                local all, empty = {}, 0
+                for i in ipairs(form.rows) do
+                    all[i] = self:typed(form, i)
+                    if all[i] == "" then empty = empty + 1 end
+                end
+                if empty == 0 then return self:act(b.id, all) end
+                UIManager:show(require("ui/widget/confirmbox"):new{
+                    text = empty == #all and T(_("Nothing is written yet.\n\n%1 anyway?"), tostring(b.label or b.id))
+                        or empty == 1 and T(_("1 of %1 is still empty.\n\n%2 anyway?"), #all, tostring(b.label or b.id))
+                        or T(_("%1 of %2 are still empty.\n\n%3 anyway?"), empty, #all, tostring(b.label or b.id)),
+                    ok_text = tostring(b.label or b.id), cancel_text = _("Keep writing"),
+                    ok_callback = function() self:act(b.id, all) end,
+                })
+                return true
+            end
             pick = {}
             for _i, a in ipairs(type(self:view().areas) == "table" and self:view().areas or {}) do
                 if type(a) == "table" and tostring(a.id or a.type) == b.pick and a.pick then
@@ -733,6 +1204,8 @@ local function pageClass()
 
     function Page:onCloseWidget()
         self.closed = true
+        if self.tick then UIManager:unschedule(self.tick); self.tick = nil end
+        if self.input then UIManager:close(self.input.dialog); self.input = nil end
         if self.watcher then self.watcher:stop() end
         self:freeWidgets()
         if Screen_.instance == self then Screen_.instance = nil end
@@ -795,6 +1268,29 @@ function Screen_.picture(bb, x, y, d, kind)
                     math.max(2, math.floor(cell * 0.38)), discs[row .. "," .. col])
             end
         end
+    elseif kind == "categoryrush" then
+        -- a list being filled in, and the round's letter on its tile
+        local pw, ph = math.floor(d * 0.52), math.floor(d * 0.82)
+        local px, py = x + math.floor(d * 0.42), y + math.floor(d * 0.08)
+        local r = math.floor(d * 0.05)
+        bb:paintRoundedRect(px + thin * 2, py + thin * 2, pw, ph, shade(0.55), r)
+        bb:paintRoundedRect(px, py, pw, ph, white, r)
+        bb:paintBorder(px, py, pw, ph, math.max(2, thin * 2), black, r)
+        for i = 0, 3 do
+            bb:paintRect(px + math.floor(pw * 0.34), py + math.floor(ph * (0.2 + i * 0.2)), math.floor(pw * (i == 3 and 0.26 or 0.5)), math.max(2, thin * 2),
+                i == 3 and shade(0.45) or black)
+        end
+        local side = math.floor(d * 0.46)
+        local tx, ty = x + math.floor(d * 0.04), y + math.floor(d * 0.26)
+        local tr = math.floor(side * 0.2)
+        bb:paintRoundedRect(tx + thin * 2, ty + thin * 2, side, side, shade(0.55), tr)
+        bb:paintRoundedRect(tx, ty, side, side, white, tr)
+        GC().rounded(bb, tx, ty, side, side, GC().YELLOW, nil, tr)
+        bb:paintBorder(tx, ty, side, side, math.max(2, thin * 2), black, tr)
+        local letter = require("ui/widget/textwidget"):new{ text = "A",
+            face = Font:getFace("smallinfofontbold", math.max(5, math.floor(side * 0.62 * 160 / Device.screen:getDPI() + 0.5))) }
+        letter:paintTo(bb, tx + math.floor((side - letter:getSize().w) / 2), ty + math.floor((side - letter:getSize().h) / 2))
+        letter:free()
     end
 end
 

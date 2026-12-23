@@ -1316,6 +1316,365 @@ class Tables(PlayCase):
         self.assertEqual((view["state"], view["status"], view["winner"], over["result"], over["glance"]),
                          ("over", "The frame is full with no four in a line: a draw.", None, {"winner": 0}, {"text": "The frame filled: a draw", "winner": 0}))
 
+    # ---------------------------------------------------------------- Category Rush (gzhub/tables_categoryrush.py)
+    RUSH_WORDS = {  # (things to write for a letter: some said two ways, to be told for the same)
+        "plain": ["%sanana", "%sread", "%sell", "%sutton", "%sox"],
+        "same": ["The %sanana", "%sANANA!", "a %sanana ", "%s-anana"],
+    }
+
+    def rush_score(self, letter, answers, objections, ins):
+        """What a round's answers score, worked out another way than the rules do: {seat: [points a category]}.
+        `answers`: {seat: [texts]}; `objections`: {(category, seat): {objectors}}."""
+        import collections
+        import unicodedata
+
+        def norm(text):
+            text = unicodedata.normalize("NFD", text)
+            text = "".join(ch for ch in text if unicodedata.category(ch) != "Mn").lower().strip()
+            text = re.sub(r"^(a|an|the)\s+", "", text)
+            return re.sub(r"[^0-9a-z]", "", "".join(ch for ch in text if ch.isalnum() and ch.isascii() or ch.isalnum()))
+
+        count = len(next(iter(answers.values())))
+        out = {s: [0] * count for s in ins}
+        for c in range(count):
+            fits = {s: norm(answers[s][c]) for s in ins if answers[s][c] and norm(answers[s][c]).startswith(letter.lower())}
+            tally = collections.Counter(fits.values())
+            for s, text in fits.items():
+                against = len([o for o in objections.get((c, s), ()) if o in ins and o != s])
+                if tally[text] == 1 and not (len(ins) > 1 and against > (len(ins) - 1) / 2):
+                    out[s][c] = 1
+        return out
+
+    def rush_same(self, letter, answers, ins, c, s):
+        """Did someone else of `ins` write what `s` did for category `c` (both under the letter)?"""
+        from gzhub import tables_categoryrush as cr
+        mine = answers[s][c]
+        return bool(mine) and cr.begins(mine, letter) and any(o != s and answers[o][c] and cr.key(answers[o][c]) == cr.key(mine) for o in ins)
+
+    def test_category_rush_by_the_rules(self):
+        """Many games played through by chance, each round scored a second way: an answer scores if it begins with
+        the letter, nobody else wrote the same and most of the others don't object; nothing written is seen by
+        anyone else till the round ends; every game ends after its rounds, the highest total winning."""
+        from gzhub import tables, tables_categoryrush as cr
+        rules, rng = tables.GAMES["categoryrush"], random.Random(2026)
+        self.assertEqual((len(set(cr.CATEGORIES)), len(cr.CATEGORIES) >= 12 * 5, len(set(cr.LETTERS)), max(len(c) for c in cr.CATEGORIES) <= 30),
+                         (len(cr.CATEGORIES), True, 20, True))
+        self.assertEqual((cr.key("The Beatles"), cr.key(" an \u00c9clair!"), cr.begins("the beatles", "B"), cr.begins("apple", "B"), cr.begins("  ", "B"), cr.begins("!?", "B")),
+                         ("beatles", "eclair", True, False, False, False))
+        self.assertEqual((cr.clean("  a\tb\n c \x00 d  "), cr.clean("x" * 60), cr.clean(7), cr.clean(None), cr.clean("")), ("a b c d", "x" * 40, None, None, ""))
+        for _game in range(160):
+            n = rng.randint(2, 8)
+            state = rules.new(n, rules.setup(n), rng)
+            state["n"] = n
+            names = ["p%d" % i for i in range(n)]
+            now = 5000
+            # set up by whoever sits first, and nobody else
+            for _press in range(rng.randint(0, 6)):
+                option = rng.choice(("minutes", "count", "rounds"))
+                state["now"] = now
+                self.assertRaises(tables.Refused, rules.act, state, rng.randint(1, n - 1), "opt:" + option, None, rng)
+                rules.act(state, 0, "opt:" + option, None, rng)
+            opts = dict(state["opts"])
+            self.assertTrue(opts["minutes"] in cr.MINUTES and opts["count"] in cr.COUNTS and opts["rounds"] in cr.ROUNDS)
+            letters, cats_seen, totals = [], [], [0] * n
+            steps = 0
+            while rules.result(state) is None and "gave_up" not in state:
+                steps += 1
+                self.assertTrue(steps < 40, "it ends")
+                ins = [s for s in range(n) if s not in state.get("out", [])]
+                self.assertEqual((state["phase"], sorted(rules.waits(state))), ("ready", sorted(s for s in ins if s not in state["ready"])))
+                before = state["round"]
+                # Ready, in any order; now and then whoever sits first doesn't wait
+                order = list(ins)
+                rng.shuffle(order)
+                for s in order:
+                    state["now"] = now
+                    if state["round"] != before or rules.result(state) is not None:
+                        break
+                    if s == ins[0] and rng.random() < 0.3:
+                        rules.act(state, s, "go", None, rng)
+                    else:
+                        rules.act(state, s, "ready", None, rng)
+                if rules.result(state) is not None:
+                    break
+                self.assertEqual((state["round"], state["phase"], state["ends"]), (before + 1, "write", now + opts["minutes"] * 60))
+                letter, cats = rules.letter(state), rules.cats(state)
+                letters.append(letter)
+                cats_seen += cats
+                self.assertEqual((len(cats), len(set(cats_seen)), len(set(letters))), (opts["count"], len(cats_seen), len(letters)), "a new letter and new categories each round")
+                # everyone writes: some of it the same as another's, some under the wrong letter, some nothing
+                wrote = {s: [""] * len(cats) for s in ins}
+                for s in ins:
+                    for c in range(len(cats)):
+                        roll = rng.random()
+                        if roll < 0.2:
+                            continue
+                        wrong = rng.choice([x for x in cr.LETTERS if x != letter])
+                        text = (rng.choice(self.RUSH_WORDS["plain"]) % (wrong if roll < 0.3 else letter)) if roll < 0.75 else rng.choice(self.RUSH_WORDS["same"]) % letter
+                        state["now"] = now + 5
+                        said = rules.act(state, s, "answer:%d" % c, "  " + text + "  ", rng)
+                        self.assertTrue(isinstance(said, tables.Quiet), "an answer is kept quietly")
+                        wrote[s][c] = cr.clean(text)
+                # (nobody sees another's answers, in what they're shown or told, while the round is on)
+                for s in ins:
+                    view = rules.view(dict(state, now=now + 6), s, names)
+                    form = next(a for a in view["areas"] if a["type"] == "form")
+                    self.assertEqual([row["v"] for row in form["rows"]], wrote[s], "the form has what its own player wrote")
+                    for row in form["rows"]:
+                        row["v"] = ""
+                    shown = json.dumps(view)
+                    for o in ins:
+                        for text in wrote[o]:
+                            if text:
+                                self.assertNotIn(text, shown, "and nothing of anyone's anywhere else")
+                self.assertNotIn("anana", json.dumps(rules.view(dict(state, now=now + 6), None, names)) + rules.glance(state, names))
+                # Done, or the clock; someone may give up in the middle of it
+                quitter = rng.choice(ins) if len(ins) > 2 and rng.random() < 0.08 else None
+                finishers = [s for s in ins if s != quitter and rng.random() < 0.7]
+                for s in finishers:
+                    state["now"] = now + 20
+                    if state["phase"] != "write":
+                        break
+                    self.assertEqual(rules.act(state, s, "done", None, rng), "finished writing")
+                    self.assertRaises(tables.Refused, rules.act, state, s, "answer:0", "late", rng)
+                if quitter is not None:
+                    state["now"] = now + 21
+                    rules.resign(state, quitter)
+                    ins = [s for s in ins if s != quitter]
+                    del wrote[quitter]
+                if state["phase"] == "write":
+                    self.assertIsNone(rules.tick(state, state["ends"] - 1))
+                    self.assertEqual(rules.tick(state, state["ends"]), "Time's up.")
+                now += opts["minutes"] * 60 + 30
+                self.assertEqual((state["phase"], rules.reviewing(state), state["ready"]), ("ready", True, []))
+                self.assertRaises(tables.Refused, rules.act, state, ins[0], "answer:0", "late", rng)
+                # objections, some taken back
+                objections = {}
+                for _o in range(rng.randint(0, 3 * len(ins))):
+                    s, target, c = rng.choice(ins), rng.choice(ins), rng.randrange(len(cats))
+                    state["now"] = now
+                    text = wrote[target][c]
+                    if s == target or not text or not cr.begins(text, letter) or self.rush_same(letter, wrote, ins, c, target):
+                        self.assertRaises(tables.Refused, rules.act, state, s, "object:%d:%d" % (c, target), None, rng)
+                        continue
+                    said = rules.act(state, s, "object:%d:%d" % (c, target), None, rng)
+                    held = objections.setdefault((c, target), set())
+                    self.assertEqual(said, "took back an objection" if s in held else "objected to an answer")
+                    held.symmetric_difference_update({s})
+                expected = self.rush_score(letter, wrote, objections, ins)
+                marks = rules.marks(state)
+                for s in ins:
+                    self.assertEqual([m["pts"] for m in marks[s]], expected[s], "round %d seat %d: %r" % (state["round"], s, [(m["t"], m["why"]) for m in marks[s]]))
+                    totals[s] += sum(expected[s])
+                self.assertEqual([rules.scores(state)[s] for s in ins], [totals[s] for s in ins])
+                # what everyone is shown agrees with it, and only someone else's standing answer can be objected to
+                for s in ins:
+                    review = next(a for a in rules.view(dict(state, now=now), s, names)["areas"] if a["type"] == "answers")
+                    self.assertEqual((review["head"], len(review["rows"])), (letter, len(cats)))
+                    for c, row in enumerate(review["rows"]):
+                        self.assertEqual([(cell["name"], cell["t"], cell["pts"]) for cell in row["cells"]], [(names[o], wrote[o][c], expected[o][c]) for o in ins])
+                        for cell, o in zip(row["cells"], ins):
+                            may = o != s and bool(wrote[o][c]) and cr.begins(wrote[o][c], letter) and not self.rush_same(letter, wrote, ins, c, o)
+                            self.assertEqual(("act" in cell, cell.get("on", False)), (may, may and s in objections.get((c, o), ())))
+            if "gave_up" in state:
+                continue
+            result, ins = rules.result(state), [s for s in range(n) if s not in state.get("out", [])]
+            self.assertEqual((state["round"], state["folded"], [result["scores"][s] for s in ins]), (opts["rounds"], opts["rounds"], [totals[s] for s in ins]))
+            best = max(totals[s] for s in ins)
+            self.assertEqual(result["winner"], [s for s in ins if totals[s] == best][0] if [totals[s] for s in ins].count(best) == 1 else None)
+            self.assertRaises(tables.Refused, rules.act, state, ins[0], "ready", None, rng)
+
+    def test_category_rush_the_same_thing_twice_and_objections(self):
+        """The same thing from two players scores for neither, and no objection changes that; an answer is struck
+        when most of the others object; when one of a pair gives up the other's stands alone."""
+        from gzhub import tables
+        rules, rng = tables.GAMES["categoryrush"], random.Random(3)
+        state = rules.new(4, rules.setup(4), rng)
+        state["n"], state["now"] = 4, 100
+        for s in range(4):
+            rules.act(state, s, "ready", None, rng)
+        letter = rules.letter(state)
+        rules.act(state, 0, "answer:0", letter + "anana", rng)
+        rules.act(state, 1, "answer:0", "the %sANANA" % letter.lower(), rng)
+        rules.act(state, 2, "answer:0", letter + "read", rng)
+        for s in range(4):
+            rules.act(state, s, "done", None, rng)
+
+        def stands():
+            return [(m[0]["pts"], m[0]["why"]) for m in rules.marks(state)]
+        self.assertEqual(stands(), [(0, "same"), (0, "same"), (1, None), (0, None)])
+        for seat, target in ((2, 0), (2, 1), (3, 0), (0, 1), (1, 0), (2, 2), (0, 3)):
+            self.assertRaises(tables.Refused, rules.act, state, seat, "object:0:%d" % target, None, rng)
+        # one of the three others isn't most of them; two are
+        rules.act(state, 0, "object:0:2", None, rng)
+        self.assertEqual((stands()[2], rules.scores(state)), ((1, None), [0, 0, 1, 0]))
+        rules.act(state, 1, "object:0:2", None, rng)
+        self.assertEqual((stands()[2], rules.scores(state)), ((0, "struck"), [0, 0, 0, 0]))
+        # (an objection to one of a pair, were there one, hands the other nothing)
+        state["objections"]["0:1"] = [2, 3]
+        self.assertEqual(stands()[:2], [(0, "same"), (0, "same")])
+        del state["objections"]["0:1"]
+        # seat 1 gives up: seat 0's answer stands alone and scores, and it can be objected to now. Seat 1's objection
+        # to seat 2's answer no longer counts: one of the two others left isn't most of them
+        rules.resign(state, 1)
+        self.assertEqual((stands(), rules.scores(state)), ([(1, None), (0, None), (1, None), (0, None)], [1, 0, 1, 0]))
+        self.assertEqual(rules.act(state, 2, "object:0:0", None, rng), "objected to an answer")
+        self.assertEqual(stands()[0], (1, None))
+        rules.act(state, 3, "object:0:0", None, rng)
+        self.assertEqual((stands()[0], stands()[2], rules.scores(state)), ((0, "struck"), (1, None), [0, 0, 1, 0]))
+        # (taken back: half of the others isn't most of them)
+        self.assertEqual(rules.act(state, 2, "object:0:0", None, rng), "took back an objection")
+        self.assertEqual((stands()[0], rules.scores(state)), ((1, None), [1, 0, 1, 0]))
+
+    def test_category_rush_on_a_kindle_and_the_page(self):
+        """A whole game for three: Will on the page, Maya on a Kindle, Sam on the page. Set up by whoever made it,
+        Ready all round, answers written unseen (never on the game's list, in another's table or in the portal),
+        Done and the clock, objections, the next round, and the end."""
+        from gzhub import tables, tables_categoryrush as cr
+        self.hub.table_rng = random.Random(5)
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "sam", "password": "sam's long password", "password2": "sam's long password"})
+        sam = Client(self.port, self.hub.config.prefix)
+        sam.post("/login", {"username": "sam", "password": "sam's long password"})
+        sam = self.browser(sam)
+        sam_id = self.hub.db.user_by_name("sam")["id"]
+        kindle = self.kindle(self.maya)
+        g = self.hub.games
+        status, lobby = self.will.ask("/play/api/start", {"kind": "categoryrush", "invite": [self.maya_id, sam_id]})
+        gid = lobby["id"]
+        card = next(c for c in self.will.ask("/play/api/board")[1]["games"] if c["kind"] == "categoryrush")
+        self.assertEqual((status, lobby["table"]["state"], card["tab"], card["title"], card["seat_choices"], card["what"]),
+                         (200, "lobby", "tables", "Category Rush", [2, 3, 4, 5, 6], tables.GAMES["categoryrush"].WHAT))
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        sam.ask("/play/api/%d/join" % gid, {})
+
+        def page(who, act=None, pick=None, now=None):
+            """The table as `who`'s page has it; or after what they did there."""
+            if act is None:
+                return who.ask("/play/api/%d" % gid)[1]["table"]
+            body = {"act": act}
+            if pick is not None:
+                body["pick"] = pick
+            status, got = who.ask("/play/api/%d/act" % gid, body)
+            return got["table"] if status == 200 else (status, got["error"])
+
+        def hers(act=None, pick=None):
+            if act is None:
+                return kindle("/api/v1/games/%d/table" % gid)[1]["table"]
+            body = {"act": act, "rev": 0}  # (a table this far behind: nothing is refused for that in this game)
+            if pick is not None:
+                body["pick"] = pick
+            status, got = kindle("/api/v1/games/%d/table" % gid, body)
+            return got["table"] if status == 200 else (status, got["error"])
+
+        # dealt with the three of them: nothing runs yet. Will, who made it, sets it up; the others can't
+        his, theirs = page(self.will), hers()
+        self.assertEqual((his["v"], his["state"], his["status"], [a["type"] for a in his["areas"]], [b["id"] for b in his["buttons"]]),
+                         (3, "playing", "Yours to set up: press a line to change it. Then press Ready.", ["form", "text"], ["ready", "go"]))
+        self.assertEqual(his["areas"][0]["rows"], [{"t": "Time for a round", "v": "5 minutes", "act": "opt:minutes", "press": True},
+                                                    {"t": "Categories a round", "v": "6", "act": "opt:count", "press": True},
+                                                    {"t": "Rounds", "v": "3", "act": "opt:rounds", "press": True}])
+        self.assertEqual((theirs["status"], theirs["areas"][0]["rows"][0], theirs["areas"][1]["t"], [b["id"] for b in theirs["buttons"]], theirs["my_turn"]),
+                         ("will sets the game up. Press Ready when you are.", {"t": "Time for a round", "v": "5 minutes"}, "Not yet: will, you, sam", ["ready"], True))
+        self.assertEqual((hers("opt:minutes"), g.game(gid)["turn"], sorted(g.game(gid)["glance"]["wait"])), ((409, "bad_move"), None, sorted([self.will_id, self.maya_id, sam_id])))
+        self.assertEqual(hers("ready")["status"], "You're ready. Waiting for the others.")
+        # (a setting changed after someone said Ready: they're asked again)
+        his = page(self.will, "opt:count")
+        his = page(self.will, "opt:rounds")
+        for _press in range(3):
+            his = page(self.will, "opt:rounds")   # (3 → 4 → 5 → 1 → 2)
+        self.assertEqual(([r["v"] for r in his["areas"][0]["rows"]], his["areas"][1]["t"], his["note"], hers()["buttons"][0]["id"]),
+                         (["5 minutes", "8", "2"], "Not yet: you, Maya, sam", "You set 2 rounds.", "ready"))
+        # everyone ready: round 1 begins, with a letter and eight categories, and the clock
+        page(self.will, "ready")
+        hers("ready")
+        self.assertEqual(page(sam)["areas"][1]["t"], "Ready: will, Maya · Not yet: you")
+        mine = page(sam, "ready")
+        state = tables.load(self.hub.db, gid)[0]
+        letter, cats = mine["areas"][0]["head"], [cr.CATEGORIES[i] for i in tables.GAMES["categoryrush"].cats(state)]
+        self.assertEqual((mine["status"], [r["t"] for r in mine["areas"][0]["rows"]], mine["areas"][0]["rows"][0], [b for b in mine["buttons"]], 290 <= mine["areas"][0]["left"] <= 300),
+                         ("Round 1 of 2. Write something beginning with %s for each of the 8." % letter, cats, {"t": cats[0], "v": "", "act": "answer:0", "max": 40},
+                          [{"id": "done", "label": "Done", "main": True, "pick": "answers"}], True))
+        self.assertTrue(letter in cr.LETTERS and len(set(cats)) == 8 and g.game(gid)["glance"]["text"].startswith("Round 1 of 2 · "))
+        # written unseen: Maya's Kindle sends each as it's typed; nothing of it goes on the game's list or to anyone else
+        seq, rev = g.game(gid)["seq"], hers()["rev"]
+        secret = [letter + "anana", letter + "ell", "Zebra"]
+        for i, text in enumerate(secret):
+            got = hers("answer:%d" % i, "  %s  " % text)
+            self.assertEqual((got["areas"][0]["rows"][i]["v"], got["rev"]), (text, rev))
+        self.assertEqual((g.game(gid)["seq"], hers("answer:9", "x"), hers("answer:0", 7), hers("answer:0", "x" * 60)["areas"][0]["rows"][0]["v"]), (seq, (409, "bad_move"), (409, "bad_move"), "x" * 40))
+        hers("answer:0", secret[0])
+        leaks = json.dumps([page(self.will), page(sam), self.will.ask("/play/api/%d" % gid)[1], self.events(gid), g.game(gid), self.will.ask("/play/api/board")[1]]) \
+            + self.web.get("/games/%d" % gid)[1] + "\n".join(self.log)
+        for text in secret:
+            self.assertNotIn(text, leaks)
+        # Will writes the same first answer another way, and a second of his own; all of it sent with Done
+        done = page(self.will, "done", ["the %sANANA!" % letter.lower(), None, letter + "utton", "", None, None, None, None])
+        self.assertEqual((done["status"], done["buttons"], "act" in done["areas"][0]["rows"][0], done["areas"][0]["rows"][0]["v"], done["areas"][1]["t"]),
+                         ("You're done. Waiting for Maya and sam.", [], False, "the %sANANA!" % letter.lower(), "Done: you · Not yet: Maya, sam"))
+        self.assertEqual((page(self.will, "done"), page(self.will, "answer:1", "late"), page(sam, "done", ["one", "two"])), ((409, "bad_move"), (409, "bad_move"), (409, "bad_move")))
+        self.assertEqual(hers("done")["areas"][1]["t"], "Done: will, you · Not yet: sam")
+        # Sam writes nothing and doesn't press Done: the clock ends the round, whoever looks first
+        late = tables.load(self.hub.db, gid)[0]["ends"] + 1
+        self.assertEqual(tables.view(self.hub, g.game(gid), sam_id, now=late - 2)["areas"][0]["left"], 1)
+        closed = tables.view(self.hub, g.game(gid), sam_id, now=late)
+        self.assertEqual((closed["note"], [a["type"] for a in closed["areas"]], self.events(gid)[-1]["body"]["t"], self.events(gid)[-1]["body"].get("clock"), self.events(gid)[-1]["by"]),
+                         ("Time's up.", ["answers", "text"], "Time's up.", True, self.will_id))
+        self.assertEqual((page(sam, "answer:0", "late"), page(sam, "done")), ((409, "bad_move"), (409, "bad_move")))
+        # the answers, for everyone: the same thing twice scores for neither; the wrong letter scores nothing
+        rows = closed["areas"][0]["rows"]
+        self.assertEqual((closed["areas"][0]["head"], [r["t"] for r in rows], [(c["name"], c["me"]) for c in rows[0]["cells"]]),
+                         (letter, cats, [("will", False), ("Maya", False), ("sam", True)]))
+        self.assertEqual([(c["t"], c["pts"], c["why"]) for c in rows[0]["cells"]], [("the %sANANA!" % letter.lower(), 0, "same"), (secret[0], 0, "same"), ("", 0, None)])
+        self.assertEqual([(c["t"], c["pts"], c["why"]) for c in rows[1]["cells"]], [("", 0, None), (secret[1], 1, None), ("", 0, None)])
+        self.assertEqual([(c["t"], c["pts"], c["why"], "act" in c) for c in rows[2]["cells"]], [(letter + "utton", 1, None, True), ("Zebra", 0, "letter", False), ("", 0, None, False)])
+        self.assertEqual(([s["text"] for s in closed["seats"]], closed["status"], [b["id"] for b in closed["buttons"]]),
+                         (["1", "1", "0"], "Round 1, the letter %s. Press an answer you don't accept. Then press Ready for round 2." % letter, ["ready"]))
+        # objections: one of the two others isn't most of them; both are, and Will's answer is struck; taken back, it stands
+        self.assertEqual((page(sam, "object:2:2"), page(sam, "object:1:0"), page(sam, "object:2:1"), page(sam, "object:9:0")), ((409, "bad_move"),) * 4)
+        one = page(sam, "object:2:0")
+        self.assertEqual((one["areas"][0]["rows"][2]["cells"][0], one["note"], one["seats"][0]["text"]),
+                         ({"me": False, "t": letter + "utton", "pts": 1, "why": None, "n": 1, "act": "object:2:0", "on": True, "name": "will"}, "You objected to an answer.", "1"))
+        two = hers("object:2:0")
+        self.assertEqual((two["areas"][0]["rows"][2]["cells"][0]["why"], two["areas"][0]["rows"][2]["cells"][0]["n"], two["seats"][0]["text"], page(self.will)["areas"][0]["rows"][2]["cells"][0].get("act")),
+                         ("struck", 2, "0", None))
+        back = page(sam, "object:2:0")
+        self.assertEqual((back["note"], back["areas"][0]["rows"][2]["cells"][0]["pts"], back["seats"][0]["text"]), ("You took back an objection.", 1, "1"))
+        page(sam, "object:2:0")
+        # Ready for round 2: Will doesn't wait for Sam
+        hers("ready")
+        his = page(self.will, "ready")
+        self.assertEqual(([b for b in his["buttons"]], his["areas"][1]["t"]), ([{"id": "go", "label": "Start anyway", "main": True}], "Ready: you, Maya · Not yet: sam"))
+        self.assertEqual((hers("go"), page(sam, "go")), ((409, "bad_move"), (409, "bad_move")))
+        second = page(self.will, "go")
+        state = tables.load(self.hub.db, gid)[0]
+        self.assertEqual((second["areas"][0]["head"] != letter, second["note"], state["scores"], state["round"], [s["text"] for s in second["seats"]]),
+                         (True, "You started round 2 without waiting.", [0, 1, 0], 2, ["0", "1", "0"]))
+        # round 2: Sam gives up in the middle of it (the game goes on); the other two press Done, and it's the last round
+        letter2 = second["areas"][0]["head"]
+        self.assertEqual(sam.ask("/play/api/%d/leave" % gid, {})[1]["left"], "out")
+        page(self.will, "answer:0", letter2 + "ox")
+        page(self.will, "done")
+        review = hers("done", [letter2 + "read"] + [None] * 7)
+        self.assertEqual(([c["name"] for c in review["areas"][0]["rows"][0]["cells"]], [s["text"] for s in review["seats"]], [s["out"] for s in review["seats"]], review["buttons"][0]["label"]),
+                         (["will", "Maya"], ["1", "2", "0"], [False, False, True], "Ready"))
+        self.assertEqual(review["status"], "Round 2, the letter %s. Press an answer you don't accept. Then press Ready to see who won." % letter2)
+        self.assertEqual(page(self.will)["buttons"][1]["label"], "Finish anyway")
+        # (with two of them, one objection is most of the others)
+        self.assertEqual(page(self.will, "object:0:1")["seats"][1]["text"], "1")
+        page(self.will, "ready")
+        over = hers("ready")
+        game = g.game(gid)
+        self.assertEqual((over["state"], over["status"], over["winner"], over["buttons"], [a["type"] for a in over["areas"]], game["state"], game["result"]),
+                         ("over", "It's a tie. will 1 · Maya 1 · sam 0" if False else over["status"], None, [], ["answers"], "over", {"winner": 0, "scores": {str(self.will_id): 1, str(self.maya_id): 1, str(sam_id): 0}}))
+        self.assertEqual((over["status"], page(self.will)["status"], game["glance"]), ("A tie for first place. will 1 · Maya 1 · sam 0",) * 2 + ({"text": "will 1 · Maya 1 · sam 0", "winner": 0},))
+        self.assertEqual((hers("ready"), page(self.will, "done")), ((409, "over"), (409, "over")))
+        # the portal's page of it says what happened, in the game's own words, and never an answer
+        portal = self.web.get("/games/%d" % gid)[1]
+        self.assertTrue("Time&#x27;s up." in portal or "Time's up." in portal)
+        self.assertIn("objected to an answer", portal)
+        for text in secret + [letter + "utton", letter2 + "read"]:
+            self.assertNotIn(text, portal + json.dumps(self.events(gid)) + "\n".join(self.log))
+
     def test_someone_without_a_kindle_at_the_table(self):
         """A guest with a link plays a table like anyone: the hub referees, so their page needs nothing more."""
         self.hub.table_rng = random.Random(7)

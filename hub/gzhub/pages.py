@@ -1572,6 +1572,8 @@ def event_words(event, names, kind=None):
     if k == "table":
         # (a table the hub referees: what was done, as its rules said it for everyone)
         said = body.get("t")
+        if body.get("clock"):
+            return str(said or "")[:300]  # (the clock's own: a whole line, nobody's doing)
         return "The game began." if said == "begin" else "%s %s." % (who, str(said or "played")[:300])
     if k == "claim":
         return "%s called Bingo!" % who
