@@ -32667,7 +32667,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         check(wl.view.state == "playing" and wl.view.my_turn == true and ml.view.my_turn == false and wl.view.status == "Yours to set up: press a line to change it. Then press Start."
             and ml.view.status == "will sets the game up." and form_w.rows[1].v == "Harbour Town" and form_w.rows[1].act == "opt:theme" and form_w.rows[1].press == true
             and form_w.rows[2].act == "opt:length" and form_w.rows[2].v == "Until one player is left" and form_m.rows[1].act == nil and form_m.rows[1].v == "Harbour Town"
-            and #wl.view.buttons == 1 and wl.view.buttons[1].id == "go" and #ml.view.buttons == 0 and not_hers == "Whoever made the game starts it.",
+            and #wl.view.buttons == 2 and wl.view.buttons[1].id == "go" and wl.view.buttons[2].id == "custom" and wl.view.buttons[2].generate and #ml.view.buttons == 0 and not_hers == "Whoever made the game starts it.",
             "whoever made the game sets it up: the theme and how it ends are lines to press, with Start; the other is only shown them")
         TablesL.act(will, wl, "opt:theme", nil, function() end)
         TablesL.fetch(maya, ml, function() end)

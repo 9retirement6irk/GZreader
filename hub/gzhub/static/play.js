@@ -1953,7 +1953,7 @@
     }
     if (gameId !== game || !state.table || state.table.rev !== t.rev) return;
     var text = window.prompt((answer ? "Check the names before sharing." : "Enter your own theme. AI generation needs a supported browser or Kindle.") +
-      " Enter the title and four short suit names separated by commas.", answer.trim().split(/\r?\n/).join(", "));
+      " Enter the title and four short names separated by commas.", answer.trim().split(/\r?\n/).join(", "));
     if (text && text.trim()) tableSend(t, b.id, text.split(",").map(function (s) { return s.trim(); }).join("\n"));
   }
 

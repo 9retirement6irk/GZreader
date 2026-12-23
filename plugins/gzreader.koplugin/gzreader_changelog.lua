@@ -128,6 +128,7 @@ return {
             { short = "Mahjong Turns for two to six on your hub", text = "Share a stack of tiles with two to six players. Take one matching pair per turn. Most pairs wins." },
             { short = "Last Card for two to six on your hub", text = "Play on the suit pile or number pile. A card that matches both earns another turn. Empty your hand first to win." },
             { short = "Property Sets for two to six on your hub", text = "Pick one building from the shared market each turn. Build a home, a shop and a park in the same district for a bonus." },
+            { short = "Make a theme for Property Lane", text = "Use AI theme before you start to name four districts. The hub gives the streets, stations and decks names to match." },
         },
     },
     {
