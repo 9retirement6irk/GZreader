@@ -13,6 +13,8 @@ Reports have GZreader's version, the device model and lines of the log, which ca
 
 ## Diagnostic log
 
+Slow input warnings distinguish gestures from keypresses and can identify the slowest event handler by source file and line. A slow task during book opening can include time spent loading and laying out the book. These timings include neither typed text nor book titles.
+
 Diagnostic logging is on by default (Settings → Privacy and diagnostics). While it's on, the quick panel has a **Diagnostics** tile:
 
 - **Send to the developer**: describe what happened, and the log goes to the developer in the background. On the Kindle 2 and DX it goes with the [next sync](Sync-with-a-Computer#sending-diagnostics-to-the-developer).

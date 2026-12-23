@@ -34,6 +34,7 @@
 4 frontend/ui/rendertext.lua
 14 frontend/ui/screensaver.lua
 9 frontend/ui/uimanager.lua
+1 frontend/ui/widget/eventlistener.lua
 4 frontend/ui/widget/inputtext.lua
 6 frontend/ui/widget/textboxwidget.lua
 4 frontend/ui/widget/textwidget.lua

@@ -111,6 +111,46 @@ end
 ---------------------------------------------------------------- slow operations
 
 local depth = 0
+local listener
+local handlerTime, longest, slowHandler
+local time = require("ui/time")
+
+-- A gesture can dispatch another event. Subtract nested handlers so a
+-- slow action is attributed to its own code, not the outer dispatcher.
+local function handlerDone(fn, start, before, ...)
+    local elapsed = time.now() - start
+    local own = elapsed - (handlerTime - before)
+    handlerTime = before + elapsed
+    if own > longest then longest, slowHandler = own, fn end
+    return ...
+end
+
+local function timeHandler(fn, ...)
+    return handlerDone(fn, time.now(), handlerTime, fn(...))
+end
+
+local function inputKind(ev)
+    local handler = type(ev) == "table" and ev.handler
+    if handler == "onKeyPress" then return "a keypress" end
+    if handler == "onKeyRelease" then return "a key release" end
+    if handler == "onGesture" then return "a gesture" end
+    return "an input event"
+end
+
+-- The opening banner schedules the entire reader startup. Its line
+-- alone cannot distinguish reading the file from laying out the book.
+local function bookPhases()
+    local ot = package.loaded["gzreader_opentiming"]
+    local phases = ot and ot.cur and ot.cur.phases
+    if not phases then return "" end
+    local parts = {}
+    for _, name in ipairs({ "document opened", "reader set up", "book loaded", "laid out", "ReaderReady" }) do
+        if phases[name] then
+            parts[#parts + 1] = string.format("%s %.1f s", name, time.to_s(phases[name]))
+        end
+    end
+    return #parts > 0 and (" | book opening: " .. table.concat(parts, ", ")) or ""
+end
 
 local function memory()
     local f = io.open("/proc/self/status", "rb")
@@ -124,28 +164,40 @@ end
 -- caught and re-raised it, which cut the traceback off).
 local t0, w0
 local function done(what, ...)
+    if listener then listener.timeInputHandler = nil end
     depth = 0
     local wall = os.time() - w0
     if wall >= S.SLOW then
         local cpu = os.clock() - t0
         local where = top(event or {}, 4)
+        if slowHandler and type(slowHandler) == "function" and where == "" then
+            local info = debug.getinfo(slowHandler, "S")
+            -- Only a Lua source filename and line. No key, text or widget title.
+            local file = info.source:match("^@.*/([%w_-]+%.lua)$") or info.source:match("^@([%w_-]+%.lua)$") or "?"
+            where = string.format("slowest handler %s:%d (%.1f s)", file, info.linedefined, time.to_s(longest))
+        end
         if what == "scheduled work" and S.slowest_task and where == "" then
             -- (no profiler: at least the task that took the longest)
             local fn, took = S.slowest_task[1], S.slowest_task[2]
             local info = type(fn) == "function" and debug.getinfo(fn, "S") or {}
             where = string.format("slowest task %s:%s (%.1f s)", clean(tostring(info.short_src or "?")),
-                tostring(info.linedefined or "?"), require("ui/time").to_s(took))
+                tostring(info.linedefined or "?"), time.to_s(took)) .. bookPhases()
         end
         Log.warn(string.format("slow: %s took %d s (%.1f s CPU, memory %s)%s", what, wall, cpu, memory(),
             where ~= "" and (": " .. where:gsub("\n", " | ")) or ""))
     end
-    event = nil
+    event, slowHandler = nil, nil
     return ...
 end
 
 local function timed(what, fn, ...)
     if depth > 0 then return fn(...) end
     depth = 1
+    if what == "input" then
+        what = inputKind(select(2, ...))
+        handlerTime, longest = 0, 0
+        if listener then listener.timeInputHandler = timeHandler end
+    end
     t0, w0 = os.clock(), os.time()
     event = S.profiling and {} or nil
     return done(what, fn(...))
@@ -239,6 +291,7 @@ function S.install(dir, opts)
         if okp then S.profiling = true else Log.warn("profiler unavailable:", tostring(err)) end
     end
     local UIManager = require("ui/uimanager")
+    listener = require("ui/widget/eventlistener")
     local orig_input = UIManager.handleInputEvent
     UIManager.handleInputEvent = function(self, ev)
         local t = os.time()
@@ -249,10 +302,9 @@ function S.install(dir, opts)
                 S.last_key_first_unanswered = t
             end
         end
-        return timed("a keypress", orig_input, self, ev)
+        return timed("input", orig_input, self, ev)
     end
     local orig_tasks = UIManager._checkTasks
-    local time = require("ui/time")
     -- KOReader's own loop over due tasks, each one timed, so a slow round of
     -- scheduled work says which task it was ("no profiler" logs said only
     -- how long). The same steps as UIManager:_checkTasks.
