@@ -253,6 +253,21 @@ CREATE TABLE IF NOT EXISTS backups (
     size INTEGER NOT NULL,
     what TEXT NOT NULL DEFAULT '[]'
 );
+-- The hub as an AI gateway (gzhub/aigateway.py): each request a Kindle sent through it, never what was asked
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    user_id INTEGER,
+    device_id INTEGER,
+    what TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0,
+    cost REAL NOT NULL DEFAULT 0,
+    ms INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ai_usage_at ON ai_usage (at);
 -- The hub's own settings, set on its pages (gzhub/games.py's household: "games" → which games are played online, …)
 CREATE TABLE IF NOT EXISTS hub_settings (
     key TEXT PRIMARY KEY,

@@ -35,7 +35,7 @@ Each service's page starts with what it's connected to, or **Not connected**. Ta
 
 ## AI
 
-**Accounts and services → AI** takes one key of your own (Claude, or another AI service) for everything that uses AI: handwriting to text, explaining a passage, flashcards and the daily paper's AI edition. More: [Setup page and connections](Setup-Page-and-Connections#ai).
+**Accounts and services → AI** takes one key of your own (Claude, or another AI service), or uses **Your hub's AI** when your [device hub](Device-Hub) has one, for everything that uses AI: handwriting to text, explaining a passage, flashcards and the daily paper's AI edition. More: [Setup page and connections](Setup-Page-and-Connections#ai).
 
 ## Menu style
 

@@ -523,6 +523,26 @@ function Hub.rename(plugin, name)
 end
 
 --- The hub's answer to a check-in, applied. `sent` is what was reported.
+--- What the check-in said of the hub's AI ({ on, name, model }): kept; the service in use changes when it's turned
+--- on or off at the hub (a service chosen on the Kindle in between stays chosen).
+function Hub.applyAi(plugin, ai)
+    local st = plugin.store.hub
+    if type(st) ~= "table" then return end
+    local was = type(st.ai) == "table" and st.ai.on == true
+    local on = ai.on == true
+    st.ai = on and { on = true, name = type(ai.name) == "string" and ai.name:sub(1, 40) or nil,
+        model = type(ai.model) == "string" and ai.model:sub(1, 80) or nil } or nil
+    if on == was then return end
+    plugin.store.ai = type(plugin.store.ai) == "table" and plugin.store.ai or {}
+    if on then
+        plugin.store.ai.provider = "hub"
+    elseif plugin.store.ai.provider == "hub" then
+        plugin.store.ai.provider = nil
+    end
+    Log.info("hub: the hub's AI turned", on and "on: asking through the hub" or "off: this Kindle's own key, if any")
+    if plugin.saveSoon then plugin:saveSoon() end
+end
+
 function Hub.apply(plugin, answer, sent)
     local st = plugin.store.hub
     if type(st) ~= "table" then return end
@@ -532,6 +552,9 @@ function Hub.apply(plugin, answer, sent)
     local Actions = require("gzreader_hubactions")
     if type(sent) == "table" and sent.actions_done then Actions.sent(plugin, sent.actions_done) end
     if type(answer) == "table" and type(answer.actions) == "table" then Actions.take(plugin, answer.actions) end
+    -- (the hub's AI, when a manager set one up: gzreader_ai.lua asks through it. Turned on at the hub, it's the
+    -- one used; turned off, the Kindle's own key is used again)
+    if type(answer) == "table" and type(answer.ai) == "table" then Hub.applyAi(plugin, answer.ai) end
     -- (games waiting on this person and invites to them: the game board's Friends card, gzreader_gamefriends.lua)
     local g = type(answer) == "table" and type(answer.games) == "table" and answer.games or nil
     if g then st.games = { your_turn = tonumber(g.your_turn) or 0, invites = tonumber(g.invites) or 0 } end

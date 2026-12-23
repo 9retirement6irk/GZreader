@@ -10,6 +10,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Today's word (Five Letters on a hub):** the hub picks the word by itself; a manager can't choose or see it. No streak or history of past days, and it isn't on the leaderboard. Only Five Letters has a word of the day. On a Kindle handed to a guest it isn't offered.
 - **Challenges for the board's own games:** a Kindle with an older GZreader asked to one says only that it can't be played. Spelling Hive and Letter Square have been dealt the same on two Kindles only in tests with a stand-in list, not with the real word list.
 - **Stickers:** the Stickers window draws every sticker of a pack when its tab opens; a pack of several hundred will be slow. Not measured.
+- **Hub AI gateway:** the setup page's AI tab doesn't offer Your hub's AI (only the Kindle's menu does); no streaming (the Kindle waits for the whole answer, as before); costs are from the prices on the hub's AI page, not the provider's bill.
 - **Journal:** the Kindle's settings don't edit causes (read-only from the Memos fork).
 - **Story guide:** merge and split fixes aren't applied; a long book re-reads its text each time the guide opens.
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.
@@ -28,6 +29,7 @@ Built from the other project's source or documentation and tested against a stan
 - BookOrbit: Library Dock upload, the story guide file, Reading Wrapped's numbers, Browse → Magazines, related books on a book's page.
 - Voice notes: recording was untested on hardware when first built (#669); check the later voice PRs' descriptions for what the owner has since reported.
 - CalDAV event creation (#701): Radicale only.
+- The hub's AI gateway: a stand-in Claude and OpenAI-style service only (the usage numbers come from their `usage` blocks as documented).
 
 ## Unresolved
 
