@@ -237,6 +237,10 @@ sec "Kindles with Bluetooth: Wi-Fi off keeps Bluetooth on"
 (cd "$T" && luajit kindle_bt_test.lua "$REPO") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "Kindle Wi-Fi scan responses"
+(cd "$T" && luajit kindle_scan_test.lua "$REPO") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "the Cards menu style (common/gz_cards.lua)"
 (cd "$T" && luajit gz_cards_test.lua "$REPO/plugins/zenos.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

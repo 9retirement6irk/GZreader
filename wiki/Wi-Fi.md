@@ -12,6 +12,8 @@ To change it, tap the quick panel's **Wi‑Fi** tile (it goes on → off → aut
 
 **Settings → Wi‑Fi** also has **Networks**, **HTTP proxy** and **Network info**.
 
+On Kindle, if the Wi‑Fi service reports an error starting or checking a scan, GZreader ends that attempt immediately. Open **Networks** again to retry. A scan still in progress gets up to 20 seconds to finish.
+
 ## Good to know
 
 - If the first scan finds nothing, GZreader scans a few more times before giving up.
