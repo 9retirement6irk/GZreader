@@ -6,13 +6,26 @@ Open Settings from the quick panel's **Settings** tile. Each thing has one place
 |---|---|
 | **Wi‑Fi** | On, Off or Auto ([Wi‑Fi](Wi-Fi)), and your networks |
 | **General** | About, Software update, Storage, Battery, Time and date, Transfer or reset, Add-ons, [Printing](Printing), Setup Guide |
-| **Display and light** | the screen's flashing, brightness and warmth, Dark mode, the menu text's size and font, the menu style |
+| **Display and light** | the screen's flashing, brightness and warmth, Dark mode, **Color → Vivid colors** on supported colour screens (off by default), the menu text's size and font, the menu style |
 | **Sleep and wallpaper** | the sleep screen, the Home background, when it sleeps |
 | **Audio** | [Bluetooth](Bluetooth), read aloud, the headphone jack (devices with sound) |
 | **Home and tabs** | Home's widgets, the tabs, the quick panel, the Catalog's pages, the daily paper, the game board |
-| **Reader** | status bars, highlights and lookup, gestures, closing a book |
+| **Reader** | status bars (including bold text on the top bar), highlights and lookup, gestures, closing a book |
 | **Accounts and services** | every connection: Books, Audiobooks, Music, Notes, Calendar, Photos, House, Recipes, AI, and the [Device hub](Device-Hub) |
 | **Privacy and diagnostics** | reports and the diagnostic log ([Privacy and diagnostics](Privacy-and-Diagnostics)), and Advanced → KOReader settings |
+
+## Lock screen
+
+Open **Sleep and wallpaper → Lock screen** and choose a mode. The default is **Off**.
+
+- **All of GZreader** asks for your passcode at startup and when you wake the reader.
+- **Notes only** asks when you open Notes, including Quick note, drawings, journal entries and Notes beside a book. The lock returns when you close the last note window or put the device to sleep. If you wake to an open note, enter your code to continue. Home, Calendar, Recipes and the game board hide note previews while this mode is enabled. The Notes card stays on Home: it says Notes are locked, and a tap, Write or Draw asks for your code first.
+
+The keypad shows over your Home wallpaper, if you have one. For quicker feedback, only the row of dots and the keys that change redraw as you type. Each key you tap turns black for a moment and its digit shows in the row of dots, then becomes a dot. While the reader sleeps its sleep screen shows as usual, and the keypad comes up when you wake it. Where the sleep screen doesn't fill the screen (a message with no background, say), the keypad shows around it rather than what you were looking at. With **Leave the screen as it is** and no message, the keypad covers the screen while it sleeps.
+
+Enter six digits twice. To change the code, switch modes or turn the lock off, enter your current code first. Five wrong attempts start a 30-second wait. Keep your code somewhere safe. There is no recovery code.
+
+This protects the GZreader interface. It does not encrypt files, stop background sync, lock the native device menus or prevent access over USB. The passcode stays local to this reader.
 
 ## Dictionary
 
@@ -24,7 +37,7 @@ Each service's page starts with what it's connected to, or **Not connected**. Ta
 
 ## AI
 
-**Accounts and services → AI** takes one key of your own (Claude, or another AI service) for everything that uses AI: handwriting to text, explaining a passage, flashcards and the daily paper's AI edition. More: [Setup page and connections](Setup-Page-and-Connections#ai).
+**Accounts and services → AI** takes one key of your own (Claude, or another AI service), or uses **Your hub's AI** when your [device hub](Device-Hub) has one, for everything that uses AI: handwriting to text, explaining a passage, flashcards and the daily paper's AI edition. More: [Setup page and connections](Setup-Page-and-Connections#ai).
 
 ## Menu style
 

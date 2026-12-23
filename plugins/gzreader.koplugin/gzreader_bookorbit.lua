@@ -625,6 +625,40 @@ end
 
 function BookOrbit:listLibraries() return section(self, "libraries") end
 
+-- BookOrbit 3.13, isMagazinesRegexMetadata. The KOReader catalog only
+-- gives names and counts. Never send the library settings to the UI.
+local function magazinePreset(config)
+    if type(config) ~= "table" then return false end
+    if config.preset == "magazines" then return true end
+    local rules = list(config.rules)
+    return #rules == 1 and type(rules[1]) == "table"
+        and rules[1].pattern == "^(?<issue>.+)$" and rules[1].flags == "u"
+end
+
+--- A unique match, false for none or ambiguous, nil for an incomplete scan.
+function BookOrbit:magazineLibrary()
+    local path = "/api/v1/libraries"
+    local opts = { timeouts = { 8, 15 } }
+    local code, libs = self:keyCall("GET", path, opts)
+    if code ~= 200 or type(libs) ~= "table" or not libs[1] then return nil end
+    local found
+    for _i, lib in ipairs(libs) do
+        if type(lib) ~= "table" or not n(lib.id) or not s(lib.name) then return nil end
+        local config = lib.regexMetadata
+        -- The viewer list omits scanner settings. The detail route permits viewers.
+        if config == nil and s(lib.accessLevel) then
+            local status, detail = self:keyCall("GET", path .. "/" .. lib.id, opts)
+            if status ~= 200 or type(detail) ~= "table" or detail.id ~= lib.id then return nil end
+            config = detail.regexMetadata
+        end
+        if magazinePreset(config) then
+            if found then return false end
+            found = { id = lib.id, name = lib.name }
+        end
+    end
+    return found or false
+end
+
 --- The authors with a photo, by name: { [name] = author id } (the catalog's Authors section,
 --- 100 a page, `pages` at most; an older BookOrbit's has no photos: empty). nil and why when the
 --- first page can't be had.

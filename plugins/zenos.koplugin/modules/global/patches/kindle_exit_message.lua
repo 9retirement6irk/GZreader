@@ -85,8 +85,8 @@ return function()
         return orig_close(Screen, reinit, ...)
     end
     Device.exit = function(self, ...)
-        restoring = os.getenv("STOP_FRAMEWORK") == "yes" and (UIManager._exit_code or 0) == 0
-            and not UIManager._entered_poweroff_stage
+        local quitting = (UIManager._exit_code or 0) == 0 and not UIManager._entered_poweroff_stage
+        restoring = quitting and os.getenv("STOP_FRAMEWORK") == "yes"
         return orig_exit(self, ...)
     end
     applied = true

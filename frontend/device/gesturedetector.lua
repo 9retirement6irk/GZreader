@@ -227,7 +227,17 @@ Every slot in the input frame is consumed, and that in FIFO order (slot order ba
 --]]
 function GestureDetector:feedEvent(tevs)
     local gestures = {}
+    -- GZreader: slots are updated in place before this frame runs. Detach
+    -- incomplete contacts first, or an earlier finger can already see a
+    -- missing buddy coordinate in handleTwoFingerPan (Scribe pen/palm).
     for _, tev in ipairs(tevs) do
+        if not (tev.x and tev.y) then
+            local contact = self:getContact(tev.slot)
+            if contact then self:dropContact(contact) end
+        end
+    end
+    for _, tev in ipairs(tevs) do
+        if not (tev.x and tev.y) then goto continue end
         local slot = tev.slot
         local contact = self:getContact(slot)
         if not contact then
@@ -244,6 +254,7 @@ function GestureDetector:feedEvent(tevs)
         if ges then
             table.insert(gestures, ges)
         end
+        ::continue::
     end
     return gestures
 end

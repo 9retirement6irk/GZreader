@@ -109,9 +109,11 @@ local function schedule()
 end
 
 check = function()
-    if not Net.ours then return end
+    -- The end of the attempt or the last release restarts the idle timer.
+    -- Avoid polling a busy radio and never switch it off mid-association.
+    if not Net.ours or Net.connecting or busy() then return end
     if not NetworkMgr:isWifiOn() then Net.ours = false; return end -- turned off elsewhere
-    if busy() or Net.clock() - Net.last_use < Net.IDLE_SECONDS then return schedule() end
+    if Net.clock() - Net.last_use < Net.IDLE_SECONDS then return schedule() end
     Net.ours = false
     Log.info("wifi: idle, turning it off (Wi-Fi only when needed)")
     NetworkMgr:disableWifi()
@@ -122,7 +124,7 @@ Net._check = function() return check() end -- tests
 --- Something just used the network.
 function Net.touch()
     Net.last_use = Net.clock()
-    if Net.ours then schedule() end
+    if Net.ours and not Net.connecting and not busy() then schedule() end
 end
 
 function Net.hold(key)
@@ -177,28 +179,38 @@ function Net.run(fn, opts)
     if Net.connected() then return go() end
     local mode = Net.mode()
     if opts.quiet and mode == "off" then return end -- you turned it off: background work waits
+    -- (touch screens: connecting is said on the bar across the top, gzreader_wifibar.lua)
+    local bar = not opts.quiet and Net.bar()
     if Net.connecting then
         table.insert(Net.connecting, go)
+        -- (a background connection going on: what you asked for waits for it, the bar says so)
+        if bar and bar.state ~= "connecting" then pcall(bar.connecting, nil, "gz") end
         return
     end
     local attempt = { go }
     Net.connecting = attempt
     Log.info("wifi: turning on for", opts.reason or "?")
     -- (On: it stays on afterwards)
-    Net.ours = mode ~= "on" and not NetworkMgr:isWifiOn()
+    -- A dropped link can leave the radio on. Keep managing it through the retry.
+    Net.ours = mode ~= "on" and (Net.ours or not NetworkMgr:isWifiOn())
     local function run_waiting()
         local list = Net.connecting or {}
         Net.connecting = nil
+        Net.toBar("done") -- (connected: the bar goes, what you asked for carries on)
         for _i, f in ipairs(list) do pcall(f) end
-        if Net.ours then schedule() end
+        if Net.ours and not busy() then schedule() end
     end
+    local checking = false
     local function done()
+        if Net.connecting ~= attempt or checking then return end
+        checking = true
         Log.info("wifi: connected")
         -- The Paperwhite says it's connected a moment before it has a route
         -- out ("Network is unreachable" for the first requests): wait for one
         -- (up to ROUTE_WAIT seconds).
         local waited = 0
         local function routeCheck()
+            if Net.connecting ~= attempt then return end
             if Net.routeReady() or waited >= Net.ROUTE_WAIT then
                 if waited > 0 then Log.info("wifi: route out after", waited, "s") end
                 return run_waiting()
@@ -213,14 +225,29 @@ function Net.run(fn, opts)
     Net.automatic = true -- (no scan popups: see wrapScan)
     local ok, res = pcall(function()
         if opts.quiet then return NetworkMgr:enableWifi(done) end
+        if bar then return bar.turnOn(function() return NetworkMgr:turnOnWifiAndWaitForConnection(done) end) end
         return NetworkMgr:turnOnWifiAndWaitForConnection(done)
     end)
     Net.automatic = false
     r = ok and res
     if not ok then Log.warn("wifi: turning on failed:", tostring(res)) end
-    if r == false then
+    if Net.connecting ~= attempt then return end
+    if r == false and not checking then
         Net.connecting = nil
+        if Net.ours then Net.touch() end -- a failed request can still leave the radio on
         Log.warn("wifi: couldn't connect for", opts.reason or "?")
+        if bar then pcall(bar.gaveUp) end -- (given up on at once: the bar says so)
+    end
+    -- The Kindle can join independently without calling KOReader back.
+    -- Recheck the radio and ask for a saved network again before KOReader gives up at 45 s.
+    if Net.onKindle() and Net.connecting == attempt then
+        local function poll(elapsed)
+            if Net.connecting ~= attempt or checking then return end
+            if Net.connected() then return done() end
+            if elapsed == 25 and NetworkMgr:isWifiOn() then Net.joinSaved() end
+            if elapsed < 85 then UIManager:scheduleIn(5, function() poll(elapsed + 5) end) end
+        end
+        UIManager:scheduleIn(5, function() poll(5) end)
     end
     -- give up waiting after 90 s (no network in range): drop the callbacks
     UIManager:scheduleIn(90, function()
@@ -229,9 +256,23 @@ function Net.run(fn, opts)
         if Net.connecting == attempt then
             Log.warn("wifi: no connection after 90 s for", opts.reason or "?")
             Net.connecting = nil
+            Net.toBar("gaveUp")
             if Net.ours and not busy() then Net.ours = false; NetworkMgr:disableWifi() end
         end
     end)
+end
+
+--- Wi-Fi's bar (gzreader_wifibar.lua) when it's used here (a touch screen), else nil.
+function Net.bar()
+    local ok, WB = pcall(require, "gzreader_wifibar")
+    if ok and type(WB) == "table" and WB.on() then return WB end
+    return nil
+end
+
+--- Tell the bar, if it's saying something (nothing is loaded for it otherwise): "done" (connected), "gaveUp".
+function Net.toBar(what)
+    local WB = package.loaded["gzreader_wifibar"]
+    if type(WB) == "table" and WB.state ~= nil and type(WB[what]) == "function" then pcall(WB[what]) end
 end
 
 --- Asked for something that needs the network on a Kindle syncing through
@@ -274,8 +315,9 @@ wrapScan = function()
         -- KOReader's scan found no network. On a Kindle the radio has often
         -- only just come up: look again a few times before giving up.
         if not Net.onKindle() then return false end
+        local attempt = Net.connecting
         local function again(n)
-            if not Net.connecting then return end -- (given up on meanwhile, or Wi-Fi turned off)
+            if not attempt or Net.connecting ~= attempt then return end -- (given up on meanwhile, or Wi-Fi turned off)
             local okc, on = pcall(function() return NetworkMgr:isConnected() end)
             if okc and on then
                 Log.info("wifi: the Kindle joined a network by itself meanwhile")
@@ -311,14 +353,25 @@ saved network asked for. ]]
 Net.RESCANS = 3
 Net.RESCAN_WAIT = 4
 
---- The names of the networks a scan sees now, as a set ({} when it can't say).
-function Net.inRange()
-    local seen = {}
+-- Both properties are read on the same handle. NetworkMgr:getNetworkList()
+-- starts another blocking scan, even if the Kindle has only one saved network.
+local function wifiRows(h, property)
+    local input, result, rows
     pcall(function()
-        for _i, n in ipairs(NetworkMgr:getNetworkList() or {}) do
-            if type(n) == "table" and type(n.ssid) == "string" then seen[n.ssid] = true end
-        end
+        input = h:new_hasharray()
+        result = h:access_hash_property("com.lab126.wifid", property, input)
+        rows = result and result:to_table()
     end)
+    if result then pcall(result.destroy, result) end
+    if input then pcall(input.destroy, input) end
+    return type(rows) == "table" and rows or {}
+end
+
+local function inRange(h)
+    local seen = {}
+    for _i, n in ipairs(wifiRows(h, "scanList")) do
+        if type(n) == "table" and type(n.essid) == "string" then seen[n.essid] = true end
+    end
     return seen
 end
 
@@ -359,19 +412,12 @@ function Net.joinSaved()
     end
     local okh, h = pcall(lipc.open_no_name)
     if not okh or not h then return false end
-    local input, result, profiles
-    pcall(function()
-        input = h:new_hasharray()
-        result = h:access_hash_property("com.lab126.wifid", "profileData", input)
-        profiles = result and result:to_table()
-    end)
-    if result then pcall(result.destroy, result) end
-    if input then pcall(input.destroy, input) end
-    -- (several saved: the one a scan sees now, else the first)
-    local essid = Net.pickSaved(profiles, Net.inRange())
+    local profiles = wifiRows(h, "profileData")
+    local essid = Net.pickSaved(profiles, #profiles > 1 and inRange(h) or nil)
     local asked = false
     if essid then
-        asked = pcall(h.set_string_property, h, "com.lab126.cmd", "ensureConnection", "wifi:" .. essid)
+        local ok, value, err = pcall(h.set_string_property, h, "com.lab126.cmd", "ensureConnection", "wifi:" .. essid)
+        asked = ok and value ~= false and not (value == nil and err ~= nil)
     end
     pcall(h.close, h)
     if asked then
@@ -388,6 +434,7 @@ end
 --- gesture, the network list): On or Off. (Net.setMode's own switching goes
 --- through here too, with the mode already saved.)
 local function userSwitched(on)
+    if not on then Net.connecting = nil end
     Net.ours = false
     UIManager:unschedule(check)
     local m = on and "on" or "off"
@@ -433,6 +480,15 @@ local function wrapToggles()
         end
         NetworkMgr.enableWifi = Net._enable
     end
+    -- ZenOS's Wi-Fi notices on the bar across the top (touch screens; gzreader_wifibar.lua), and KOReader's connectivity
+    -- check's "Error connecting to the network" while the bar says GZreader is connecting
+    if require("device"):isTouchDevice() then
+        pcall(function()
+            local WB = require("gzreader_wifibar")
+            WB.wrapNotices()
+            WB.wrapCheck()
+        end)
+    end
 end
 
 --- Switch Wi-Fi on or off the way the quick panel always has (KOReader's
@@ -446,6 +502,7 @@ end
 --- Choose On, Off or Auto (the quick panel's tile, Settings → Wi-Fi). Returns true when Wi-Fi itself is being switched (KOReader shows
 --- "Turning on Wi-Fi…" then).
 function Net.setMode(m)
+    if m == "off" then Net.connecting = nil end
     if not VALID[m] then return end
     pcall(wrapToggles)
     saveMode(m)
@@ -453,11 +510,16 @@ function Net.setMode(m)
     UIManager:unschedule(check)
     local on = NetworkMgr:isWifiOn()
     if m == "on" and not on or m == "off" and on then
-        local ok, err = pcall(Net._switch)
+        -- (turning it on: KOReader's messages on the bar across the top, gzreader_wifibar.lua)
+        local bar = not on and Net.bar()
+        local ok, err = pcall(function()
+            if bar then return bar.switchOn(Net._switch) end
+            return Net._switch()
+        end)
         if not ok then Log.warn("wifi: switching failed:", tostring(err)) end
         return true
     end
-    if m == "auto" and on and not Net.connecting then
+    if m == "auto" and (on or Net.connecting) then
         -- on now: off once nothing has used it for a minute
         Net.ours = true
         Net.last_use = Net.clock()
@@ -511,7 +573,7 @@ end
 --- is managed like Wi-Fi GZreader turned on (off after IDLE_SECONDS unused).
 function Net.adopt()
     pcall(wrapToggles) -- (again: ZenOS replaces these functions after we load)
-    if Net.mode() == "on" or Net.ours or Net.connecting then return end
+    if Net.mode() == "on" or Net.ours then return end
     if not NetworkMgr:isWifiOn() then return end
     Net.ours = true
     Net.last_use = Net.clock()
@@ -531,10 +593,14 @@ end
 
 --- Before sleep: turn off Wi-Fi we turned on (the queued syncs wait).
 function Net.onSuspend()
-    if Net.ours and NetworkMgr:isWifiOn() and not busy() then
+    -- A delayed power-save restore must run before sleep stops the UI timer.
+    local ps = package.loaded["gzreader_wifips"]
+    if ps and ps.restoreIdle then ps.restoreIdle() end
+    if Net.ours and not busy() then
+        Net.connecting = nil -- old callbacks and retries must not run after sleep
         Net.ours = false
         UIManager:unschedule(check)
-        NetworkMgr:disableWifi()
+        if NetworkMgr:isWifiOn() then NetworkMgr:disableWifi() end
     end
 end
 

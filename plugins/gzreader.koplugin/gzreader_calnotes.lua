@@ -23,7 +23,10 @@ function M.conf(plugin)
     return plugin.store.calendar_notes
 end
 
-function M.enabled(plugin) return plugin ~= nil and M.conf(plugin).enabled == true end
+function M.enabled(plugin)
+    local lock = package.loaded.gzreader_lock
+    return not (lock and lock.private()) and plugin ~= nil and M.conf(plugin).enabled == true
+end
 
 function M.set(plugin, on)
     M.conf(plugin).enabled = on == true

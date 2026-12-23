@@ -375,8 +375,7 @@ local function apply_status_bar()
         if Device:hasBattery() then
             local powerd = Device:getPowerDevice()
             local batt_lvl = powerd:getCapacity()
-            local batt_symbol = powerd:getBatterySymbol(
-                powerd:isCharged(), powerd:isCharging(), batt_lvl)
+            local batt_symbol = powerd:getBatterySymbolForDisplay(batt_lvl)
             local color
             if batt_lvl >= 50 then
                 color = colors.battery_high
@@ -1549,6 +1548,7 @@ local function apply_status_bar()
     chainHook("onNetworkDisconnected", { "wifi" })
     chainHook("onNetworkStateChanged", { "wifi" })
     chainHook("onBluetoothStateChanged", { "bluetooth" })
+    chainHook("onTimeFormatChanged", { "time" })
 
     -- Charging events arrive in pairs during USB negotiation (NotCharging -> Charging)
     -- within a few seconds of each other.  A synchronous rebuild per-event causes

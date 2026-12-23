@@ -38,6 +38,7 @@ When this guide and the repository disagree, the repository wins: `wiki/` is the
 - Never push to `main`, `beta` or `updates`. `beta` and `updates` are written by workflows.
 - Never force-push, and never push to another agent's branch, without the owner saying so.
 - One change per PR where possible: the owner tests on devices and judges each on its own.
+- "Make sure all new games and modes are playable on the web ui": a game, or a way of playing one, made for the Kindles is made for the hub's Play page too, in the same PR.
 - No migration steps by default. Don't convert, move or keep reading what an older build left. If a change would lose the owner's data or a setting he relies on, say so in the PR.
 
 ## 3. From a branch to a device
@@ -67,7 +68,7 @@ The combine merges every labelled PR onto `main`, oldest first. It settles three
 
 ## 4. Setting up and testing
 
-Tools: `luajit lua-socket lua-check python3 rsync unzip qemu-user-static libc6-armel-cross libgcc-s1-armel-cross`; `pip install playwright radicale && python3 -m playwright install chromium`.
+Tools: `luajit lua-socket lua-sec lua-check python3 rsync unzip qemu-user-static libc6-armel-cross libgcc-s1-armel-cross`; `pip install playwright radicale && python3 -m playwright install chromium`.
 
 ```
 # KOReader's Kindle binaries (once)
@@ -88,6 +89,7 @@ bash tools/gzreader/tests/run.sh "$TREE"
 
 - Word Tiles on the hub: "Will plays nil for nil" and the three checks after it.
 - "the clock set 20 years forward".
+- The game board suite's Spelling Hive checks ("a word played: the game has begun", "a word with all seven letters…"): about 1 run in 25, on `main` too (the hive is dealt from the clock).
 - CPU budgets ("open a book") on a fast runner.
 - A GitHub artifact upload failing ("Failed to FinalizeArtifact").
 

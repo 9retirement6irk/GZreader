@@ -24,6 +24,7 @@ Colour refresh):
 
 - "colour" (the default): refreshes flagged as pictures (a page a good part of which is
   pictures, a colour highlight, covers, the sleep screen) use the colour waveforms;
+- "detect": also check page pixels when the picture hint is missing.
 - "every": every page refresh does, pages of text too;
 - "nodither": KOReader's own waveforms, only without the dithering;
 - "off": untouched.
@@ -33,7 +34,7 @@ Nothing changes with colour rendering turned off.
 
 local Refresh = {
     SETTING = "gzreader_colour_refresh",
-    MODES = { colour = true, every = true, nodither = true, off = true },
+    MODES = { colour = true, detect = true, every = true, nodither = true, off = true },
     -- (the Kindle driver's numbers for its colour waveforms; KOReader's header of this version doesn't have them)
     GCC16 = 14, GLRC16 = 15,
     -- (a flashing refresh of a menu-like screen counts as a page from this share of the screen)
@@ -65,6 +66,26 @@ function Refresh.plan(wf, dither, colour, flashing, big, modes, mode)
         if dither and flashing and big and wf == modes.flashui then return modes.colour, nil, false end
     end
     return wf, nil, false
+end
+
+-- Scribe Colorsoft's detector counts pixels with either adjacent channel
+-- difference at least 8. Stop as soon as more than 0.045% qualify.
+-- Use the blitbuffer's logical coordinates for rotation and row padding.
+function Refresh.containsColour(bb, x, y, w, h)
+    if not bb then return false end
+    x, y, w, h = bb:getBoundedRect(x, y, w, h)
+    if w <= 0 or h <= 0 then return false end
+    local remaining = math.floor(w * h * 45 / 100000)
+    for row = y, y + h - 1 do
+        for col = x, x + w - 1 do
+            local px = bb:getPixel(col, row):getColorRGB32()
+            if math.abs(px.r - px.g) >= 8 or math.abs(px.b - px.g) >= 8 then
+                if remaining == 0 then return true end
+                remaining = remaining - 1
+            end
+        end
+    end
+    return false
 end
 
 --- Wrap the screen's refresh (once). `C`: the Kindle's waveform constants (ffi.C; a table in tests).
@@ -101,7 +122,15 @@ function Refresh.install(screen, C)
         end
         local big = false
         pcall(function() big = (w or 0) * (h or 0) >= Refresh.BIG * fb:getWidth() * fb:getHeight() end)
-        local used, hint, whole = Refresh.plan(waveform_mode, dither, colour, is_flashing, big, modes, Refresh.mode())
+        local mode = Refresh.mode()
+        local picture = dither
+        -- Skip pen, scrolling, menu and night updates. Never enable driver dithering.
+        if mode == "detect" and colour and not picture and not fb.night_mode
+                and (waveform_mode == modes.full or modes.reagl[waveform_mode]) then
+            local ok, found = pcall(Refresh.containsColour, fb.full_bb or fb.bb, x, y, w, h)
+            if ok and found then picture = true end
+        end
+        local used, hint, whole = Refresh.plan(waveform_mode, picture, colour, is_flashing, big, modes, mode)
         note(waveform_mode, used, dither, hint, colour, is_flashing, big)
         if not whole then return mech(fb, is_flashing, used, x, y, w, h, hint) end
         -- The colour REAGL waveform, like the grey one, must go as a whole ("full") update that waits

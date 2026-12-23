@@ -55,6 +55,7 @@ end
 
 --- Shows `widget`: in the pane (its corner there) while there's one.
 function NotesPane.show(widget, refresh)
+    widget._gz_private_note = true
     local r = NotesPane.rect
     if not r then return UIManager:show(widget, refresh) end
     widget.covers_fullscreen = false

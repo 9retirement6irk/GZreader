@@ -25,7 +25,7 @@ check(W.line("refreshUIImp", 10, 544, 1236, 880, 5.02, 0.01) == "display: an upd
     and W.line("refreshFullImp", nil, nil, nil, nil, 6, 0):find("the whole screen", 1, true), "the log line: how long, which kind, where, the CPU")
 local took = 0
 local calls = 0
-local screen = { refreshUIImp = function(_fb, _x, _y, _w, _h) calls = calls + 1; clock = clock + took; return "done" end,
+local screen = { marker = 8, refreshUIImp = function(_fb, _x, _y, _w, _h) calls = calls + 1; clock = clock + took; return "done" end,
     refreshFullImp = function() clock = clock + took end }
 check(W.install(screen) and not W.install(screen), "installed once")
 took = 0.2
@@ -43,6 +43,7 @@ check(#sent == 1 and sent[1] == 0 and #dirty == 1 and dirty[1].w == "all" and di
     and warned[#warned]:find("pen mode off; the whole screen refreshed", 1, true), "two in a row: pen mode off, the whole screen refreshed")
 screen:refreshUIImp(0, 0, 10, 10)
 screen:refreshUIImp(0, 0, 10, 10)
+check(screen.dont_wait_for_marker == 8 and not package.loaded["gzreader_penmode"].recovering, "abandon stalled marker and allow ink after the reset repaint is queued")
 check(W.resets == 1, "…not again within a minute")
 clock = clock + 61
 screen:refreshUIImp(0, 0, 10, 10)

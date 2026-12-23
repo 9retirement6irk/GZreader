@@ -33,8 +33,9 @@ filter has `parent == null`; `parent == "memos/…"` lists a note's comments. Be
                                  these" to make three); another user's or a missing note: 404 "memo not found".
                                  /__state's "flashcard_choices": the notes asked about.
 --stickers: the fork's Kid Pix stickers as gzipped SVG pictures (public files, no sign-in; without it: 404, as a stock Memos):
-  GET   /kidpix/sticker-svg/index.json       two small categories (STICKER_INDEX)
-  GET   /kidpix/sticker-svg/<slug>/<n>.svgz  a coloured disc on a clear ground, gzipped
+  GET   /api/extensions                      what's installed: a theme, and the Kid Pix plugin with its revision
+  GET   /api/extensions/plugin/files/<revision>/library/sticker-svg/index.json       two small categories (STICKER_INDEX)
+  GET   /api/extensions/plugin/files/<revision>/library/sticker-svg/<slug>/<n>.svgz  a coloured disc on a clear ground, gzipped
 --transcribe: the fork's AI transcription (without it: 404, as a stock Memos; --transcribe-off: there, but no provider set up):
   POST  /api/ai:transcribe  {audio: {content (base64), filename, contentType}} -> {text}
                             GET /__transcribed: what was sent (name, type, bytes, whether it's a WAV, its rate, channels, seconds).
@@ -55,10 +56,12 @@ Sign-in: "Authorization: Bearer <token>" (TOKEN below).
 --sample fills it with a few notes (with a picture and a PDF), as in the
 mockup. --many N adds N long notes (a big account: replies over 64 KB). --prefix /api serves the newer layout (no /api/v1) instead. --memos26 is
 Memos 26.10+: /api, with /api/v1 answering 410 Gone, and user stats' tagCounts.
+--pictures N KB adds N notes, the newest, each with one picture of about KB kilobytes (noise, so it
+doesn't pack): more than the Kindle's attachment limit holds, to see what the Notes tab does then.
 --spaces: Memos v0.31's Spaces (Family and Book club; with --sample two notes
 in them). Without it the server is older: no /spaces, and a note with a
 `space` field is refused (400, an unknown field) as gRPC-gateway does.
-Test helpers: GET /__state (all notes), POST /__reset, POST /__offline?on=1.
+Test helpers: GET /__state (all notes), POST /__reset, POST /__offline?on=1, POST /__extensions?revision=&other=&off=.
 --ai (Memos 26.12, its AI set up): GET /api/instance/profile says so (aiFeatures: semanticSearch,
 tagSuggestions); GET /api/memos:semanticSearch?query= ranks the notes by the words (and a few
 look-alikes, AI_NEAR) they share with the question, closest first; POST /api/ai:suggestTags
@@ -86,7 +89,7 @@ OLD_UPLOAD = "--old-upload" in sys.argv
 JOURNAL = "--journal" in sys.argv
 DAWARICH = "--dawarich" in sys.argv  # (with --journal: Dawarich connected to the fork)
 IMMICH = "--immich" in sys.argv
-STICKERS = "--stickers" in sys.argv  # (the fork's Kid Pix stickers as gzipped SVGs: /kidpix/sticker-svg/)
+STICKERS = "--stickers" in sys.argv  # (the fork's Kid Pix plugin with its stickers as gzipped SVGs: /api/extensions…)
 # a small grey JPEG (96 x 64): what the Immich proxy sends as a thumbnail or a preview
 TEST_JPEG = base64.b64decode("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//wAALCABAAGABAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/AL/iTxC+hyWccVi1290WVVV9pyNuABg5zurO/wCEt1j/AKFK+/N//iKP+Et1j/oUr783/wDiKP8AhLdY/wChSvvzf/4ij/hLdY/6FK+/N/8A4ij/AIS3WP8AoUr783/+Io/4S3WP+hSvvzf/AOIo/wCEt1j/AKFK+/N//iKP+Et1j/oUr783/wDiKP8AhLdY/wChSvvzf/4ij/hLdY/6FK+/N/8A4itHw34hfXJLyOWxa0e1Kqys+45O7IIwMY21neMv+Rh8M/8AX3/7PHXXUUUVRutZ020fZPdxhskELliCOoOM4/GmQa9pU7lUvYwQM/OCg/NgK0aKKK5Hwb/yMPib/r7/APZ5KPGX/Iw+Gf8Ar7/9njrrqKK4/wAR+IPP32Vg/wC66SSg/f8AYe3v3+nXmaK3PD2utpzi3uSWtGP1MZ9R7eo/H69yjK6K6MGVhkEHII9aWiuR8G/8jD4m/wCvv/2eSjxl/wAjD4Z/6+//AGeOuuoqjrly1po11MmdwTaCGwQWOM59s5rzeiiiu98J3LXGior5zC5jyWzkcEfocfhWzRXI+Df+Rh8Tf9ff/s8lHjL/AJGHwz/19/8As8dddRWd4hhafQrtEIBCb+fRSGP6CvOqKKK7rwfC0Wi72IxLKzrjsOF5/FTW5RXI+Df+Rh8Tf9ff/s8lHjL/AJGHwz/19/8As8dddRRXC+IdCbTnNxbAtaMfqYz6H29D+H1w6K1ND0aXVZ8nKWyH55PX2Hv/AC/n6BFGkMKRRjakahVGc4A4FOorkfBv/Iw+Jv8Ar7/9nko8Zf8AIw+Gf+vv/wBnjrrqKKR1V0ZHUMrDBBGQR6Vj3XhjTLh9ypJAcknymwDn2OcfhimQeFNMics/nTDGNrvgD3+UCtqKKOGMRwxpGg6KowB+FOoorkfBv/Iw+Jv+vv8A9nkrR8SeHn1ySzkivmtHtSzKypuOTtwQcjGNtZ3/AAiWsf8AQ2335P8A/F0f8IlrH/Q2335P/wDF0f8ACJax/wBDbffk/wD8XR/wiWsf9Dbffk//AMXR/wAIlrH/AENt9+T/APxdH/CJax/0Nt9+T/8AxdH/AAiWsf8AQ2335P8A/F0f8IlrH/Q2335P/wDF0f8ACJax/wBDbffk/wD8XR/wiWsf9Dbffk//AMXWj4b8PPocl5JLfNdvdFWZmTacjdkk5Oc7q//Z")
 
@@ -495,7 +498,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"transcribed": STATE.get("transcribed", [])})
         self.note(u)
         if u.path == "/__state":
-            return self.send(200, {"memos": STATE["memos"], "log": STATE["log"], "immich_fetched": STATE.get("immich_fetched", []), "stickers_fetched": STATE.get("stickers_fetched", []), "meteo": STATE.get("meteo", []),
+            return self.send(200, {"memos": STATE["memos"], "log": STATE["log"], "immich_fetched": STATE.get("immich_fetched", []), "stickers_fetched": STATE.get("stickers_fetched", []), "stickers_old_path": STATE.get("stickers_old_path", []), "extensions_asked": STATE.get("extensions_asked", 0), "meteo": STATE.get("meteo", []),
                                    "loose": sorted(STATE["loose"].keys()), "flashcard_choices": STATE.get("flashcard_choices", []),
                                    "sso": {"made": SSO_STATE["made"], "open": SSO_STATE["open"], "ended": SSO_STATE["ended"]},
                                    "ai_searches": STATE.get("ai_searches", 0), "ai_tag_asks": STATE.get("ai_tag_asks", [])})
@@ -574,13 +577,32 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/__osm/reverse":
             return self.send(200, {"name": "", "address": {"suburb": "Example Square", "city": "Exampleton"}})
         if u.path.startswith("/kidpix/sticker-svg/"):
-            # (public files of the web app: no sign-in)
-            if not STICKERS:
+            # (where the fork kept them until December 2026: gone, with or without the plugin)
+            STATE.setdefault("stickers_old_path", []).append(u.path)
+            return self.send(404, raw=b"404 page not found", ctype="text/plain")
+        if u.path == "/api/extensions" or u.path.startswith("/api/extensions/"):
+            # (the fork's extensions: public, no sign-in. Kid Pix is its plugin; its files' address has the upload's revision)
+            if STATE.get("extensions_off") or not (STICKERS or "--extensions" in sys.argv):
                 if "--web-app" in sys.argv:
                     # (upstream Memos: its web app's page for any path it doesn't know)
                     return self.send(200, raw=b"<!doctype html><html><head><title>Memos</title></head><body></body></html>", ctype="text/html")
                 return self.send(404, raw=b"404 page not found", ctype="text/plain")
-            rest = u.path[len("/kidpix/sticker-svg/"):]
+            rev = STATE.get("plugin_revision", "r1-0a1b2c")
+            if u.path == "/api/extensions":
+                STATE["extensions_asked"] = STATE.get("extensions_asked", 0) + 1
+                found = [{"kind": "theme", "revision": "t1", "size": 10, "files": 2, "installedTs": 1, "manifest": {"kind": "theme", "id": "sample", "name": "Sample", "version": "1.0.0"}}]
+                if STICKERS and not STATE.get("plugin_other"):
+                    found.append({"kind": "plugin", "revision": rev, "size": 1000, "files": 940, "installedTs": 1,
+                                  "manifest": {"kind": "plugin", "id": "kidpix", "name": "Kid Pix", "version": "1.0.0", "script": "plugin.js"}})
+                elif STATE.get("plugin_other"):
+                    found.append({"kind": "plugin", "revision": rev, "size": 5, "files": 2, "installedTs": 1,
+                                  "manifest": {"kind": "plugin", "id": "sample-paint", "name": "Sample Paint", "version": "1.0.0", "script": "plugin.js"}})
+                return self.send(200, {"extensions": found})
+            prefix = "/api/extensions/plugin/files/" + rev + "/library/sticker-svg/"
+            if not STICKERS or not u.path.startswith(prefix):
+                # (another revision's address: that upload is gone)
+                return self.send(404, raw=b"not found", ctype="text/plain")
+            rest = u.path[len(prefix):]
             STATE.setdefault("stickers_fetched", []).append(rest)
             if rest == "index.json":
                 return self.send(200, STICKER_INDEX)
@@ -712,6 +734,16 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {})
         if u.path == "/__offline":
             STATE["offline"] = "on=1" in u.query
+            return self.send(200, {})
+        if u.path == "/__extensions":
+            # (a new upload of the plugin: ?revision=…; another plugin in its place: ?other=1; no extensions at all: ?off=1)
+            q = parse_qs(u.query, keep_blank_values=True)
+            if "revision" in q:
+                STATE["plugin_revision"] = q["revision"][0]
+            if "other" in q:
+                STATE["plugin_other"] = q["other"][0] == "1"
+            if "off" in q:
+                STATE["extensions_off"] = q["off"][0] == "1"
             return self.send(200, {})
         if u.path == "/__sso":
             for name in ("deny", "refuse"):
@@ -1095,6 +1127,19 @@ if "--many" in sys.argv:
     for i in range(int(sys.argv[sys.argv.index("--many") + 1])):
         add(("Journal entry %d. " % (i + 1)) + "Walked the ridge trail and wrote it all down. " * 40
             + "\n\n- [ ] follow up\n\n#journal", ago=timedelta(days=10 + i))
+if "--pictures" in sys.argv:
+    def noise_png(kb):
+        """A gray picture of about `kb` kilobytes: noise, which doesn't pack."""
+        side = max(8, int((kb * 1024) ** 0.5))
+        rows = b"".join(b"\0" + os.urandom(side) for _y in range(side))
+        def chunk(t, d):
+            return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
+    at = sys.argv.index("--pictures")
+    for i in range(int(sys.argv[at + 1])):
+        add("Photo %d from the trip. #photos" % (i + 1), ago=timedelta(seconds=30 + i), attachments=[
+            attachment("big%d" % (i + 1), "photo-%d.png" % (i + 1), "image/png", noise_png(int(sys.argv[at + 2])))])
 srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
 print("mock memos on", srv.server_address[1], flush=True)
 srv.serve_forever()

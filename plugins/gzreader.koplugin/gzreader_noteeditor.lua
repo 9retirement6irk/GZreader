@@ -269,7 +269,7 @@ NoteEditor.STICKY_TAPE = 0.22
 
 ---------------------------------------------------------------- the page
 
-local Editor = InputContainer:extend{ covers_fullscreen = true,
+local Editor = InputContainer:extend{ covers_fullscreen = true, _gz_private_note = true,
     gz_no_flash = true } -- (typing: no flash at every key on a Kindle 3, gzreader_eink)
 
 -- The text box: Alt shortcuts reach the editor before the box types them,
@@ -1389,7 +1389,7 @@ function Editor:recordVoice(screen)
             end
             self:addTranscript(text, screen)
             shown()
-        end)
+        end, { quiet = true })
     end })
 end
 
@@ -1495,7 +1495,7 @@ function Editor:putInText(files)
     local Notes = require("gzreader_notes")
     local InfoMessage = require("ui/widget/infomessage")
     local c = Notes.client(self.immich)
-    local busy = InfoMessage:new{ text = T(_("Sending %1 photo(s)…"), #files), timeout = 0 }
+    local busy = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Sending %1 photo(s)…"), #files), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
     local lines, failed = {}, {}
@@ -1786,8 +1786,11 @@ function Editor:openDrawing(page)
         local Memos = require("gzreader_memos")
         local pages = {}
         for _i, att in ipairs(self.drawing_atts or {}) do
-            local scene, err = require("gzreader_drawing").readFile(Memos.filePath(att))
-            if not scene then
+            local Drawing = require("gzreader_drawing")
+            local scene, err = Drawing.readFile(Memos.filePath(att))
+            -- (a drawing that's on the Kindle and can't be read here, made with a newer Memos than this
+            -- GZreader reads: the drawing screen shows its picture, says so, and never writes on it)
+            if not scene and not Drawing.unreadable(err) then
                 Log.warn("notes: drawing not opened:", tostring(err))
                 back()
                 return UIManager:show(require("ui/widget/infomessage"):new{ timeout = 4,
@@ -1807,6 +1810,7 @@ function Editor:openDrawing(page)
     DrawScreen.show{
         plugin = self.plugin, -- (the quick panel, pulled down from the top)
         pages = list,
+        draft_id = self.drawing_draft_id,
         choose_paper = not self.floating, -- (a new drawing: which paper first; a sticky note's is blank)
         -- (the quick note: a sticky note of its own to draw on, in a window, not the whole screen)
         pane = self.drawing_rect or nil,
@@ -2057,11 +2061,16 @@ function Editor:newDrawingDone(title, tags)
     local NewDrawing = require("gzreader_newdrawing")
     if not self:hasDrawing() and not self.drawing_note then return UIManager:close(self, "full") end
     if title and self.drawing_note then
-        -- a drawing note opened on its drawing: saved when something changed (a page, its name, its tags)
-        local text = NewDrawing.content(title, tags)
+        -- a drawing note opened on its drawing: saved when something changed (a page, its name, its tags).
+        -- What Memos read from the drawing (its "Text from …" section) stays under them; a note
+        -- whose name and tags are as they were keeps its text exactly.
+        local now = NewDrawing.content(title, tags)
+        local was_title, was_tags, read = NewDrawing.parse(self.memo and self.memo.content or "")
+        local same = was_title ~= nil and now == NewDrawing.content(was_title, was_tags)
+        local text = same and self.memo.content or NewDrawing.contentWith(title, tags, read or self.draw_read)
         local changes = self:drawingChanges()
         UIManager:setDirty("all", "full")
-        if text == (self.memo and self.memo.content or "") and #changes == 0 and not changes.order then
+        if same and #changes == 0 and not changes.order then
             return UIManager:close(self, "full")
         end
         Log.info("notes: a drawing note saved from the drawing screen")
@@ -2202,6 +2211,10 @@ function NoteEditor.show(opts)
     -- (Draw, Edit on drawings: the drawing screen goes up with the editor, so
     -- only it is drawn; the text page shows when Done or Cancel goes back to it)
     e.drawing_first = opts.open_drawing and e:canDraw() or nil
+    if e.drawing_first and opts.markup_pages then
+        e.pages, e.drawing_draft_id = opts.markup_pages, opts.draft_id
+        e.draw_title = opts.draft_title
+    end
     -- a new drawing: Done opens the New drawing window, the note's page never shows
     if opts.new_drawing and e.drawing_first then e.popup_only, e.covers_fullscreen = true, false end
     -- a book's page marked up: named for the book and chapter, tagged in the top bar; Done saves it (no text after)
@@ -2211,7 +2224,7 @@ function NoteEditor.show(opts)
     end
     if opts.drawing_note and opts.memo and e.drawing_first then
         e.popup_only, e.covers_fullscreen, e.drawing_note = true, false, true
-        e.draw_title, e.draw_tags = require("gzreader_newdrawing").parse(opts.memo.content)
+        e.draw_title, e.draw_tags, e.draw_read = require("gzreader_newdrawing").parse(opts.memo.content)
     end
     require("gzreader_notespane").show(e, "full")
     if e.drawing_first then e:openDrawing() end

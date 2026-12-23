@@ -190,15 +190,24 @@ function Daily.parseFeedLines(text)
     return out
 end
 
---- The feeds an edition is made from: { { url, name, topic } }.
+--- Is `topic`'s section one the person turned off on their device hub (their
+--- page there → Daily paper → Sections; gzreader_hub.lua's applyPaper)?
+function Daily.sectionOff(plugin, topic)
+    local hub = plugin and type(plugin.store) == "table" and type(plugin.store.hub) == "table" and plugin.store.hub or nil
+    local off = hub and type(hub.paper_sections_off) == "table" and hub.paper_sections_off or nil
+    return off ~= nil and off[topic or Daily.OWN_TOPIC] == true
+end
+
+--- The feeds an edition is made from: { { url, name, topic } } (none in a
+--- section turned off on the hub).
 function Daily.feeds(plugin)
     local st = Daily.store(plugin)
     local out = {}
     for _i, f in ipairs(Daily.DEFAULT_FEEDS) do
-        if Daily.defaultOn(plugin, f) then out[#out + 1] = { url = f.url, name = f.name, topic = f.topic } end
+        if Daily.defaultOn(plugin, f) and not Daily.sectionOff(plugin, f.topic) then out[#out + 1] = { url = f.url, name = f.name, topic = f.topic } end
     end
     for _i, f in ipairs(st.feeds) do
-        if f.enabled ~= false and type(f.url) == "string" then
+        if f.enabled ~= false and type(f.url) == "string" and not Daily.sectionOff(plugin, f.topic) then
             out[#out + 1] = { url = f.url, name = f.name, topic = f.topic or Daily.OWN_TOPIC }
         end
     end
@@ -439,9 +448,92 @@ end
 ---------------------------------------------------------------- the paper's order
 
 --- How the stories are ordered (Settings → Daily paper → Story order): "mixed_good"
---- (mixed, good news first: the usual), "mixed", "sections" (each section's stories
---- together, in the feeds list's order).
-Daily.ORDER_STYLES = { "mixed_good", "mixed", "sections" }
+--- (mixed, good news first: the usual), "mixed", "newest" (the newest first, whatever
+--- their section), "sections" (each section's stories together, in the feeds list's order).
+Daily.ORDER_STYLES = { "mixed_good", "mixed", "newest", "sections" }
+
+local function knownStyle(v)
+    for _i, k in ipairs(Daily.ORDER_STYLES) do if v == k then return v end end
+    return nil
+end
+
+--- The newest stories first ({ { s, i } }), by the time their feed gives; those without
+--- one after; at the same time, each section's first, then their seconds… (gzhub's
+--- dailypaper.newest, the same order). Pure.
+function Daily.newest(edition)
+    local list = {}
+    for s, sec in ipairs(type(edition) == "table" and edition.sections or {}) do
+        for i, item in ipairs(sec.items or {}) do list[#list + 1] = { s = s, i = i, at = tonumber(item.at) } end
+    end
+    table.sort(list, function(a, b)
+        if (a.at ~= nil) ~= (b.at ~= nil) then return a.at ~= nil end
+        if a.at and a.at ~= b.at then return a.at > b.at end
+        if a.i ~= b.i then return a.i < b.i end
+        return a.s < b.s
+    end)
+    local out = {}
+    for _k, o in ipairs(list) do out[#out + 1] = { s = o.s, i = o.i } end
+    return out
+end
+
+--- What the household set on its hub for everyone's paper (Customization → Daily paper:
+--- the edition's `house`, gzhub/dailypaper.py's house_view) laid over this Kindle's own
+--- `how`: its `style` in place of the Story order, its `ai` (true: the AI editor's order;
+--- false: never the AI's). Pure.
+function Daily.houseHow(edition, how)
+    how = type(how) == "table" and how or {}
+    local house = type(edition) == "table" and type(edition.house) == "table" and edition.house or nil
+    if not house then return how end
+    local out = { style = knownStyle(house.style) or how.style, ai = how.ai }
+    if house.ai == true or house.ai == false then out.ai = house.ai end
+    return out
+end
+
+--- The order with the stories the household leads with first (edition.house.lead:
+--- { { s, i } }), the rest after, each in the order it had. Pure.
+function Daily.leadFirst(edition)
+    local house = type(edition) == "table" and type(edition.house) == "table" and edition.house or nil
+    if not (house and type(house.lead) == "table" and #house.lead > 0) then return edition.order end
+    local want = {}
+    for _k, o in ipairs(house.lead) do
+        if type(o) == "table" then want[tostring(tonumber(o.s)) .. ":" .. tostring(tonumber(o.i))] = true end
+    end
+    local first, rest = {}, {}
+    for _k, st in ipairs(Daily.ordered(edition)) do
+        local list = want[st.s .. ":" .. st.i] and first or rest
+        list[#list + 1] = { s = st.s, i = st.i }
+    end
+    if #first == 0 then return edition.order end
+    for _k, o in ipairs(rest) do first[#first + 1] = o end
+    return first
+end
+
+--- The order with the stories of the sections at the back (`back`: written by the
+--- hub's AI, a horoscope say) moved to the end, each section's in its order, after
+--- the rest in the order they had (gzhub's reading_order, the same). Pure.
+function Daily.backLast(edition)
+    local secs = type(edition) == "table" and type(edition.sections) == "table" and edition.sections or {}
+    local back = {}
+    for s, sec in ipairs(secs) do if type(sec) == "table" and sec.back == true then back[s] = true end end
+    if next(back) == nil or type(edition.order) ~= "table" then return edition.order end
+    local out, seen = {}, {}
+    for _k, o in ipairs(edition.order) do
+        if type(o) == "table" and not back[tonumber(o.s) or 0] then
+            out[#out + 1] = o
+            seen[tostring(tonumber(o.s)) .. ":" .. tostring(tonumber(o.i))] = true
+        end
+    end
+    -- (any the order left out, before the back: Daily.ordered would put them after it)
+    for s, sec in ipairs(secs) do
+        for i = 1, back[s] and 0 or #(sec.items or {}) do
+            if not seen[s .. ":" .. i] then out[#out + 1] = { s = s, i = i } end
+        end
+    end
+    for s, sec in ipairs(secs) do
+        if back[s] then for i = 1, #(sec.items or {}) do out[#out + 1] = { s = s, i = i } end end
+    end
+    return out
+end
 
 function Daily.orderStyle(plugin)
     local v = Daily.store(plugin).order
@@ -460,23 +552,28 @@ function Daily.how(plugin)
     return { style = Daily.orderStyle(plugin), ai = Daily.aiWanted(plugin) and Daily.aiOrders(plugin) }
 end
 
---- Put `edition` in the order `how` asks for ({ style, ai }): the AI's order when
---- `how.ai` and the AI gave one (edition.ai_order), else the style's: a mix with
---- or without good news first, or none (the sections one after another). The same
---- mix all day. Returns the edition. Pure.
+--- Put `edition` in the order `how` asks for ({ style, ai }), or the household's when
+--- its hub set one (Daily.houseHow): the AI's order when `how.ai` and the AI gave one
+--- (edition.ai_order), else the style's: a mix with or without good news first, the
+--- newest first, or none (the sections one after another). The same mix all day. Then
+--- the stories the household leads with first (Daily.leadFirst). Returns the edition. Pure.
 function Daily.arrange(edition, how)
     if type(edition) ~= "table" or type(edition.sections) ~= "table" then return edition end
-    how = type(how) == "table" and how or {}
+    how = Daily.houseHow(edition, how)
     if how.ai ~= false and type(edition.ai_order) == "table" and #edition.ai_order > 0 then
         edition.order, edition.ordered_by_ai = edition.ai_order, true
-        return edition
-    end
-    edition.ordered_by_ai = nil
-    if how.style == "sections" then
-        edition.order = nil
     else
-        edition.order = Daily.mix(edition, edition.day, how.style ~= "mixed")
+        edition.ordered_by_ai = nil
+        if how.style == "sections" then
+            edition.order = nil
+        elseif how.style == "newest" then
+            edition.order = Daily.newest(edition)
+        else
+            edition.order = Daily.mix(edition, edition.day, how.style ~= "mixed")
+        end
     end
+    edition.order = Daily.leadFirst(edition)
+    edition.order = Daily.backLast(edition)
     return edition
 end
 
@@ -516,7 +613,7 @@ function Daily.ordered(edition)
 end
 
 --- The front page: up to `n` headlines, the paper's first (its mix), or with no mix
---- the sections' first stories first.
+--- the sections' first stories first (those at the back, the hub's AI's, after all).
 function Daily.front(edition, n)
     local out = {}
     if type(edition) ~= "table" then return out end
@@ -531,7 +628,7 @@ function Daily.front(edition, n)
     while #out < n do
         local any = false
         for _i, s in ipairs(edition.sections or {}) do
-            local item = s.items[round]
+            local item = s.back ~= true and s.items[round]
             if item and #out < n then
                 any = true
                 out[#out + 1] = { title = item.title, source = item.source, topic = s.topic, item = item }
@@ -539,6 +636,11 @@ function Daily.front(edition, n)
         end
         if not any then break end
         round = round + 1
+    end
+    for _i, s in ipairs(edition.sections or {}) do
+        for _j, item in ipairs(s.back == true and s.items or {}) do
+            if #out < n then out[#out + 1] = { title = item.title, source = item.source, topic = s.topic, item = item } end
+        end
     end
     return out
 end
@@ -682,7 +784,7 @@ Daily.SUMMARY_SYSTEM = "You write the short summaries a newspaper prints under i
 --- What to ask for a story's summary: { system, text, max_tokens, timeout }.
 --- The story's headline and text only: never its address, nor anything of yours.
 function Daily.summaryQuestion(item)
-    return { system = Daily.SUMMARY_SYSTEM, max_tokens = 300, timeout = 40,
+    return { system = Daily.SUMMARY_SYSTEM, max_tokens = 300, timeout = 40, what = "paper",
         text = "Headline: " .. tostring(item.title or "") .. "\n\nStory:\n" .. Feeds.cut(item.text or "", Daily.AI_TEXT) }
 end
 
@@ -707,7 +809,7 @@ function Daily.orderQuestion(list, good)
         local start = Feeds.cut(tostring(st.item.text or ""):gsub("%s+", " "), 160)
         lines[#lines + 1] = string.format("%d. [%s] %s: %s", n, tostring(st.topic or ""), tostring(st.item.title or ""), start)
     end
-    return { system = good == false and Daily.ORDER_SYSTEM_PLAIN or Daily.ORDER_SYSTEM, max_tokens = 400, timeout = 60,
+    return { system = good == false and Daily.ORDER_SYSTEM_PLAIN or Daily.ORDER_SYSTEM, max_tokens = 400, timeout = 60, what = "paper",
         text = "The stories:\n" .. table.concat(lines, "\n") }
 end
 
@@ -755,7 +857,8 @@ function Daily.addSummaries(edition, ask, seconds, clock)
     for _i, f in ipairs(Daily.front(edition, Daily.count(edition))) do
         local item = f.item
         if asked >= Daily.AI_MAX or misses >= Daily.AI_GIVE_UP or clock() - started >= (seconds or Daily.AI_SECONDS) then break end
-        if #(item.text or "") >= Daily.AI_MIN then
+        -- (what the hub's AI wrote for a section of its own is its own summary)
+        if #(item.text or "") >= Daily.AI_MIN and not item.ai_written then
             asked = asked + 1
             local ok, text, err = pcall(ask, Daily.summaryQuestion(item))
             if ok and type(text) == "string" and #text >= 40 then
@@ -935,6 +1038,87 @@ function Daily.due(plugin, now)
     return not edition or edition.day ~= Daily.day(now)
 end
 
+---------------------------------------------------------------- made on the hub
+
+--[[ The paper made on the device hub (gzhub/dailypaper.py), when this Kindle is joined to a hub that makes it: the
+hub fetches the feeds (each once for the household, ahead of time in the morning), the stories' pages and their
+pictures (the size for this screen), and with its AI on, the summaries and the order. The Kindle sends its feeds
+(GZreader's own that are ticked, and the person's own: addresses and all) and how it wants its paper, and waits;
+the hub answers 202 while it's still making it. Anything wrong, and the Kindle makes the paper itself as before. ]]
+Daily.HUB_PATH = "/api/v1/paper/edition"
+Daily.HUB_STATUS_PATH = "/api/v1/paper/status"
+Daily.HUB_TRIES = 60   -- times asked (about 10 minutes, at the hub's "wait" each)
+
+--- This Kindle's hub, when it makes the paper: { server, id, token }, or nil.
+function Daily.hubCfg(plugin)
+    local h = plugin and plugin.store and type(plugin.store.hub) == "table" and plugin.store.hub or nil
+    if not (h and h.server and h.token) then return nil end
+    return { server = h.server, id = h.id, token = h.token }
+end
+
+--- Last check-in, for the menu only. Fetching still checks the live policy.
+function Daily.hubMaker(plugin)
+    if Daily.noWifi() or not Daily.hubCfg(plugin) then return nil end
+    local maker = plugin.store.hub.paper_maker
+    return type(maker) == "table" and maker or nil
+end
+
+--- What the hub is asked for: the day, this Kindle's time zone, the feeds, and how it wants its paper
+--- (`opts`: { full, pictures, ai, how }); its screen's size, for the pictures. Pure but for the screen.
+function Daily.hubAsk(feeds, now, opts)
+    local w, h, colour
+    pcall(function()
+        local Screen = require("device").screen
+        w, h = Screen:getWidth(), Screen:getHeight()
+        colour = require("gzreader_colour").enabled() == true
+    end)
+    local tz = os.time(os.date("*t", now)) - os.time(os.date("!*t", now))
+    local how = opts.how or {}
+    return { day = Daily.day(now), tz = tz, feeds = require("gzreader_json").list(feeds), full = opts.full ~= false,
+        pictures = opts.pictures ~= false, ai = opts.ai == true, ai_order = how.ai == true, good = how.style ~= "mixed",
+        screen = { w = tonumber(w), h = tonumber(h), colour = colour == true } }
+end
+
+--- The edition from the hub, or nil and why. `request(method, path, body)` → status, answer (Hub.request's);
+--- `sleep(seconds)`. A story's picture becomes `image = "hub:<id>"` (fetched from the hub with the pictures).
+function Daily.fromHub(ask, request, sleep)
+    for _try = 1, Daily.HUB_TRIES do
+        -- Check live, without any feed URLs. If the Hub is old, off or unreachable, stay on the Kindle.
+        local status, policy = request("GET", Daily.HUB_STATUS_PATH)
+        if status ~= 200 or type(policy) ~= "table" or policy.on ~= true then return nil, "hub paper not enabled" end
+        local code, data = request("POST", Daily.HUB_PATH, ask)
+        if code == 200 and type(data) == "table" and type(data.sections) == "table" and #data.sections > 0 then
+            for _i, s in ipairs(data.sections) do
+                if type(s.items) ~= "table" then return nil, "not an edition" end
+                for _j, item in ipairs(s.items) do
+                    local pic = type(item.pic) == "table" and item.pic or nil
+                    if pic and type(pic.id) == "string" and pic.id:match("^%x+$") then item.image = "hub:" .. pic.id end
+                    item.pic = nil
+                end
+            end
+            data.failed = type(data.failed) == "table" and data.failed or {}
+            data.day = ask.day
+            return data
+        end
+        if code ~= 202 then
+            return nil, type(code) == "number" and ("the hub answered " .. code .. (type(data) == "table" and data.error and (": " .. tostring(data.error)) or "")) or tostring(data or "unreachable")
+        end
+        sleep(math.max(2, math.min(30, tonumber(type(data) == "table" and data.wait) or 10)))
+    end
+    return nil, "the hub took too long"
+end
+
+--- Fetch a picture: "hub:<id>" from the hub (`request` as Daily.fromHub's), any other from its site.
+function Daily.hubPictures(request)
+    return function(url)
+        local id = type(url) == "string" and url:match("^hub:(%x+)$")
+        if not id then return Daily.fetchPicture(url) end
+        local code, _, raw = request("GET", "/api/v1/paper/pictures/" .. id)
+        if code == 200 and type(raw) == "string" and #raw <= Daily.MAX_PICTURE_BYTES then return raw end
+        return nil, "http_" .. tostring(code)
+    end
+end
+
 --- Fetch the feeds in the background and keep the new edition.
 --- on_done(ok, err): err "busy", "off", "no feeds", "unreachable", "empty", "timeout".
 function Daily.refresh(plugin, on_done)
@@ -942,7 +1126,7 @@ function Daily.refresh(plugin, on_done)
     if Daily.noWifi() then return on_done(false, "usb") end
     if Daily.refreshing then return on_done(false, "busy") end
     local feeds = Daily.feeds(plugin)
-    if #feeds == 0 then return on_done(false, "no feeds") end
+    if #feeds == 0 and not Daily.hubMaker(plugin) then return on_done(false, "no feeds") end
     Daily.refreshing = true
     local now = os.time()
     Daily.tried_at = math.max(Daily.tried_at or 0, now)
@@ -954,9 +1138,25 @@ function Daily.refresh(plugin, on_done)
     local ai = Daily.aiOn(plugin) and require("gzreader_ai").snapshot(plugin) or nil
     -- (the order asked for: Settings → Daily paper → Story order)
     local how = Daily.how(plugin)
+    -- (made on the hub, when this Kindle's hub makes it: what it's asked, copied now)
+    local hub = Daily.hubCfg(plugin)
+    local hub_ask = hub and Daily.hubAsk(feeds, now, { full = full, pictures = pictures, ai = Daily.aiWanted(plugin), how = how }) or nil
     require("gzreader_async").run({}, function()
-        local edition, err = Daily.build(feeds, now, Daily.fetch)
+        local edition, err
+        local request = hub and function(method, path, body)
+            return require("gzreader_hub").request(method, hub.server, path, body, { id = hub.id, token = hub.token }, 60)
+        end or nil
+        if hub_ask then
+            edition, err = Daily.fromHub(hub_ask, request, function(s) require("ffi/util").sleep(s) end)
+            if edition then
+                Log.info("daily paper: made on the hub:", Daily.count(edition), "stories,", edition.ai == "hub" and "with its AI" or "without AI")
+            else
+                Log.warn("daily paper: not from the hub (", tostring(err), "): made here")
+            end
+        end
+        if not edition then edition, err = Daily.build(feeds, now, Daily.fetch) end
         if not edition then return nil, err end
+        local from_hub = edition.made_by == "hub"
         Daily.arrange(edition, how)
         -- (the day's weather, for the front page's box: gzreader_weather.lua)
         if weather_plan then
@@ -965,25 +1165,28 @@ function Daily.refresh(plugin, on_done)
             if not edition.weather then Log.warn("daily paper: no weather") end
         end
         -- (whole stories: the short ones' own pages, after the weather and before the pictures)
-        if full then
+        if full and not from_hub then
             edition.full, edition.pages = Daily.addFullText(edition, Daily.fetchPage)
         end
         -- (pictures: after the stories, into the cache folder; a new edition's replace the old one's)
         if pictures then
             Daily.clearPictures()
-            edition.pictures = Daily.addPictures(edition, Daily.pictureDir(), Daily.fetchPicture)
+            edition.pictures = Daily.addPictures(edition, Daily.pictureDir(), from_hub and Daily.hubPictures(request) or Daily.fetchPicture)
         else
             Daily.addPictures(edition, Daily.pictureDir(), function() return nil end)
             Daily.clearPictures()
         end
         -- (the AI edition: each story's summary, last, so a slow service delays nothing else)
-        if ai then
+        if ai and not (from_hub and edition.ai == "hub") then
             local AI = require("gzreader_ai")
             local why
-            -- (first the order the AI chooses: the summaries then go to the paper's first stories)
-            if how.ai then
-                local ordered, owhy = Daily.aiOrder(edition, function(q) return AI.complete(ai, q) end, how.style == "mixed_good")
+            -- (first the order the AI chooses: the summaries then go to the paper's first stories. Not when the
+            -- household's hub set an order of its own for everyone; its lead stays first.)
+            local eff = Daily.houseHow(edition, how)
+            if how.ai and eff.ai then
+                local ordered, owhy = Daily.aiOrder(edition, function(q) return AI.complete(ai, q) end, eff.style == "mixed_good")
                 if not ordered then Log.warn("daily paper: the AI's order wasn't used:", tostring(owhy)) end
+                if ordered then Daily.arrange(edition, how) end
             end
             edition.summaries, edition.summaries_asked, why = Daily.addSummaries(edition, function(q) return AI.complete(ai, q) end)
             edition.ai = ai.provider

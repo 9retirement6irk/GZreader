@@ -1,0 +1,4311 @@
+{
+ "levels": {
+  "wordguess": {
+   "easy": {
+    "tries": 8
+   },
+   "normal": {
+    "tries": 6
+   },
+   "hard": {
+    "tries": 4
+   }
+  },
+  "groups": {
+   "easy": {
+    "mistakes": 6
+   },
+   "normal": {
+    "mistakes": 4
+   },
+   "hard": {
+    "mistakes": 2
+   }
+  },
+  "hangman": {
+   "easy": {
+    "misses": 8
+   },
+   "normal": {
+    "misses": 6
+   },
+   "hard": {
+    "misses": 4
+   }
+  },
+  "sudoku": {
+   "easy": {
+    "given": 44
+   },
+   "normal": {
+    "given": 34
+   },
+   "hard": {
+    "given": 26
+   }
+  },
+  "cross": {
+   "easy": {
+    "first": true,
+    "size": 11,
+    "count": 6
+   },
+   "normal": {
+    "size": 11,
+    "count": 9
+   },
+   "hard": {
+    "size": 13,
+    "count": 13
+   }
+  },
+  "maze": {
+   "easy": {
+    "cell": 1.5
+   },
+   "normal": {
+    "cell": 1
+   },
+   "hard": {
+    "cell": 0.72
+   }
+  },
+  "words": {
+   "easy": {
+    "dirs": 2,
+    "size": 8,
+    "count": 6
+   },
+   "normal": {
+    "dirs": 6,
+    "size": 10,
+    "count": 8
+   },
+   "hard": {
+    "dirs": 8,
+    "size": 12,
+    "count": 12
+   }
+  },
+  "scramble": {
+   "easy": {
+    "max": 6,
+    "first": true,
+    "min": 4
+   },
+   "normal": {
+    "max": 9,
+    "min": 4
+   },
+   "hard": {
+    "max": 9,
+    "long": true,
+    "min": 6
+   }
+  }
+ },
+ "triangles": [
+  {
+   "tris": [
+    [
+     6,
+     1,
+     1,
+     9,
+     6,
+     9,
+     "cream"
+    ],
+    [
+     6,
+     1,
+     6,
+     9,
+     11,
+     9,
+     "red"
+    ],
+    [
+     1,
+     9,
+     3,
+     11,
+     6,
+     9,
+     "brown"
+    ],
+    [
+     3,
+     11,
+     9,
+     11,
+     6,
+     9,
+     "dark"
+    ],
+    [
+     9,
+     11,
+     11,
+     9,
+     6,
+     9,
+     "brown"
+    ]
+   ],
+   "id": "boat",
+   "title": "Sailboat"
+  },
+  {
+   "tris": [
+    [
+     6,
+     1,
+     2,
+     5,
+     10,
+     5,
+     "red"
+    ],
+    [
+     2,
+     5,
+     10,
+     5,
+     6,
+     8,
+     "cream"
+    ],
+    [
+     10,
+     5,
+     10,
+     11,
+     6,
+     8,
+     "gold"
+    ],
+    [
+     10,
+     11,
+     2,
+     11,
+     6,
+     8,
+     "orange"
+    ],
+    [
+     2,
+     11,
+     2,
+     5,
+     6,
+     8,
+     "gold"
+    ]
+   ],
+   "id": "house",
+   "title": "House"
+  },
+  {
+   "tris": [
+    [
+     3,
+     1,
+     0,
+     4,
+     6,
+     3,
+     "rose"
+    ],
+    [
+     6,
+     3,
+     9,
+     1,
+     12,
+     4,
+     "rose"
+    ],
+    [
+     0,
+     4,
+     6,
+     3,
+     6,
+     6,
+     "red"
+    ],
+    [
+     6,
+     3,
+     12,
+     4,
+     6,
+     6,
+     "red"
+    ],
+    [
+     0,
+     4,
+     6,
+     6,
+     6,
+     11,
+     "purple"
+    ],
+    [
+     6,
+     6,
+     12,
+     4,
+     6,
+     11,
+     "red"
+    ]
+   ],
+   "id": "heart",
+   "title": "Heart"
+  },
+  {
+   "tris": [
+    [
+     4,
+     3,
+     0,
+     10,
+     7,
+     10,
+     "blue"
+    ],
+    [
+     9,
+     1,
+     7,
+     10,
+     12,
+     10,
+     "purple"
+    ],
+    [
+     0,
+     10,
+     7,
+     10,
+     0,
+     12,
+     "green"
+    ],
+    [
+     7,
+     10,
+     12,
+     12,
+     0,
+     12,
+     "pine"
+    ],
+    [
+     7,
+     10,
+     12,
+     10,
+     12,
+     12,
+     "green"
+    ]
+   ],
+   "id": "mountains",
+   "title": "Mountains"
+  },
+  {
+   "tris": [
+    [
+     2,
+     6,
+     6,
+     3,
+     9,
+     6,
+     "orange"
+    ],
+    [
+     2,
+     6,
+     6,
+     9,
+     9,
+     6,
+     "gold"
+    ],
+    [
+     9,
+     6,
+     12,
+     3,
+     11,
+     6,
+     "red"
+    ],
+    [
+     9,
+     6,
+     11,
+     6,
+     12,
+     9,
+     "red"
+    ],
+    [
+     6,
+     3,
+     5,
+     1,
+     8,
+     3,
+     "red"
+    ]
+   ],
+   "id": "fish",
+   "title": "Fish"
+  },
+  {
+   "tris": [
+    [
+     6,
+     1,
+     3,
+     5,
+     9,
+     5,
+     "green"
+    ],
+    [
+     3,
+     5,
+     1,
+     9,
+     5,
+     9,
+     "pine"
+    ],
+    [
+     3,
+     5,
+     5,
+     9,
+     9,
+     5,
+     "green"
+    ],
+    [
+     5,
+     9,
+     7,
+     9,
+     9,
+     5,
+     "pine"
+    ],
+    [
+     7,
+     9,
+     11,
+     9,
+     9,
+     5,
+     "green"
+    ],
+    [
+     5,
+     9,
+     7,
+     9,
+     7,
+     12,
+     "brown"
+    ],
+    [
+     5,
+     9,
+     7,
+     12,
+     5,
+     12,
+     "dark"
+    ]
+   ],
+   "id": "tree",
+   "title": "Pine tree"
+  },
+  {
+   "tris": [
+    [
+     3,
+     2,
+     1,
+     5,
+     4,
+     5,
+     "sky"
+    ],
+    [
+     3,
+     2,
+     4,
+     5,
+     6,
+     2,
+     "blue"
+    ],
+    [
+     6,
+     2,
+     4,
+     5,
+     8,
+     5,
+     "sky"
+    ],
+    [
+     6,
+     2,
+     8,
+     5,
+     9,
+     2,
+     "blue"
+    ],
+    [
+     9,
+     2,
+     8,
+     5,
+     11,
+     5,
+     "sky"
+    ],
+    [
+     1,
+     5,
+     4,
+     5,
+     6,
+     11,
+     "blue"
+    ],
+    [
+     4,
+     5,
+     8,
+     5,
+     6,
+     11,
+     "purple"
+    ],
+    [
+     8,
+     5,
+     11,
+     5,
+     6,
+     11,
+     "blue"
+    ]
+   ],
+   "id": "gem",
+   "title": "Gem"
+  },
+  {
+   "tris": [
+    [
+     6,
+     0,
+     4,
+     3,
+     8,
+     3,
+     "red"
+    ],
+    [
+     4,
+     3,
+     8,
+     3,
+     6,
+     9,
+     "cream"
+    ],
+    [
+     4,
+     3,
+     6,
+     9,
+     4,
+     9,
+     "sky"
+    ],
+    [
+     8,
+     3,
+     8,
+     9,
+     6,
+     9,
+     "sky"
+    ],
+    [
+     4,
+     9,
+     2,
+     9,
+     2,
+     12,
+     "red"
+    ],
+    [
+     8,
+     9,
+     10,
+     9,
+     10,
+     12,
+     "red"
+    ],
+    [
+     4,
+     9,
+     6,
+     9,
+     5,
+     12,
+     "gold"
+    ],
+    [
+     6,
+     9,
+     8,
+     9,
+     7,
+     12,
+     "orange"
+    ]
+   ],
+   "id": "rocket",
+   "title": "Rocket"
+  },
+  {
+   "tris": [
+    [
+     1,
+     1,
+     1,
+     5,
+     4,
+     3,
+     "orange"
+    ],
+    [
+     11,
+     1,
+     11,
+     5,
+     8,
+     3,
+     "orange"
+    ],
+    [
+     1,
+     5,
+     4,
+     3,
+     6,
+     5,
+     "gold"
+    ],
+    [
+     4,
+     3,
+     8,
+     3,
+     6,
+     5,
+     "orange"
+    ],
+    [
+     8,
+     3,
+     11,
+     5,
+     6,
+     5,
+     "gold"
+    ],
+    [
+     1,
+     5,
+     6,
+     5,
+     3,
+     9,
+     "orange"
+    ],
+    [
+     11,
+     5,
+     6,
+     5,
+     9,
+     9,
+     "orange"
+    ],
+    [
+     6,
+     5,
+     3,
+     9,
+     6,
+     11,
+     "cream"
+    ],
+    [
+     6,
+     5,
+     9,
+     9,
+     6,
+     11,
+     "white"
+    ]
+   ],
+   "id": "fox",
+   "title": "Fox"
+  }
+ ],
+ "triangle_colours": {
+  "sky": [
+   "#a5d8ff",
+   0.2
+  ],
+  "gold": [
+   "#f5c211",
+   0.3
+  ],
+  "orange": [
+   "#f08c00",
+   0.4
+  ],
+  "rose": [
+   "#e64980",
+   0.45
+  ],
+  "red": [
+   "#c92a2a",
+   0.65
+  ],
+  "green": [
+   "#37b24d",
+   0.5
+  ],
+  "cream": [
+   "#fff3bf",
+   0.08
+  ],
+  "blue": [
+   "#1c7ed6",
+   0.6
+  ],
+  "dark": [
+   "#343a40",
+   0.9
+  ],
+  "white": [
+   "#ffffff",
+   0
+  ],
+  "brown": [
+   "#9c6644",
+   0.75
+  ],
+  "purple": [
+   "#7048e8",
+   0.7
+  ],
+  "pine": [
+   "#2b6e3f",
+   0.8
+  ]
+ },
+ "mahjong_layouts": [
+  {
+   "id": "pyramid",
+   "layers": [
+    [
+     ".######.",
+     "########",
+     "########",
+     "########",
+     "########",
+     "########",
+     ".######."
+    ],
+    [
+     "........",
+     ".######.",
+     ".######.",
+     ".######.",
+     ".######.",
+     ".######.",
+     "........"
+    ],
+    [
+     "........",
+     "........",
+     "..####..",
+     "..####..",
+     "..####..",
+     "........",
+     "........"
+    ],
+    [
+     "........",
+     "........",
+     "........",
+     "...##...",
+     "........",
+     "........",
+     "........"
+    ]
+   ]
+  },
+  {
+   "id": "towers",
+   "layers": [
+    [
+     "########",
+     "########",
+     "########",
+     "###..###",
+     "###..###",
+     "########",
+     "########"
+    ],
+    [
+     "##....##",
+     "##....##",
+     "........",
+     "........",
+     "........",
+     "##....##",
+     "##....##"
+    ],
+    [
+     "##....##",
+     "........",
+     "........",
+     "........",
+     "........",
+     "........",
+     "##....##"
+    ],
+    [
+     "#......#",
+     "........",
+     "........",
+     "........",
+     "........",
+     "........",
+     "#......#"
+    ]
+   ]
+  }
+ ],
+ "clues": {
+  "SHADOW": "It follows you on a sunny day",
+  "SIGNAL": "Sign to stop or go",
+  "SILVER": "Metal of second place",
+  "SKETCH": "Quick drawing",
+  "SPARROW": "Small brown garden bird",
+  "SPONGE": "It soaks up water",
+  "SQUARE": "Shape with four equal sides",
+  "STABLE": "Where horses are kept",
+  "FERRY": "Boat that carries cars across",
+  "SUMMER": "Warmest season",
+  "TEAPOT": "It pours a brew",
+  "THIMBLE": "Cap that protects a sewing finger",
+  "TIMBER": "Wood for building",
+  "TRACTOR": "Farm vehicle",
+  "TUNNEL": "Passage under a hill",
+  "VALLEY": "Low land between hills",
+  "VELVET": "Soft cloth with a pile",
+  "WALNUT": "Nut with a wrinkled kernel",
+  "WHISTLE": "A referee blows it",
+  "WILLOW": "Tree that weeps by the water",
+  "WINDOW": "Glass you look out through",
+  "WINTER": "Coldest season",
+  "DAISY": "White flower with a yellow middle",
+  "OTTER": "Playful river mammal",
+  "TULIP": "Spring flower from a bulb",
+  "RABBIT": "Long-eared burrower",
+  "WAGON": "Four-wheeled cart",
+  "DOLPHIN": "Clever sea mammal that leaps",
+  "HONEY": "Sweet food made by bees",
+  "IVORY": "What a tusk is made of",
+  "PARROT": "Bird that can copy speech",
+  "GUITAR": "Six strings and a neck",
+  "VIOLIN": "Instrument played with a bow",
+  "MITTEN": "Glove without fingers",
+  "LEMON": "Sour yellow fruit",
+  "MAPLE": "Tree that gives syrup",
+  "BLANKET": "Warm cover for a bed",
+  "TICKET": "It lets you board the train",
+  "PEPPER": "Salt's partner",
+  "COMPASS": "Its needle points north",
+  "VOYAGE": "Long journey by sea",
+  "NOVEL": "Long story in a book",
+  "OCEAN": "Vast body of salt water",
+  "GINGER": "Spicy root",
+  "OLIVE": "Small fruit pressed for oil",
+  "PLANET": "Mars or Venus",
+  "COMET": "Icy visitor with a tail",
+  "CHIMNEY": "Smoke leaves a house by it",
+  "HARVEST": "Gathering in of crops",
+  "RIBBON": "Strip of cloth for tying a gift",
+  "ORCHARD": "Field of fruit trees",
+  "PIANO": "Instrument with black and white keys",
+  "UMBRELLA": "Shelter from the rain you carry",
+  "TURTLE": "Reptile with a shell",
+  "THUNDER": "Sound that follows lightning",
+  "SUNSET": "End of the day in the west",
+  "STREAM": "Small river",
+  "SPIDER": "Eight-legged spinner of webs",
+  "ROCKET": "It carries astronauts up",
+  "APPLE": "Fruit that keeps the doctor away",
+  "CAMERA": "It takes photographs",
+  "ELBOW": "Joint in the middle of an arm",
+  "ANCHOR": "It holds a ship where it is",
+  "MEADOW": "Field of grass and wild flowers",
+  "EAGLE": "Large bird of prey",
+  "PUDDLE": "Small pool after rain",
+  "PUMPKIN": "Large orange squash",
+  "LIZARD": "Small reptile that basks in the sun",
+  "BALLOON": "It rises when filled with hot air",
+  "QUILT": "Padded bed cover of patches",
+  "BEACON": "Light that warns or guides",
+  "FABLE": "Short tale with a moral",
+  "CELLAR": "Room under a house",
+  "DRAWER": "It slides out of a desk",
+  "ENGINE": "It makes a car go",
+  "LIBRARY": "Place that lends books",
+  "RIVER": "It flows to the sea",
+  "FALCON": "Fast hunting bird",
+  "CLOUD": "It drifts across the sky and may bring rain",
+  "CANDLE": "Wax light with a wick",
+  "FOREST": "Many trees together",
+  "ATLAS": "Book of maps",
+  "AUTUMN": "Season of falling leaves",
+  "BAKERY": "Where bread is made and sold",
+  "OYSTER": "Shellfish that may hold a pearl",
+  "BASKET": "Woven carrier for a picnic",
+  "SCARF": "Worn round the neck in winter",
+  "BICYCLE": "Two wheels and pedals",
+  "BOTTLE": "Glass container with a neck",
+  "BRANCH": "Arm of a tree",
+  "BRIDGE": "It carries a road over a river",
+  "BUTTON": "It fastens a shirt",
+  "CACTUS": "Prickly desert plant",
+  "CANOE": "Narrow boat moved with a paddle",
+  "CANYON": "Deep valley with steep sides",
+  "CARPET": "Floor covering",
+  "CASTLE": "Fortress with towers and a moat",
+  "LANTERN": "Lamp you can carry",
+  "CHERRY": "Small red fruit with a stone",
+  "CIRCLE": "Round shape",
+  "CLOVER": "Lucky with four leaves",
+  "COFFEE": "Morning drink made from roasted beans",
+  "COPPER": "Reddish metal of old coins",
+  "CORNER": "Where two walls meet",
+  "COTTON": "Soft fibre for shirts",
+  "CRAYON": "Coloured wax stick for drawing",
+  "CUSHION": "Soft pad on a sofa",
+  "DESERT": "Dry land of sand",
+  "DINNER": "Evening meal",
+  "DRAGON": "Fire-breathing beast of stories",
+  "SAILOR": "One who works on a ship",
+  "ECHO": "A sound that comes back",
+  "ISLAND": "Land with water all round",
+  "PICNIC": "Meal eaten outdoors",
+  "FEATHER": "A bird is covered in them",
+  "FIDDLE": "Another name for a violin",
+  "FLOWER": "Bloom",
+  "SANDAL": "Open summer shoe",
+  "FOSSIL": "Ancient remains in stone",
+  "CABIN": "Small house of logs",
+  "GARDEN": "Where flowers and vegetables grow",
+  "GLACIER": "Slow river of ice",
+  "GOBLET": "Drinking cup with a stem",
+  "GRAVEL": "Small stones on a path",
+  "HAMMER": "Tool for nails",
+  "HARBOR": "Shelter for ships",
+  "HAZEL": "Tree with small round nuts",
+  "HELMET": "It protects the head",
+  "HERON": "Long-legged wading bird",
+  "HORIZON": "Where the sky meets the land",
+  "JACKET": "Short coat",
+  "JIGSAW": "Puzzle of many pieces",
+  "JUNGLE": "Thick tropical forest",
+  "KETTLE": "It boils water for tea",
+  "KITCHEN": "Room for cooking",
+  "LADDER": "You climb it rung by rung",
+  "LAGOON": "Shallow water behind a reef",
+  "LETTER": "It comes in an envelope",
+  "MONSOON": "Season of heavy rain",
+  "MAGNET": "It attracts iron",
+  "MARBLE": "Small glass ball, or a stone for statues",
+  "MARKET": "Place of stalls",
+  "MIRROR": "It shows your reflection",
+  "MORNING": "Start of the day",
+  "MUSEUM": "Building of exhibits",
+  "NEEDLE": "It pulls the thread",
+  "ORANGE": "Fruit and colour",
+  "PADDLE": "It moves a canoe",
+  "PEBBLE": "Small smooth stone",
+  "PENCIL": "It writes in graphite",
+  "PIGEON": "Bird of city squares",
+  "PILLOW": "Rest for a sleeping head",
+  "POCKET": "Pouch sewn into trousers",
+  "POTTERY": "Things made of fired clay",
+  "PUZZLE": "What you are doing now",
+  "QUARTZ": "Crystal in many watches",
+  "RAVEN": "Large black bird",
+  "SADDLE": "Seat on a horse",
+  "SALMON": "Fish that swims upstream"
+ },
+ "five_letters": [
+  "ABOUT",
+  "ABOVE",
+  "ACTOR",
+  "ADULT",
+  "AFTER",
+  "AGAIN",
+  "AGREE",
+  "AHEAD",
+  "ALARM",
+  "ALBUM",
+  "ALIVE",
+  "ALLOW",
+  "ALONE",
+  "ALONG",
+  "AMONG",
+  "ANGLE",
+  "ANGRY",
+  "APPLE",
+  "APRON",
+  "ARROW",
+  "ASIDE",
+  "AWAKE",
+  "AWARD",
+  "BADGE",
+  "BAKER",
+  "BASIC",
+  "BASIN",
+  "BEACH",
+  "BEARD",
+  "BEGIN",
+  "BELOW",
+  "BENCH",
+  "BERRY",
+  "BIRTH",
+  "BLACK",
+  "BLADE",
+  "BLANK",
+  "BLAZE",
+  "BLEND",
+  "BLOCK",
+  "BLOOM",
+  "BOARD",
+  "BOAST",
+  "BONUS",
+  "BOOTH",
+  "BRAIN",
+  "BRAND",
+  "BRAVE",
+  "BREAD",
+  "BREAK",
+  "BRICK",
+  "BRIDE",
+  "BRIEF",
+  "BRING",
+  "BROAD",
+  "BROOK",
+  "BROOM",
+  "BROWN",
+  "BRUSH",
+  "BUILD",
+  "BUNCH",
+  "CABIN",
+  "CABLE",
+  "CANDY",
+  "CARRY",
+  "CATCH",
+  "CAUSE",
+  "CHAIN",
+  "CHAIR",
+  "CHALK",
+  "CHARM",
+  "CHART",
+  "CHASE",
+  "CHEAP",
+  "CHECK",
+  "CHEEK",
+  "CHEER",
+  "CHESS",
+  "CHEST",
+  "CHIEF",
+  "CHILD",
+  "CHOIR",
+  "CIVIC",
+  "CLAIM",
+  "CLASS",
+  "CLEAN",
+  "CLEAR",
+  "CLERK",
+  "CLIFF",
+  "CLIMB",
+  "CLOCK",
+  "CLOSE",
+  "CLOTH",
+  "CLOUD",
+  "COACH",
+  "COAST",
+  "COLOR",
+  "COUCH",
+  "COUNT",
+  "COURT",
+  "COVER",
+  "CRAFT",
+  "CRANE",
+  "CREAM",
+  "CREEK",
+  "CRISP",
+  "CROSS",
+  "CROWD",
+  "CROWN",
+  "CRUMB",
+  "CURVE",
+  "DAILY",
+  "DAIRY",
+  "DANCE",
+  "DEPTH",
+  "DIARY",
+  "DOUBT",
+  "DOUGH",
+  "DOZEN",
+  "DRAFT",
+  "DRAIN",
+  "DRAMA",
+  "DREAM",
+  "DRESS",
+  "DRINK",
+  "DRIVE",
+  "EAGER",
+  "EAGLE",
+  "EARLY",
+  "EARTH",
+  "EIGHT",
+  "ELBOW",
+  "EMPTY",
+  "ENJOY",
+  "ENTER",
+  "EQUAL",
+  "EVENT",
+  "EVERY",
+  "EXACT",
+  "EXTRA",
+  "FAINT",
+  "FAITH",
+  "FANCY",
+  "FEAST",
+  "FENCE",
+  "FERRY",
+  "FIELD",
+  "FIFTY",
+  "FINAL",
+  "FIRST",
+  "FLAME",
+  "FLASH",
+  "FLOAT",
+  "FLOOD",
+  "FLOOR",
+  "FLOUR",
+  "FOCUS",
+  "FORCE",
+  "FORTY",
+  "FRAME",
+  "FRESH",
+  "FRONT",
+  "FROST",
+  "FRUIT",
+  "FUNNY",
+  "GIANT",
+  "GLASS",
+  "GLOBE",
+  "GLOVE",
+  "GRACE",
+  "GRADE",
+  "GRAIN",
+  "GRAND",
+  "GRAPE",
+  "GRASS",
+  "GREAT",
+  "GREEN",
+  "GREET",
+  "GROUP",
+  "GUARD",
+  "GUESS",
+  "GUEST",
+  "GUIDE",
+  "HABIT",
+  "HAPPY",
+  "HEART",
+  "HEAVY",
+  "HEDGE",
+  "HELLO",
+  "HONEY",
+  "HORSE",
+  "HOTEL",
+  "HOUSE",
+  "HUMAN",
+  "HUMOR",
+  "IDEAL",
+  "IMAGE",
+  "INDEX",
+  "INNER",
+  "IVORY",
+  "JELLY",
+  "JEWEL",
+  "JOINT",
+  "JUDGE",
+  "JUICE",
+  "KNIFE",
+  "KNOCK",
+  "LABEL",
+  "LARGE",
+  "LATER",
+  "LAUGH",
+  "LAYER",
+  "LEARN",
+  "LEAST",
+  "LEAVE",
+  "LEMON",
+  "LEVEL",
+  "LIGHT",
+  "LIMIT",
+  "LINEN",
+  "LOCAL",
+  "LUCKY",
+  "LUNCH",
+  "MAGIC",
+  "MAJOR",
+  "MAPLE",
+  "MARCH",
+  "MATCH",
+  "MAYBE",
+  "MEDAL",
+  "METAL",
+  "MIGHT",
+  "MINOR",
+  "MODEL",
+  "MONEY",
+  "MONTH",
+  "MORAL",
+  "MOTOR",
+  "MOUNT",
+  "MOUSE",
+  "MOUTH",
+  "MOVIE",
+  "MUSIC",
+  "NERVE",
+  "NEVER",
+  "NIGHT",
+  "NOBLE",
+  "NOISE",
+  "NORTH",
+  "NOVEL",
+  "NURSE",
+  "OCEAN",
+  "OFFER",
+  "OFTEN",
+  "OLIVE",
+  "ONION",
+  "ORDER",
+  "OTHER",
+  "OUTER",
+  "OWNER",
+  "PAINT",
+  "PANEL",
+  "PAPER",
+  "PARTY",
+  "PASTA",
+  "PATCH",
+  "PAUSE",
+  "PEACE",
+  "PEACH",
+  "PEARL",
+  "PEDAL",
+  "PHONE",
+  "PHOTO",
+  "PIANO",
+  "PIECE",
+  "PILOT",
+  "PLACE",
+  "PLAIN",
+  "PLANE",
+  "PLANT",
+  "PLATE",
+  "POINT",
+  "POUND",
+  "POWER",
+  "PRESS",
+  "PRICE",
+  "PRIDE",
+  "PRINT",
+  "PRIZE",
+  "PROOF",
+  "PROUD",
+  "QUEEN",
+  "QUICK",
+  "QUIET",
+  "QUILT",
+  "RADIO",
+  "RAISE",
+  "RANGE",
+  "REACH",
+  "READY",
+  "RIGHT",
+  "RIVER",
+  "ROAST",
+  "ROBIN",
+  "ROUND",
+  "ROUTE",
+  "ROYAL",
+  "RULER",
+  "SALAD",
+  "SAUCE",
+  "SCALE",
+  "SCARF",
+  "SCENE",
+  "SCORE",
+  "SENSE",
+  "SERVE",
+  "SEVEN",
+  "SHADE",
+  "SHAKE",
+  "SHAPE",
+  "SHARE",
+  "SHARP",
+  "SHEEP",
+  "SHEET",
+  "SHELF",
+  "SHELL",
+  "SHINE",
+  "SHIRT",
+  "SHORE",
+  "SHORT",
+  "SIGHT",
+  "SKILL",
+  "SLEEP",
+  "SLICE",
+  "SLIDE",
+  "SMALL",
+  "SMART",
+  "SMILE",
+  "SMOKE",
+  "SNACK",
+  "SOLID",
+  "SOUND",
+  "SOUTH",
+  "SPACE",
+  "SPARE",
+  "SPEAK",
+  "SPEED",
+  "SPELL",
+  "SPEND",
+  "SPICE",
+  "SPOON",
+  "SPORT",
+  "STAGE",
+  "STAIR",
+  "STAMP",
+  "STAND",
+  "START",
+  "STATE",
+  "STEAM",
+  "STEEL",
+  "STICK",
+  "STILL",
+  "STONE",
+  "STORE",
+  "STORM",
+  "STORY",
+  "STOVE",
+  "STRAW",
+  "STUDY",
+  "STYLE",
+  "SUGAR",
+  "SUNNY",
+  "SWEET",
+  "SWING",
+  "TABLE",
+  "TASTE",
+  "TEACH",
+  "THANK",
+  "THEME",
+  "THICK",
+  "THING",
+  "THINK",
+  "THIRD",
+  "THREE",
+  "THROW",
+  "THUMB",
+  "TIGER",
+  "TIGHT",
+  "TIRED",
+  "TITLE",
+  "TOAST",
+  "TODAY",
+  "TOOTH",
+  "TOPIC",
+  "TOTAL",
+  "TOUCH",
+  "TOWEL",
+  "TOWER",
+  "TRACK",
+  "TRADE",
+  "TRAIL",
+  "TRAIN",
+  "TREAT",
+  "TRICK",
+  "TRUCK",
+  "TRUST",
+  "TRUTH",
+  "TULIP",
+  "TWICE",
+  "UNCLE",
+  "UNDER",
+  "UNION",
+  "UNTIL",
+  "UPPER",
+  "USUAL",
+  "VALUE",
+  "VIDEO",
+  "VISIT",
+  "VOICE",
+  "WAGON",
+  "WASTE",
+  "WATCH",
+  "WATER",
+  "WHEAT",
+  "WHEEL",
+  "WHERE",
+  "WHITE",
+  "WHOLE",
+  "WOMAN",
+  "WORLD",
+  "WORRY",
+  "WORTH",
+  "WRITE",
+  "WRONG",
+  "YOUNG",
+  "YOUTH",
+  "ZEBRA"
+ ],
+ "puzzle_words": [
+  "ANCHOR",
+  "APPLE",
+  "ATLAS",
+  "AUTUMN",
+  "BAKERY",
+  "BALLOON",
+  "BASKET",
+  "BEACON",
+  "BICYCLE",
+  "BLANKET",
+  "BOTTLE",
+  "BRANCH",
+  "BRIDGE",
+  "BUTTON",
+  "CABIN",
+  "CACTUS",
+  "CAMERA",
+  "CANDLE",
+  "CANOE",
+  "CANYON",
+  "CARPET",
+  "CASTLE",
+  "CELLAR",
+  "CHERRY",
+  "CHIMNEY",
+  "CIRCLE",
+  "CLOUD",
+  "CLOVER",
+  "COFFEE",
+  "COMET",
+  "COMPASS",
+  "COPPER",
+  "CORNER",
+  "COTTON",
+  "CRAYON",
+  "CUSHION",
+  "DAISY",
+  "DESERT",
+  "DINNER",
+  "DOLPHIN",
+  "DRAGON",
+  "DRAWER",
+  "EAGLE",
+  "ECHO",
+  "ELBOW",
+  "ENGINE",
+  "FABLE",
+  "FALCON",
+  "FEATHER",
+  "FERRY",
+  "FIDDLE",
+  "FLOWER",
+  "FOREST",
+  "FOSSIL",
+  "FOX",
+  "GARDEN",
+  "GINGER",
+  "GLACIER",
+  "GOBLET",
+  "GRAVEL",
+  "GUITAR",
+  "HAMMER",
+  "HARBOR",
+  "HARVEST",
+  "HAZEL",
+  "HELMET",
+  "HERON",
+  "HONEY",
+  "HORIZON",
+  "ISLAND",
+  "IVORY",
+  "JACKET",
+  "JIGSAW",
+  "JUNGLE",
+  "KETTLE",
+  "KITCHEN",
+  "LADDER",
+  "LAGOON",
+  "LANTERN",
+  "LEMON",
+  "LETTER",
+  "LIBRARY",
+  "LIZARD",
+  "MAGNET",
+  "MAPLE",
+  "MARBLE",
+  "MARKET",
+  "MEADOW",
+  "MIRROR",
+  "MITTEN",
+  "MONSOON",
+  "MORNING",
+  "MUSEUM",
+  "NEEDLE",
+  "NOVEL",
+  "OCEAN",
+  "OLIVE",
+  "ORANGE",
+  "ORCHARD",
+  "OTTER",
+  "OYSTER",
+  "PADDLE",
+  "PARROT",
+  "PEBBLE",
+  "PENCIL",
+  "PEPPER",
+  "PIANO",
+  "PICNIC",
+  "PIGEON",
+  "PILLOW",
+  "PLANET",
+  "POCKET",
+  "POTTERY",
+  "PUDDLE",
+  "PUMPKIN",
+  "PUZZLE",
+  "QUARTZ",
+  "QUILT",
+  "RABBIT",
+  "RAVEN",
+  "RIBBON",
+  "RIVER",
+  "ROCKET",
+  "SADDLE",
+  "SAILOR",
+  "SALMON",
+  "SANDAL",
+  "SCARF",
+  "SHADOW",
+  "SIGNAL",
+  "SILVER",
+  "SKETCH",
+  "SPARROW",
+  "SPIDER",
+  "SPONGE",
+  "SQUARE",
+  "STABLE",
+  "STREAM",
+  "SUMMER",
+  "SUNSET",
+  "TEAPOT",
+  "THIMBLE",
+  "THUNDER",
+  "TICKET",
+  "TIMBER",
+  "TRACTOR",
+  "TULIP",
+  "TUNNEL",
+  "TURTLE",
+  "UMBRELLA",
+  "VALLEY",
+  "VELVET",
+  "VIOLIN",
+  "VOYAGE",
+  "WAGON",
+  "WALNUT",
+  "WHISTLE",
+  "WILLOW",
+  "WINDOW",
+  "WINTER"
+ ],
+ "trophies": [
+  {
+   "title": "First puzzle",
+   "id": "first",
+   "group": "puzzles",
+   "text": "Finish a puzzle.",
+   "rule": {
+    "sum": [
+     "total"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "need": 10,
+   "have": "total",
+   "title": "Ten down",
+   "id": "ten",
+   "group": "puzzles",
+   "text": "Finish ten puzzles.",
+   "rule": {
+    "sum": [
+     "total"
+    ],
+    "at": 10
+   }
+  },
+  {
+   "need": 50,
+   "have": "total",
+   "title": "Fifty down",
+   "id": "fifty",
+   "group": "puzzles",
+   "text": "Finish fifty puzzles.",
+   "rule": {
+    "sum": [
+     "total"
+    ],
+    "at": 50
+   }
+  },
+  {
+   "need": 100,
+   "have": "total",
+   "title": "A hundred down",
+   "id": "hundred",
+   "group": "puzzles",
+   "text": "Finish a hundred puzzles.",
+   "rule": {
+    "sum": [
+     "total"
+    ],
+    "at": 100
+   }
+  },
+  {
+   "title": "Word hunter",
+   "id": "words",
+   "group": "words",
+   "text": "Find every word in a word search.",
+   "rule": {
+    "sum": [
+     "counts.words"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Crossworder",
+   "id": "cross",
+   "group": "words",
+   "text": "Fill in a crossword.",
+   "rule": {
+    "sum": [
+     "counts.cross"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Nine by nine",
+   "id": "sudoku",
+   "group": "puzzles",
+   "text": "Finish a sudoku.",
+   "rule": {
+    "sum": [
+     "counts.sudoku"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "By the numbers",
+   "id": "sudoku5",
+   "group": "puzzles",
+   "text": "Finish five sudokus.",
+   "rule": {
+    "sum": [
+     "counts.sudoku"
+    ],
+    "at": 5
+   }
+  },
+  {
+   "title": "Way out",
+   "id": "maze",
+   "group": "puzzles",
+   "text": "Find your way through a maze.",
+   "rule": {
+    "sum": [
+     "counts.maze"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Unscrambled",
+   "id": "scramble",
+   "group": "words",
+   "text": "Put every word of a scramble right.",
+   "rule": {
+    "sum": [
+     "counts.scramble"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Bingo!",
+   "id": "bingo",
+   "group": "boards",
+   "text": "Win a game of bingo.",
+   "rule": {
+    "sum": [
+     "counts.bingo"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Quick caller",
+   "id": "bingo_quick",
+   "group": "boards",
+   "text": "Win at bingo within 30 calls.",
+   "rule": {
+    "sum": [
+     "bingo_quick"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Tile layer",
+   "id": "mosaic",
+   "group": "boards",
+   "text": "Win a game of Mosaic.",
+   "rule": {
+    "sum": [
+     "counts.mosaic"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Master tiler",
+   "id": "mosaic_high",
+   "group": "boards",
+   "text": "Win at Mosaic with 70 points or more.",
+   "rule": {
+    "sum": [
+     "mosaic_high"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Sower",
+   "id": "mancala",
+   "group": "boards",
+   "text": "Win a game of Mancala.",
+   "rule": {
+    "sum": [
+     "counts.mancala"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Full store",
+   "id": "mancala_big",
+   "group": "boards",
+   "text": "Win at Mancala with 30 stones or more in your store.",
+   "rule": {
+    "sum": [
+     "mancala_big"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Admiral",
+   "id": "battleship",
+   "group": "boards",
+   "text": "Win a game of Battleship.",
+   "rule": {
+    "sum": [
+     "counts.battleship"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Not a scratch",
+   "id": "battleship_clean",
+   "group": "boards",
+   "text": "Win at Battleship against the computer without losing a ship.",
+   "rule": {
+    "sum": [
+     "battleship_clean"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Clear table",
+   "id": "mahjong",
+   "group": "boards",
+   "text": "Clear a Mahjong table.",
+   "rule": {
+    "sum": [
+     "counts.mahjong"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Steady hand",
+   "id": "mahjong_clean",
+   "group": "boards",
+   "text": "Clear a Mahjong table without a hint, a shuffle or an undo.",
+   "rule": {
+    "sum": [
+     "mahjong_clean"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "need": 2,
+   "have": "mahjong_layouts",
+   "title": "Both tables",
+   "id": "mahjong_both",
+   "group": "boards",
+   "text": "Clear the Pyramid and the Towers at Mahjong.",
+   "rule": {
+    "sum": [
+     "mahjong_layouts"
+    ],
+    "at": 2
+   }
+  },
+  {
+   "title": "Wordsmith",
+   "id": "wordtiles",
+   "group": "words",
+   "text": "Win a game of Word Tiles.",
+   "rule": {
+    "sum": [
+     "counts.wordtiles"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "All seven",
+   "id": "wordtiles_all",
+   "group": "words",
+   "text": "Lay all seven of your tiles in one turn of Word Tiles.",
+   "rule": {
+    "sum": [
+     "wordtiles_all"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Off the hook",
+   "id": "hangman",
+   "group": "words",
+   "text": "Win a game of Hangman.",
+   "rule": {
+    "sum": [
+     "counts.hangman"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Not one wrong",
+   "id": "hangman_clean",
+   "group": "words",
+   "text": "Win at Hangman on your own without a wrong letter.",
+   "rule": {
+    "sum": [
+     "hangman_clean"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Got it",
+   "id": "wordguess",
+   "group": "words",
+   "text": "Guess the word at Five Letters.",
+   "rule": {
+    "sum": [
+     "counts.wordguess"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "In three",
+   "id": "wordguess_quick",
+   "group": "words",
+   "text": "Guess the word at Five Letters within three tries.",
+   "rule": {
+    "sum": [
+     "wordguess_quick"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Sorted",
+   "id": "groups",
+   "group": "words",
+   "text": "Find all four groups at Groups of Four.",
+   "rule": {
+    "sum": [
+     "counts.groups"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Sure of it",
+   "id": "groups_clean",
+   "group": "words",
+   "text": "Win at Groups of Four without a mistake.",
+   "rule": {
+    "sum": [
+     "groups_clean"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Busy bee",
+   "id": "hive",
+   "group": "words",
+   "text": "Reach Brilliant at Spelling Hive.",
+   "rule": {
+    "sum": [
+     "counts.hive"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "All seven",
+   "id": "hive_pangram",
+   "group": "words",
+   "text": "Find a word with all seven letters at Spelling Hive.",
+   "rule": {
+    "sum": [
+     "hive_pangrams"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Squared away",
+   "id": "square",
+   "group": "words",
+   "text": "Solve a Letter Square.",
+   "rule": {
+    "sum": [
+     "counts.square"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Two is plenty",
+   "id": "square_two",
+   "group": "words",
+   "text": "Solve a Letter Square in two words.",
+   "rule": {
+    "sum": [
+     "square_two"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Clean tray",
+   "id": "pattern",
+   "group": "boards",
+   "text": "Clear a tray at Pattern Tiles.",
+   "rule": {
+    "sum": [
+     "counts.pattern"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Unbroken",
+   "id": "pattern_unbroken",
+   "group": "boards",
+   "text": "Clear a tray at Pattern Tiles in one run.",
+   "rule": {
+    "sum": [
+     "pattern_unbroken"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Dot to dot",
+   "id": "triangles",
+   "group": "boards",
+   "text": "Finish a picture at Triangles.",
+   "rule": {
+    "sum": [
+     "counts.triangles"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Sure hand",
+   "id": "triangles_clean",
+   "group": "boards",
+   "text": "Finish a picture at Triangles without a miss or a hint.",
+   "rule": {
+    "sum": [
+     "triangles_clean"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "The whole paper",
+   "id": "paper",
+   "group": "puzzles",
+   "text": "Finish a crossword, a word search and a scramble of the same day's paper.",
+   "rule": {
+    "sum": [
+     "paper"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "No help needed",
+   "id": "unaided",
+   "group": "words",
+   "text": "Fill in a crossword without Check.",
+   "rule": {
+    "sum": [
+     "unaided"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Quick thinker",
+   "id": "quick",
+   "group": "puzzles",
+   "text": "Finish a puzzle within three minutes of starting it.",
+   "rule": {
+    "sum": [
+     "quick"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Bookworm",
+   "id": "book",
+   "group": "reading",
+   "text": "Finish a puzzle made from one of your books.",
+   "rule": {
+    "sum": [
+     "count:books"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "need": 5,
+   "have": "books",
+   "title": "Library card",
+   "id": "library",
+   "group": "reading",
+   "text": "Finish puzzles from five different books.",
+   "rule": {
+    "sum": [
+     "count:books"
+    ],
+    "at": 5
+   }
+  },
+  {
+   "need": 4,
+   "have": "seasons",
+   "title": "All seasons",
+   "id": "seasons",
+   "group": "reading",
+   "text": "Finish puzzles of four different seasons.",
+   "rule": {
+    "sum": [
+     "count:seasons"
+    ],
+    "at": 4
+   }
+  },
+  {
+   "need": 5,
+   "have": "categories",
+   "title": "Explorer",
+   "id": "explorer",
+   "group": "reading",
+   "text": "Finish puzzles of five different categories.",
+   "rule": {
+    "sum": [
+     "count:categories"
+    ],
+    "at": 5
+   }
+  },
+  {
+   "title": "Theme spotter",
+   "id": "ai",
+   "group": "reading",
+   "text": "Finish a puzzle of a theme the AI found in your books.",
+   "rule": {
+    "sum": [
+     "ai"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "need": 3,
+   "have": "streak",
+   "title": "Three days running",
+   "id": "streak3",
+   "group": "habits",
+   "text": "Finish a puzzle three days in a row.",
+   "rule": {
+    "sum": [
+     "streak"
+    ],
+    "at": 3
+   }
+  },
+  {
+   "need": 7,
+   "have": "streak",
+   "title": "A week running",
+   "id": "streak7",
+   "group": "habits",
+   "text": "Finish a puzzle seven days in a row.",
+   "rule": {
+    "sum": [
+     "streak"
+    ],
+    "at": 7
+   }
+  },
+  {
+   "need": 30,
+   "have": "streak",
+   "title": "A month running",
+   "id": "streak30",
+   "group": "habits",
+   "text": "Finish a puzzle thirty days in a row.",
+   "rule": {
+    "sum": [
+     "streak"
+    ],
+    "at": 30
+   }
+  },
+  {
+   "title": "Night owl",
+   "id": "night",
+   "group": "habits",
+   "text": "Finish a puzzle between midnight and 5 in the morning.",
+   "rule": {
+    "sum": [
+     "night"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "Early bird",
+   "id": "early",
+   "group": "habits",
+   "text": "Finish a puzzle between 5 and 7 in the morning.",
+   "rule": {
+    "sum": [
+     "early"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "title": "First invite",
+   "id": "invite",
+   "group": "friends",
+   "text": "Send a friend a game invite, or play one sent to you.",
+   "rule": {
+    "sum": [
+     "invites_sent",
+     "invites_played"
+    ],
+    "at": 1
+   }
+  },
+  {
+   "need": 5,
+   "have": "online_most",
+   "title": "Five on the go",
+   "id": "five_going",
+   "group": "friends",
+   "text": "Have five online games going at once.",
+   "rule": {
+    "sum": [
+     "online_most"
+    ],
+    "at": 5
+   }
+  },
+  {
+   "need": 10,
+   "have": "together_most",
+   "title": "Rivals",
+   "id": "rivals",
+   "group": "friends",
+   "text": "Finish ten games with one friend.",
+   "rule": {
+    "sum": [
+     "together_most"
+    ],
+    "at": 10
+   }
+  },
+  {
+   "title": "Full table",
+   "id": "full_table",
+   "group": "friends",
+   "text": "Win a game of Word Tiles with four players.",
+   "rule": {
+    "sum": [
+     "wordtiles_full_wins"
+    ],
+    "at": 1
+   }
+  }
+ ],
+ "themes": [
+  {
+   "season": true,
+   "months": [
+    1,
+    2
+   ],
+   "id": "winter",
+   "words": [
+    [
+     "SNOWMAN",
+     "Built in the yard with a carrot nose"
+    ],
+    [
+     "MITTEN",
+     "A glove without fingers"
+    ],
+    [
+     "ICICLE",
+     "A spike of frozen drips under the eaves"
+    ],
+    [
+     "SLEDGE",
+     "Ride it down a snowy hill"
+    ],
+    [
+     "FROST",
+     "White crystals on a cold morning"
+    ],
+    [
+     "BLIZZARD",
+     "A storm of wind and snow"
+    ],
+    [
+     "SCARF",
+     "Wound round the neck against the cold"
+    ],
+    [
+     "COCOA",
+     "A hot chocolate drink"
+    ],
+    [
+     "FIRESIDE",
+     "Where to sit warm on a winter night"
+    ],
+    [
+     "SKATES",
+     "Boots with blades for the ice"
+    ],
+    [
+     "IGLOO",
+     "A house of snow blocks"
+    ],
+    [
+     "FLURRY",
+     "A light, brief fall of snow"
+    ],
+    [
+     "PENGUIN",
+     "A bird in a dinner suit that can't fly"
+    ],
+    [
+     "THAW",
+     "When the ice begins to melt"
+    ],
+    [
+     "SNOWBALL",
+     "Packed in the hands and thrown"
+    ],
+    [
+     "SKIING",
+     "Down the mountain on two long boards"
+    ],
+    [
+     "FIREWOOD",
+     "Logs stacked for the hearth"
+    ],
+    [
+     "BLANKET",
+     "Pulled up to the chin in bed"
+    ],
+    [
+     "EARMUFFS",
+     "Two warm pads on a band over the head"
+    ],
+    [
+     "SLIPPERY",
+     "How the path is under ice"
+    ],
+    [
+     "HIBERNATE",
+     "Sleep the cold months away, as a bear does"
+    ],
+    [
+     "EVERGREEN",
+     "A tree that keeps its needles all year"
+    ],
+    [
+     "SHOVEL",
+     "Clears the drive after a snowfall"
+    ],
+    [
+     "FROZEN",
+     "Turned to ice"
+    ],
+    [
+     "WOOLLY",
+     "Like a thick jumper or a sheep"
+    ],
+    [
+     "SNOWDRIFT",
+     "A bank heaped up by the wind"
+    ],
+    [
+     "AVALANCHE",
+     "A mountainside of snow sliding down"
+    ],
+    [
+     "TOBOGGAN",
+     "A long flat sled"
+    ]
+   ],
+   "title": "Winter"
+  },
+  {
+   "season": true,
+   "months": [
+    3,
+    4,
+    5
+   ],
+   "id": "spring",
+   "words": [
+    [
+     "BLOSSOM",
+     "Flowers on a fruit tree"
+    ],
+    [
+     "TULIP",
+     "A cup-shaped flower from a bulb"
+    ],
+    [
+     "DAFFODIL",
+     "A yellow trumpet of a flower"
+    ],
+    [
+     "LAMB",
+     "A young sheep"
+    ],
+    [
+     "RAINBOW",
+     "An arc of colours after rain"
+    ],
+    [
+     "PUDDLE",
+     "Jump in it in your boots"
+    ],
+    [
+     "NEST",
+     "Where birds lay their eggs"
+    ],
+    [
+     "SEEDLING",
+     "A young plant just sprouted"
+    ],
+    [
+     "BUTTERFLY",
+     "It was a caterpillar once"
+    ],
+    [
+     "BREEZE",
+     "A gentle wind"
+    ],
+    [
+     "MEADOW",
+     "A field of grass and wild flowers"
+    ],
+    [
+     "SHOWER",
+     "A short fall of rain"
+    ],
+    [
+     "TADPOLE",
+     "A frog when it's young"
+    ],
+    [
+     "BUD",
+     "A flower before it opens"
+    ],
+    [
+     "CROCUS",
+     "A small purple or yellow flower, one of the year's first"
+    ],
+    [
+     "BLUEBELL",
+     "A flower that carpets the woods in blue"
+    ],
+    [
+     "RAINCOAT",
+     "Worn when the sky is grey"
+    ],
+    [
+     "SPROUT",
+     "To begin to grow from a seed"
+    ],
+    [
+     "CHICK",
+     "It has just hatched"
+    ],
+    [
+     "BUMBLEBEE",
+     "A large furry buzzer among the flowers"
+    ],
+    [
+     "GARDENING",
+     "Digging, sowing and weeding"
+    ],
+    [
+     "PRIMROSE",
+     "A pale yellow flower of banks and hedges"
+    ],
+    [
+     "ROBIN",
+     "A small bird with a red breast"
+    ],
+    [
+     "UMBRELLA",
+     "Opened when the drops begin"
+    ],
+    [
+     "DUCKLING",
+     "A young bird on the pond"
+    ],
+    [
+     "EASTER",
+     "A holiday with eggs and a bunny"
+    ],
+    [
+     "POLLEN",
+     "Yellow dust that makes some people sneeze"
+    ],
+    [
+     "MAYPOLE",
+     "Danced around with ribbons"
+    ]
+   ],
+   "title": "Spring"
+  },
+  {
+   "season": true,
+   "months": [
+    6,
+    7,
+    8
+   ],
+   "id": "summer",
+   "words": [
+    [
+     "BEACH",
+     "Sand by the sea"
+    ],
+    [
+     "PICNIC",
+     "A meal on a blanket outdoors"
+    ],
+    [
+     "SUNHAT",
+     "Keeps the sun off your head"
+    ],
+    [
+     "SANDAL",
+     "An open shoe for hot days"
+    ],
+    [
+     "LEMONADE",
+     "A cool drink of lemons and sugar"
+    ],
+    [
+     "SEASHELL",
+     "Found on the shore; hold it to your ear"
+    ],
+    [
+     "HOLIDAY",
+     "Time away from work or school"
+    ],
+    [
+     "BARBECUE",
+     "Cooking over coals outdoors"
+    ],
+    [
+     "SUNSET",
+     "When the sun goes down"
+    ],
+    [
+     "CAMPING",
+     "Sleeping in a tent"
+    ],
+    [
+     "FIREFLY",
+     "An insect that glows at dusk"
+    ],
+    [
+     "MELON",
+     "A big, juicy fruit"
+    ],
+    [
+     "SURF",
+     "Ride the waves on a board"
+    ],
+    [
+     "HAMMOCK",
+     "A swinging bed hung between trees"
+    ],
+    [
+     "SWIMMING",
+     "Lengths in the pool"
+    ],
+    [
+     "SUNSCREEN",
+     "Lotion against a burn"
+    ],
+    [
+     "SORBET",
+     "A frozen dessert of fruit and ice"
+    ],
+    [
+     "VACATION",
+     "A trip away while school is out"
+    ],
+    [
+     "POPSICLE",
+     "Frozen juice on a stick"
+    ],
+    [
+     "SUNBURN",
+     "Red skin after too long outdoors"
+    ],
+    [
+     "SPRINKLER",
+     "It waters the lawn and cools the children"
+    ],
+    [
+     "HEATWAVE",
+     "Days and days of very hot weather"
+    ],
+    [
+     "SANDY",
+     "How your feet are after the shore"
+    ],
+    [
+     "SAILBOAT",
+     "It crosses the bay by wind"
+    ],
+    [
+     "CRICKETS",
+     "They chirp in the grass at night"
+    ],
+    [
+     "FESTIVAL",
+     "Days of music in a field"
+    ],
+    [
+     "TRAVEL",
+     "To go from place to place"
+    ],
+    [
+     "WATERMELON",
+     "A big green fruit, red and juicy inside"
+    ]
+   ],
+   "title": "Summer"
+  },
+  {
+   "season": true,
+   "months": [
+    9
+   ],
+   "id": "autumn",
+   "words": [
+    [
+     "ACORN",
+     "An oak tree's nut"
+    ],
+    [
+     "HARVEST",
+     "Gathering in the crops"
+    ],
+    [
+     "MAPLE",
+     "A tree whose leaves turn red"
+    ],
+    [
+     "SWEATER",
+     "A warm knitted top"
+    ],
+    [
+     "CONKER",
+     "A horse chestnut on a string"
+    ],
+    [
+     "ORCHARD",
+     "A field of fruit trees"
+    ],
+    [
+     "SQUIRREL",
+     "It buries nuts for later"
+    ],
+    [
+     "RAKE",
+     "Gathers up fallen leaves"
+    ],
+    [
+     "CIDER",
+     "A drink made from apples"
+    ],
+    [
+     "FOGGY",
+     "Misty and hard to see through"
+    ],
+    [
+     "BONFIRE",
+     "A big fire outdoors"
+    ],
+    [
+     "CHESTNUT",
+     "Roasted on an open fire"
+    ],
+    [
+     "LEAVES",
+     "They turn gold and fall"
+    ],
+    [
+     "TWILIGHT",
+     "The dim light after sunset"
+    ],
+    [
+     "SCARECROW",
+     "A straw figure guarding the field"
+    ],
+    [
+     "MUSHROOM",
+     "It grows overnight in damp woods"
+    ],
+    [
+     "HAYSTACK",
+     "A heap of dried grass in a field"
+    ],
+    [
+     "CRISP",
+     "How the air is on a cold bright morning"
+    ],
+    [
+     "GOLDEN",
+     "The colour of the leaves in October"
+    ],
+    [
+     "MIGRATE",
+     "Fly south before the cold"
+    ],
+    [
+     "RUSTLE",
+     "The sound of dry leaves underfoot"
+    ],
+    [
+     "PUMPKIN",
+     "A big orange squash"
+    ],
+    [
+     "HAZELNUT",
+     "A small round nut in a hard brown shell"
+    ],
+    [
+     "DRIZZLE",
+     "Fine light rain"
+    ],
+    [
+     "CARDIGAN",
+     "A knitted jacket with buttons"
+    ],
+    [
+     "WINDFALL",
+     "An apple blown off the tree"
+    ],
+    [
+     "OCTOBER",
+     "The tenth month"
+    ],
+    [
+     "MISTY",
+     "How the valley looks at dawn"
+    ]
+   ],
+   "title": "Autumn"
+  },
+  {
+   "season": true,
+   "months": [
+    10
+   ],
+   "id": "halloween",
+   "words": [
+    [
+     "PUMPKIN",
+     "Carved into a lantern"
+    ],
+    [
+     "GHOST",
+     "A spirit in a white sheet"
+    ],
+    [
+     "WITCH",
+     "She flies on a broomstick"
+    ],
+    [
+     "COSTUME",
+     "What you dress up in"
+    ],
+    [
+     "CANDY",
+     "Sweets for trick-or-treaters"
+    ],
+    [
+     "SPIDER",
+     "Eight legs and a web"
+    ],
+    [
+     "CAULDRON",
+     "A witch's big pot"
+    ],
+    [
+     "BROOM",
+     "Sweeps the floor, or flies"
+    ],
+    [
+     "MUMMY",
+     "Wrapped in bandages in a tomb"
+    ],
+    [
+     "LANTERN",
+     "A light to carry"
+    ],
+    [
+     "SKELETON",
+     "All the bones of a body"
+    ],
+    [
+     "OWL",
+     "It hoots at night"
+    ],
+    [
+     "SPOOKY",
+     "Eerie and a little frightening"
+    ],
+    [
+     "BAT",
+     "It hangs upside down to sleep"
+    ],
+    [
+     "VAMPIRE",
+     "A count with fangs and a cape"
+    ],
+    [
+     "ZOMBIE",
+     "One of the walking dead"
+    ],
+    [
+     "HAUNTED",
+     "How a house with a ghost is said to be"
+    ],
+    [
+     "COBWEB",
+     "A dusty net in a corner"
+    ],
+    [
+     "GOBLIN",
+     "A small ugly creature of mischief"
+    ],
+    [
+     "MONSTER",
+     "A frightening creature under the bed"
+    ],
+    [
+     "WEREWOLF",
+     "A man who changes at the full moon"
+    ],
+    [
+     "TREAT",
+     "The other choice to a trick"
+    ],
+    [
+     "MIDNIGHT",
+     "Twelve at night"
+    ],
+    [
+     "SCREAM",
+     "A loud cry of fright"
+    ],
+    [
+     "POTION",
+     "A magic drink"
+    ],
+    [
+     "TOMBSTONE",
+     "It marks a grave"
+    ],
+    [
+     "BROOMSTICK",
+     "What a witch rides"
+    ],
+    [
+     "CREEPY",
+     "Giving you the shivers"
+    ]
+   ],
+   "title": "Halloween"
+  },
+  {
+   "season": true,
+   "months": [
+    11
+   ],
+   "id": "harvest",
+   "words": [
+    [
+     "TURKEY",
+     "The big bird at the feast"
+    ],
+    [
+     "GRAVY",
+     "Sauce made from the roast's juices"
+    ],
+    [
+     "PIE",
+     "Pastry with a filling"
+    ],
+    [
+     "CORN",
+     "Yellow kernels on a cob"
+    ],
+    [
+     "GRATEFUL",
+     "Thankful"
+    ],
+    [
+     "STUFFING",
+     "Bread and herbs cooked in the bird"
+    ],
+    [
+     "FEAST",
+     "A grand meal"
+    ],
+    [
+     "CRANBERRY",
+     "A tart red berry, made into sauce"
+    ],
+    [
+     "FAMILY",
+     "Who comes home for the holiday"
+    ],
+    [
+     "GOURD",
+     "A hard-skinned fruit of the squash family"
+    ],
+    [
+     "PILGRIM",
+     "A traveller on a long journey"
+    ],
+    [
+     "POTATO",
+     "Mashed, roasted or baked"
+    ],
+    [
+     "WREATH",
+     "A ring of leaves on the door"
+    ],
+    [
+     "HAYRIDE",
+     "A trip on a wagon of straw"
+    ],
+    [
+     "THANKFUL",
+     "Glad of what you have"
+    ],
+    [
+     "PUMPKIN",
+     "The orange squash in the favourite dessert"
+    ],
+    [
+     "APPLES",
+     "Picked in the orchard for sauce"
+    ],
+    [
+     "CASSEROLE",
+     "A dish baked and served in the same pot"
+    ],
+    [
+     "MAYFLOWER",
+     "The ship that reached Plymouth in 1620"
+    ],
+    [
+     "NOVEMBER",
+     "The eleventh month"
+    ],
+    [
+     "GATHERING",
+     "A coming together of friends and relations"
+    ],
+    [
+     "WISHBONE",
+     "Two people pull it; one gets a wish"
+    ],
+    [
+     "BLESSING",
+     "Words said before the meal"
+    ],
+    [
+     "SQUASH",
+     "Butternut or acorn, for one"
+    ],
+    [
+     "PECAN",
+     "A nut baked in a pie"
+    ],
+    [
+     "PARADE",
+     "Floats and balloons down the avenue"
+    ],
+    [
+     "LEFTOVERS",
+     "Tomorrow's sandwiches"
+    ],
+    [
+     "CORNBREAD",
+     "A golden loaf made from maize meal"
+    ]
+   ],
+   "title": "Harvest and Thanksgiving"
+  },
+  {
+   "season": true,
+   "months": [
+    12
+   ],
+   "id": "holidays",
+   "words": [
+    [
+     "SNOWFLAKE",
+     "No two are the same"
+    ],
+    [
+     "REINDEER",
+     "They pull the sleigh"
+    ],
+    [
+     "CANDLE",
+     "A wax light with a wick"
+    ],
+    [
+     "PRESENT",
+     "A gift, wrapped"
+    ],
+    [
+     "TINSEL",
+     "Glittering strands on the tree"
+    ],
+    [
+     "CAROL",
+     "A song sung at the door"
+    ],
+    [
+     "STOCKING",
+     "Hung up to be filled"
+    ],
+    [
+     "SLEIGH",
+     "A sledge pulled by animals"
+    ],
+    [
+     "COOKIE",
+     "Left out with a glass of milk"
+    ],
+    [
+     "LIGHTS",
+     "Strung along the eaves"
+    ],
+    [
+     "ORNAMENT",
+     "Hung on the branches"
+    ],
+    [
+     "GINGER",
+     "The spice in the biscuit men"
+    ],
+    [
+     "MISTLETOE",
+     "Kiss beneath it"
+    ],
+    [
+     "MITTENS",
+     "Gloves without fingers"
+    ],
+    [
+     "FIREPLACE",
+     "Where the stockings are hung"
+    ],
+    [
+     "SNOWMAN",
+     "He has coal for eyes"
+    ],
+    [
+     "CHIMNEY",
+     "The way down to the hearth"
+    ],
+    [
+     "GIFT",
+     "Something wrapped and given"
+    ],
+    [
+     "RIBBON",
+     "Tied in a bow round a parcel"
+    ],
+    [
+     "WREATH",
+     "A ring of greenery on the door"
+    ],
+    [
+     "MENORAH",
+     "A lamp with eight lights and a ninth to light them"
+    ],
+    [
+     "ANGEL",
+     "A winged figure at the top of the tree"
+    ],
+    [
+     "CRACKER",
+     "Pulled at the table with a bang"
+    ],
+    [
+     "NUTCRACKER",
+     "A wooden soldier, and a ballet"
+    ],
+    [
+     "HOLLY",
+     "Prickly leaves and red berries"
+    ],
+    [
+     "WRAPPING",
+     "Bright paper round a present"
+    ],
+    [
+     "TOGETHER",
+     "How families like to be at this time of year"
+    ],
+    [
+     "PUDDING",
+     "Brought to the table in flames"
+    ]
+   ],
+   "title": "Winter holidays"
+  },
+  {
+   "season": false,
+   "id": "animals",
+   "words": [
+    [
+     "GIRAFFE",
+     "The tallest animal"
+    ],
+    [
+     "ELEPHANT",
+     "It never forgets, they say"
+    ],
+    [
+     "PANDA",
+     "A black and white bear that eats bamboo"
+    ],
+    [
+     "TIGER",
+     "A big striped cat"
+    ],
+    [
+     "KANGAROO",
+     "It carries its young in a pouch"
+    ],
+    [
+     "OTTER",
+     "It floats on its back holding hands"
+    ],
+    [
+     "BADGER",
+     "A striped digger of setts"
+    ],
+    [
+     "HEDGEHOG",
+     "It rolls into a prickly ball"
+    ],
+    [
+     "ZEBRA",
+     "A striped horse of Africa"
+    ],
+    [
+     "MONKEY",
+     "It swings through the trees"
+    ],
+    [
+     "CAMEL",
+     "It crosses the desert with a hump"
+    ],
+    [
+     "BEAVER",
+     "It builds dams"
+    ],
+    [
+     "RABBIT",
+     "Long ears and a fluffy tail"
+    ],
+    [
+     "WOLF",
+     "It howls at the moon"
+    ],
+    [
+     "LION",
+     "A big cat with a mane"
+    ],
+    [
+     "PENGUIN",
+     "A black and white bird of the far south"
+    ],
+    [
+     "DOLPHIN",
+     "A clever leaping sea mammal"
+    ],
+    [
+     "KOALA",
+     "It sleeps in a eucalyptus tree"
+    ],
+    [
+     "CROCODILE",
+     "A long reptile with a great many teeth"
+    ],
+    [
+     "OSTRICH",
+     "The biggest bird, and a fast runner"
+    ],
+    [
+     "HAMSTER",
+     "A small pet that runs in a wheel"
+    ],
+    [
+     "GORILLA",
+     "The largest of the apes"
+    ],
+    [
+     "PARROT",
+     "A bright bird that can copy speech"
+    ],
+    [
+     "LEOPARD",
+     "A spotted big cat"
+    ],
+    [
+     "SQUIRREL",
+     "It buries nuts and has a bushy tail"
+    ],
+    [
+     "TORTOISE",
+     "Slow and steady under a shell"
+    ],
+    [
+     "RACCOON",
+     "A masked visitor to the bins"
+    ],
+    [
+     "FLAMINGO",
+     "A pink bird that stands on one leg"
+    ]
+   ],
+   "title": "Animals"
+  },
+  {
+   "season": false,
+   "id": "food",
+   "words": [
+    [
+     "PANCAKE",
+     "Flipped in the pan"
+    ],
+    [
+     "NOODLE",
+     "A long strip of pasta"
+    ],
+    [
+     "CHEESE",
+     "Made from milk; cheddar is one"
+    ],
+    [
+     "BREAD",
+     "Baked from flour and yeast"
+    ],
+    [
+     "OMELETTE",
+     "Eggs beaten and folded in the pan"
+    ],
+    [
+     "PIZZA",
+     "A flat bread with toppings"
+    ],
+    [
+     "SOUP",
+     "Eaten with a spoon from a bowl"
+    ],
+    [
+     "MUFFIN",
+     "A small cake baked in a cup"
+    ],
+    [
+     "CURRY",
+     "A spiced dish, often with rice"
+    ],
+    [
+     "WAFFLE",
+     "A batter cake with a grid"
+    ],
+    [
+     "SALAD",
+     "Leaves and vegetables, raw"
+    ],
+    [
+     "BUTTER",
+     "Spread on toast"
+    ],
+    [
+     "GARLIC",
+     "A bulb that keeps vampires away"
+    ],
+    [
+     "HONEY",
+     "Made by bees"
+    ],
+    [
+     "SANDWICH",
+     "A filling between two slices"
+    ],
+    [
+     "SPAGHETTI",
+     "Long thin pasta"
+    ],
+    [
+     "BISCUIT",
+     "Dunked in tea"
+    ],
+    [
+     "PEPPER",
+     "Ground from a mill beside the salt"
+    ],
+    [
+     "VANILLA",
+     "The flavour of plain ice cream"
+    ],
+    [
+     "YOGHURT",
+     "Milk gone thick and tangy"
+    ],
+    [
+     "MUSTARD",
+     "A hot yellow paste for sausages"
+    ],
+    [
+     "RECIPE",
+     "A list of ingredients and what to do with them"
+    ],
+    [
+     "SIMMER",
+     "To cook just below a boil"
+    ],
+    [
+     "PASTRY",
+     "A pie's crust"
+    ],
+    [
+     "TOMATO",
+     "A red fruit that goes in salads"
+    ],
+    [
+     "SAUSAGE",
+     "A banger"
+    ],
+    [
+     "WHISK",
+     "It beats eggs"
+    ],
+    [
+     "CINNAMON",
+     "A brown spice from tree bark"
+    ]
+   ],
+   "title": "Food and cooking"
+  },
+  {
+   "season": false,
+   "id": "space",
+   "words": [
+    [
+     "PLANET",
+     "Earth is one"
+    ],
+    [
+     "COMET",
+     "An icy visitor with a tail"
+    ],
+    [
+     "GALAXY",
+     "The Milky Way is one"
+    ],
+    [
+     "ROCKET",
+     "It launches to orbit"
+    ],
+    [
+     "ORBIT",
+     "The path round a planet or star"
+    ],
+    [
+     "ASTEROID",
+     "A rocky body; many lie between Mars and Jupiter"
+    ],
+    [
+     "SATURN",
+     "The planet with the famous rings"
+    ],
+    [
+     "NEBULA",
+     "A cloud of gas and dust in space"
+    ],
+    [
+     "ECLIPSE",
+     "When the Moon hides the Sun"
+    ],
+    [
+     "METEOR",
+     "A shooting star"
+    ],
+    [
+     "LUNAR",
+     "Of the Moon"
+    ],
+    [
+     "ASTRONAUT",
+     "A traveller in space"
+    ],
+    [
+     "CRATER",
+     "A hollow left by an impact"
+    ],
+    [
+     "TELESCOPE",
+     "It brings the stars closer"
+    ],
+    [
+     "MOON",
+     "It circles the Earth every month"
+    ],
+    [
+     "JUPITER",
+     "The largest planet"
+    ],
+    [
+     "MARS",
+     "The red planet"
+    ],
+    [
+     "GRAVITY",
+     "What holds your feet to the ground"
+    ],
+    [
+     "STARLIGHT",
+     "What reaches us from distant suns"
+    ],
+    [
+     "SATELLITE",
+     "Something that circles a planet"
+    ],
+    [
+     "VENUS",
+     "The evening star"
+    ],
+    [
+     "SPACESUIT",
+     "Worn for a walk outside the station"
+    ],
+    [
+     "LAUNCH",
+     "The moment a rocket leaves the pad"
+    ],
+    [
+     "NEPTUNE",
+     "The farthest planet from the Sun"
+    ],
+    [
+     "COSMOS",
+     "All of space and everything in it"
+    ],
+    [
+     "MERCURY",
+     "The planet nearest the Sun"
+    ],
+    [
+     "SHUTTLE",
+     "A craft that went up and came back to fly again"
+    ],
+    [
+     "UNIVERSE",
+     "Everything there is"
+    ]
+   ],
+   "title": "Space"
+  },
+  {
+   "season": false,
+   "id": "ocean",
+   "words": [
+    [
+     "DOLPHIN",
+     "A clever, playful sea mammal"
+    ],
+    [
+     "CORAL",
+     "Reefs are built of it"
+    ],
+    [
+     "WHALE",
+     "The largest animal there has been"
+    ],
+    [
+     "OCTOPUS",
+     "Eight arms and three hearts"
+    ],
+    [
+     "SEAWEED",
+     "Plants that grow in the sea"
+    ],
+    [
+     "TIDE",
+     "The sea's rise and fall"
+    ],
+    [
+     "SHARK",
+     "A fish with rows of teeth"
+    ],
+    [
+     "STARFISH",
+     "A star-shaped creature of the shore"
+    ],
+    [
+     "LIGHTHOUSE",
+     "Its beam warns ships of rocks"
+    ],
+    [
+     "OYSTER",
+     "It may hold a pearl"
+    ],
+    [
+     "ANCHOR",
+     "It holds a ship in place"
+    ],
+    [
+     "JELLYFISH",
+     "It drifts and stings"
+    ],
+    [
+     "CRAB",
+     "It walks sideways"
+    ],
+    [
+     "WAVE",
+     "It breaks on the shore"
+    ],
+    [
+     "SEAHORSE",
+     "A small fish with a curled tail that swims upright"
+    ],
+    [
+     "LOBSTER",
+     "A big-clawed shellfish"
+    ],
+    [
+     "SEAGULL",
+     "A noisy white bird of the harbour"
+    ],
+    [
+     "SUBMARINE",
+     "A ship that goes under the water"
+    ],
+    [
+     "CURRENT",
+     "A river within the sea"
+    ],
+    [
+     "MERMAID",
+     "Half woman, half fish"
+    ],
+    [
+     "PLANKTON",
+     "Tiny drifting life that whales eat"
+    ],
+    [
+     "PELICAN",
+     "A bird with a pouch under its beak"
+    ],
+    [
+     "SAILOR",
+     "One of a ship's crew"
+    ],
+    [
+     "ISLAND",
+     "Land with water all round"
+    ],
+    [
+     "HARBOUR",
+     "Where ships shelter"
+    ],
+    [
+     "TURTLE",
+     "A swimmer with flippers and a shell"
+    ],
+    [
+     "SQUID",
+     "Ten arms and a cloud of ink"
+    ],
+    [
+     "REEF",
+     "A ridge of coral or rock near the surface"
+    ]
+   ],
+   "title": "The ocean"
+  },
+  {
+   "season": false,
+   "id": "weather",
+   "words": [
+    [
+     "THUNDER",
+     "The rumble after lightning"
+    ],
+    [
+     "RAINBOW",
+     "Colours across the sky after rain"
+    ],
+    [
+     "DRIZZLE",
+     "Light, fine rain"
+    ],
+    [
+     "TORNADO",
+     "A spinning funnel of wind"
+    ],
+    [
+     "SUNSHINE",
+     "Light from a clear sky"
+    ],
+    [
+     "HAIL",
+     "Balls of ice from the sky"
+    ],
+    [
+     "CLOUDY",
+     "Grey overhead"
+    ],
+    [
+     "BREEZE",
+     "A gentle wind"
+    ],
+    [
+     "FORECAST",
+     "What the weather will do"
+    ],
+    [
+     "MONSOON",
+     "A season of heavy rain"
+    ],
+    [
+     "FOG",
+     "A cloud at ground level"
+    ],
+    [
+     "HUMID",
+     "Damp and close"
+    ],
+    [
+     "SLEET",
+     "Rain and snow together"
+    ],
+    [
+     "GALE",
+     "A very strong wind"
+    ],
+    [
+     "LIGHTNING",
+     "A flash in a storm"
+    ],
+    [
+     "RAINDROP",
+     "One falling bead of water"
+    ],
+    [
+     "HURRICANE",
+     "A great tropical storm with an eye"
+    ],
+    [
+     "SNOWFALL",
+     "What turns the town white overnight"
+    ],
+    [
+     "FROSTY",
+     "Cold enough to whiten the grass"
+    ],
+    [
+     "OVERCAST",
+     "Grey from one side of the sky to the other"
+    ],
+    [
+     "DOWNPOUR",
+     "A sudden heavy rain"
+    ],
+    [
+     "BLUSTERY",
+     "Windy in gusts"
+    ],
+    [
+     "CLIMATE",
+     "What a place's skies do over many years"
+    ],
+    [
+     "MISTY",
+     "Thinly veiled in tiny droplets"
+    ],
+    [
+     "DROUGHT",
+     "A long time without rain"
+    ],
+    [
+     "SHOWERS",
+     "Short spells of rain"
+    ],
+    [
+     "WINDY",
+     "Good for flying a kite"
+    ],
+    [
+     "BAROMETER",
+     "It measures the air's pressure"
+    ]
+   ],
+   "title": "Weather"
+  },
+  {
+   "season": false,
+   "id": "garden",
+   "words": [
+    [
+     "TROWEL",
+     "A small spade for planting"
+    ],
+    [
+     "COMPOST",
+     "Old peelings turned to soil"
+    ],
+    [
+     "ROSE",
+     "A flower with thorns"
+    ],
+    [
+     "HEDGE",
+     "A wall of bushes"
+    ],
+    [
+     "SHED",
+     "Where the tools are kept"
+    ],
+    [
+     "WORM",
+     "It turns the soil"
+    ],
+    [
+     "DAISY",
+     "A small white flower with a yellow eye"
+    ],
+    [
+     "SPADE",
+     "For digging"
+    ],
+    [
+     "SUNFLOWER",
+     "It turns to face the sun"
+    ],
+    [
+     "LAVENDER",
+     "A purple, scented herb"
+    ],
+    [
+     "BEETLE",
+     "An insect with hard wing cases"
+    ],
+    [
+     "POND",
+     "Frogs live in it"
+    ],
+    [
+     "BIRDBATH",
+     "A bowl of water for birds"
+    ],
+    [
+     "WEEDS",
+     "Plants where you don't want them"
+    ],
+    [
+     "RAKE",
+     "It gathers the leaves into a heap"
+    ],
+    [
+     "GREENHOUSE",
+     "A glass room for tender plants"
+    ],
+    [
+     "TULIP",
+     "A spring flower grown from a bulb"
+    ],
+    [
+     "LAWN",
+     "Mown grass"
+    ],
+    [
+     "PRUNE",
+     "To cut back a bush"
+    ],
+    [
+     "SEEDS",
+     "Sown in rows in spring"
+    ],
+    [
+     "WATERING",
+     "What the can is for"
+    ],
+    [
+     "BUTTERFLY",
+     "A visitor with painted wings"
+    ],
+    [
+     "TOMATO",
+     "It ripens red on a cane"
+    ],
+    [
+     "PATIO",
+     "A paved place for a table and chairs"
+    ],
+    [
+     "ORCHARD",
+     "Where fruit trees grow"
+    ],
+    [
+     "LADYBIRD",
+     "A red beetle with black spots"
+    ],
+    [
+     "BLOSSOM",
+     "Petals on the apple tree"
+    ],
+    [
+     "GNOME",
+     "A small bearded figure by the pond"
+    ]
+   ],
+   "title": "The garden"
+  },
+  {
+   "season": false,
+   "id": "music",
+   "words": [
+    [
+     "PIANO",
+     "Black and white keys"
+    ],
+    [
+     "GUITAR",
+     "Strummed, six strings"
+    ],
+    [
+     "VIOLIN",
+     "Played with a bow under the chin"
+    ],
+    [
+     "DRUMS",
+     "Beaten to keep the rhythm"
+    ],
+    [
+     "MELODY",
+     "A tune"
+    ],
+    [
+     "CHORUS",
+     "The part that's sung again"
+    ],
+    [
+     "TRUMPET",
+     "A brass horn with three valves"
+    ],
+    [
+     "RHYTHM",
+     "The beat of a piece"
+    ],
+    [
+     "ORCHESTRA",
+     "A large group of players"
+    ],
+    [
+     "HARMONY",
+     "Notes sung together that sound well"
+    ],
+    [
+     "FLUTE",
+     "Played sideways, by blowing across it"
+    ],
+    [
+     "LYRICS",
+     "The words of a song"
+    ],
+    [
+     "TEMPO",
+     "How fast the music goes"
+    ],
+    [
+     "CELLO",
+     "A large string instrument played seated"
+    ],
+    [
+     "CLARINET",
+     "A black woodwind with a single reed"
+    ],
+    [
+     "CONCERT",
+     "A performance for an audience"
+    ],
+    [
+     "OPERA",
+     "A play that is sung"
+    ],
+    [
+     "SAXOPHONE",
+     "A curved brass-coloured reed instrument of jazz"
+    ],
+    [
+     "COMPOSER",
+     "The person who writes the score"
+    ],
+    [
+     "SYMPHONY",
+     "A long work for a full orchestra"
+    ],
+    [
+     "BALLAD",
+     "A slow song that tells a story"
+    ],
+    [
+     "CHOIR",
+     "A group of singers"
+    ],
+    [
+     "KEYBOARD",
+     "Black and white, under the fingers"
+    ],
+    [
+     "BANJO",
+     "A round-bodied string instrument, plucked"
+    ],
+    [
+     "DUET",
+     "A piece for two"
+    ],
+    [
+     "SOPRANO",
+     "The highest singing voice"
+    ],
+    [
+     "TUNE",
+     "What you hum"
+    ],
+    [
+     "ENCORE",
+     "One more, called for at the end"
+    ]
+   ],
+   "title": "Music"
+  },
+  {
+   "season": false,
+   "id": "sports",
+   "words": [
+    [
+     "TENNIS",
+     "Played with rackets over a net"
+    ],
+    [
+     "SOCCER",
+     "Football, to some"
+    ],
+    [
+     "CHESS",
+     "A game of kings and pawns"
+    ],
+    [
+     "GOAL",
+     "Score one"
+    ],
+    [
+     "MARATHON",
+     "A run of about 26 miles"
+    ],
+    [
+     "REFEREE",
+     "Blows the whistle"
+    ],
+    [
+     "CRICKET",
+     "A game with bats, wickets and a ball"
+    ],
+    [
+     "SKIING",
+     "Down the slopes on two boards"
+    ],
+    [
+     "HOCKEY",
+     "Played with sticks, on ice or grass"
+    ],
+    [
+     "MEDAL",
+     "Won for first, second or third"
+    ],
+    [
+     "GOLF",
+     "A ball, a club and eighteen holes"
+    ],
+    [
+     "CYCLING",
+     "Racing on two wheels"
+    ],
+    [
+     "ROWING",
+     "Oars on the water"
+    ],
+    [
+     "TROPHY",
+     "A cup for the winner"
+    ],
+    [
+     "BASEBALL",
+     "Nine innings with a bat and a diamond"
+    ],
+    [
+     "SWIMMING",
+     "Racing in lanes of water"
+    ],
+    [
+     "RUGBY",
+     "Fifteen a side and an oval ball"
+    ],
+    [
+     "BOXING",
+     "Fought in a ring with gloves"
+    ],
+    [
+     "ARCHERY",
+     "Bow, arrow and target"
+    ],
+    [
+     "STADIUM",
+     "Where the crowd sits round the pitch"
+    ],
+    [
+     "VOLLEYBALL",
+     "Hit over a high net with the hands"
+    ],
+    [
+     "CHAMPION",
+     "The winner of them all"
+    ],
+    [
+     "RACKET",
+     "Held to hit a shuttlecock"
+    ],
+    [
+     "SPRINT",
+     "A short race at full speed"
+    ],
+    [
+     "UMPIRE",
+     "The judge at the wicket or the net"
+    ],
+    [
+     "KARATE",
+     "A martial art with coloured belts"
+    ],
+    [
+     "SURFING",
+     "Standing on a board on a wave"
+    ],
+    [
+     "DOMINOES",
+     "Tiles with spots, laid end to end"
+    ]
+   ],
+   "title": "Sports and games"
+  },
+  {
+   "season": false,
+   "id": "travel",
+   "words": [
+    [
+     "PASSPORT",
+     "Shown at the border"
+    ],
+    [
+     "SUITCASE",
+     "Packed for a trip"
+    ],
+    [
+     "TICKET",
+     "Your seat on the train"
+    ],
+    [
+     "AIRPORT",
+     "Where planes take off"
+    ],
+    [
+     "MAP",
+     "Shows you the way"
+    ],
+    [
+     "COMPASS",
+     "Its needle points north"
+    ],
+    [
+     "JOURNEY",
+     "A trip from one place to another"
+    ],
+    [
+     "HOTEL",
+     "Rooms for travellers"
+    ],
+    [
+     "POSTCARD",
+     "Sent home with a picture"
+    ],
+    [
+     "VOYAGE",
+     "A long journey by sea"
+    ],
+    [
+     "RAILWAY",
+     "Tracks for trains"
+    ],
+    [
+     "CAMERA",
+     "For holiday pictures"
+    ],
+    [
+     "LUGGAGE",
+     "Bags for a journey"
+    ],
+    [
+     "SOUVENIR",
+     "Something brought back to remember"
+    ],
+    [
+     "BACKPACK",
+     "A bag carried on both shoulders"
+    ],
+    [
+     "FERRY",
+     "A boat that carries cars across"
+    ],
+    [
+     "TOURIST",
+     "A visitor seeing the sights"
+    ],
+    [
+     "CUSTOMS",
+     "Where bags are checked at the border"
+    ],
+    [
+     "HOSTEL",
+     "A cheap place to stay, with shared rooms"
+    ],
+    [
+     "GUIDEBOOK",
+     "It tells you what to see and where to eat"
+    ],
+    [
+     "ISLAND",
+     "Reached only by boat or plane"
+    ],
+    [
+     "CRUISE",
+     "A holiday on a ship"
+    ],
+    [
+     "BEACH",
+     "Where to lie with a book by the sea"
+    ],
+    [
+     "BORDER",
+     "The line between two countries"
+    ],
+    [
+     "ADVENTURE",
+     "An exciting trip into the unknown"
+    ],
+    [
+     "MOUNTAIN",
+     "Higher than a hill"
+    ],
+    [
+     "TIMETABLE",
+     "It lists when the trains leave"
+    ],
+    [
+     "EXPLORE",
+     "To go and see what's there"
+    ]
+   ],
+   "title": "Travel"
+  },
+  {
+   "season": false,
+   "id": "words",
+   "words": [
+    [
+     "NOVEL",
+     "A long story in a book"
+    ],
+    [
+     "CHAPTER",
+     "A part of a book"
+    ],
+    [
+     "AUTHOR",
+     "Who wrote it"
+    ],
+    [
+     "LIBRARY",
+     "Where to borrow books"
+    ],
+    [
+     "POETRY",
+     "Verse"
+    ],
+    [
+     "BOOKMARK",
+     "Keeps your place"
+    ],
+    [
+     "HERO",
+     "The story's brave one"
+    ],
+    [
+     "VILLAIN",
+     "The story's bad one"
+    ],
+    [
+     "MYSTERY",
+     "A whodunnit"
+    ],
+    [
+     "SEQUEL",
+     "The next book in the story"
+    ],
+    [
+     "FABLE",
+     "A short tale with a moral"
+    ],
+    [
+     "PLOT",
+     "What happens in the story"
+    ],
+    [
+     "LEGEND",
+     "An old story, perhaps true"
+    ],
+    [
+     "SHELF",
+     "Where the books stand"
+    ],
+    [
+     "PAGE",
+     "One side of a leaf"
+    ],
+    [
+     "STORY",
+     "A tale"
+    ],
+    [
+     "POEM",
+     "Verse, sometimes rhyming"
+    ],
+    [
+     "READER",
+     "You, just now"
+    ],
+    [
+     "WRITER",
+     "One who puts pen to paper"
+    ],
+    [
+     "FICTION",
+     "Made-up stories"
+    ],
+    [
+     "BIOGRAPHY",
+     "The story of a real person's life"
+    ],
+    [
+     "DICTIONARY",
+     "Where to look up a meaning"
+    ],
+    [
+     "LIBRARIAN",
+     "The keeper of the lending desk"
+    ],
+    [
+     "CHARACTER",
+     "A person in a novel"
+    ],
+    [
+     "BOOKSHOP",
+     "Where to buy your next read"
+    ],
+    [
+     "PARAGRAPH",
+     "A block of sentences"
+    ],
+    [
+     "RHYME",
+     "Cat and hat, for one"
+    ],
+    [
+     "ENDING",
+     "Happy, one hopes"
+    ]
+   ],
+   "title": "Books and reading"
+  }
+ ]
+}

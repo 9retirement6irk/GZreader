@@ -49,6 +49,9 @@ local R = {
     REPORT_FEED = "https://in.wxcyber.com/open/feed/cmw7f51fm0e318o2f94o54020",
     PART = 60 * 1024, -- a diagnostic log is sent in parts of this size…
     MAX_PARTS = 8, -- …at most this many (its newest part)
+    -- (s) a part the feed refused, or that didn't get there, is sent once more after this. The firewall in front of
+    -- the feed refused one part in six sends of seven on 2026-12-20 (403), and took the same lines in the seventh.
+    RETRY_WAIT = 3,
 }
 
 function R.dir()
@@ -137,6 +140,7 @@ function R.menuItem()
 end
 
 --- A random ID for this Kindle (not its serial number), made once.
+--- (Made in a background process, it's kept only there: see R.keepId.)
 function R.id()
     local gs = G_reader_settings
     local id = gs and gs:readSetting("gzreader_usage_id") -- (the key it had with usage statistics)
@@ -146,6 +150,18 @@ function R.id()
     if f then f:close() end
     id = (bytes:gsub(".", function(c) return string.format("%02x", c:byte()) end)):sub(1, 32)
     if gs then gs:saveSetting("gzreader_usage_id", id) end
+    return id
+end
+
+--- The ID made in GZreader's own process, and the settings written out when
+--- it's new. Send to the developer sends from a background process: with
+--- automatic reports off nothing had made the ID before, so each report made
+--- one there that was never kept, and came from a "new" Kindle.
+function R.keepId()
+    local gs = G_reader_settings
+    local had = gs and gs:readSetting("gzreader_usage_id")
+    local id = R.id()
+    if gs and had ~= id and gs.flush then pcall(gs.flush, gs) end
     return id
 end
 
@@ -258,6 +274,25 @@ function R.beat(status)
         writeFile(R.dir() .. "/heartbeat", line)
         R.kept_status, R.kept_at = status, now
     end
+    -- A normal close, kept for this process's watchdog alone: when GZreader restarts (an update installed), the next
+    -- run beats before the watchdog looks, and removes this run's live beat, so the heartbeat files would say "run".
+    if status == "exit" and myPid() then writeFile(R.exitPath(myPid()), line) end
+end
+
+--- Where process `pid` says it closed normally (gzreader_watchdog.lua reads and removes it).
+function R.exitPath(pid) return R.dir() .. "/exit." .. tostring(pid) end
+
+--- Remove the "closed normally" marks older than an hour (their watchdog has gone; normally it removes its own).
+function R.forgetExits(dir, now)
+    now = now or os.time()
+    pcall(function()
+        for name in lfs.dir(dir) do
+            if name:match("^exit%.%d+$") then
+                local t = tonumber((readFile(dir .. "/" .. name) or ""):match("^(%d+)"))
+                if not t or now - t > 3600 then os.remove(dir .. "/" .. name) end
+            end
+        end
+    end)
 end
 
 --- The newest beat a previous run left (the kept one or a live one, if this
@@ -283,17 +318,35 @@ end
 
 ---------------------------------------------------------------- watchdog
 
+--- The watchdog that's running (its command line, NULs between the words), or nil.
 local function watchdogRunning()
     local pid = tonumber((readFile(R.dir() .. "/watchdog.pid") or ""):match("(%d+)"))
-    if not pid then return false end
+    if not pid then return nil end
     local cmd = readFile("/proc/" .. pid .. "/cmdline") or ""
-    return cmd:find("gzreader_watchdog", 1, true) ~= nil
+    return cmd:find("gzreader_watchdog", 1, true) and cmd or nil
+end
+R.watchdogRunning = watchdogRunning
+
+--- Whether a watchdog's command line (`cmd`) watches process `pid`.
+function R.watches(cmd, pid)
+    for word in (cmd or ""):gmatch("[^%z]+") do if word == tostring(pid) then return true end end
+    return false
 end
 
-function R.startWatchdog(plugin_path)
-    if watchdogRunning() then return end
+R.WATCHDOG_RETRY, R.WATCHDOG_TRIES = 20, 9
+
+function R.startWatchdog(plugin_path, tries)
     local pid = (readFile("/proc/self/stat") or ""):match("^(%d+)")
     if not pid then return end
+    local running = R.watchdogRunning()
+    if running then
+        -- (the previous run's watchdog, still sending its last report after a restart: it stops within a minute,
+        -- then this run's starts; before, this run went unwatched until the next start)
+        if not R.watches(running, pid) and (tries or 0) < R.WATCHDOG_TRIES then
+            UIManager:scheduleIn(R.WATCHDOG_RETRY, function() R.startWatchdog(plugin_path, (tries or 0) + 1) end)
+        end
+        return
+    end
     local Audiobook = require("gzreader_audiobook")
     local script = (plugin_path or "plugins/gzreader.koplugin") .. "/gzreader_watchdog.lua"
     local q = function(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
@@ -330,6 +383,7 @@ function R.start(plugin)
     local dir = R.dir()
     -- how did the previous run end?
     local prev = R.previousBeat(dir)
+    R.forgetExits(dir)
     local t, status, what = (prev or ""):match("^(%d+) (%a+) ?(.*)$")
     local version = R.version()
     writeFile(dir .. "/config", R.feedUrl(version) .. "\n" .. R.device .. "\n")
@@ -346,7 +400,7 @@ function R.start(plugin)
         R.event("Previous run ended unexpectedly",
             string.format("Last seen %s, %s.\n\nEnd of the previous log:\n%s\n\nEnd of crash.log:\n%s",
                 os.date("%Y-%m-%d %H:%M:%S", tonumber(t)), tostring(what),
-                tail(DataStorage:getDataDir() .. "/gzreader.log.prev", 40), crash),
+                Log.redact(tail(DataStorage:getDataDir() .. "/gzreader.log.prev", 40)), crash),
             { "unclean" }, true)
     end
     os.remove(DataStorage:getDataDir() .. "/gzreader.log.prev")
@@ -461,9 +515,13 @@ end
 --- USB: GZreader's log, crash.log's end, what keeps the Kindle awake) in
 --- events of PART bytes, its newest MAX_PARTS, to R.REPORT_FEED. `note`: what
 --- the user typed (what they were doing, what went wrong), at the top of the
---- first event and in its name. Returns the number of parts sent, or nil,
---- error. `post(url, body)` → HTTP code (tests); else LuaSocket.
-function R.sendLogs(path, note, post)
+--- first event and in its name. A part that's refused or doesn't get there
+--- is sent once more after RETRY_WAIT; one still refused is left out and the
+--- others go on (until the network is gone). Returns how many parts arrived (nil: none),
+--- why the others didn't (nil: all did), and how many there were.
+--- `post(url, body)` → HTTP code (tests); else LuaSocket. `progress(k, n)`: called as part k of n
+--- is about to go (the bar across the top says so: gzreader_reportbar.lua).
+function R.sendLogs(path, note, post, progress)
     local s = readFile(path)
     if not s or s == "" then return nil, "no log" end
     local version = R.version()
@@ -510,7 +568,9 @@ function R.sendLogs(path, note, post)
     local summary = note:gsub("%s+", " ")
     if #summary > 80 then summary = (summary:sub(1, 79):match("^(.*) ") or summary:sub(1, 79)) .. "…" end
     local clean = require("gzreader_textclean") -- (valid UTF-8, no NUL bytes: else the feed answers 500)
+    local sent, why = 0, nil
     for k, part in ipairs(parts) do
+        if progress then pcall(progress, k, #parts) end
         local body = JSON.encode({
             eventName = clean(string.format("Debug report from %s (%d/%d)%s", device, k, #parts,
                 (k == 1 and summary ~= "") and (": " .. summary) or "")),
@@ -521,11 +581,27 @@ function R.sendLogs(path, note, post)
             important = false,
         })
         local code = post(url, body)
-        if not code then return nil, "unreachable" end
-        if code >= 400 then return nil, "http_" .. code end
+        if not code or code >= 400 then
+            Log.warn("debug log: part", k, "of", #parts, code and ("refused (http_" .. code .. "):") or "didn't get there:",
+                "once more in", R.RETRY_WAIT, "s")
+            if R.RETRY_WAIT > 0 then require("socket").sleep(R.RETRY_WAIT) end
+            code = post(url, body)
+        end
+        if not code then
+            why = "unreachable" -- (what stopped the rest, even after a refused part)
+            break -- (the network is gone: the parts after it wouldn't get there either)
+        elseif code >= 400 then
+            why = why or ("http_" .. code)
+        else
+            sent = sent + 1
+        end
     end
-    Log.info("debug log sent to the developer:", #parts, "part(s)")
-    return #parts
+    if sent == #parts then
+        Log.info("debug log sent to the developer:", #parts, "part(s)")
+        return sent, nil, #parts
+    end
+    Log.warn("debug log: sent", sent, "of", #parts, "part(s):", why)
+    return sent > 0 and sent or nil, why, #parts
 end
 
 return R

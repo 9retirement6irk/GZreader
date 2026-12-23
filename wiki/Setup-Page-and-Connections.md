@@ -22,6 +22,7 @@ The page has a tab for each thing:
 - **Immich**: your photos for the sleep screen (below).
 - **AI**: your AI key (below).
 - **Hub**: join your [Device hub](Device-Hub).
+- **Wi‑Fi** (Kindles): the networks the Kindle joins by itself; add one with its password from your phone, or forget one. With a hub, every Kindle on it gets the networks. → [Wi‑Fi](Wi-Fi#add-a-network-from-your-phone)
 - **Send books**: pick books on your phone and they go straight to Downloads.
 - **Paper and stickers**: for drawings and handwritten notes.
   - **Your own backgrounds**: choose photos or pictures; each is made to fit a page in your browser (grey, or in colour on a colour Kindle; **Pale, to write over** fades it so ink shows) and appears in the Paper window's **Yours** tab. Take one off with its button.
@@ -36,7 +37,7 @@ You can type an address without `https://`. For a server on your home network GZ
 
 ## Immich
 
-Your [Immich](https://immich.app) album's photos for the sleep screen and Home: **Settings → Accounts and services → Photos**. You need the address and an API key (Immich → Account Settings → API Keys, with `album.read`, `asset.read` and `asset.view`).
+Your [Immich](https://immich.app) album's photos for the sleep screen and Home: **Settings → Accounts and services → Photos**. You need the address and an API key (Immich → Account Settings → API Keys, with `album.read`, `asset.read` and `asset.view`). Add `user.read` only to show the account name.
 
 If your Immich uses single sign-on, press **Sign in with single sign-on** on the setup page's Immich tab instead. You need to add the redirect address once, as for [Grimmory](#single-sign-on-sso--oidc).
 
@@ -62,6 +63,8 @@ That page only passes the sign-in to your device on your home network; it's usel
 - **An OpenAI-style service**: its address, a key and a model (yours or a provider's).
 
 **Try it** checks the key. A key sends nothing by itself; each feature that uses it says so.
+
+If a direct AI connection fails with a TLS record error before GZreader sends the question, GZreader reconnects once. Once the question starts sending, GZreader leaves it to you to decide whether to ask again.
 
 What it's used for:
 

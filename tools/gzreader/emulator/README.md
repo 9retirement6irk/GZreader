@@ -68,6 +68,18 @@ the pen draws, and it checks palm rejection with `E.fingerDown(x, y, dt)` /
 PNG it sent as `<out>/drawing-sent.canvas.png`; checks go to
 `<out>/drawing-checks.txt`.
 
+`memos_drawing.lua` (scribe, pw3 or kt; `GZ_MEMOS_MEDIA=<repo>/tools/gzreader/tests/media`;
+no server): the drawing screen on drawings made with memos' own engine for
+scene format versions 2 and 3 (sticky notes, words in shapes and on arrows,
+its highlighter, strokes its eraser cut, a curved arrow, ruled paper, a step
+marker) and on one stored as a later version, which is shown as its picture
+and can't be written on. It draws a stroke on the first and taps Done. With
+`GZ_MEMOS_COLOUR=1` colour is switched on first and each shot is the screen
+painted again in colour. The pages as they were handed back are kept as
+`<out>/page-<n>.canvas.png` (open them in memos' engines:
+`tests/memos_engine.py check <out>`); checks go to
+`<out>/memos-drawing-checks.txt`.
+
 `pdf_markup.lua` (pw3 or kt; `demo/mock_memos.py 18090` running): Mark up a
 PDF. It makes a note in the mock, puts a two-page PDF it writes itself where
 the Notes tab keeps attachments, taps it (Open / Mark up pages), asks for
@@ -94,6 +106,17 @@ on the other side and hidden), All pages (duplicate, move, add, delete),
 Paper, the editor's sheets strip and the formatting bar at a selection; checks
 in `notes-scribe-checks.txt`.
 
+`notes_scrollbar.lua` (scribe; `demo/mock_memos.py 18090 --sample --many
+150`, `--drawings` too if you like; `GZ_EMU_COLOUR=1` draws the notes in
+colour, as on a Colorsoft): taps on the Notes board's scroll bar, one before
+any note is measured and the others after the board was still, each with its
+CPU time split into measuring notes, their pictures and their tilt; in
+`notes-scrollbar.txt`. `notes_measure_profile.lua` (the same server): what
+measuring one long note and one short note costs, whether every note on the
+board measures as tall as it's drawn, and whether a long note's card from its
+start and the tilt's copied pixels are the same pixels as before (grey and
+colour); in `notes-measure.txt`.
+
 `pen_pressure.lua` (scribe): the pen's pressure and tilt in the drawing
 screen (`E.pen` points take a pressure and a tilt): strokes as wide as they're
 pressed, memos' pressures in the drawing, Pressure and tilt off; checks in
@@ -104,6 +127,16 @@ pressed, memos' pressures in the drawing, Pressure and tilt off; checks in
 G, D, A, H; Menu on a Kindle 4), a note with two sheets shown and its text
 edited (no drawing screen), and a journal entry made with the 5-way and keys;
 checks in `notes-keys-checks.txt`.
+
+`notes_limit.lua` (scribe, pw3 or kt; `demo/mock_memos.py 18090 --sample
+--pictures 12 1500`: twelve notes with a 1.5 MB picture each): the Notes tab
+when its page's pictures are more than the attachment limit holds (set to 10
+MB here). It opens the tab, lets it settle, and watches it for 20 seconds:
+every picture of the page on the Kindle, each downloaded once, nothing of
+the page removed for the limit, the tab not drawn again while it's left
+alone. (Before the fix: the pictures pushed each other out, and the tab was
+drawn thousands of times.) Checks go to `<out>/notes-limit-checks.txt`. Stop
+the mock before `tests/run.sh`: the suites use its port.
 
 `notes_pages.lua` (pw3 or kt; `demo/mock_memos.py 18090 --sample`): the
 Notes tab's Draw button opens a new note on a page (the text page isn't
@@ -152,7 +185,12 @@ Press/Back answer), and the order things happen in on a first start.
 3. The mock Grimmory: `python3 mock_grimmory.py 18080` (test suite).
 4. Optional remote debugging: `python3 feed.py 18091 feed.log` and
    `GZ_REMOTE_FEED=http://127.0.0.1:18091/open/feed/test` in the environment
-   (and debug reports on: `GZ_EMU_DEBUG_REPORTS=1`).
+   (and debug reports on: `GZ_EMU_DEBUG_REPORTS=1`). `feed.py` also takes the
+   seconds to wait before each answer and a part to refuse: `report_bar.lua`
+   (`GZ_EMU_MODEL=scribe` or `pw3`) sends the diagnostic log to two such feeds
+   (`feed.py 18091 <log> 1.5` and `feed.py 18092 <log> 1 2`) for Send to the
+   developer's bar across the top: the parts, sent, Hide, a part refused.
+   Checks in `<out>/rb-checks.txt`.
 
 ## E-ink ghosting and the Kindle's Wi-Fi services
 
@@ -169,7 +207,27 @@ Press/Back answer), and the order things happen in on a first start.
   (what libopenlipclua reaches on a Kindle): two networks in range, "Home"
   saved. The calls made print as `[emu] wifid: …` (the network page
   connects in a subprocess). `wifi_tour.lua` opens the Wi-Fi networks page
-  and joins "Home".
+  and joins "Home". `wifi_update_bar.lua` (`GZ_EMU_MODEL=scribe` or `pw3`,
+  `GZ_EMU_BOOK` an EPUB) — connecting to Wi-Fi and updating GZreader on the
+  bar across the top: GZreader connecting for something asked for (connected,
+  then not), the quick panel's tile, ZenOS's notices, checking for an update,
+  a stand-in download, "ready" over an open book, Install (nothing is
+  installed). Checks in `<out>/wub-checks.txt`.
+  `update_ask.lua` (`GZ_EMU_MODEL=scribe` or `pw3`) — an update that's there,
+  asked on the bar with Changelog, Update and Cancel: the three keys tapped as a
+  finger would, Changelog's window under the bar, Update (a stand-in download,
+  then Stop), a book's "Downloaded" bar over the question and the question back
+  after it, Cancel, and a test build's name. Nothing is asked of GitHub and
+  nothing is installed. Checks in `<out>/ua-checks.txt`.
+  `bar_messages.lua` (`GZ_EMU_MODEL=scribe` or `pw3`, `GZ_EMU_BOOK` an EPUB) —
+  the messages on the bar (gzreader_noticebar.lua): a notice, a wait with Hide,
+  the diagnostic log being saved (through its menu function, the picture taken
+  while the Kindle is held), how far an upload is, the question to restart, a
+  notification from the device hub (one line on the bar, a long one in the middle), and
+  over an open book Jumped to … and the server's earlier place with Go back and
+  Stay here (gzreader_sync.lua's own applyRemote; the server's place is a
+  stand-in). Checks in `<out>/bm-checks.txt`; `<out>/bm-fits.txt` lists which of
+  the messages fit on that screen's bar.
 
 ## Scripts
 

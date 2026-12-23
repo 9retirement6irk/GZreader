@@ -45,6 +45,8 @@ local Secrets = {
         { "immich", "key" },
         { "hub", "token" },
         { "hub", "priv" },
+        -- (the Wi-Fi networks shared through the hub: the key of this Kindle's hashes, and the hashes; gzreader_hubwifi.lua)
+        { "hub", "wifi_key" }, { "hub", "wifi_seen" }, { "hub", "wifi_here" },
         { "pinepods", "key" },
         { "access", "key" }, { "access", "cf_id" }, { "access", "cf_secret" },
         { "handwriting", "claude", "key" }, { "handwriting", "openai", "key" },

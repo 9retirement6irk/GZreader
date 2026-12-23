@@ -56,10 +56,13 @@ pcall(function() require("gzreader_nightguard").install() end)
 pcall(function() require("gzreader_eink").install() end)
 -- (the quick panel from every full-screen page: gzreader_panelgate.lua)
 pcall(function() require("gzreader_panelgate").install() end)
--- The on-screen keyboard's ☺ key: an emoji picker (touch Kindles).
-pcall(function() require("gzreader_emojikeyboard").install() end)
--- Pen Kindles (the Scribe): the pen and the touch screen kept apart (a palm drew).
-pcall(function() require("gzreader_peninput").install(require("device").input) end)
+-- The DX uses KOReader's Kindle2 profile. Keep touch and pen code out of
+-- startup and the first book on these low-memory keyboard models.
+local keyboard_kindle = Device.model == "Kindle2" or Device.model == "KindleDXG" or Device.model == "Kindle3"
+if not keyboard_kindle then
+    pcall(function() require("gzreader_emojikeyboard").install() end)
+    pcall(function() require("gzreader_peninput").install(require("device").input) end)
+end
 -- The display stopping to finish its updates: logged, and started again (gzreader_einkwatch.lua).
 pcall(function() require("gzreader_einkwatch").install() end)
 
@@ -89,6 +92,7 @@ function Grimmory.tuneGC(total_kb)
 end
 
 function Grimmory:init()
+    require("gzreader_lock").start()
     -- One settings object for the whole run, shared by every instance: KOReader
     -- creates a new plugin instance for each FileManager/ReaderUI, and a
     -- background download or queued sync data must not be written to a stale copy.
@@ -211,7 +215,9 @@ function Grimmory:init()
     self.store.pending.ratings = self.store.pending.ratings or {}
     Log.enabled = self.store.logging_disabled ~= true
     self.api = Api:new(self.store, function() self:save() end)
-    pcall(function() require("gzreader_hwkeyboard").install() end) -- (the keyboard's ✍ key: a writing pad)
+    if not keyboard_kindle then
+        pcall(function() require("gzreader_hwkeyboard").install() end) -- (the keyboard's ✍ key: a writing pad)
+    end
     if self.store.backend == "bookorbit" then self:useBackend("bookorbit") end
     -- no Wi-Fi (Kindle 2, DX): Grimmory through a computer, the library
     -- from the copy the sync page left (gzreader_usbsync.lua)
@@ -305,6 +311,7 @@ function Grimmory:init()
                 GV.redrawHome()
             end
         end) end)
+        if self.store.hub then require("gzreader_gameinvites").start(self) end
         -- downloads from before 1.22.4 don't know their Grimmory authors yet
         UIManager:scheduleIn(15, function() pcall(self.backfillAuthors, self) end)
         -- books on bookshelves (Home and Downloads), once (1.19.0); the quick
@@ -326,6 +333,8 @@ function Grimmory:init()
         UIManager:scheduleIn(6, function() pcall(function() require("gzreader_addons").check(self) end) end)
         -- (Wi-Fi on already at the start: the colour emoji now, on a colour screen without them)
         UIManager:scheduleIn(12, function() pcall(require("gzreader_assets").colourEmojiSoon) end)
+        -- the device hub: a check-in at start when the last is old, and every 30 min while awake (gzreader_hub.lua)
+        UIManager:scheduleIn(15, function() pcall(require("gzreader_hub").onWake, self) end)
         if self.api:isPaired() then
             UIManager:scheduleIn(8, function()
                 if not NetworkMgr:isConnected() then return end
@@ -741,10 +750,14 @@ function Grimmory:menuItems()
         {
             -- (a library as the Catalog's Magazines page, left out of Books: gzreader_magazines.lua)
             text_func = function()
-                local m = require("gzreader_magazines").get(self)
+                local Mag = require("gzreader_magazines")
+                local m = Mag.get(self)
+                if Mag.automatic(self.store) and self.api.hasApiKey and self.api:hasApiKey() then
+                    return T(_("Magazines: %1"), m and m.name or _("Automatic"))
+                end
                 return T(_("Magazines: %1"), m and m.name or _("off"))
             end,
-            help_text = fix(_("Choose one of your Grimmory libraries as your magazine library. The Catalog then has a Magazines page with only that library's books, drawn as a magazine stand, and the Books page leaves them out.")),
+            help_text = fix(_("Choose a library or let BookOrbit find it during a library refresh with an API key. The Catalog then has a Magazines page with only that library's books, drawn as a magazine stand, and the Books page leaves them out.")),
             enabled_func = function() return self.api:isPaired() end,
             keep_menu_open = true,
             callback = function(touchmenu)
@@ -871,6 +884,7 @@ function Grimmory:sectionItems(section)
     if section == "general" then
         return {
             wifi = not Net.usb and icon("wifi_on", Net.menuItem()) or nil, -- (no Wi-Fi: nothing to turn on)
+            lock = require("gzreader_lock").item(),
             diagnostics = packed(5, {
                 icon("settings_bug", {
                     text = _("Diagnostic logging"),
@@ -1133,7 +1147,7 @@ function Grimmory:exportLog()
     local dest_dir = lib:match("^(.+)/[^/]+$") or lib -- next to the library, not in it
     -- On a Kindle, include a read-only audio / text-to-speech survey.
     Log.probe_device = Device:isKindle()
-    local busy = InfoMessage:new{ text = _("Saving diagnostic log…"), timeout = 0 }
+    local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Saving diagnostic log…"), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
     local dest, err = Log.exportTo(dest_dir, DataStorage:getDataDir() .. "/crash.log")
@@ -1198,56 +1212,86 @@ function Grimmory:sendLogToDeveloper(comment)
     if not Net.connected() then
         return Net.run(function() self:sendLogToDeveloper(comment) end, { reason = "sending the log" })
     end
+    -- (the Kindle's random ID made and kept here: made in the background process, every report had a new one)
+    pcall(function() require("gzreader_remote").keepId() end)
     local tmp = DataStorage:getDataDir() .. "/cache"
     require("libs/libkoreader-lfs").mkdir(tmp)
     Log.probe_device = Device:isKindle()
     -- Built and sent in a background process: on a Paperwhite 3 building the
     -- log took 12 s and sending it 44 s, with the screen frozen. (Another
-    -- background job running: here, as before.)
-    local function build()
+    -- background job running: here, as before.) `progress(k, n)`: part k of n is about to go.
+    local function build(progress)
         local dest, err = Log.exportTo(tmp, DataStorage:getDataDir() .. "/crash.log")
         if not dest then return nil, err end
-        local parts
-        parts, err = require("gzreader_remote").sendLogs(dest, comment)
+        local parts, total
+        parts, err, total = require("gzreader_remote").sendLogs(dest, comment, nil, progress)
         os.remove(dest)
-        return parts, err
+        return parts, err, total
     end
+    -- Touch screens: said on the bar across the top, with the part it's at, as a download is
+    -- (gzreader_reportbar.lua); Kindles with keys keep the messages.
+    local Bar = require("gzreader_reportbar")
+    local bar = Bar.start()
     local Async = require("gzreader_async")
     if not Async.sync and Async.local_jobs == 0 then
         Log.flush() -- (the background process writes its own lines straight to the log)
         Net.hold("debug log")
         local returned, not_started = false, false
-        Async.background(build, function(parts, err)
+        -- (the background process notes each part for the bar)
+        Async.background(function() return build(bar and Bar.note or nil) end, function(parts, err, total)
             Net.release("debug log")
             if not returned and err == "busy" then not_started = true; return end -- (couldn't start it: here)
-            self:reportSent(parts, err)
+            self:reportSent(parts, err, total)
         end, "sending the debug log", { timeout = 300 })
         returned = true
         if not not_started then
-            UIManager:show(InfoMessage:new{
-                text = _("Sending the diagnostic log to the developer… You can carry on; GZreader says when it's sent."), timeout = 4 })
+            if not bar then
+                UIManager:show(InfoMessage:new{
+                    text = _("Sending the diagnostic log to the developer… You can carry on; GZreader says when it's sent."), timeout = 4 })
+            end
             return
         end
     end
-    local busy = InfoMessage:new{ text = _("Sending the diagnostic log to the developer…"), timeout = 0 }
-    UIManager:show(busy)
+    local busy
+    if not bar then
+        busy = InfoMessage:new{ text = _("Sending the diagnostic log to the developer…"), timeout = 0 }
+        UIManager:show(busy)
+    end
     UIManager:forceRePaint()
     Net.hold("debug log")
-    local parts, err = build()
+    local parts, err, total = build(bar and Bar.now or nil)
     Net.release("debug log")
-    UIManager:close(busy)
-    self:reportSent(parts, err)
+    if busy then UIManager:close(busy) end
+    self:reportSent(parts, err, total)
 end
 
---- What Send to the developer says when it's done.
-function Grimmory:reportSent(parts, err)
-    if parts then
-        UIManager:show(InfoMessage:new{ text = _("Diagnostic log sent to the developer. Thank you!"), timeout = 4 })
+--- What Send to the developer says when it's done: `parts` arrived (nil:
+--- none) of `total`; `err`, why the others didn't. Wi-Fi is blamed only when
+--- the feed couldn't be reached: a refusal is an answer, so Wi-Fi worked.
+function Grimmory:reportSent(parts, err, total)
+    local text, sent
+    if parts and not err then
+        text, sent = _("Diagnostic log sent to the developer. Thank you!"), true
+    elseif parts and err == "unreachable" then
+        Log.warn("debug log: sent", parts, "of", total, "part(s), then the connection was lost")
+        text = T(_("Sent %1 of the %2 parts of the diagnostic log to the developer, then the connection was lost. Check Wi-Fi and send it again, or save it to the Kindle."),
+            parts, total or "?")
+    elseif parts then
+        Log.warn("debug log: sent", parts, "of", total, "part(s); the others refused:", err)
+        text = T(_("Sent %1 of the %2 parts of the diagnostic log to the developer; the report server refused the others (%3). Thank you!"),
+            parts, total or "?", tostring(err))
+    elseif tostring(err):match("^http_") then
+        Log.warn("debug log not sent:", err)
+        text = T(_("The report server refused the diagnostic log (%1). Wi-Fi is working: try again later, or save it to the Kindle."),
+            tostring(err))
     else
         Log.warn("debug log not sent:", err)
-        UIManager:show(InfoMessage:new{ text = T(_("Couldn't send the log (%1). Check Wi-Fi and try again, or save it to the Kindle."),
-            tostring(err)) })
+        text = T(_("Couldn't send the log (%1). Check Wi-Fi and try again, or save it to the Kindle."),
+            tostring(err))
     end
+    -- (touch screens: on the bar across the top; one too long for the bar, in the middle as before)
+    if require("gzreader_reportbar").finish(text, sent) then return end
+    UIManager:show(InfoMessage:new{ text = text, timeout = sent and 4 or nil })
 end
 
 --- Kindle 2/DX (no Wi-Fi): the report waits on the Kindle for the sync page
@@ -1307,7 +1351,7 @@ function Grimmory:shareLog()
     local lib = self:libraryDir()
     local dest_dir = lib:match("^(.+)/[^/]+$") or lib
     Log.probe_device = Device:isKindle()
-    local busy = InfoMessage:new{ text = _("Preparing the diagnostic log…"), timeout = 0 }
+    local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Preparing the diagnostic log…"), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
     -- built in the cache and deleted there: the browser gets the copy in memory
@@ -2246,7 +2290,9 @@ end
 
 function Grimmory:setupReader()
     -- the pen's eraser removes highlights (a Kindle or Kobo with a pen: gzreader_peneraser.lua)
-    pcall(function() require("gzreader_peneraser").install(self.ui) end)
+    if not keyboard_kindle then
+        pcall(function() require("gzreader_peneraser").install(self.ui) end)
+    end
     -- Read aloud (any reflowable book) and the keyboard Reading menu.
     if Mod.Touch.tts() then self.tts = Mod.TTS.Reader:new(self.ui) end
     -- (Flashcards (AI) in the selection menu: gzreader_flashcards.lua)
@@ -2484,6 +2530,8 @@ function Grimmory:onResume()
     pcall(function() require("gzreader_remote").onResume() end)
     Net.onResume()
     UIManager:scheduleIn(5, function() self:flushPending() end)
+    -- the device hub: a check-in on waking when the last is old (gzreader_hub.lua; after Net.adopt at 20 s)
+    UIManager:scheduleIn(25, function() pcall(require("gzreader_hub").onWake, self) end)
     if self.sync then
         self.sync:startSession()
         if self:syncEnabled() then
@@ -2519,7 +2567,9 @@ function Grimmory:onCloseDocument()
     -- (the bars a picture book hid shown again, for the next book)
     pcall(function() require("gzreader_picturebook").restoreBars(self.ui) end)
     nookChange()
-    pcall(function() require("gzreader_peneraser").uninstall() end)
+    if not keyboard_kindle then
+        pcall(function() require("gzreader_peneraser").uninstall() end)
+    end
     if self.tts then self.tts:stop(); self.tts = nil end
     self.bookmarks = nil
     pcall(function() require("gzreader_darktext").onClosed() end) -- (the screen's own temperature again)
@@ -2593,6 +2643,11 @@ function Grimmory:usbSyncItems()
             checked_func = function() return Usb.active() end,
             callback = function()
                 Usb.setActive(not Usb.active())
+                -- (touch screens: asked on the bar across the top)
+                if require("gzreader_noticebar").ask(_("GZreader needs to restart for this"), {
+                        { text = _("Restart"), strong = true, callback = function() dispatch("restart") end }, { text = _("Later") } }) then
+                    return
+                end
                 UIManager:show(ConfirmBox:new{
                     text = _("GZreader needs to restart for this. Restart now?"),
                     ok_text = _("Restart"),

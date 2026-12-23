@@ -543,18 +543,20 @@ do
     plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles"
-        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's eighteen games; none begun")
+    -- The hub referees the games listed in gzreader_tablegames.lua.
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights gofish rummy sharedhive wordrace wordcoop sharedcross mahjongturns lastcard propertysets tripoly"
+        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's 35 games; none begun")
     plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
-    -- the games are shown a kind at a time, under three tabs
+    -- the games are shown a kind at a time, under four tabs
     local t1, n1 = GS.inTab(1)
     local t2, n2 = GS.inTab(2)
     local t3, n3 = GS.inTab(3)
-    check(#GS.TABS == 3 and GS.TABS[1].id == "words" and GS.TABS[2].id == "puzzles" and GS.TABS[3].id == "tables" and n1 == 1 and n2 == 2 and n3 == 3
+    check(#GS.TABS == 4 and GS.TABS[4].id == "cards" and GS.TABS[1].id == "words" and GS.TABS[2].id == "puzzles" and GS.TABS[3].id == "tables" and n1 == 1 and n2 == 2 and n3 == 3
         and table.concat(t1, " ") == "cross words scramble wordtiles hangman wordguess groups hive square"
-        and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship",
-        "three tabs: nine word games, six puzzles, three table games, each in the board's order")
+        and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship fivedice fourinarow categoryrush dotsandboxes checkers propertylane"
+        and table.concat(GS.inTab(4), " ") == "crazyeights gofish rummy lastcard propertysets tripoly",
+        "four tabs: nine word games, six puzzles, nine table games, six card games, each in the board's order")
     local every, twice = 0, false
     local seen_kind = {}
     for n = 1, #GS.TABS do
@@ -564,10 +566,16 @@ do
             seen_kind[k] = true
         end
     end
+    for puzzle, modes in pairs(GS.MODES) do
+        for _, mode in ipairs(modes) do
+            check(seen_kind[puzzle] and not seen_kind[mode] and GS.tabOf(puzzle) == GS.tabOf(mode), mode .. " shares its puzzle card")
+            seen_kind[mode], every = true, every + 1
+        end
+    end
     local tabbed = true
     for _i, k in ipairs(GS.GAMES) do if not GS.TAB_OF[k] or not seen_kind[k] then tabbed = false end end
     check(every == #GS.GAMES and not twice and tabbed, "every game is under one tab, and only one")
-    check(select(2, GS.inTab(9)) == 3 and select(2, GS.inTab(0)) == 1 and select(2, GS.inTab("x")) == 1 and GS.inTab(9)[1] == "bingo", "a tab that isn't there: the nearest one")
+    check(select(2, GS.inTab(9)) == 4 and select(2, GS.inTab(0)) == 1 and select(2, GS.inTab("x")) == 1 and GS.inTab(9)[1] == "crazyeights", "a tab that isn't there: the nearest one")
     check(GS.tabOf("cross") == 1 and GS.tabOf("square") == 1 and GS.tabOf("triangles") == 2 and GS.tabOf("battleship") == 3 and GS.tabOf("nope") == nil
         and GS.mostInTab() == 9, "the tab each game is under; the fullest tab has nine")
     local all_games = GS.GAMES
@@ -589,8 +597,11 @@ do
         and GS.TABLES.triangles[2] == "gzreader_trianglesscreen" and GS.gameName("pattern") == "Pattern Tiles" and B.kindName("triangles") == "Triangles"
         and GS.HUB_GAMES.pattern == nil and GS.aloneText("triangles") == "New game", "Pattern Tiles and Triangles: table games of their own (on your own)")
     check(GS.TABLES.wordguess[2] == "gzreader_wordguessscreen" and GS.TABLES.groups[1] == "gzreader_groups" and GS.gameName("wordguess") == "Five Letters"
-        and B.kindName("groups") == "Groups of Four" and GS.HUB_GAMES.wordguess == nil and GS.aloneText("groups") == "New game",
-        "Five Letters and Groups of Four: table games of their own (on your own)")
+        and B.kindName("groups") == "Groups of Four" and GS.HUB_GAMES.groups == nil and GS.aloneText("groups") == "New game",
+        "Five Letters and Groups of Four: table games of their own (Groups of Four on your own)")
+    check(GS.HUB_GAMES.wordguess.room == "gzreader_wordguessroom" and GS.HUB_GAMES.wordguess.screen == "gzreader_wordguessscreen"
+        and GS.aloneText("wordguess") == "New game on my own" and GS.aloneLabel("wordguess") == "On my own",
+        "Five Letters: on your own, or with someone on the hub (head to head)")
     check(GS.TABLES.hangman[1] == "gzreader_hangman" and GS.TABLES.battleship[2] == "gzreader_battleshipscreen" and GS.gameName("hangman") == "Hangman"
         and B.kindName("battleship") == "Battleship" and GS.HUB_GAMES.hangman.room == "gzreader_hangmanroom" and GS.HUB_GAMES.battleship.room == "gzreader_battleshiproom"
         and GS.aloneText("battleship") == "New game vs computer" and GS.aloneText("hangman") == "New game on my own",
@@ -694,18 +705,31 @@ do
     local function rows() local t = {}; for _i, r in ipairs(menu.buttons) do t[#t + 1] = r[1].text end; return table.concat(t, " | ") end
     local function press(text) for _i, r in ipairs(menu.buttons) do if r[1].text == text then r[1].callback(); return true end end end
     GS.cardMenu(plugin, "cross", page)
-    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | New game | Cancel" and menu.title == "Crossword · Space\nYou have a game going.",
+    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | Crossword Together | Race the computer (4:00) | New game | Cancel" and menu.title == "Crossword · Space\nYou have a game going.",
         "a word game going: Continue, its theme (to choose another), how hard, a new game, Cancel (" .. rows() .. ")")
     press("Continue"); GS.cardMenu(plugin, "cross", page); press("Theme: Space…"); GS.cardMenu(plugin, "cross", page); press("New game")
     check(table.concat(calls, ", ") == "continue cross, theme cross, new cross same", "Continue goes on; Theme… asks for one; New game plays its theme again")
     GS.cardMenu(plugin, "words", page)
-    check(rows() == "Theme: The ocean… | Difficulty: Normal… | New game | Cancel" and menu.title == "Word search · The ocean", "a word game finished: no Continue, its theme still offered")
+    check(rows() == "Theme: The ocean… | Difficulty: Normal… | Co-op Word Search | Word Search Race | New game | Cancel" and menu.title == "Word search · The ocean", "a word game finished: no Continue, its theme still offered")
     GS.cardMenu(plugin, "maze", page)
-    check(rows() == "Continue | Difficulty: Normal… | New game | Cancel", "the maze: no theme, a difficulty")
+    check(rows() == "Continue | Difficulty: Normal… | Race the computer (1:30) | New game | Cancel", "the maze: no theme, a difficulty")
+    GS.cardMenu(plugin, "lastcard", page)
+    check(rows() == "Theme: Harbour… | Against the computer | Cancel" and menu.buttons[2][1].id == "computer",
+        "Last Card has a preset and a dedicated computer tile")
+    press("Theme: Harbour…")
+    press("Garden")
+    local body = { kind = "lastcard", setup = { seats = 2 } }
+    require("gzreader_tablethemes").apply(plugin, body)
+    check(menu.buttons[1][1].text == "Theme: Garden…" and body.setup.theme == "Garden" and body.setup.seats == 2,
+        "a theme chosen in the menu follows a new room")
+    GS.cardMenu(plugin, "propertysets", page)
+    check(menu.buttons[1][1].text == "Theme: Harbour…", "table themes are kept separately")
+    GS.cardMenu(plugin, "battleship", page)
+    check(menu.buttons[1][1].id == "computer", "Battleship also gets the computer tile")
     GS.cardMenu(plugin, "mancala", page)
     check(rows() == "New game vs computer | Cancel" and menu.title == "Mancala", "Mancala not begun, not on a hub: New game vs computer, Cancel")
     GS.cardMenu(plugin, "bingo", page)
-    check(rows() == "New game on my own | Cancel", "Bingo on your own: New game on my own")
+    check(rows() == "Against the computer | New game on my own | Cancel", "Bingo on your own: New game on my own")
     joined, kept = true, { id = 7 }
     plugin.store.games.mancala = nil
     local Ma = require("gzreader_mancala")
@@ -721,10 +745,49 @@ do
     press("Open game (anyone on your hub can join)")
     check(type(chose) == "function", "an open game: the hub's rooms to choose from")
     GS.cardMenu(plugin, "cross", page)
-    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | Challenge friends… | Your challenges | Leaderboard | New game | Cancel",
+    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | Crossword Together | Race the computer (4:00) | Challenge friends… | Your challenges | Leaderboard | New game | Cancel",
         "a puzzle on a hub: Challenge friends…, Your challenges, Leaderboard (" .. rows() .. ")")
+    for puzzle, modes in pairs(GS.MODES) do
+        for _, mode in ipairs(modes) do
+            local opened
+            function page:play(k) opened = k end
+            GS.cardMenu(plugin, puzzle, page)
+            press(GS.gameName(mode))
+            check(opened == mode, puzzle .. " opens " .. mode)
+        end
+    end
+    GS.cardMenu(plugin, "words", page)
+    check(rows():find("Co-op Word Search | Word Search Race | Challenge friends…", 1, true) and not rows():find("computer"),
+        "Word search offers team, race and challenge without the computer trial")
+    GS.cardMenu(plugin, "wordcoop", page)
+    check(rows():find("With the computer", 1, true) and not rows():find("Against the computer", 1, true)
+        and rows():find("New game with friends", 1, true), "Co-op offers teammates on and off the hub")
+    GS.cardMenu(plugin, "wordrace", page)
+    check(rows():find("Against the computer", 1, true) and not rows():find("With the computer", 1, true),
+        "Race keeps its computer opponent")
+    local grouped = GS.notices({ invites = { {kind="wordcoop"} }, yours = { {kind="wordrace"} } })
+    check(grouped.badges.words == "Invite + turn" and grouped.names == "Co-op Word Search",
+        "co-op invites and race turns share one Word search badge")
     GS.cardMenu(plugin, "mahjong", page)
-    check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil, "Mahjong too: a challenge, not a game with turns")
+    check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil, "Mahjong keeps its separate challenge option")
+    GS.cardMenu(plugin, "sudoku", page)
+    check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("Your challenges", 1, true) ~= nil, "the Sudoku on a hub: Challenge friends… (" .. rows() .. ")")
+    -- the board's own games on a hub: a challenge each; Five Letters also has the hub's word of the day
+    GS.cardMenu(plugin, "wordguess", page)
+    check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("Today's word (everyone on your hub)", 1, true) ~= nil,
+        "Five Letters on a hub: Challenge friends…, Today's word (" .. rows() .. ")")
+    do
+        local all = true
+        for _i, kind in ipairs({ "groups", "hive", "square", "pattern", "triangles" }) do
+            GS.cardMenu(plugin, kind, page)
+            if not rows():find("Challenge friends…", 1, true) or rows():find("Today's word", 1, true) then all = false end
+        end
+        check(all, "Groups of Four, Spelling Hive, Letter Square, Pattern Tiles, Triangles: a challenge each, no word of the day")
+    end
+    joined = false
+    GS.cardMenu(plugin, "wordguess", page)
+    check(rows():find("Challenge friends…", 1, true) == nil and rows():find("Today's word", 1, true) == nil, "not on a hub: neither")
+    joined = true
     UIM.show, UIM.close = saved.show, saved.close
     package.loaded["ui/widget/buttondialog"], package.loaded["gzreader_hubgames"] = saved.bd, saved.hg
     package.loaded["gzreader_mancalaroom"], package.loaded["gzreader_puzzlescreen"] = saved.room, saved.pzs
@@ -781,6 +844,9 @@ do
     local ws2 = P.dayWords(P.forSet(plugin, a2.set))
     check(a1.set.challenge == 9 and a1.set.src.kind == "challenge" and type(ws1) == "table" and type(ws1.grid) == "string" and ws1.grid == ws2.grid,
         "the same spec, the same word search on every Kindle")
+    for _, puzzle in ipairs(Ch.ORDER) do check(Ch.PACE[puzzle] > 0, puzzle .. " offers a computer time") end
+    local practice = Ch.mine(plugin, {id=-4, setup=Ch.setup("maze", Ch.spec(plugin,"maze"),1)})
+    check(practice and practice.set.challenge == -4 and not Ch.store(plugin)["-4"], "computer race is offline and separate")
     local mz = Ch.make(4, Ch.setup("maze", Ch.spec(plugin, "maze", 100, 2), 1))
     check(mz.set.maze_size.cols == Ch.MAZE.cols and mz.set.maze_size.rows == Ch.MAZE.rows, "a maze's challenge: the same size on every screen")
     local mjs = Ch.spec(plugin, "mahjong", 100, 3)
@@ -788,6 +854,34 @@ do
     local same = #m1.mj.tiles == #m2.mj.tiles
     for i, t in ipairs(m1.mj.tiles) do if t.s ~= m2.mj.tiles[i].s or t.n ~= m2.mj.tiles[i].n then same = false end end
     check(same and #m1.mj.tiles > 0 and m1.mj.plan ~= nil, "Mahjong's challenge: the same deal from the same seed")
+    -- a sudoku as a challenge (the owner, 2026-12-21)
+    local su = Ch.setup("sudoku", Ch.spec(plugin, "sudoku", 100, 5), 1)
+    local s1, s2 = Ch.make(6, su), Ch.make(6, su)
+    local sd1, sd2 = P.daySudoku(P.forSet(plugin, s1.set)), P.daySudoku(P.forSet(plugin, s2.set))
+    local printed = select(2, sd1.given:gsub("[1-9]", ""))
+    check(Ch.GAMES.sudoku and su.v == 2 and su.title == "Sudoku" and s1.set.kinds[1] == "sudoku" and s1.set.challenge == 6 and sd1.given == sd2.given
+        and sd1.answer == sd2.answer and s1.set.level == nil and printed >= 30 and printed <= 40,
+        "a sudoku's challenge: the same one on every Kindle, Normal (" .. printed .. " printed)")
+    local other_su = P.daySudoku(P.forSet(plugin, Ch.make(7, Ch.setup("sudoku", Ch.spec(plugin, "sudoku", 100, 6), 1)).set))
+    check(other_su.given ~= sd1.given, "…and another seed, another sudoku")
+    check(select(2, Ch.make(1, { game = "sudoku", spec = { seed = "x" }, v = 1 })) == "rules_older"
+        and select(2, Ch.make(1, { game = "a-game-not-here", spec = {}, v = 2 })) == "rules_newer"
+        and Ch.new({ id = 3, setup = { game = "sudoku", v = 2 } }, 1).id == 3
+        and select(2, Ch.new({ id = 3, setup = { game = "sudoku", v = 3 } }, 1)) == "rules_newer"
+        and Ch.setup("maze", Ch.spec(plugin, "maze", 100, 2), 1).v == 1,
+        "the sudoku's challenge carries v 2 (a GZreader from before it says update); the others stay as they were; a puzzle only a newer GZreader has: update")
+    do
+        -- finished on the puzzles' page: the time, and Check as a help, to the hub
+        local sgame = { id = 14, setup = su, players = { 1, 2 }, invited = {}, state = "playing" }
+        local sk = Ch.mine(plugin, sgame)
+        answer["/api/v1/games/14/events"] = { 200, { seq = 3, state = "playing" } }
+        sk.set.began = { sudoku = os.time() - 300 }
+        sk.set.helped = { sudoku = true }
+        Ch.solved(plugin, sk.set, "sudoku")
+        local sreq = requests[#requests]
+        check(sk.kind == "sudoku" and sreq.path == "/api/v1/games/14/events" and sreq.body.kind == "result" and sreq.body.body.done
+            and math.abs(sreq.body.body.d - 300) <= 1 and sreq.body.body.h == 1 and sk.sent, "a challenge's sudoku solved: the time to the hub, Check as a help")
+    end
     check(select(2, Ch.make(1, { game = "words", spec = spec, v = Ch.V + 1 })) == "rules_newer" and select(2, Ch.make(1, { game = "bingo", spec = {} })) == "bad",
         "made by a newer GZreader: update; not a puzzle: no")
     -- finishing: the result kept, sent, and said
@@ -825,6 +919,193 @@ do
         "results so far: 100 s beats 90 s with a help (120); one each; who's still to finish")
     check(Ch.rowText({ who = 2, done = true, d = 3725, h = 2, place = 1 }, 1) == "1.  Maya · 1:02:05 · 2 helps" and Ch.rowText({ who = 1, done = false, place = 3 }, 1) == "3.  You · didn't finish",
         "a standing in words")
+    do
+        -- a challenge closed (the hub's Games page, or Close game in Your challenges): over as it stood, nobody's
+        local ev = { { by = 2, kind = "result", body = { done = true, d = 90, h = 0 } } }
+        local shut_text = Ch.resultsText({ players = { 1, 2, 3 }, invited = {}, state = "over", result = { closed = true, by = 1 } }, ev, 1)
+        local going_text = Ch.resultsText({ players = { 1, 2, 3 }, invited = {}, state = "playing" }, ev, 1)
+        check(shut_text:find("1.  Maya · 1:30", 1, true) and shut_text:find("This challenge was closed on the hub. Nobody wins.", 1, true) and not shut_text:find("Still to finish", 1, true)
+            and not shut_text:find("won", 1, true) and going_text:find("Still to finish: Will and Sam", 1, true) and not going_text:find("closed", 1, true),
+            "a closed challenge's results: the times that were in, that it was closed, and nobody still to finish")
+    end
+    -- the board's own games as challenges (dealt from the seed), and today's word: each in a function of its own
+    -- (the block is near its limit of locals)
+    ;(function()
+        local Slot = require("gzreader_gameslot")
+        local function sameList(x, y)
+            if #x ~= #y then return false end
+            for i = 1, #x do if x[i] ~= y[i] then return false end end
+            return true
+        end
+        -- the same seed, the same game on every Kindle; another seed, (nearly always) another
+        local sp = Ch.spec(plugin, "wordguess", 100, 7)
+        check(sp.seed == "100:7" and sp.entries == nil and sp.sig == nil, "Five Letters' challenge: a seed is all it carries")
+        local wg1, wg2 = Ch.make(30, Ch.setup("wordguess", sp, 1)), Ch.make(31, Ch.setup("wordguess", sp, 1))
+        check(wg1.kind == "wordguess" and #wg1.m.game.answer == 5 and wg1.m.game.answer == wg2.m.game.answer and #wg1.m.game.guesses == 0 and wg1.m.game.tries == nil,
+            "Five Letters: the same word from the same seed, six guesses whatever Difficulty says")
+        local differ = 0
+        for i = 1, 12 do
+            if Ch.make(1, Ch.setup("wordguess", { seed = "s" .. i }, 1)).m.game.answer ~= wg1.m.game.answer then differ = differ + 1 end
+        end
+        check(differ >= 10, "other seeds, other words (" .. differ .. " of 12)")
+        local g1, g2 = Ch.make(1, Ch.setup("groups", { seed = "g" }, 1)).m.game, Ch.make(2, Ch.setup("groups", { seed = "g" }, 1)).m.game
+        check(#g1.words == 16 and sameList(g1.words, g2.words) and g1.groups[1].title == g2.groups[1].title, "Groups of Four: the same sixteen words in the same places")
+        local p1, p2 = Ch.make(1, Ch.setup("pattern", { seed = "p" }, 1)).m.game, Ch.make(2, Ch.setup("pattern", { seed = "p" }, 1)).m.game
+        check(#p1.cells > 0 and sameList(p1.cells, p2.cells), "Pattern Tiles: the same tray")
+        local tr1, tr2 = Ch.make(1, Ch.setup("triangles", { seed = "t" }, 1)).m.game, Ch.make(2, Ch.setup("triangles", { seed = "t" }, 1)).m.game
+        check(tr1.pic == tr2.pic and require("gzreader_triangles").picture(tr1.pic) ~= nil and #tr1.drawn == 0, "Triangles: the same picture")
+        -- Spelling Hive and Letter Square are made from the word list: not here, it says so; another list, it doesn't deal a different game
+        local hive_deal, hive_sig = Ch.DEALT.hive.deal, Ch.DEALT.hive.sig
+        Ch.DEALT.hive.deal = function() return nil end
+        check(select(2, Ch.spec(plugin, "hive", 100, 1)) == "lists" and select(2, Ch.make(1, Ch.setup("hive", { seed = "h", sig = "x" }, 1))) == "lists",
+            "Spelling Hive without its word list: no challenge made or played yet")
+        Ch.DEALT.hive.deal = function(seed) return { letters = "eabcdfg", total = #seed, words = { "bead" }, found = {}, score = 0 } end
+        local hs = Ch.spec(plugin, "hive", 100, 1)
+        check(hs.sig == hive_sig({ letters = "eabcdfg", total = 5 }) and Ch.make(1, Ch.setup("hive", hs, 1)).m.game.letters == "eabcdfg"
+            and select(2, Ch.make(1, Ch.setup("hive", { seed = hs.seed, sig = "other:1" }, 1))) == "lists_differ",
+            "Spelling Hive: the challenge says what the asker's list dealt; a Kindle whose list deals another refuses")
+        Ch.DEALT.hive.deal = hive_deal
+        check(Ch.DEALT.square.sig({ sides = { "abc", "def", "ghi", "jkl" } }) == "abc:def:ghi:jkl", "Letter Square: its sides are what's compared")
+        for _i, kind in ipairs(Ch.ORDER) do
+            if not Ch.GAMES[kind] or Ch.gameName(kind) == kind then check(false, "a challenge game without a name: " .. kind) end
+        end
+        check(#Ch.ORDER == 12, "twelve games can be a challenge (the sudoku too)")
+
+        -- playing one: the clock from the first move, the result when it's over (won: your time; lost: not finished)
+        local ckept = Ch.mine(plugin, { id = 40, setup = Ch.setup("wordguess", sp, 1), players = { 1, 2 }, invited = {}, state = "playing" })
+        answer["/api/v1/games/40/events"] = { 200, { seq = 3, state = "playing" } }
+        check(ckept.m and Ch.moved(plugin, 40, ckept, "play", {}, 1000) == nil and ckept.m.began == 1000 and not ckept.result, "a first move: the clock starts, nothing sent")
+        Ch.moved(plugin, 40, ckept, "play", {}, 1030)
+        check(ckept.m.began == 1000, "…and stays where it started")
+        ckept.m.game.over, ckept.m.game.won = true, true
+        check(Ch.moved(plugin, 40, ckept, "play", {}, 1095) == true, "the word found: finished")
+        local sent_req = requests[#requests]
+        check(sent_req.path == "/api/v1/games/40/events" and sent_req.body.body.done == true and sent_req.body.body.d == 95 and sent_req.body.body.h == 0 and ckept.sent,
+            "…your time to the hub, from your first move")
+        local n_req = #requests
+        Ch.moved(plugin, 40, ckept, nil, nil, 2000)
+        check(#requests == n_req, "…once (closing the screen sends nothing more)")
+        local lost = Ch.mine(plugin, { id = 41, setup = Ch.setup("groups", { seed = "g" }, 1), players = { 1, 2 }, invited = {}, state = "playing" })
+        answer["/api/v1/games/41/events"] = { 200, { seq = 3, state = "playing" } }
+        Ch.moved(plugin, 41, lost, "play", {}, 500)
+        lost.m.game.over, lost.m.game.won = true, false
+        Ch.moved(plugin, 41, lost, "play", {}, 560)
+        check(requests[#requests].body.body.done == false and shown[#shown].text:find("not finished", 1, true) ~= nil, "out of mistakes: it counts as not finished, and says so")
+        -- hints: Triangles counts its own; Pattern Tiles' are counted here
+        local pat = Ch.mine(plugin, { id = 42, setup = Ch.setup("pattern", { seed = "p" }, 1), players = { 1, 2 }, invited = {}, state = "playing" })
+        answer["/api/v1/games/42/events"] = { 200, { seq = 3, state = "playing" } }
+        Ch.moved(plugin, 42, pat, "hint", 4, 100)
+        Ch.moved(plugin, 42, pat, "hint", nil, 110)
+        Ch.moved(plugin, 42, pat, "hint", 7, 120)
+        pat.m.game.over = true
+        Ch.moved(plugin, 42, pat, "play", {}, 200)
+        check(requests[#requests].body.body.h == 2 and requests[#requests].body.body.d == 100 and requests[#requests].body.body.done == true, "Pattern Tiles: two hints shown, two helps")
+        local tri = Ch.mine(plugin, { id = 43, setup = Ch.setup("triangles", { seed = "t" }, 1), players = { 1, 2 }, invited = {}, state = "playing" })
+        answer["/api/v1/games/43/events"] = { 200, { seq = 3, state = "playing" } }
+        tri.m.game.hints = 3
+        Ch.moved(plugin, 43, tri, "hint", {}, 100)
+        tri.m.game.over = true
+        Ch.moved(plugin, 43, tri, "play", {}, 130)
+        check(requests[#requests].body.body.h == 3, "Triangles: its own count of hints, not counted twice")
+
+        -- a game lent to its rules (gzreader_gameslot.lua): state answers with it, deal deals nothing, a move tells; then given back
+        local own = { played = 5, wins = 2, game = { id = "own" } }
+        local rules = {
+            state = function() return own, own.game end,
+            deal = function() own.game = { id = "dealt" }; return own, own.game end,
+            play = function(_p, x) return { did = x }, "why" end,
+        }
+        rules.hint = function(k) return k.id end
+        local was = { state = rules.state, deal = rules.deal, play = rules.play, hint = rules.hint }
+        local slot = { played = 1, wins = 0, game = { id = "lent" } }
+        local moves, asked = {}, 0
+        check(Slot.lend(rules, slot, function(k, out, name) moves[#moves + 1] = name .. ":" .. k.id .. ":" .. tostring(type(out) == "table" and out.did or out) end,
+            function() asked = asked + 1 end) == true, "a game lent")
+        local m, k = rules.state()
+        local out, told = rules.play(nil, 9)
+        check(m == slot and k.id == "lent" and select(2, rules.deal()).id == "lent" and asked == 1 and own.game.id == "own"
+            and out.did == 9 and told == "why" and rules.hint(k) == "lent" and table.concat(moves, " ") == "play:lent:9 hint:lent:lent",
+            "lent: the rules answer with it, New game deals nothing, each move is told (" .. table.concat(moves, " ") .. ")")
+        check(Slot.lend(rules, { game = {} }) == false, "one at a time")
+        Slot.release()
+        check(rules.state == was.state and rules.deal == was.deal and rules.play == was.play and rules.hint == was.hint and select(2, rules.state()).id == "own" and Slot.active == nil,
+            "given back: the rules are their own again, your own game as it was")
+        Slot.release()
+    end)()
+    ;(function()
+        local Daily = require("gzreader_dailyword")
+        local WG = require("gzreader_wordguess")
+        local Slot = require("gzreader_gameslot")
+        plugin.store.games.wordguess = nil
+        local own = select(2, WG.state(plugin))
+        local own_answer = own.answer
+        check(Daily.cleanWord("crane") == "CRANE" and Daily.cleanWord("CRANES") == nil and Daily.cleanWord("CR4NE") == nil and Daily.cleanWord(5) == nil
+            and Daily.isDay("2026-12-16") and not Daily.isDay("16/12/2026") and not Daily.isDay(nil), "the hub's word and day, checked")
+        check(Daily.kept(plugin) == nil, "nothing kept yet")
+        local d, fresh = Daily.take(plugin, "2026-12-16", "CRANE")
+        check(fresh and d.day == "2026-12-16" and d.game.answer == "CRANE" and #d.game.guesses == 0 and d.played == 1 and B.store(plugin).wordguess.daily == d
+            and B.store(plugin).wordguess.game.answer == own_answer, "today's game kept beside your own, which stays")
+        check(select(2, Daily.take(plugin, "2026-12-16", "CRANE")) == false and Daily.take(plugin, "2026-12-16", "CRANE") == d and Daily.kept(plugin) == d, "asked again the same day: the kept one")
+        -- played through the rules, lent: six guesses, your own game untouched
+        Slot.lend(WG, d, function() Daily.moved(plugin, d) end)
+        local level = require("gzreader_gamelevel")
+        local r1 = WG.play(plugin, "ABOUT")
+        check(r1 and not r1.won and #d.game.guesses == 1 and #own.guesses == 0 and WG.tries(d.game) == 6 and level ~= nil and Daily.resultOf(d) == nil, "a guess goes to today's game, not yours")
+        answer[Daily.PATH] = { 200, { day = "2026-12-16", me = 1, results = { { id = 2, name = "Maya", tries = 3, won = true }, { id = 1, name = "Will", tries = 2, won = true } } } }
+        local n_req = #requests
+        local r2 = WG.play(plugin, "CRANE")
+        local sent_req = requests[#requests]
+        check(r2.won and d.game.over and #requests == n_req + 1 and sent_req.method == "POST" and sent_req.path == Daily.PATH and sent_req.body.day == "2026-12-16" and sent_req.body.tries == 2 and sent_req.body.won == true
+            and sent_req.body.word == nil and sent_req.body.guesses == nil and d.pending == nil,
+            "the word found: the day, the guesses it took and that it was found go to the hub; never a guess")
+        check(shown[#shown].text:find("You · 2 of 6", 1, true) and shown[#shown].text:find("Maya · 3 of 6", 1, true), "…and who has played so far is shown (" .. tostring(shown[#shown].text):gsub("\n", " / ") .. ")")
+        WG.play(plugin, "ABOUT")
+        check(#requests == n_req + 1, "…once")
+        Slot.release()
+        check(select(2, WG.state(plugin)) == own and #own.guesses == 0, "given back: your own game as you left it")
+        check(Daily.scoreText({ won = false, tries = 6 }) == "not found" and Daily.resultsText({}, 1) == "Nobody has played today's word yet."
+            and Daily.resultsText({ { id = 3, name = "Sam", tries = 6, won = false } }, 1) == "Sam · not found", "a result in words")
+        -- the next day: a new game; a result that couldn't be sent goes with it
+        local d2 = Daily.take(plugin, "2026-12-17", "BRAVE")
+        check(d2 ~= d and d2.played == 2 and d2.wins == 1 and #d2.game.guesses == 0, "the next day: a new word, the count goes on")
+        answer[Daily.PATH] = { nil, "unreachable" }
+        d2.game.guesses = { "ABOUT", "ABOVE", "ACTOR", "ADULT", "AFTER", "AGAIN" }
+        d2.game.over, d2.game.won = true, false
+        Daily.moved(plugin, d2)
+        check(d2.pending and d2.pending.day == "2026-12-17" and d2.pending.tries == 6 and d2.pending.won == false and shown[#shown].text:find("when the Kindle can reach it", 1, true),
+            "not found, and the hub out of reach: the result waits, and it says so")
+        d2.told = nil
+        local d3 = Daily.take(plugin, "2026-12-18", "CLOUD")
+        check(d3.pending == d2.pending and d3.played == 3, "the day after: the waiting result is carried over")
+        answer[Daily.PATH] = { 200, { results = {} } }
+        Daily.send(plugin, d3)
+        check(d3.pending == nil and requests[#requests].body.day == "2026-12-17", "…and sent for its own day")
+        -- opening it: the hub's word played on Five Letters' screen; out of reach, the Kindle's own today; else it says
+        local opened = {}
+        local slot_open = Slot.open
+        Slot.open = function(_p, kind, slot, opts) opened[#opened + 1] = { kind = kind, slot = slot, opts = opts, page = {} }; return opened[#opened].page end
+        answer[Daily.PATH] = { 200, { day = "2026-12-18", word = "cloud", tries = 6, me = 1, results = {} } }
+        Daily.open(plugin)
+        check(#opened == 1 and opened[1].kind == "wordguess" and opened[1].slot == d3 and type(opened[1].opts.deal_text) == "string" and opened[1].page.note:find("Today's word", 1, true),
+            "Today's word: the hub's word on Five Letters' screen, and it says what it is")
+        answer[Daily.PATH] = { nil, "unreachable" }
+        local was_today = Daily.today
+        Daily.today = function() return "2026-12-18" end
+        Daily.open(plugin)
+        check(#opened == 2 and opened[2].slot == d3, "the hub out of reach: today's game on the Kindle carries on")
+        Daily.today = function() return "2026-12-19" end
+        Daily.open(plugin)
+        check(#opened == 2 and shown[#shown].text:find("can't be reached", 1, true), "…yesterday's doesn't: it says the hub can't be reached")
+        Daily.today = was_today
+        answer[Daily.PATH] = { 404, {} }
+        Daily.open(plugin)
+        check(#opened == 2 and shown[#shown].text:find("needs updating", 1, true), "an older hub: it says to update it")
+        answer[Daily.PATH] = { 200, { day = "2026-12-19", word = "TOOLONG", results = {} } }
+        Daily.open(plugin)
+        check(#opened == 2, "a word that isn't five letters isn't played")
+        Slot.open = slot_open
+        package.loaded["gzreader_dailyword"] = nil
+    end)()
     -- in Your games: yours till your time's in; its line
     package.loaded["gzreader_gamefriends"] = nil
     local GF = require("gzreader_gamefriends")
@@ -1087,6 +1368,159 @@ do
     check(fixed == 0 and not trsrc:find("hand(%d"), "…every size on it goes through Trophies.size")
 end
 
+-- Only the two list reads can be replayed after a transport interruption.
+;(function()
+    local api, socket = package.loaded.gzreader_api, package.loaded.socket
+    local hg = require("gzreader_hubgames")
+    local calls, waits, reason, status
+    package.loaded.socket = { sleep = function(s) waits = waits + s end }
+    package.loaded.gzreader_api = { rawRequest = function()
+        calls = calls + 1
+        if calls == 1 then return status, nil, nil, reason end
+        return 200, { me = 1 }
+    end }
+    local function read(method, path, err, code)
+        calls, waits, reason, status = 0, 0, err, code
+        return hg.raw("https://example.com", "", method, "/api/v1/" .. path)
+    end
+    check(read("GET", "people", "temporary failure in name resolution") == 200 and calls == 2 and waits == 1,
+        "people: retry a temporary DNS failure once")
+    check(read("GET", "games", "timeout") == 200 and calls == 2 and waits == 1, "games: recover after a timeout")
+    check(read("GET", "games", nil, 401) == 401 and calls == 1, "never retry an HTTP refusal")
+    check(not read("POST", "games", "closed") and calls == 1, "never create a game twice")
+    check(not read("GET", "games/invites", "timeout") and calls == 1, "invite checks have their own clock")
+    package.loaded.gzreader_api.rawRequest = function() calls = calls + 1; return nil, nil, nil, "timeout" end
+    check(not read("GET", "games", "timeout") and calls == 2, "a sustained outage stops after one retry")
+    package.loaded.gzreader_api, package.loaded.socket = api, socket
+end)()
+
+-- Incoming invite IDs are shared by the check-in, the board and the light poll.
+;(function()
+    local ui = require("ui/uimanager")
+    local old = {}
+    local function stub(name, obj)
+        old[name] = package.loaded[name] or false
+        package.loaded[name] = obj
+    end
+    local saved = { ui.show, ui.scheduleIn, ui.unschedule, ui.getTopmostVisibleWidget }
+    local shown, timers, top, opened, saved_count = {}, {}, nil, 0, 0
+    function ui:show(w) shown[#shown + 1] = w end
+    function ui:getTopmostVisibleWidget() return top end
+    function ui:scheduleIn(s, fn) timers[fn] = s end
+    function ui:unschedule(fn) timers[fn] = nil end
+    local p = { store = { hub = {} }, saveSoon = function() saved_count = saved_count + 1 end }
+    local touch, online, available, guest = true, true, true, nil
+    local polls, pending, reply = 0, nil, {}
+    stub("gzreader_downloadbanner", { on = function() return touch end, READY_FOR = 8 })
+    stub("gzreader_printbanner", { new = function(_, b)
+        function b:finish(text, ok, secs) self.text, self.ok, self.secs = text, ok, secs end
+        return b
+    end })
+    stub("ui/widget/infomessage", { new = function(_, o) return o end })
+    stub("gzreader_gamefriends", { show = function(who) if who == p then opened = opened + 1 end end })
+    stub("gzreader_hub", { connected = function() return p.store.hub ~= nil end })
+    stub("gzreader_net", { connected = function() return online end })
+    stub("gzreader_ticks", { untilNext = function(s) return s end })
+    stub("gzreader_hubgames", {
+        guest = function() return guest end, available = function() return available end,
+        raw = function(_, _, method, path)
+            if method == "GET" and path == "/api/v1/games/invites" then polls = polls + 1 end
+            return 200, reply
+        end,
+    })
+    stub("gzreader_async", { background = function(fn, cb) pending = function() cb(fn()) end end })
+    stub("gzreader_gameinvites", nil)
+    local alerts = require("gzreader_gameinvites")
+    alerts.take(p, { invites = 0, invite_ids = {}, your_turn = 2 })
+    alerts.take(p, { invites = 2, invite_ids = { 9, 10 }, your_turn = 2 })
+    check(#shown == 1 and shown[1].text == "2 new game invites" and shown[1].button == "Open" and shown[1].secs == 8,
+        "check-in: one download-style Open bar for two new invites")
+    shown[1].on_button()
+    check(opened == 1, "Open goes to Friends")
+    alerts.take(p, { invites = 2, invite_ids = { 10, 9 }, your_turn = 2 })
+    alerts.take(p, { invites = 1, invite_ids = { 10 } })
+    check(#shown == 1 and saved_count == 3, "unchanged or withdrawn invites stay quiet, reordered IDs need no save")
+    alerts.take(p, { invites = 1, invite_ids = { 11 } })
+    check(#shown == 2 and shown[2].text == "New game invite", "a new room at the same count is announced")
+    local key = alerts.seen(p, {
+        { id = 15, invited = { 2, 1 } }, { id = 11, invited = { 1 } },
+        { id = 12, invited = { 2 } }, { id = 13, invited = { 1 }, state = "over" },
+    }, 1, 1)
+    alerts.take(p, { invites = 2, invite_ids = { 11, 15 }, your_turn = 1 })
+    check(key == "11,15" and #shown == 2, "a check-in skips invites already seen in Friends")
+    local full = {}
+    for i = 1, 100 do full[i] = { id = 100 + i } end
+    check(alerts.seen(p, full, 1, 1) == key, "a full page of recent games cannot re-arm alerts for older invites")
+    guest = "Guest"
+    alerts.take(p, { invites = 3, invite_ids = { 11, 15, 16 } })
+    alerts.seen(p, {}, 1, 0)
+    shown[2].on_button()
+    check(#shown == 2 and opened == 1 and p.store.hub.games.invites == 2, "a guest neither sees nor replaces the owner's invites")
+    guest = nil
+    local board, redraws = { plugin = p, invite_key = key }, 0
+    function board:refreshInvites() redraws = redraws + 1 end
+    top = { _gz_page = board }
+    stub("gzreader_gameboardscreen", { instance = board })
+    alerts.start(p)
+    local callbacks = {}
+    package.loaded.gzreader_gamefriends.fetch = function(_, _, cb) callbacks[#callbacks + 1] = cb end
+    local cards = require("gzreader_gamefriendsscreen")
+    local before = #shown
+    cards.show(p, "friends")
+    cards.show(p, "games")
+    callbacks[1](nil)
+    check(#shown == before, "a superseded tap cannot display a hub error")
+    guest = "Guest"
+    callbacks[2](nil)
+    check(#shown == before, "a previous player's request cannot display a hub error")
+    guest = nil
+    local first = alerts.tick
+    alerts.start(p)
+    check(not timers[first] and timers[alerts.tick] == 15, "one 15-second timer on the Games tab")
+    online = false
+    alerts.tick()
+    online, available = true, false
+    alerts.tick()
+    check(not pending, "no invite requests offline or over USB")
+    available = true
+    reply = { invite_ids = { 11, 15 } }
+    local bg = package.loaded.gzreader_async
+    local background = bg.background
+    bg.background = function(_, cb) cb(nil, "timeout") end
+    alerts.tick()
+    bg.background = background
+    alerts.tick()
+    check(not pending and alerts.retry_at > os.time(), "failed invite check pauses the 15-second polls")
+    alerts.take(p, { invite_ids = { 11, 15 }, your_turn = 1 }, true)
+    alerts.tick()
+    check(pending and not alerts.retry_at, "fresh invite data restores the usual checks")
+    local request = pending
+    alerts.tick()
+    check(request == pending, "a slow poll cannot overlap another")
+    pending()
+    check(polls == 1 and redraws == 0 and #shown == 2, "unchanged IDs leave the e-ink screen alone")
+    reply = { invite_ids = { 11, 17 } }
+    alerts.tick()
+    pending()
+    check(redraws == 1 and #shown == 3 and p.store.hub.games.your_turn == 1, "changed IDs refresh the open board and preserve turns")
+    alerts.tick()
+    board.closed = true
+    alerts.take(p, { invites = 0, invite_ids = {} })
+    pending()
+    check(redraws == 1 and p.store.hub.games.invites == 0, "a late poll cannot undo a check-in or refresh a closed page")
+    alerts.tick()
+    check(timers[alerts.tick] == 120, "the clock slows down outside Games")
+    touch = false
+    alerts.take(p, { invites = 1 })
+    alerts.take(p, { invites = 1 })
+    check(#shown == 4 and shown[4].timeout == 8, "older count-only hub and a Kindle with keys: one timed message")
+    p.store.hub = nil
+    alerts.tick()
+    check(not alerts.tick, "leaving the hub stops the timer")
+    ui.show, ui.scheduleIn, ui.unschedule, ui.getTopmostVisibleWidget = unpack(saved)
+    for name, obj in pairs(old) do package.loaded[name] = obj or nil end
+end)()
+
 print("== friends and games on the hub")
 do
     local saved_hg = package.loaded["gzreader_hubgames"]
@@ -1148,7 +1582,7 @@ do
     check(GF.gameLine(s1.done[1], 1, now3) == "Word Tiles with Sam · finished · yesterday", "…finished: " .. GF.gameLine(s1.done[1], 1, now3))
     check(GF.ago(now3 - 10, now3) == "just now" and GF.ago(now3 - 600, now3) == "10 min ago" and GF.ago(now3 - 3 * 86400, now3) == "3 days ago", "how long ago")
     check(GF.counts({ store = {} }).waiting == 0 and GF.counts({ store = { hub = { games = { your_turn = 2, invites = 1 } } } }).invites == 1, "the board card's numbers, from the last check-in")
-    check(GF.MAX.wordtiles == 3 and GF.MAX.mancala == 1, "Word Tiles with up to 3 friends, Mancala 1")
+    check(GF.MAX.wordtiles == 3 and GF.MAX.mancala == 1 and GF.MAX.bingo == 11, "Word Tiles with up to 3 friends, Mancala 1, Bingo 11")
     -- glance, scores, the mini board, how it came out, wins against them, the turn limit
     local cells = string.rep("0", 112) .. "1" .. string.rep("0", 112)
     local gg = GF.sort({ { id = 8, kind = "wordtiles", by = 1, players = { 1, 2 }, invited = {}, turn = 2, updated = now3, state = "playing", pace = 3, late = true,
@@ -1159,6 +1593,64 @@ do
     check(GF.board({ glance = { board = "11" } }) == nil and GF.scoresText({ players = { 1 } }, 1) == nil, "…none, or a board of the wrong size: nothing shown")
     check(GF.outcome({ result = { winner = 1 } }, 1) == "won" and GF.outcome({ result = {}, glance = { winner = 2 } }, 1) == "lost"
         and GF.outcome({ result = { winner = 0 } }, 1) == "draw" and GF.outcome({}, 1) == nil, "how a game came out: the result's winner, else the glance's")
+    -- closing a game from Your games: the hub says which are yours to close (`may_close`); a closed game is nobody's
+    do
+        local shut = GF.sort({
+            { id = 21, kind = "mancala", by = 1, players = { 1, 2 }, invited = {}, turn = 2, updated = now3, state = "playing", may_close = true },
+            { id = 22, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, turn = 1, updated = now3, state = "playing" },
+            { id = 23, kind = "mancala", by = 1, players = { 1, 2 }, invited = {}, updated = now3, state = "over", may_close = true, result = { closed = true, by = 1 }, glance = { winner = 2 } },
+            { id = 24, kind = "bingo", by = 1, players = { 1 }, invited = { 3 }, updated = now3, state = "playing", may_close = true },
+            { id = 25, kind = "challenge", by = 1, players = { 1, 2 }, invited = {}, updated = now3, state = "playing", may_close = "yes", challenge = { game = "maze", results = {} } },
+        }, 1)
+        local by_id = {}
+        for _k, list in pairs(shut) do for _i, g in ipairs(list) do by_id[g.id] = g end end
+        check(by_id[21].may_close == true and by_id[22].may_close == false and by_id[23].may_close == false and by_id[24].may_close == true and by_id[25].may_close == false,
+            "yours to close: what the hub says is (true and nothing else), and never a game that's over")
+        check(GF.outcome(by_id[23], 1) == "closed" and GF.outcome({ result = { closed = true, winner = 1 } }, 1) == "closed",
+            "a closed game came out as closed: nobody won it, whatever its glance last said")
+        check(GF.closeText(by_id[21], 1) == "Close Mancala with Maya?\n\nIt ends for everyone, and nobody wins. It can't be opened again."
+            and GF.closeText(by_id[24], 1) == "Close Bingo with Sam?\n\nIt ends for everyone, and nobody wins. It can't be opened again."
+            and GF.closeText({ kind = "bingo", players = { 1 }, invited = {} }, 1):find("^Close Bingo%?") ~= nil
+            and GF.closeText(by_id[25], 1):find("^Close Maze challenge with Maya%?") ~= nil,
+            "what Close asks: the game and who it's with (those asked, when nobody has joined), and what closing does")
+    end
+    -- Leave game (the owner, 2026-12-21: "it should say leave game, and show a message that they are forfeiting"):
+    -- the hub says of each game you're in what leaving would be (`leave`); the words are this Kindle's
+    do
+        local lv = GF.sort({
+            { id = 31, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, turn = 1, updated = now3, state = "playing", leave = { how = "forfeit", to = 2, said = "(the hub's own words)" } },
+            { id = 32, kind = "wordtiles", by = 1, players = { 1, 2, 3 }, invited = {}, turn = 2, updated = now3, state = "playing", may_close = true, leave = { how = "out" } },
+            { id = 33, kind = "bingo", by = 1, players = { 1, 2, 3 }, invited = {}, updated = now3, state = "playing", may_close = true, leave = { how = "room", heir = 2 } },
+            { id = 34, kind = "hangman", by = 1, players = { 1, 2 }, invited = {}, updated = now3, state = "playing", may_close = true, leave = { how = "end" } },
+            { id = 35, kind = "mancala", by = 1, players = { 1 }, invited = { 3 }, updated = now3, state = "playing", may_close = true, leave = { how = "close" } },
+            { id = 36, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, updated = now3, state = "over", leave = { how = "forfeit", to = 2 }, result = { winner = 2 } },
+            { id = 37, kind = "wordtiles", by = 2, players = { 1, 2, 3 }, invited = {}, turn = 2, updated = now3, state = "playing", leave = { how = "off" } },
+            { id = 38, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, turn = 2, updated = now3, state = "playing", leave = "yes" },
+            { id = 39, kind = "mancala", by = 2, players = { 1, 2 }, invited = {}, turn = 2, updated = now3, state = "playing", leave = { how = "sideways" } },
+            { id = 40, kind = "bingo", by = 2, players = { 1 }, invited = {}, updated = now3, state = "playing", leave = { how = "close" } },
+        }, 1)
+        local g = {}
+        for _k, list in pairs(lv) do for _i, x in ipairs(list) do g[x.id] = x end end
+        check(g[31].leave.how == "forfeit" and g[31].leave.to == 2 and g[31].leave.said == nil and g[33].leave.heir == 2 and g[36].leave == nil and g[38].leave == nil,
+            "what leaving would be, as the hub says it: how, who wins, who it passes to; never for a game that's over, or a word that isn't one")
+        check(GF.leaveSaid(g[31]) == "You forfeit the game, and Maya wins." and GF.leaveSaid(g[32]) == "You forfeit the game. It goes on without you."
+            and GF.leaveSaid(g[34]) == "You forfeit the game, and it ends for everyone: nobody wins."
+            and GF.leaveSaid(g[33]) == "It hasn't begun, so there's nothing to forfeit: you just leave it. You made it, so it passes to Maya."
+            and GF.leaveSaid(g[37]) == "You gave up in it already. It comes off your list of games." and GF.leaveSaid(g[35]) == "Nobody else is in it, so it closes."
+            and GF.leaveSaid(g[39]) == "You forfeit the game." and GF.leaveSaid({ leave = { how = "forfeit" } }) == "You forfeit the game.",
+            "what leaving does, said first: a forfeit and who wins; out of it; ended for everyone; nothing to forfeit, and who it passes to; off the list; closed")
+        check(GF.leaveText(g[31], 1) == "Leave Mancala with Maya?\n\nYou forfeit the game, and Maya wins."
+            and GF.leaveText(g[32], 1) == "Leave Word Tiles with Maya and Sam?\n\nYou forfeit the game. It goes on without you."
+            and GF.leaveText(g[40], 1) == "Leave Bingo?\n\nNobody else is in it, so it closes.",
+            "what Leave game asks: the game, who it's with, and that you forfeit: " .. GF.leaveText(g[31], 1))
+        check(GF.leftText(g[31], "forfeit") == "You left the game. Maya wins." and GF.leftText(g[32], "out") == "You left the game."
+            and GF.leftText(g[34], "end") == "You left the game. It's over for everyone." and GF.leftText(g[40], "close") == "You left the game, and it closed."
+            and GF.leftText(g[33], nil) == "You left the game.", "…and what's said once it's left")
+        check(GF.cardKey(g[31]) == "leave" and GF.cardKey(g[32]) == "leave" and GF.cardKey(g[33]) == "leave" and GF.cardKey(g[37]) == "leave"
+            and GF.cardKey(g[35]) == "close" and GF.cardKey(g[40]) == "leave" and GF.cardKey(g[36]) == nil and GF.cardKey(g[38]) == nil
+            and GF.cardKey({ state = "playing", may_close = true }) == "close",
+            "a card's key: Leave game on a game you're in; Close game on one that's yours with nobody else in it, or with no leaving it (a challenge); none once it's over")
+    end
     check(GF.recordText({ wins = 3, losses = 2 }) == "You 3 – 2" and GF.recordText({ wins = 0, losses = 0 }) == nil, "wins against a friend: " .. tostring(GF.recordText({ wins = 3, losses = 2 })))
     check(GF.paceText(1) == "a day" and GF.paceText(3) == "3 days" and GF.paceText(7) == "a week" and GF.paceText(nil) == "no limit" and GF.PACE_DEFAULT == 3
         and GF.PACE_KINDS.wordtiles and not GF.PACE_KINDS.mancala, "a turn within: a day, 3 days, a week, no limit; Word Tiles only")
@@ -1561,6 +2053,86 @@ do
             and L.notes.x > L.own.x + L.own.c * 10 and L.notes.x + L.notes.w <= sz[1] and b.new.x + b.new.w <= sz[1] and b.rules.x >= 0,
             sz[1] .. " × " .. sz[2] .. ": their sea, yours under it with the notes beside, four buttons across")
     end
+    -- the ships are drawn as ships, seen from above (the owner, 2026-12-21: "can you make battleship show actual ships"):
+    -- a hull full in the middle, pointed at the bow and round at the stern; a submarine round at both ends; a carrier's deck
+    local hull = BS.hullAt
+    check(hull("hull", -1, 100, 20) == 0 and hull("hull", 101, 100, 20) == 0 and hull("hull", 50, 100, 20) == 1 and hull("hull", 99.9, 100, 20) < 0.1
+        and hull("hull", 0, 100, 20) >= 0.6 and hull("hull", 90, 100, 20) < hull("hull", 85, 100, 20) and hull("sub", 0, 100, 20) == 0 and hull("sub", 100, 100, 20) == 0
+        and hull("sub", 50, 100, 20) == 1 and hull("deck", 100, 100, 20) > 0.5 and hull("deck", 0, 100, 20) >= 0.8 and hull("deck", 50, 100, 20) == 1,
+        "a hull's shape: pointed at the bow, round at the stern; a submarine's round at both ends; a carrier's deck nearly square")
+    local order, lies_down = BS.lie({ 34, 14, 24 })
+    check(table.concat(order, " ") == "14 24 34" and lies_down == true and select(2, BS.lie({ 7, 5, 6 })) == false and #BS.SHIPS == 5,
+        "which way a ship lies, from its squares in any order")
+    -- what a sea shows: your own fleet whole; of theirs only what's sunk (where it lay is where the hits are), till the rest is shown
+    local sea9 = Bs.sea()
+    Bs.mark(sea9, 1, 5)
+    Bs.mark(sea9, 2, 5)
+    Bs.mark(sea9, 50, 3)
+    Bs.mark(sea9, 77, nil)
+    local theirs9 = BS.shipsToShow(sea9, nil)
+    local fleet9 = { { id = 1, cells = { 21, 22, 23, 24, 25 } }, { id = 2, cells = { 60, 70, 80, 90 } }, { id = 3, cells = { 50, 49, 48 } },
+        { id = 4, cells = { 91, 92, 93 } }, { id = 5, cells = { 1, 2 } } }
+    local mine9 = BS.shipsToShow(sea9, fleet9)
+    check(#theirs9 == 1 and theirs9[1].id == 5 and table.concat(theirs9[1].cells, " ") == "1 2" and theirs9[1].sunk == true
+        and #mine9 == 5 and mine9[5].sunk == true and mine9[3].sunk == false and mine9[1].sunk == false,
+        "of a hidden fleet only the sunk ships are shown, lying where their hits are; a fleet that's shown is shown whole")
+    -- drawn on a canvas that remembers each dot: a ship stays inside its own squares, covers the middle of each, and
+    -- leaves the corners of its bow clear (it's pointed); a sunk one is black
+    local BBm9 = require("ffi/blitbuffer")
+    local was9 = { BBm9.gray, BBm9.COLOR_BLACK, BBm9.COLOR_WHITE }
+    BBm9.gray, BBm9.COLOR_BLACK, BBm9.COLOR_WHITE = function(v) return "grey " .. v end, "black", "white"
+    package.loaded["gzreader_battleshipscreen"] = nil
+    local BSp = require("gzreader_battleshipscreen")
+    local function canvas9()
+        local bb = { px = {} }
+        function bb.paintRect(self, x, y, w, tall, colour)
+            for yy = y, y + tall - 1 do for xx = x, x + w - 1 do self.px[xx .. "," .. yy] = colour end end
+        end
+        return bb
+    end
+    local X9, Y9, c9 = 100, 200, 40
+    local drawn9 = {}
+    for _i, case in ipairs({ { 1, { 23, 24, 25, 26, 27 } }, { 2, { 38, 8, 18, 28 } }, { 3, { 61, 62, 63 } }, { 4, { 91, 81, 71 } }, { 5, { 99, 100 } } }) do
+        local id, cells = case[1], case[2]
+        local sorted, down = BSp.lie(cells)
+        local bb = canvas9()
+        BSp.drawShip(bb, X9, Y9, c9, id, cells, false)
+        local row_a, col_a = math.floor((sorted[1] - 1) / 10), (sorted[1] - 1) % 10
+        local row_b, col_b = math.floor((sorted[#sorted] - 1) / 10), (sorted[#sorted] - 1) % 10
+        local left, top, right, bottom = X9 + col_a * c9, Y9 + row_a * c9, X9 + (col_b + 1) * c9 - 1, Y9 + (row_b + 1) * c9 - 1
+        local inside, any = true, false
+        for key in pairs(bb.px) do
+            local px, py = key:match("^(%-?%d+),(%-?%d+)$")
+            px, py = tonumber(px), tonumber(py)
+            any = true
+            if px < left or px > right or py < top or py > bottom then inside = false end
+        end
+        local middles = true
+        for _j, cell in ipairs(sorted) do
+            local mx, my = X9 + ((cell - 1) % 10) * c9 + c9 / 2, Y9 + math.floor((cell - 1) / 10) * c9 + c9 / 2
+            if not bb.px[mx .. "," .. my] then middles = false end
+        end
+        -- (the bow: right when it lies across, up when it lies down the sea; a submarine is round at its stern too)
+        local bow1, bow2, stern1
+        if down then bow1, bow2, stern1 = bb.px[(left + 2) .. "," .. (top + 2)], bb.px[(right - 2) .. "," .. (top + 2)], bb.px[(left + 2) .. "," .. (bottom - 2)]
+        else bow1, bow2, stern1 = bb.px[(right - 2) .. "," .. (top + 2)], bb.px[(right - 2) .. "," .. (bottom - 2)], bb.px[(left + 2) .. "," .. (top + 2)] end
+        if any and inside and middles and bow1 == nil and bow2 == nil and stern1 == nil then drawn9[#drawn9 + 1] = id end
+    end
+    check(table.concat(drawn9, " ") == "1 2 3 4 5", "each ship is drawn inside its own squares, over the middle of each, with its corners clear (drawn right: " .. table.concat(drawn9, " ") .. ")")
+    local afloat9, sunk9, tiny9 = canvas9(), canvas9(), canvas9()
+    BSp.drawShip(afloat9, 0, 0, c9, 2, { 1, 2, 3, 4 }, false)
+    BSp.drawShip(sunk9, 0, 0, c9, 2, { 1, 2, 3, 4 }, true)
+    BSp.drawShip(tiny9, 0, 0, 10, 2, { 1, 2, 3, 4 }, false)
+    local greys9, blacks9, kinds9 = 0, 0, {}
+    for _k, colour in pairs(afloat9.px) do if colour == "grey 0.36" then greys9 = greys9 + 1 end end
+    for _k, colour in pairs(sunk9.px) do if colour == "black" then blacks9 = blacks9 + 1 end end
+    for _k, colour in pairs(tiny9.px) do kinds9[colour] = true end
+    local n_kinds9 = 0
+    for _k in pairs(kinds9) do n_kinds9 = n_kinds9 + 1 end
+    check(greys9 > c9 * c9 and blacks9 > greys9 and sunk9.px["20,20"] ~= nil and afloat9.px["20,20"] ~= nil and n_kinds9 == 2,
+        "afloat a ship is grey inside a black edge, with its turrets; sunk it's black; on squares too small for turrets it's just the hull")
+    BBm9.gray, BBm9.COLOR_BLACK, BBm9.COLOR_WHITE = was9[1], was9[2], was9[3]
+    package.loaded["gzreader_battleshipscreen"] = BS
 end
 
 print("== five letters")
@@ -1618,6 +2190,203 @@ do
     put_back()
     check(WS5.overText({ won = true, answer = "CRANE", guesses = { 1 } }) == "CRANE, first try! You win!" and WS5.overText({ won = false, answer = "CRANE", guesses = {} }) == "Six tries. The word was CRANE."
         and WS5.whyText("word") == "That isn't in the word list.", "what the board says at the end, and for a guess that isn't a word")
+end
+
+print("== five letters with two (gzreader_wordguessroom.lua)")
+do
+    local saved_hg, Json = package.loaded["gzreader_hubgames"], require("gzreader_json")
+    local had_list = Json.list
+    Json.list = Json.list or function(t) return t end
+    local names = { [1] = "Will", [2] = "Maya", [3] = "Sam" }
+    package.loaded["gzreader_hubgames"] = {
+        name = function(id) return names[tonumber(id)] or "Someone" end,
+        namesOf = function(who, except)
+            local l = {}
+            for _i, id in ipairs(who or {}) do if tonumber(id) ~= except then l[#l + 1] = names[tonumber(id)] end end
+            return table.concat(l, " and ")
+        end,
+        guest = function() return nil end,
+        roomStore = function(p) p.store.games = p.store.games or {}; return p.store.games end,
+    }
+    package.loaded["gzreader_wordguessroom"] = nil
+    local R = require("gzreader_wordguessroom")
+    local function game(more)
+        local g = { id = 9, by = 1, players = { 1 }, setup = R.setup(), keeps = true, matches = true, state = "playing" }
+        for k, v in pairs(more or {}) do g[k] = v end
+        return g
+    end
+    local su = R.setup()
+    check(su.rules == 1 and su.seats == 2 and su.tries == 6 and R.TURNS == false and R.KIND == "wordguess", "its setup: two seats, six tries, no turns")
+    check(select(2, R.new(game({ matches = false }), 1)) == "hub_older" and select(2, R.new(game({ keeps = false }), 1)) == "hub_older"
+        and select(2, R.new(game({ setup = { rules = 2 } }), 1)) == "rules_newer" and select(2, R.new(game({ setup = {} }), 1)) == "rules_older",
+        "a hub that doesn't mark guesses, or a game of other rules: not opened, and why")
+    -- Will's Kindle (1) and Maya's (2), told the same events
+    local will, maya = R.new(game({ my_keep = { w = { match = "CRANE" } } }), 1), R.new(game({ players = { 1, 2 }, my_keep = { w = { match = "ROBOT" } } }), 2)
+    local function tell(events, more)
+        local out = {}
+        for i, room in ipairs({ will, maya }) do
+            local d = { events = events }
+            for k, v in pairs(more or {}) do d[k] = v end
+            out[i] = R.apply(room, d)
+        end
+        return out[1], out[2]
+    end
+    check(R.labels(will).status == "Choose a five-letter word for whoever joins to guess." and R.view(will).typing == "choose" and R.mayChoose(will) and not R.mayGuess(will)
+        and R.wordOf(will, 1) == "CRANE" and R.wordOf(will, 2) == nil and #R.waitingOn(will) == 1,
+        "a new game: you choose a word first (your own is yours to see, on your own Kindle)")
+    local lw, lm = tell({ { seq = 1, kind = "word", by = 1, body = { len = 5 } }, { seq = 2, kind = "join", by = 2 } })
+    check(lw[1] == "Maya joined." and lm[1] == "Will has chosen a word." and R.labels(will).status == "Maya is choosing a word for you."
+        and R.labels(maya).status == "Choose a five-letter word for Will to guess." and R.view(will).typing == nil and R.view(maya).typing == "choose"
+        and R.labels(will).banner == "with Maya · your word: CRANE" and table.concat(R.waitingOn(will), ",") == "2" and R.mayResign(will),
+        "Will's word chosen, Maya joins: it waits on Maya's word (" .. R.labels(will).status .. ")")
+    tell({ { seq = 3, kind = "word", by = 2, body = { len = 5 } } })
+    check(R.mayGuess(will) and R.mayGuess(maya) and R.view(will).typing == "guess" and R.labels(will).status == "Guess Maya's word: 6 guesses left."
+        and table.concat(R.waitingOn(will), ",") == "1,2" and R.glanceKey(R.glance(will)) == "0,0|1,2|nil",
+        "both words chosen: each guesses in their own time; the game waits on both")
+    -- a second word from the same person changes nothing
+    tell({ { seq = 4, kind = "word", by = 2, body = { len = 5 } } })
+    check(#will.chosen == 2, "a word chosen twice counts once")
+    lw, lm = tell({ { seq = 5, kind = "move", by = 1, body = { g = "BOOTH", found = "ygyy." } } })
+    check(#lw == 0 and lm[1] == "Will guessed BOOTH: 1 in place, 3 elsewhere." and will.rows[1][1].marks == "ygyy." and R.view(will).known.O == "g" and R.view(will).known.H == "."
+        and R.view(maya).their_rows[1].word == "BOOTH" and #R.view(will).their_rows == 0 and R.labels(will).status == "Guess Maya's word: 5 guesses left.",
+        "a guess, marked by the hub: on your own rows (the keyboard takes each letter's best mark), and small on the other's board (" .. tostring(lm[1]) .. ")")
+    check(R.marksText("ggggg") == "that's it" and R.marksText(".....") == "nothing" and R.marksText("g....") == "1 in place" and R.marksText(".yy..") == "2 elsewhere"
+        and R.tally(nil) == "didn't get it" and R.tally(1) == "1 guess" and R.tally(4) == "4 guesses", "how a guess's marks and a score are said")
+    tell({ { seq = 6, kind = "move", by = 2, body = { g = "REACT", found = "yygy." } }, { seq = 7, kind = "move", by = 1, body = { g = "ROBOT", found = "ggggg" } } })
+    check(will.done[1] == "won" and R.score(will, 1) == 2 and R.winner(will) == nil and not R.over(will) and not R.mayGuess(will) and R.view(will).typing == nil
+        and R.labels(will).status == "You got it in 2 guesses. Maya is still guessing your word." and table.concat(R.waitingOn(will), ",") == "2"
+        and R.glance(will).tries[1] == 2 and R.glance(will).tries[2] == 1 and R.glance(will).winner == nil and not R.mayResign(will) and R.mayResign(maya),
+        "Will gets it in two: he waits while Maya goes on guessing (the game waits on her alone; she may give up, he has nothing to give up)")
+    -- a guess of Will's after he's finished isn't counted
+    tell({ { seq = 8, kind = "move", by = 1, body = { g = "CRANE", found = "....." } }, { seq = 9, kind = "move", by = 2, body = { g = "CRATE", found = "ggg.g" } } })
+    check(#will.rows[1] == 2 and #maya.rows[1] == 2 and #will.rows[2] == 2, "a guess from someone who has finished isn't taken")
+    tell({ { seq = 10, kind = "move", by = 2, body = { g = "CRANE", found = "ggggg" } } })
+    check(R.winner(will) == 1 and R.winner(maya) == 1 and R.over(will) and R.settled(maya) and R.result(will).winner == 1 and R.result(will).tries[1] == 2 and R.result(will).tries[2] == 3,
+        "Maya gets it in three: Will took fewer guesses and wins, on both Kindles")
+    check(R.result(maya).tries[2] == 3 and R.overText(will) == "You win! You: 2 guesses. Maya: 3 guesses." and R.overText(maya) == "Will wins. You: 3 guesses. Will: 2 guesses."
+        and R.glance(maya).winner == 1 and #R.waitingOn(maya) == 0 and R.wordOf(maya, 1) == nil,
+        "…said on each (" .. R.overText(will) .. "); the other's word isn't on a Kindle until the hub shows it")
+    tell({}, { state = "over", kept = { ["1"] = { w = { match = "CRANE" } }, ["2"] = { w = { match = "ROBOT" } } }, result = { winner = 1 } })
+    check(R.wordOf(maya, 1) == "CRANE" and R.wordOf(will, 2) == "ROBOT" and R.overText(maya) == "Will wins. You: 3 guesses. Will: 2 guesses. Will's word was CRANE.",
+        "the game over at the hub: both words shown")
+    -- the same number of guesses, or neither: a draw; one alone: theirs
+    local function played(a_rows, b_rows)
+        local room = R.new(game({ players = { 1, 2 } }), 1)
+        local ev = { { seq = 1, kind = "word", by = 1, body = {} }, { seq = 2, kind = "word", by = 2, body = {} } }
+        for who, rows in ipairs({ a_rows, b_rows }) do
+            for _i, marks in ipairs(rows) do ev[#ev + 1] = { seq = #ev + 1, kind = "move", by = who, body = { g = "CRANE", found = marks } } end
+        end
+        R.apply(room, { events = ev })
+        return room
+    end
+    local miss6 = { ".....", ".....", ".....", ".....", ".....", "....." }
+    local draw, neither, one = played({ ".....", "ggggg" }, { "y....", "ggggg" }), played(miss6, miss6), played(miss6, { ".....", ".....", ".....", ".....", ".....", "ggggg" })
+    check(R.winner(draw) == 0 and R.overText(draw) == "A draw. You: 2 guesses. Maya: 2 guesses." and R.winner(neither) == 0 and neither.done[1] == "lost"
+        and R.overText(neither) == "A draw. You: didn't get it. Maya: didn't get it." and R.winner(one) == 2 and R.score(one, 1) == nil and R.result(one).tries[1] == 0 and R.result(one).tries[2] == 6,
+        "the same number of guesses, or neither getting it: a draw; six tries and not it: that one has lost to whoever got it")
+    local stuck = played(miss6, { "....." })
+    check(R.labels(stuck).status == "No more guesses. You'll see the word when Maya has finished." and not R.over(stuck) and table.concat(R.waitingOn(stuck), ",") == "2",
+        "out of guesses while the other still plays: told to wait")
+    -- giving up, a closed game, a guess the hub didn't mark, someone watching
+    local gave = played({ "....." }, {})
+    R.apply(gave, { events = { { seq = 9, kind = "resign", by = 2, body = { by = 2 } } } })
+    check(R.over(gave) and gave.resigned == 2 and R.overText(gave) == "Maya gave up." and R.glance(gave).winner == 1 and not R.mayResign(gave), "Maya gives up: over, Will's game")
+    local shut = played({}, {})
+    R.apply(shut, { events = { { seq = 9, kind = "closed", by = 1 } } })
+    check(R.over(shut) and R.overText(shut) == "This game was closed on the hub. Nobody wins." and R.glance(shut).winner == 0, "a game closed on the hub: over, nobody's, and it says so")
+    local odd = played({}, {})
+    local odd_said = R.apply(odd, { events = { { seq = 9, kind = "move", by = 2, body = { g = "CRANE" } } } })
+    check(odd.broken == true and odd_said[1]:find("doesn't follow this GZreader's rules", 1, true) and not R.mayGuess(odd) and R.labels(odd).status == "This game can't go on here." and #R.waitingOn(odd) == 0,
+        "a guess without the hub's marks: the game can't be followed, and says so")
+    local seen = R.new(game({ players = { 1, 2 } }), 3)
+    R.apply(seen, { events = { { seq = 1, kind = "word", by = 1, body = {} }, { seq = 2, kind = "word", by = 2, body = {} }, { seq = 3, kind = "move", by = 1, body = { g = "CRANE", found = "g...." } } } })
+    check(not R.playing(seen) and R.labels(seen).status == "You're watching this game." and R.view(seen).typing == nil and #R.view(seen).their_rows == 0 and not R.mayResign(seen),
+        "someone not in the game watches: nothing to type")
+    -- the word to hide: one the other can guess
+    local WT = require("gzreader_wordtiles")
+    local real_path = WT.wordsPath
+    WT.wordsPath = function() return "/nonexistent/words.txt" end
+    WT.forgetWords()
+    check(R.cleanSecret(" crane ") == "CRANE" and select(2, R.cleanSecret("cran")) == "short" and select(2, R.cleanSecret("cr4ne")) == "short" and select(2, R.cleanSecret("zzzzz")) == "list"
+        and R.wordWhy("list"):find("everyday word", 1, true) and R.wordWhy("short") == "Five letters make a word.",
+        "a word to hide: one of GZreader's own; without Word Tiles' list on the Kindle nothing else (the other couldn't guess it)")
+    local wl = os.tmpname()
+    local f = io.open(wl, "w"); f:write("aback\nquirk\nzesty\n"); f:close()
+    WT.forgetWords()
+    WT.wordsPath = function() return wl end
+    check(R.cleanSecret("quirk") == "QUIRK" and select(2, R.cleanSecret("zzzzz")) == "word" and R.cleanSecret("crane") == "CRANE" and R.wordWhy("word") == "That isn't in the word list.",
+        "with Word Tiles' list there: any word in it")
+    WT.wordsPath = real_path
+    WT.forgetWords()
+    os.remove(wl)
+    -- what's kept, and the lists
+    local p5 = { store = { games = {} }, save = function() end }
+    R.keep(p5, will)
+    local kept_over = p5.store.games.wordguess_room
+    R.keep(p5, stuck)
+    check(kept_over == nil and p5.store.games.wordguess_room.id == 9 and next(p5.store.games.wordguess_room, "id") == nil, "kept: the game's number while it's going, nothing once it's over; never a word")
+    package.loaded["gzreader_gamefriends"] = nil
+    local GF = require("gzreader_gamefriends")
+    local now5 = 500000
+    local list5 = {
+        { id = 1, kind = "wordguess", by = 2, players = { 2, 1 }, invited = {}, updated = now5 - 100, state = "playing", glance = { tries = { 1, 0 }, wait = { 1, 2 } } },
+        { id = 2, kind = "wordguess", by = 1, players = { 1, 2 }, invited = {}, updated = now5 - 120, state = "playing", glance = { tries = { 3, 1 }, wait = { 2 } } },
+        { id = 3, kind = "wordguess", by = 1, players = { 1 }, invited = { 2 }, updated = now5, state = "playing", glance = { tries = { 0, 0 }, wait = { 1 } } },
+        { id = 4, kind = "wordguess", by = 1, players = { 1, 2 }, invited = {}, updated = now5 - 30, state = "playing" },
+    }
+    local s5 = GF.sort(list5, 1)
+    local function nums(l) local t = {} for _i, g in ipairs(l) do t[#t + 1] = g.id end return table.concat(t, ",") end
+    check(nums(s5.yours) == "1" and nums(s5.theirs) == "3,4,2" and GF.MAX.wordguess == 1 and GS.notices(s5).badges.wordguess == "Your turn",
+        "your games: a game without turns that waits on you is yours to play (the card says Your turn); one waiting on the other, or on nobody yet, isn't (" .. nums(s5.yours) .. "/" .. nums(s5.theirs) .. ")")
+    check(GF.gameLine(list5[1], 1, now5) == "Five Letters with Maya · your go · 1 min ago" and GF.gameLine(list5[2], 1, now5) == "Five Letters with Maya · waiting for Maya · 2 min ago"
+        and GF.gameLine(list5[4], 1, now5) == "Five Letters with Maya · just now",
+        "a line each: " .. GF.gameLine(list5[1], 1, now5) .. " / " .. GF.gameLine(list5[2], 1, now5))
+    check(GF.waitsOn(s5.yours[1], 1) and not GF.waitsOn(s5.theirs[3], 1) and GF.waitingFor(s5.theirs[3], 1) == "Maya" and GF.waitingFor(s5.yours[1], 1) == "Maya"
+        and not GF.waitsOn({ turn = 2, glance = { wait = { 1 } } }, 1) and GF.waitingFor({ turn = 2, glance = { wait = { 2 } } }, 1) == "" and not GF.waitsOn({}, 1),
+        "who a game without turns waits on comes from its glance; a game with turns goes by its turn alone")
+    check(GF.scoresText(s5.theirs[3], 1) == "You: 3 guesses · Maya: 1 guess" and GF.scoresText(s5.yours[1], 1) == "Maya: 1 guess · You: 0 guesses" and GF.scoresText(s5.theirs[2], 1) == nil,
+        "a Five Letters card says the guesses each has made so far (" .. tostring(GF.scoresText(s5.theirs[3], 1)) .. ")")
+    local Again = require("gzreader_gameagain")
+    local in_kinds = false
+    for _i, k in ipairs(Again.KINDS) do if k == "wordguess" then in_kinds = true end end
+    check(in_kinds and Again.note("wordguess") == "Guess each other's word", "after a game with people: Five Letters is one of the games offered")
+    -- the board with the other's rows beside it
+    local WS5 = require("gzreader_wordguessscreen")
+    for _i, sz in ipairs({ { 600, 800 }, { 758, 1024 }, { 1072, 1448 }, { 1860, 2480 } }) do
+        local px = function(n) return math.floor(n * sz[1] / 600) end
+        local L, L0 = WS5.layout(sz[1], sz[2], px, false, 6, true), WS5.layout(sz[1], sz[2], px, false, 6)
+        check(L.fits and L.them and L.them.x >= L.grid.x + L.grid.c * 5 and L.them.x + L.them.c * 5 <= sz[1] and L.them.c * 7 <= L.grid.c * 6 and L.grid.x == L0.grid.x and L0.them == nil,
+            sz[1] .. " × " .. sz[2] .. ": the other's six small rows fit beside your own, which stay where they are on your own")
+    end
+    check(WS5.roomRules():find("fewer guesses wins", 1, true) and WS5.roomRules():find("Your hub keeps the words", 1, true), "its rules say how it's won and who keeps the words")
+    -- the other's marks, small: grey as they are on a grey screen, green and gold on a colour one
+    do
+        local Colour, BBm = require("gzreader_colour"), require("ffi/blitbuffer")
+        local was_on, had_gray = Colour.enabled, BBm.gray
+        BBm.gray = BBm.gray or function(v) return "grey " .. v end
+        local function drawn(colour)
+            Colour.enabled = function() return colour end
+            local out = {}
+            local bb = {
+                paintRect = function(_s, x, _y, w) out[#out + 1] = "fill@" .. x .. "/" .. w end,
+                paintRectRGB32 = function(_s, x, _y, _w, _h, c) out[#out + 1] = "rgb@" .. x .. ":" .. c.r .. "," .. c.g .. "," .. c.b end,
+                paintBorder = function(_s, x) out[#out + 1] = "edge@" .. x end,
+            }
+            WS5.drawMarks(bb, 100, 50, 10, 1, { { word = "CRANE", marks = "gy." } })
+            return table.concat(out, " ")
+        end
+        local grey, colour = drawn(false), drawn(true)
+        local GC5 = require("gzreader_gamecolour")
+        local green, gold = GC5.ink(GC5.GREEN), GC5.ink(GC5.GOLD)
+        check(grey == "fill@100/9 fill@110/9 edge@110 edge@120", "the other's marks on a grey screen: filled in its place, grey with an edge elsewhere, an outline when not in the word (" .. grey .. ")")
+        check(green and gold and colour == "fill@100/9 rgb@100:" .. green.r .. "," .. green.g .. "," .. green.b .. " fill@110/9 rgb@110:" .. gold.r .. "," .. gold.g .. "," .. gold.b .. " edge@110 edge@120",
+            "…on a colour screen: green and gold over them (" .. colour .. ")")
+        Colour.enabled, BBm.gray = was_on, had_gray
+    end
+    package.loaded["gzreader_hubgames"] = saved_hg
+    package.loaded["gzreader_gamefriends"] = nil
+    package.loaded["gzreader_wordguessroom"] = nil
+    Json.list = had_list
 end
 
 print("== groups of four")

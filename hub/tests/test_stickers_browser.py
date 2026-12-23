@@ -123,8 +123,8 @@ def main():
         page.wait_for_selector("#stickers .cell")
         packs, rev0, index = served()
         check(tabs() == ["Whimsy", "Neon dream", "Planner", "Kid Pix", "+ New pack"] and len(names()) == 21 and names()[:3] == ["Rainbow", "Sun", "Cloud"]
-              and page.inner_text("#stickers h1") == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Notes"
-              and page.locator(".subtab.on").inner_text().strip() == "Stickers" and page.locator(".subtab").count() == 2,
+              and page.inner_text("#stickers h1") == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Customization"
+              and page.locator(".subtab.on").inner_text().strip() == "Stickers" and page.locator(".subtab").count() == 6,
               "the page: the Kindle's sticker window, a tab a pack (GZreader's three), Kid Pix, + New pack; Whimsy's 21 stickers")
         check([(name, len(items)) for name, items in packs] == [("Whimsy", 21), ("Neon dream", 15), ("Planner", 17)],
               "…and a device is served the same packs")
@@ -221,6 +221,62 @@ def main():
         check(packs[3][0] == "Planner" and len(packs[3][1]) == 17 and len(packs[1][1]) == 20 and page.locator("#stickers .foot").count() == 0,
               "Put GZreader's packs back: Planner is there again as it comes; the edited Whimsy is left as it is")
         shot("4-after")
+
+        # a member's own packs: their page shows only theirs; only their Kindles get them; a manager says whose a pack is
+        web.post("/people/add", {"csrf": web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        maya = Client(port)
+        maya.post("/login", {"username": "maya", "password": "another long one"})
+        _s, text, _h = maya.post("/devices/add", {"csrf": maya.csrf()})
+        _s, hers = Client(port).api("/api/v1/enrol", {"code": re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), "name": "Maya's Kindle",
+                                                       "model": "Kindle Paperwhite", "version": "1"})
+
+        def served_to(token):
+            _s, text, _h = Client(port).request("GET", "/api/v1/stickers/index.json", headers={"Authorization": "Bearer " + token})
+            return [pack["name"] for pack in json.loads(text)["packs"]]
+
+        theirs = browser.new_context(viewport={"width": 900, "height": 800})
+        theirs.add_cookies([{"name": "gzhub_session", "value": maya.cookie, "url": base}])
+        mpage = theirs.new_page()
+        mpage.on("pageerror", lambda err: problems.append(str(err)))
+        mpage.goto(base + "/stickers")
+        mpage.wait_for_selector("#stickers .tabx.new")
+        check(mpage.eval_on_selector_all("#stickers .tabx", "els => els.map(e => e.textContent)") == ["+ New pack"]
+              and "No sticker packs of your own yet" in mpage.inner_text("#stickers .sheet") and mpage.locator("#stickers .files").count() == 0
+              and mpage.locator("#stickers .foot").count() == 0 and mpage.locator(".subtab").count() == 5 and "Your own sticker packs" in mpage.inner_text("main"),
+              "a member's Stickers page: none of the household's packs, no Kid Pix, no files or putting back; five sub-tabs (no Daily paper)")
+        mpage.click("#stickers .tabx.new")
+        mpage.locator("#stickers input.inline-edit").fill("Maya's doodles")
+        mpage.locator("#stickers input.inline-edit").press("Enter")
+        mpage.wait_for_function("() => (document.querySelector('#stickers .say') || {}).textContent.includes('Pack made')")
+        mpage.set_input_files("#stk-files", [{"name": "leaf.svg", "mimeType": "image/svg+xml", "buffer": SVG}])
+        mpage.wait_for_function("() => (document.querySelector('#stickers .say') || {}).textContent.includes('1 sticker added')")
+        try:
+            mpage.wait_for_function("() => Array.from(document.querySelectorAll('#stickers .cell img')).every(i => i.complete && i.naturalWidth > 0)", timeout=10000)
+            loaded = True
+        except Exception:
+            loaded = False
+        check(loaded, "her sticker's picture shows on her page")
+        check(mpage.locator("#whose").count() == 0 and served_to(hers["token"])[-1] == "Maya's doodles" and "Maya's doodles" not in served_to(joined["token"]),
+              "she makes a pack and uploads into it: her Kindle gets it, the kitchen's doesn't; no Whose pack on her page")
+        if SHOTS:
+            mpage.screenshot(path=os.path.join(SHOTS, "4b-member.png"), full_page=True)
+        page.reload()
+        page.wait_for_selector("#stickers .tabx .whose")
+        check(page.inner_text("#stickers .tabx:has(.whose) .whose") == "Maya's", "the manager's page: her pack, its tab marked Maya's")
+        page.click("#stickers .tabx:has(.whose)")
+        page.wait_for_selector("#whose")
+        check(page.eval_on_selector("#whose", "s => s.options[s.selectedIndex].textContent") == "Maya's own"
+              and page.eval_on_selector_all("#whose option", "os => os.map(o => o.textContent)") == ["Everyone's", "Your own", "Maya's own"],
+              "Whose pack: Maya's own chosen; everyone's, or any person's own")
+        page.select_option("#whose", "")
+        says("is everyone's")
+        check("Maya's doodles" in served_to(joined["token"]) and page.locator("#stickers .tabx .whose").count() == 0,
+              "made everyone's: the kitchen's Kindle gets it too, and its tab isn't marked")
+        page.select_option("#whose", label="Maya's own")
+        says("is Maya's own now")
+        check("Maya's doodles" not in served_to(joined["token"]) and served_to(hers["token"])[-1] == "Maya's doodles", "…and Maya's own again")
+        shot("4c-whose")
+        theirs.close()
 
         # sub-packs: made, filled by dragging, ordered by their headings, renamed, emptied by a move to another pack, taken away
         def section_names(group):

@@ -3,9 +3,13 @@
 3 frontend/apps/filemanager/filemanagermenu.lua
 1 frontend/apps/reader/modules/readerback.lua
 3 frontend/device.lua
+6 frontend/device/generic/powerd.lua
+2 frontend/device/gesturedetector.lua
 2 frontend/device/input.lua
-19 frontend/device/kindle/device.lua
+22 frontend/device/kindle/device.lua
 1 frontend/device/kindle/gzbluetooth.lua
+1 frontend/device/kindle/gzwifiscan.lua
+1 frontend/device/kindle/powerd.lua
 14 frontend/device/kindle/shadowfb.lua
 15 frontend/device/nook/device.lua
 6 frontend/device/nook/display_hw.lua
@@ -14,7 +18,7 @@
 2 frontend/device/nook/lcd.lua
 4 frontend/device/nook/touch.lua
 2 frontend/docsettings.lua
-2 frontend/document/credocument.lua
+5 frontend/document/credocument.lua
 10 frontend/gettext.lua
 9 frontend/gzbytecode.lua
 2 frontend/gzsleepfit.lua
@@ -32,6 +36,8 @@
 5 frontend/ui/font.lua
 4 frontend/ui/rendertext.lua
 14 frontend/ui/screensaver.lua
+9 frontend/ui/uimanager.lua
+1 frontend/ui/widget/eventlistener.lua
 4 frontend/ui/widget/inputtext.lua
 6 frontend/ui/widget/textboxwidget.lua
 4 frontend/ui/widget/textwidget.lua
@@ -68,7 +74,7 @@
 1 plugins/zenos.koplugin/common/ui/book_progress.lua
 5 plugins/zenos.koplugin/common/ui/icon_menu_item.lua
 1 plugins/zenos.koplugin/common/utils.lua
-17 plugins/zenos.koplugin/config/defaults.lua
+36 plugins/zenos.koplugin/config/defaults.lua
 2 plugins/zenos.koplugin/config/manager.lua
 5 plugins/zenos.koplugin/kindle-launcher/GZreader.sh
 2 plugins/zenos.koplugin/main.lua
@@ -94,6 +100,7 @@
 3 plugins/zenos.koplugin/modules/filebrowser/patches/incompatible_plugins_check.lua
 4 plugins/zenos.koplugin/modules/filebrowser/patches/metadata_editor.lua
 20 plugins/zenos.koplugin/modules/filebrowser/patches/navbar.lua
+2 plugins/zenos.koplugin/modules/filebrowser/patches/standalone_page.lua
 21 plugins/zenos.koplugin/modules/filebrowser/patches/status_bar.lua
 1 plugins/zenos.koplugin/modules/filebrowser/patches/zen_renderer.lua
 1 plugins/zenos.koplugin/modules/global/global.lua
@@ -101,7 +108,7 @@
 15 plugins/zenos.koplugin/modules/global/patches/responsive_keyboard.lua
 4 plugins/zenos.koplugin/modules/menu/app_launcher/native_menu.lua
 10 plugins/zenos.koplugin/modules/menu/bluetooth/bluetooth.lua
-1 plugins/zenos.koplugin/modules/menu/bluetooth_adapters/kindle.lua
+2 plugins/zenos.koplugin/modules/menu/bluetooth_adapters/kindle.lua
 4 plugins/zenos.koplugin/modules/menu/bluetooth_adapters/kindle_hid.lua
 1 plugins/zenos.koplugin/modules/menu/bluetooth_switcher.lua
 2 plugins/zenos.koplugin/modules/menu/network_adapters/kindle.lua
@@ -137,4 +144,4 @@
 28 plugins/zenos.koplugin/modules/settings/zen_settings.lua
 2 plugins/zenos.koplugin/modules/settings/zen_settings_page.lua
 12 plugins/zenos.koplugin/modules/settings/zen_updater.lua
-6 reader.lua
+20 reader.lua

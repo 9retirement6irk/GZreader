@@ -14,6 +14,8 @@ These aren't supported in GZreader. Making their buttons reach a reading app nee
 
 If **Kindle HID Passthrough** is installed on the Kindle, GZreader leaves it alone: it doesn't ask about it and doesn't uninstall it (ZenOS offers to; its uninstaller changes system files).
 
+When Wi-Fi turns off or the Kindle wakes, GZreader restores Bluetooth if it was on. It checks again before asking the previous audio device to reconnect. A newer connection or turning Bluetooth off cancels that request. Bluetooth that was on without an active device can stay idle.
+
 ## The quick panel's Bluetooth tile
 
 Tap it to turn Bluetooth on or off; hold it to open Bluetooth devices. While headphones or a speaker are connected, the quick panel also has a volume slider.

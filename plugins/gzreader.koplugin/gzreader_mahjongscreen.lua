@@ -44,7 +44,10 @@ end
 
 ---------------------------------------------------------------- a tile's face
 
-local CJK = "NotoSansCJKsc-Regular.otf"
+-- This small subset travels with plugin-only updates as well as full installs.
+local here = (debug.getinfo(1, "S").source or ""):match("^@(.*)/[^/]+$") or "plugins/gzreader.koplugin"
+-- Font:getFace resolves relative paths from ./fonts.
+Screen_.TILE_FONT = (here:match("^/") and here or "../" .. here) .. "/fonts/Mahjong.otf"
 local NUMERALS = { "一", "二", "三", "四", "五", "六", "七", "八", "九" }
 local WINDS = { { "東", "E" }, { "南", "S" }, { "西", "W" }, { "北", "N" } }
 local DRAGONS = { "中", "發" }
@@ -325,7 +328,7 @@ local function pageClass()
         self.glyphs = self.glyphs or {}
         local k = str .. ":" .. px .. (bold and "b" or "")
         if not self.glyphs[k] then
-            local ok, f = pcall(Font.getFace, Font, bold and "smallinfofontbold" or CJK, sizeFor(px))
+            local ok, f = pcall(Font.getFace, Font, bold and "smallinfofontbold" or Screen_.TILE_FONT, sizeFor(px))
             if not ok or not f then f = Font:getFace("cfont", sizeFor(px)) end
             self.glyphs[k] = self:text(str, f)
         end

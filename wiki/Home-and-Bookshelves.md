@@ -54,6 +54,8 @@ Grimmory needs your user to be allowed to see statistics (Grimmory → user sett
 
 Home can show your day as cards, in place of the shelves, laid out like the Home of BookOrbit's own KOReader plugin. It's one of the views: open the quick panel → **View** → **Widget board** (listed after Bookshelf, on any tab). It brings the **Library** with it: Downloads and the Catalog as one tab (below). Choosing Bookshelf, a list or Tiles gives Home its shelves back and makes Downloads and the Catalog two tabs again. There is no separate Unified view: the Library is part of the widget board.
 
+If you use the device hub, the widget board greets you by the first name in your profile, for example **Good evening, Alex**. It remembers the name offline and updates it at check-in. If you have no display name, it uses your username unless it looks like an email address.
+
 Under a greeting and the day, each card says one thing and opens what it is:
 
 | Card | What it shows | A tap opens |
@@ -140,12 +142,15 @@ A picture behind Home and the tabs: **Settings → Sleep and wallpaper → Home 
 
 Tap one and choose **Done**. They're in colour on colour screens and grey elsewhere. If the page is harder to read over a dark one, lower **Opacity** in the same menu. On a Kindle joined to a [device hub](Device-Hub) the packs are the hub's, which can include packs of your own photos.
 
+With a device hub, the wallpaper and the sleep screen are the same on all your Kindles, and the hub's **Customization → Sleep and wallpaper** page sets them too: [Sleep and wallpaper](Device-Hub#sleep-and-wallpaper-the-same-on-all-your-kindles).
+
 ## Sleep screen
 
 While a book is open the sleep screen shows its cover. Elsewhere it shows one of your pictures. Choose in **Settings → Sleep and wallpaper → Wallpaper**:
 
 - a picture from the `screensavers` folder (send them from the setup page's **Sleep screen** tab);
 - a picture from Immich (below);
+- with a [device hub](Device-Hub#sleep-and-wallpaper-the-same-on-all-your-kindles), a picture from one of its wallpaper packs, chosen on the hub;
 - **Today's calendar** or **This week's calendar** ([Calendar](Calendar#on-the-sleep-screen));
 - the last book's cover, your reading progress, and more.
 

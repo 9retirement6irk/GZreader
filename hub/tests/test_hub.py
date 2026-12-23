@@ -6,6 +6,7 @@ Kindle would make them.
     python3 hub/tests/test_hub.py
 """
 import base64
+import datetime
 import hashlib
 import html
 import http.client
@@ -18,7 +19,7 @@ import tempfile
 import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -368,6 +369,78 @@ class FirstRunAndPasswords(HubCase):
             self.assertNotEqual(status_of(bad), 200, bad)
         self.assertIn('src: url("/static/fonts/lora-400.woff2")', self.web.get("/setup")[1])
 
+    def test_the_pages_as_an_app_on_the_home_screen(self):
+        """A manifest, icons and a worker, so a phone offers Add to Home Screen (the owner, 2026-12-21: "make the web
+        ui a PWA so users can add it to home"): all public; the worker keeps nothing; the app opens at Play, and
+        someone signed out is taken on to Play once they've signed in."""
+        def fetch(path, cookie=None):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            conn.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+            resp = conn.getresponse()
+            body = resp.read()
+            conn.close()
+            return resp.status, resp.headers, body
+        self.make_admin()
+        # the hub's own manifest, and a guest's: with nobody signed in
+        status, headers, body = fetch("/manifest.webmanifest")
+        mine = json.loads(body)
+        self.assertEqual((status, headers["Content-Type"]), (200, "application/manifest+json; charset=utf-8"))
+        self.assertEqual((mine["start_url"], mine["scope"], mine["display"], mine["id"], mine["short_name"]), ("/play", "/", "standalone", "/", "GZreader"))
+        self.assertEqual([s["url"] for s in mine["shortcuts"]], ["/play", "/join"])
+        guest = json.loads(fetch("/join/manifest.webmanifest")[2])
+        self.assertEqual((guest["start_url"], guest["scope"], guest["id"], "shortcuts" in guest), ("/join", "/", "/join", False))
+        # every icon it names is there, a PNG of the size it says; one for a launcher that cuts its own shape
+        self.assertEqual(sorted((i["sizes"], i["purpose"]) for i in mine["icons"]), [("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")])
+        for icon in mine["icons"] + [{"src": "/static/icons/apple-touch-icon.png", "sizes": "180x180"}]:
+            status, headers, body = fetch(icon["src"])
+            self.assertEqual((status, headers["Content-Type"], body[:8]), (200, "image/png", b"\x89PNG\r\n\x1a\n"), icon["src"])
+            width, height = int.from_bytes(body[16:20], "big"), int.from_bytes(body[20:24], "big")
+            self.assertEqual("%dx%d" % (width, height), icon["sizes"], icon["src"])
+            self.assertIn("max-age", headers["Cache-Control"])
+        for bad in ("/static/icons/nothing.png", "/static/icons/../sw.js", "/static/icons/ICON-192.PNG"):
+            self.assertNotEqual(fetch(bad)[0], 200, bad)
+        # the worker: the hub's own script, asked for anew each time; it keeps nothing and leaves forms and scripts alone
+        status, headers, body = fetch("/sw.js")
+        worker = body.decode()
+        self.assertEqual((status, headers["Content-Type"], headers["Cache-Control"]), (200, "text/javascript; charset=utf-8", "no-cache"))
+        # (a worker's policy is its script's: it may ask the hub for the page it was asked for, and nothing else)
+        self.assertEqual(headers["Content-Security-Policy"], "default-src 'none'; connect-src 'self'")
+        self.assertNotIn("caches", worker)
+        self.assertIn('e.request.mode !== "navigate" || e.request.method !== "GET"', worker)
+        # every page says so in its head, before signing in too; a guest's pages name the guest's manifest
+        status, text, headers = Client(self.port).get("/login")
+        for tag in ('<link rel="manifest" href="/manifest.webmanifest">', '<meta name="theme-color" content="#3d2b22">',
+                    '<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">', '<meta name="apple-mobile-web-app-capable" content="yes">'):
+            self.assertIn(tag, text)
+        self.assertIn("manifest-src 'self'", headers["Content-Security-Policy"])
+        self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+        self.assertNotIn("worker-src", headers["Content-Security-Policy"])  # (no script on this page: no worker either)
+        status, text, headers = Client(self.port).get("/join")
+        self.assertIn('<link rel="manifest" href="/join/manifest.webmanifest">', text)
+        self.assertIn('<meta name="apple-mobile-web-app-title" content="GZ games">', text)
+        self.assertIn("worker-src 'self'", headers["Content-Security-Policy"])
+        self.assertIn('navigator.serviceWorker.register(prefix + "/sw.js", { scope: prefix + "/" })', fetch("/static/join.js")[2].decode())
+        # signed out at a Play page (where the app opens): remembered, and signing in goes on to it, once
+        self.assertIn('<link rel="manifest" href="/manifest.webmanifest">', self.web.get("/play")[1])
+        self.assertIn('navigator.serviceWorker.register(prefix + "/sw.js"', self.web.get("/static/play.js")[1])
+        stranger = Client(self.port)
+        status, _t, headers = stranger.get("/play/solo/sudoku")
+        kept = [v for v in headers.get_all("Set-Cookie") or [] if v.startswith("gzhub_next=")]
+        self.assertEqual((status, headers["Location"], len(kept)), (303, "/login", 1))
+        self.assertIn("gzhub_next=/play/solo/sudoku; Path=/; HttpOnly; SameSite=Lax; Max-Age=900", kept[0])
+        status, _t, headers = stranger.post("/login", {"username": "will", "password": "a long password"}, headers={"Cookie": "gzhub_next=/play/solo/sudoku"})
+        self.assertEqual((status, headers["Location"]), (303, "/play/solo/sudoku"))
+        self.assertTrue(any(v.startswith("gzhub_next=;") and "Max-Age=0" in v for v in headers.get_all("Set-Cookie")))
+        # any other page isn't remembered, and nothing but a Play page is gone on to
+        other = Client(self.port)
+        status, _t, headers = other.get("/devices")
+        self.assertEqual((status, [v for v in headers.get_all("Set-Cookie") or [] if v.startswith("gzhub_next=")]), (303, []))
+        for bad in ("https://example.com/", "//example.com/play", "/devices", "/play/../devices", "/play?x=1"):
+            visitor = Client(self.port)
+            status, _t, headers = visitor.post("/login", {"username": "will", "password": "a long password"}, headers={"Cookie": "gzhub_next=" + bad})
+            self.assertEqual((status, headers["Location"]), (303, "/"), bad)
+        self.assertEqual(Client(self.port).post("/login", {"username": "will", "password": "a long password"})[2]["Location"], "/")
+
 
 
 class Devices(HubCase):
@@ -409,6 +482,9 @@ class Devices(HubCase):
         self.assertEqual(status, 200)
         self.assertEqual(got["device"], {"id": row["id"], "name": "Kitchen Kindle", "auto_update": False, "backup_every": "off"})
         self.assertAlmostEqual(got["time"], time.time(), delta=5)
+        self.assertEqual(got["owner"], "will")
+        self.hub.db.update_user(row["user_id"], display_name="Alex Rose")
+        self.assertEqual(kindle.api("/api/v1/checkin", {}, token)[1]["owner"], "Alex Rose")
         _s, text, _h = self.web.get("/")
         for want in ("just now", "GZreader 2026.11.27", "<em>64% · charging</em>", "Books: BookOrbit · will · books.example.com", "Photos: photos.example.com"):
             self.assertIn(want, text)
@@ -1252,7 +1328,8 @@ class Vault(HubCase):
         # (a heading without one broke every page: PinePods' Podcasts)
         from gzhub import server
         placed = [service for _c, _n, services, _w in pages.CATEGORIES for service in services]
-        self.assertEqual(sorted(placed), sorted(server.VAULT_SERVICES))
+        # (the household key is kept like a sign-in but isn't one: the Wi-Fi networks' card has it, HouseholdWifi)
+        self.assertEqual(sorted(placed), sorted(s for s in server.VAULT_SERVICES if s not in server.UNLISTED))
         for cat, _name, _services, _what in pages.CATEGORIES:
             self.assertIn(cat, pages.ICONS)
         for service in server.VAULT_SERVICES:
@@ -1313,7 +1390,10 @@ class Vault(HubCase):
         self.assertEqual(sam.get("/static/vault.js")[0], 404)
         self.assertEqual(self.call("/credentials/item", ok, client=sam)[0], 404)
         self.assertNotIn("data-vault=", sam.get("/")[1])
-        self.assertNotIn("script-src", sam.get("/")[2]["Content-Security-Policy"])
+        # (their own page runs one script: connecting a service themselves, sealed for their Kindles: MemberConnect)
+        status, text, headers = sam.get("/")
+        self.assertIn('<script src="/static/connect.js">', text)
+        self.assertNotIn("vault.js", text)
         self.assertEqual(Client(self.port).get("/credentials/data")[0], 303)  # (signed out)
 
     def test_devices_keys_and_what_a_device_gets(self):
@@ -1426,6 +1506,134 @@ class Vault(HubCase):
             self.assertNotIn(hidden, text)
 
 
+class MemberConnect(HubCase):
+    """A member sees which services their Kindles are connected to, and connects one themselves: sealed in their browser
+    for their own Kindles' keys (static/connect.js), handed to each Kindle as a "connect" action."""
+
+    PUB = "04" + "ab" * 64
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long password"})
+        self.maya = self.hub.db.user_by_name("maya")["id"]
+        self.will = self.hub.db.user_by_name("will")["id"]
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.maya)})
+        got = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle")[1]
+        self.token, self.dev = got["token"], got["device"]["id"]
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.will)})
+        self.wills_dev = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Will's Kindle", pubkey="04" + "cd" * 64)[1]["device"]["id"]
+        self.member = Client(self.port)
+        self.member.post("/login", {"username": "maya", "password": "another long password"})
+
+    def checkin(self, **body):
+        return Client(self.port).api("/api/v1/checkin", body, self.token)[1]
+
+    def send(self, body, csrf=None):
+        headers = {"Content-Type": "application/json", "X-CSRF-Token": self.member.csrf() if csrf is None else csrf}
+        status, text, _h = self.member.request("POST", "/connect", body=body, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def offer(self, **more):
+        one = {"device": self.dev, "pub": self.PUB, "epk": "04" + "ee" * 64, "sealed": "5e" * 60}
+        one.update(more)
+        return one
+
+    def test_what_a_member_sees(self):
+        # no key yet: the Kindle hasn't sent one
+        status, text, headers = self.member.get("/users/%d?s=books" % self.maya)
+        self.assertEqual(status, 200)
+        text = html.unescape(text)
+        for part in ("Books", "Notes", "Photos", "Recipes", "House", "Calendar", "Music", "Podcasts", "AI", "Daily paper", "Account"):
+            self.assertIn('<span class="l">%s</span>' % part, text)
+        self.assertIn("Not connected on any of your Kindles.", text)
+        self.assertIn("can't take a sign-in yet", text)
+        self.assertNotIn("/static/vault.js", text)
+        self.assertNotIn("data-vault=", text)
+        # what the Kindle says it's connected to; its key
+        self.checkin(pubkey=self.PUB, accounts=[{"service": "books", "server": "BookOrbit", "user": "maya", "host": "books.example.com"}])
+        status, text, headers = self.member.get("/users/%d?s=books" % self.maya)
+        text = html.unescape(text)
+        self.assertIn("<b>Maya's Kindle</b>: BookOrbit · maya · books.example.com", text)
+        self.assertIn('data-dot="%d:books"' % self.maya, text)
+        self.assertIn('<span class="dot good" data-dot="%d:books">' % self.maya, text)
+        self.assertIn('data-connect="bookorbit"', text)
+        self.assertIn('<summary>Or Grimmory</summary>', text)
+        self.assertIn("Connecting again replaces", text)
+        self.assertIn('<script src="/static/connect.js">', text)
+        self.assertIn(self.PUB, text)
+        self.assertNotIn("cd" * 64, text)   # (not Will's Kindle's key)
+        self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+        # (no form: without the script nothing is sent)
+        books = text[text.index('data-connect="bookorbit"'):]
+        self.assertNotIn("<form", books[:books.index("</div>")])
+        status, js, headers = self.member.get("/static/connect.js")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertIn("gzhub-vault-offer-v1", js)
+        self.assertNotIn("innerHTML", js)
+        # a manager's own pages: the vault as before
+        self.assertIn('data-vault="notes" data-person="%d"' % self.will, self.web.get("/users/%d?s=notes" % self.will)[1])
+
+    def test_the_fields_are_the_vaults(self):
+        from gzhub import pages
+        with open(os.path.join(os.path.dirname(pages.__file__), "static", "vault.js")) as f:
+            vault = f.read()
+        for service, (_name, fields) in pages.CONNECT_FIELDS.items():
+            line = re.search(r"\n    %s: \{.*?fields: \[(.*?\])\]" % service, vault, re.S)
+            self.assertTrue(line, service)
+            self.assertEqual(re.findall(r'\["(\w+)"', line.group(1)), [f[0] for f in fields], service)
+
+    def test_sent_to_the_kindle_and_connected(self):
+        self.checkin(pubkey=self.PUB)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer()]}, csrf="nope")[0], 403)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(pub="04" + "aa" * 64)]})[0], 400)   # (not the key the hub has)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(device=self.wills_dev, pub="04" + "cd" * 64)]})[0], 400)  # (not hers)
+        self.assertEqual(self.send({"service": "calendar_links", "offers": [self.offer()]})[0], 400)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(sealed="nothex")]})[0], 400)
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer()]}), (200, {"sent": ["Maya's Kindle"]}))
+        self.assertEqual(self.send({"service": "bookorbit", "offers": [self.offer(sealed="6f" * 60)]})[0], 200)  # (again: replaces the waiting one)
+        # the Kindle's next check-in: one connect action, carrying the sealed sign-in
+        actions = self.checkin()["actions"]
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0]["action"], "connect")
+        self.assertEqual((actions[0]["service"], actions[0]["epk"], actions[0]["sealed"]), ("bookorbit", "04" + "ee" * 64, "6f" * 60))
+        self.assertFalse(self.checkin().get("actions"))   # (once)
+        # its card says so, by the service's name
+        page = html.unescape(self.member.get("/users/%d?s=kindles" % self.maya)[1])
+        self.assertIn("<b>Connect BookOrbit</b> · sent to it", page)
+        # how it went: the sealed sign-in isn't kept once it's taken
+        self.checkin(actions_done=[{"id": actions[0]["id"], "ok": True, "note": "connected"}])
+        row = self.hub.db.one("SELECT state, payload FROM device_actions WHERE id = ?", (actions[0]["id"],))
+        self.assertEqual((row["state"], json.loads(row["payload"])), ("done", {"service": "bookorbit"}))
+        log = " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity"))
+        self.assertIn("Maya sent a sign-in for BookOrbit to \"Maya's Kindle\".", log)
+        self.assertIn("did as asked: connect BookOrbit (connected)", log)
+        self.assertNotIn("6f" * 10, log)
+
+    def test_a_feed_for_their_own_paper(self):
+        # her page → Daily paper: Add a feed, once her Kindle can take one
+        page = html.unescape(self.member.get("/users/%d?s=paper" % self.maya)[1])
+        self.assertIn("they can't take a feed yet", page)
+        self.checkin(pubkey=self.PUB)
+        page = html.unescape(self.member.get("/users/%d?s=paper" % self.maya)[1])
+        for part in ('data-connect="paper_feed"', "<h3>Add a feed</h3>", 'data-field="url" required', 'data-field="topic"',
+                     "locked in this browser for \"Maya's Kindle\" alone", "Change or remove them on your Kindle.", "static/connect.js"):
+            self.assertIn(part, page)
+        self.assertNotIn("<form", page[page.index("<h3>Add a feed</h3>"):page.index("data-status")])
+        self.assertNotIn('data-connect="paper_feed"', html.unescape(self.web.get("/users/%d?s=paper" % self.maya)[1]))   # (a manager: the vault)
+        # sent: each feed its own (two waiting, none replaced), never to another's Kindle
+        self.assertEqual(self.send({"service": "paper_feed", "offers": [self.offer(device=self.wills_dev, pub="04" + "cd" * 64)]})[0], 400)
+        self.assertEqual(self.send({"service": "paper_feed", "offers": [self.offer()]}), (200, {"sent": ["Maya's Kindle"]}))
+        self.assertEqual(self.send({"service": "paper_feed", "offers": [self.offer(sealed="6f" * 60)]})[0], 200)
+        actions = self.checkin()["actions"]
+        self.assertEqual([(a["action"], a["service"], a["sealed"]) for a in actions], [("connect", "paper_feed", "5e" * 60), ("connect", "paper_feed", "6f" * 60)])
+        self.assertIn("<b>Add a feed to the daily paper</b> · sent to it", html.unescape(self.member.get("/users/%d?s=kindles" % self.maya)[1]))
+        self.checkin(actions_done=[{"id": actions[0]["id"], "ok": True, "note": "added to the paper"}])
+        log = " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity"))
+        self.assertIn("Maya sent a feed for their daily paper to \"Maya's Kindle\".", log)
+        self.assertNotIn("5e" * 10, log)
+
+
 class DailyPaper(HubCase):
     """Each person's daily paper: set at the hub or on a device, the same on all of that person's devices. Their own feeds only ever sealed."""
 
@@ -1438,7 +1646,13 @@ class DailyPaper(HubCase):
         self.me = self.hub.db.user_by_name("will")["id"]
 
     def checkin(self, token, **body):
-        return Client(self.port).api("/api/v1/checkin", body, token)[1]
+        answer = Client(self.port).api("/api/v1/checkin", body, token)[1]
+        # (the paper made on the hub: tested in DailyPaperOnHub)
+        if isinstance(answer.get("paper"), dict):
+            self.assertNotIn("list", answer["paper"])
+            self.assertIs(answer["paper"].pop("edition", None), self.hub.paper.settings()["on"])
+            answer["paper"].pop("controls", None)
+        return answer
 
     def form(self, path, client=None, **fields):
         client = client or self.web
@@ -1512,6 +1726,7 @@ class DailyPaper(HubCase):
             self.assertEqual(self.form(base + gone, feeds="https://example.com/a", n="1", count="1")[0], 404)
 
     def test_their_own_feeds_are_only_ever_sealed(self):
+        self.hub.paper.save({"on": False})  # disabling editions does not disable sealed sync
         # from the Credentials page: a sealed blob and how many, nothing else
         self.assertEqual(self.call("/credentials/paper", {"person": self.me, "sealed": self.FEEDS, "count": 2})[0], 409)  # (no vault yet)
         self.call("/credentials/start", {"salt": "0a" * 16, "iterations": 600000, "proof": "5e" * 39})
@@ -1532,7 +1747,7 @@ class DailyPaper(HubCase):
         status, _t, _h = member.request("POST", "/credentials/paper", body={"person": self.me, "sealed": self.FEEDS2, "count": 1},
                                         headers={"Content-Type": "application/json", "X-CSRF-Token": member.csrf()})
         self.assertEqual(status, 404)
-        self.assertIn("Add or change them on your Kindle.", member.get("/")[1])
+        self.assertIn("Change or remove them on your Kindle.", member.get("/")[1])   # (adding one: Add a feed, below it)
         # devices: only one that holds the key gets the sealed list, or may put one there
         token = self.enrol()[1]["token"]
         got = self.checkin(token, paper={"rev": 0, "feeds_rev": 0, "key": False})["paper"]
@@ -1589,6 +1804,48 @@ class DailyPaper(HubCase):
         got = self.checkin(token, paper={"rev": 2})["paper"]
         self.assertEqual((got["rev"], got["state"]["enabled"], got["state"]["defaults"]["nasa"], got["state"]["defaults"]["ars"]), (3, False, True, False))
         self.assertEqual(self.checkin(other, paper={"rev": 2})["paper"]["rev"], 3)
+
+    def test_sections_set_on_the_hub_kept_through_check_ins(self):
+        token = self.enrol()[1]["token"]
+        mine = {"enabled": True, "defaults": {"ars": False}}
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "state": mine})["paper"]["rev"], 1)
+        # only those turned off kept, by name
+        self.assertEqual(paper.clean({"enabled": True, "defaults": {}, "sections": {"Books": False, "World": True, "": False, "x" * 41: False, "y": "no"}}),
+                         {"enabled": True, "defaults": {}, "sections": {"Books": False}})
+        self.assertEqual(paper.clean({"enabled": True, "defaults": {}, "sections": ["Books"]}), {"enabled": True, "defaults": {}})
+        # the person's page lists the sections, each on or off; GZreader's feeds ticked on the Kindle folded under them
+        page = html.unescape(self.web.get("/users/%d?s=paper" % self.me)[1])
+        names = re.findall(r'name="sec_name_(\d+)" value="([^"]+)"', page)
+        self.assertEqual([n for _i, n in names], ["World", "Technology", "Science", "Books", "Curiosities", "Good news"])
+        self.assertIn("GZreader's feeds on their Kindle</summary>", page)
+        self.assertIn('name="d_bbc-world" value="1" checked', page)
+        books = dict((n, i) for i, n in names)["Books"]
+        form = {"sections_form": "1", "enabled": "1"}
+        for i, n in names:
+            form["sec_name_" + i] = n
+            if n != "Books":
+                form["sec_on_" + i] = "1"
+        self.form("/paper/%d/save" % self.me, **form)
+        self.assertEqual(json.loads(self.hub.db.paper(self.me)[0])["sections"], {"Books": False})
+        page = html.unescape(self.web.get("/users/%d?s=paper" % self.me)[1])
+        self.assertIn('name="sec_on_%s" value="1"> Books' % books, page)
+        self.assertIn('name="sec_on_0" value="1" checked> World', page)
+        # the device takes them with the rest
+        got = self.checkin(token, paper={"rev": 1})["paper"]
+        self.assertEqual((got["rev"], got["state"]["sections"]), (2, {"Books": False}))
+        # a device's own change: the hub takes its ticks, keeps the sections (a device's never count), and sends them back
+        mine["defaults"]["hn"] = True
+        got = self.checkin(token, paper={"rev": 2, "state": dict(mine, sections={"Books": True, "World": False})}, changed=["paper"])["paper"]
+        self.assertEqual((got["rev"], got["state"]), (3, dict(mine, sections={"Books": False})))
+        # a form from a page before the sections: they stay as they were
+        self.form("/paper/%d/save" % self.me, enabled="1", d_nasa="1")
+        self.assertEqual(json.loads(self.hub.db.paper(self.me)[0])["sections"], {"Books": False})
+        # all on again: none kept, and a device's change is answered as before
+        form["sec_on_" + books] = "1"
+        self.form("/paper/%d/save" % self.me, **form)
+        self.assertNotIn("sections", json.loads(self.hub.db.paper(self.me)[0]))
+        got = self.checkin(token, paper={"rev": 9, "state": mine}, changed=["paper"])["paper"]
+        self.assertNotIn("state", got)
 
     def test_readable_feeds_from_an_earlier_hub_are_scrubbed(self):
         old = json.dumps({"enabled": True, "defaults": {"ars": False}, "feeds": [{"url": "https://news.example.com/a?key=FEED-KEY-1", "on": True}]})
@@ -1743,6 +2000,49 @@ class GameServer(HubCase):
         self.assertIn("will closed a game of Bingo (game %d)." % rid, said)
         self.assertIn("Maya closed the Bingo room to new players (game %d)." % rid, said)
 
+    def test_a_game_closed_from_your_games(self):
+        """Your games on a Kindle (the owner, 2026-12-21: "close games from the your games menu"): whoever started a
+        game, or a manager of the hub, closes it: over for everyone, with nobody winning. The list says which games
+        are theirs to close (`may_close`)."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        gid = self.call("maya", "/api/v1/games", {"kind": "mancala", "players": [sam], "turn": maya, "setup": {"rules": 1, "seats": 2}})[1]["game"]["id"]
+        path = "/api/v1/games/%d" % gid
+
+        def may(who, game_id=gid):
+            return {x["id"]: x["may_close"] for x in self.call(who, "/api/v1/games")[1]["games"]}.get(game_id)
+        self.assertEqual((may("maya"), may("sam"), may("will")), (True, False, None))  # (its maker; a player who isn't; not in Will's list)
+        self.assertEqual((self.call("maya", path)[1]["game"]["may_close"], self.call("sam", path)[1]["game"]["may_close"]), (True, False))
+        # a player who didn't start it can't, a manager who can't see it gets nothing of it, and nothing changes
+        self.assertEqual(self.call("sam", path + "/close", {"close": True}), (409, {"error": "not_closer"}))
+        self.assertEqual(self.call("will", path + "/close", {"close": True}), (404, {"error": "not_found"}))
+        self.assertEqual(self.hub.games.game(gid)["state"], "playing")
+        # Maya closes her own: over, nobody's
+        status, got = self.call("maya", path + "/close", {"close": True})
+        self.assertEqual((status, got["game"]["state"], got["game"]["result"]), (200, "over", {"by": maya, "closed": True}))
+        self.assertEqual(self.call("maya", path + "/close", {"close": True}), (409, {"error": "over"}))
+        self.assertEqual((may("maya"), may("sam")), (False, False))  # (over: nothing to close)
+        # the other's Kindle hears it with its next news, and no more moves are taken
+        events = self.call("sam", path + "/events?after=0")[1]
+        self.assertEqual(([(e["kind"], e["by"]) for e in events["events"] if e["kind"] == "closed"], events["state"]), ([("closed", maya)], "over"))
+        self.assertEqual(self.call("sam", path + "/events", {"kind": "move", "after": events["seq"], "body": {"pit": 1}, "turn": maya}), (409, {"error": "over"}))
+        # a manager closes anyone's game that's in their list (an open room of Maya's); someone else doesn't
+        room = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}}})[1]["game"]["id"]
+        self.assertEqual((may("will", room), may("sam", room), may("maya", room)), (True, False, True))
+        # …but not a friend handed the manager's Kindle: a guest is never a manager
+        zoe = self.guest("will", "Zoë", "/api/v1/people")[1]["me"]
+        listed = {x["id"]: x["may_close"] for x in self.guest("will", "Zoë", "/api/v1/games")[1]["games"]}
+        self.assertEqual((listed.get(room), self.guest("will", "Zoë", "/api/v1/games/%d/close" % room, {"close": True})), (False, (409, {"error": "not_closer"})))
+        self.assertEqual(self.call("sam", "/api/v1/games/%d/close" % room, {"close": True}), (409, {"error": "not_closer"}))
+        self.assertEqual(self.call("will", "/api/v1/games/%d/close" % room, {"close": True})[0], 200)
+        self.assertEqual(self.hub.games.game(room)["result"], {"by": will, "closed": True})
+        # a guest closes a game they started themselves
+        theirs = self.guest("will", "Zoë", "/api/v1/games", {"kind": "mancala", "open": True, "turn": zoe, "setup": {"rules": 1, "seats": 2}})[1]["game"]["id"]
+        self.assertEqual(self.guest("will", "Zoë", "/api/v1/games/%d/close" % theirs, {"close": True})[0], 200)
+        # a game that isn't there; and the activity log says who closed what, and from where
+        self.assertEqual(self.call("maya", "/api/v1/games/99999/close", {"close": True}), (404, {"error": "not_found"}))
+        said = [r["text"] for r in self.hub.db.activity()]
+        self.assertTrue("Maya closed a game of Mancala (game %d) from a Kindle." % gid in said and "will closed a game of Bingo (game %d) from a Kindle." % room in said, said[:6])
+
     def test_a_games_page_shows_its_board(self):
         """A game's page draws what its events say: Word Tiles' board and words, Battleship's seas, Hangman's word,
         Bingo's balls, Mancala's pits, a challenge's times; and a Details card. Nothing kept is shown before the end."""
@@ -1812,6 +2112,29 @@ class GameServer(HubCase):
         text = page(hm["id"])
         self.assertIn('<span class="l late">C</span><span class="l">A</span><span class="l late">T</span>', text)
         self.assertIn("<dt>Result</dt><dd>Maya gave up</dd>", text)
+        # Five Letters with two: each player's guesses as the hub marked them; the words once it's over
+        fl = self.call("will", "/api/v1/games", {"kind": "wordguess", "players": [maya], "setup": {"rules": 1, "seats": 2, "tries": 6}})[1]["game"]
+        self.call("will", events(fl["id"]), {"kind": "word", "body": {"len": 5}, "keep": {"w": {"match": "CRANE"}}})
+        text = page(fl["id"])
+        self.assertTrue('data-board="wordguess"' in text and "<b>Maya</b> hasn't chosen a word yet." in text, "who has still to choose")
+        self.call("maya", events(fl["id"]), {"kind": "word", "body": {"len": 5}, "keep": {"w": {"match": "TOOTH"}}})
+        self.call("will", events(fl["id"]), {"kind": "move", "after": 2, "body": {"g": "TOUCH"}, "probe": {"of": maya, "key": "w", "match": "TOUCH"}})
+        self.call("maya", events(fl["id"]), {"kind": "move", "after": 3, "body": {"g": "CROWN"}, "probe": {"of": will, "key": "w", "match": "CROWN"}})
+        self.call("will", events(fl["id"]), {"kind": "move", "after": 4, "body": {"g": "TOOTH"}, "probe": {"of": maya, "key": "w", "match": "TOOTH"}})
+        text = page(fl["id"])
+        wills = text[text.index('data-five="%d"' % will):text.index('data-five="%d"' % maya)]
+        mayas = text[text.index('data-five="%d"' % maya):]
+        self.assertTrue("<b>will</b> at Maya's word · got it in 2" in wills and '<tr><td class="g">T</td><td class="g">O</td><td class="n">U</td><td class="n">C</td><td class="g">H</td></tr>' in wills,
+                        "Will's guesses with the hub's marks")
+        self.assertTrue("<b>Maya</b> at will's word · 1 guess so far" in mayas and '<td class="y">N</td>' in mayas, "Maya's")
+        self.assertTrue("CRANE" not in text and "The hub shows the words to nobody until the game is over." in text, "the game on: no word that's still hidden")
+        said = text[text.index("guessed TOOTH") - 40:text.index("guessed TOOTH") + 40] if "guessed TOOTH" in text else text[-300:]
+        self.assertTrue("will guessed TOOTH: that&#x27;s it." in text or "will guessed TOOTH: that's it." in text, "what happened, said: %r" % said)
+        self.assertTrue("will guessed TOUCH: 3 in place." in text and "Maya guessed CROWN: 2 in place, 1 elsewhere." in text, "…a guess's marks, as the Kindles say them")
+        self.call("maya", events(fl["id"]), {"kind": "resign", "body": {"by": maya}, "over": {"winner": will, "resigned": maya}})
+        text = page(fl["id"])
+        self.assertTrue("at Maya's word (TOOTH) · got it in 2" in text and "at will's word (CRANE) · 1 guess so far" in text and "until the game is over" not in text,
+                        "over: both words shown")
         # Mancala: sown again from the moves (pit 3: the last stone in the store, the same player again)
         ma = self.call("will", "/api/v1/games", {"kind": "mancala", "players": [maya], "turn": will, "setup": {"rules": 1, "seats": 2}})[1]["game"]
         self.call("will", events(ma["id"]), {"kind": "move", "after": 0, "body": {"pit": 3}, "turn": will})
@@ -1954,12 +2277,63 @@ class GameServer(HubCase):
         self.assertIn("maya guessed Z: not in the word.", text)
         self.assertIn("will chose the word.", text)
 
+    def test_a_kept_text_is_only_guessed_at(self):
+        """A text kept as {match: …} (Five Letters with people: the word each chose for the other) is never read: a
+        move guesses at it, and the hub marks the guess a letter at a time."""
+        from gzhub import games as games_
+        will, maya = self.ids["will"], self.ids["maya"]
+        for text, guess, marks in (("CRANE", "CRANE", "ggggg"), ("CRANE", "REACT", "yygy."), ("CRANE", "SLOTH", "....."), ("ROBOT", "BOOTH", "ygyy."),
+                                   ("SPEED", "ERASE", "y..yy"), ("ABBEY", "BABES", "yygg."), ("LEVEL", "EEEEE", ".g.g.")):
+            self.assertEqual(games_.match_marks(text, guess), marks, (text, guess))
+        game = self.call("will", "/api/v1/games", {"kind": "wordguess", "players": [maya], "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        ev = "/api/v1/games/%d/events" % game["id"]
+        self.assertTrue(game["matches"])
+        self.assertEqual(self.call("will", ev, {"kind": "word", "body": {"len": 5}, "keep": {"w": {"match": "CRANE"}}})[0], 200)
+        self.assertEqual(self.call("maya", ev, {"kind": "word", "body": {"len": 5}, "keep": {"w": {"match": "ROBOT"}}})[0], 200)
+        guess = lambda who, of, after, word: self.call(who, ev, {"kind": "move", "after": after, "body": {"g": word}, "probe": {"of": of, "key": "w", "match": word}})
+        # a game without turns says who it waits on in its glance (`wait`): counted as "your turn" at a check-in
+        turns = lambda who: self.call(who, "/api/v1/checkin", {})[1]["games"]["your_turn"]
+        self.assertEqual((turns("will"), turns("maya")), (0, 0))
+        self.assertEqual(self.call("will", "/api/v1/games/%d/glance" % game["id"], {"glance": {"tries": [0, 0], "wait": [will, maya]}})[0], 200)
+        self.assertEqual((turns("will"), turns("maya"), turns("sam")), (1, 1, 0))
+        self.call("maya", "/api/v1/games/%d/glance" % game["id"], {"glance": {"tries": [0, 0], "wait": [maya]}})
+        self.assertEqual((turns("will"), turns("maya")), (0, 1))
+        self.call("maya", "/api/v1/games/%d/glance" % game["id"], {"glance": {"tries": [0, 0], "wait": "maya"}})
+        self.assertEqual((turns("will"), turns("maya")), (0, 0), "a wait that isn't a list of people: nobody's")
+        self.call("maya", "/api/v1/games/%d/glance" % game["id"], {"glance": {"tries": [0, 0], "wait": [will, maya]}})
+        self.assertEqual(guess("maya", will, 2, "REACT")[0], 200)
+        self.assertEqual(guess("will", maya, 3, "BOOTH")[0], 200)
+        self.assertEqual(guess("maya", will, 4, "CRANE")[0], 200)
+        # read plainly: nothing; a guess of another length: nothing; a guess too long, or not a text: refused
+        self.assertEqual(self.call("maya", ev, {"kind": "move", "after": 5, "body": {"peek": True}, "probe": {"of": will, "key": "w"}})[0], 200)
+        self.assertEqual(guess("maya", will, 6, "CRAN")[0], 200)
+        self.assertEqual(guess("maya", will, 7, "X" * 33)[0], 400)
+        self.assertEqual(self.call("maya", ev, {"kind": "move", "after": 7, "body": {"g": "x"}, "probe": {"of": will, "key": "w", "match": 5}})[0], 400)
+        listed = self.call("will", ev + "?after=2")[1]
+        self.assertEqual([e["body"] for e in listed["events"]],
+                         [{"g": "REACT", "found": "yygy."}, {"g": "BOOTH", "found": "ygyy."}, {"g": "CRANE", "found": "ggggg"}, {"peek": True, "found": None},
+                          {"g": "CRAN", "found": None}])
+        self.assertNotIn("ROBOT", json.dumps(listed))
+        self.assertNotIn("ROBOT", json.dumps(self.call("will", "/api/v1/games/%d" % game["id"])[1]))
+        # a plain keep is read as before, and a guess at one finds nothing
+        self.assertEqual(self.call("maya", "/api/v1/games/%d" % game["id"])[1]["game"]["my_keep"], {"w": {"match": "ROBOT"}})
+        other = self.call("will", "/api/v1/games", {"kind": "hangman", "players": [maya], "setup": {"rules": 1, "seats": 4}})[1]["game"]
+        oev = "/api/v1/games/%d/events" % other["id"]
+        self.call("will", oev, {"kind": "word", "body": {"len": 3, "gaps": []}, "keep": {"C": [1], "A": [2], "T": [3]}})
+        self.assertEqual(self.call("maya", oev, {"kind": "move", "after": 1, "body": {"l": "A"}, "probe": {"of": will, "key": "A", "match": "A"}})[0], 200)
+        self.assertEqual(self.call("maya", oev + "?after=1")[1]["events"][0]["body"], {"l": "A", "found": None})
+        # over: the words are shown, as kept
+        self.call("will", ev, {"kind": "end", "body": {}, "over": {"winner": maya}})
+        self.assertEqual(self.call("will", ev + "?after=99")[1]["kept"], {str(will): {"w": {"match": "CRANE"}}, str(maya): {"w": {"match": "ROBOT"}}})
+        self.assertEqual((turns("will"), turns("maya")), (0, 0), "a finished game waits on nobody, whatever its glance still says")
+
     def test_the_households_game_settings(self):
         will, maya = self.ids["will"], self.ids["maya"]
         csrf = self.web.csrf()
         status, text, _h = self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "bingo_every": "12", "pace": "3"})
         self.assertEqual(status, 200)
-        self.assertEqual(self.hub.games.household(), {"off": ["wordtiles", "mosaic", "hangman", "battleship", "challenge"], "bingo_every": 12, "pace": 3})
+        from gzhub import games as hub_games
+        self.assertEqual(self.hub.games.household(), {"off": [k for k in hub_games.KINDS if k not in ("bingo", "mancala")], "bingo_every": 12, "pace": 3})
         self.assertEqual(self.call("maya", "/api/v1/games", {"kind": "wordtiles", "setup": {"rules": 1}}), (409, {"error": "kind_off"}))
         room = self.call("maya", "/api/v1/games", {"kind": "bingo", "open": True, "setup": {"rules": 1, "deck": {"size": 75}, "every": 8}})[1]["game"]
         self.assertEqual(self.hub.games.game(room["id"])["setup"]["every"], 12)
@@ -1968,14 +2342,13 @@ class GameServer(HubCase):
         # a member can't change them; nonsense is ignored
         member = self.maya_web()
         self.assertNotEqual(member.post("/games/settings", {"csrf": member.csrf(), "on_bingo": "1"})[0], 200)
-        self.web.post("/games/settings", {"csrf": csrf, "on_bingo": "1", "on_mancala": "1", "on_wordtiles": "1", "on_mosaic": "1", "on_challenge": "1",
-                                          "on_hangman": "1", "on_battleship": "1", "bingo_every": "1", "pace": "x"})
+        self.web.post("/games/settings", dict({"on_" + k: "1" for k in hub_games.KINDS}, csrf=csrf, bingo_every="1", pace="x"))
         self.assertEqual(self.hub.games.household(), {"off": [], "bingo_every": None, "pace": None})
 
     def test_totals_at_check_in(self):
         got = self.call("will", "/api/v1/checkin", {"game_stats": {"mancala": {"played": 7, "wins": 4, "best": "12-3", "bad field!": 1, "flag": True},
                                                                    "Bad Game": {"played": 1}, "bingo": "x"}})[1]
-        self.assertEqual(got["games"], {"unread": 0, "your_turn": 0, "invites": 0})
+        self.assertEqual(got["games"], {"unread": 0, "your_turn": 0, "invites": 0, "invite_ids": []})
         self.call("maya", "/api/v1/checkin", {"game_stats": {"mancala": {"played": 2, "wins": 1}}})
         status, got = self.call("sam", "/api/v1/people")
         self.assertEqual((status, got["me"]), (200, self.ids["sam"]))
@@ -1985,8 +2358,9 @@ class GameServer(HubCase):
         self.assertEqual(by_name["Sam"], {"id": self.ids["sam"], "name": "Sam", "stats": {}, "together": 0, "wins": 0, "losses": 0})
         self.assertEqual(Client(self.port).request("GET", "/api/v1/people")[0], 401)
         text = self.web.get("/games")[1]
-        self.assertIn('<a class="tab" href="/games" title="Games">', self.web.get("/")[1])
-        self.assertIn('<a class="tab on" href="/games" title="Games">', text)
+        self.assertIn('<a class="tab" href="/play" title="Games">', self.web.get("/")[1])
+        self.assertIn('<a class="tab on" href="/play" title="Games">', text)
+        self.assertRegex(text, r'<a class="subtab on" href="/games" aria-current="page">.*Rooms and scores</a>')
         # (the Games page's leaderboard: all time, Mancala's top three)
         self.assertIn("Leaderboard</h2>", text)
         self.assertIn("<h4>Mancala</h4>", text)
@@ -2191,6 +2565,180 @@ class GameServer(HubCase):
             self.assertEqual(self.call("will", "/api/v1/games", {"kind": "bingo", "setup": bad}), (400, {"error": "bad_setup"}), bad)
         self.assertEqual(maya, self.ids["maya"])
 
+    def test_ready_starts_the_calling(self):
+        """setup.ready (Bingo's Ready, the owner, 2026-12-21): nobody draws the first; each player says they're ready,
+        and the hub draws the first once all of them are, there are two or more, and nobody asked is still to answer."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        g = self.hub.games
+        made = lambda **more: self.call("will", "/api/v1/games", dict({"kind": "bingo", "setup": {"rules": 1, "deck": {"size": 75}, "every": 3, "ready": True}},
+                                                                      **more))[1]["game"]
+        ready = lambda who, gid: self.call(who, "/api/v1/games/%d/events" % gid, {"kind": "ready", "body": {"ready": True}})
+        kinds = lambda gid: [(e["kind"], e["by"]) for e in self.call("will", "/api/v1/games/%d/events" % gid)[1]["events"]]
+        room = made(open=True)
+        path = "/api/v1/games/%d" % room["id"]
+        # alone in the room: ready, but no ball; once only
+        self.assertEqual(ready("will", room["id"]), (200, {"seq": 1}))
+        self.assertEqual(ready("will", room["id"]), (200, {"seq": 1}))
+        self.assertEqual(kinds(room["id"]), [("ready", will)])
+        # Maya joins: not ready yet, still no ball; then she is: the hub draws the first, and calls on by itself
+        self.call("maya", path + "/join", {"join": True})
+        self.assertIsNone(g.last_draw(room["id"]))
+        self.assertEqual(ready("maya", room["id"])[0], 200)
+        self.assertEqual(kinds(room["id"]), [("ready", will), ("join", maya), ("ready", maya), ("draw", will)])
+        first = g.last_draw(room["id"])
+        self.assertEqual(g.auto(room["id"], now=first + 3), 3)
+        # once it's begun: a Ready changes nothing, and nobody draws
+        self.assertEqual(ready("maya", room["id"]), (200, {"seq": 5}))
+        self.assertEqual(self.call("maya", path + "/draw", {}), (409, {"error": "auto"}))
+        self.assertEqual(len(kinds(room["id"])), 5)
+        # someone asked and still to answer holds it; their No (or the invite taken back) lets it start
+        for answer in ("decline", "uninvite"):
+            asked = made(players=[maya], invite=[sam])
+            self.assertEqual(self.call("will", "/api/v1/games/%d/events" % asked["id"])[1]["invited"], [sam])
+            ready("will", asked["id"]), ready("maya", asked["id"])
+            self.assertIsNone(g.last_draw(asked["id"]), answer)
+            if answer == "decline":
+                self.call("sam", "/api/v1/games/%d/decline" % asked["id"], {"no": True})
+            else:
+                self.call("will", "/api/v1/games/%d/uninvite" % asked["id"], {"who": sam})
+            self.assertEqual(kinds(asked["id"])[-1], ("draw", will), answer)
+        # a GZreader from before Ready presses Start calling: that's its Ready (the hub's `auto`: as it was)
+        older = made(players=[maya])
+        ready("will", older["id"])
+        self.assertEqual(self.call("maya", "/api/v1/games/%d/draw" % older["id"], {}), (409, {"error": "auto"}))
+        self.assertEqual(kinds(older["id"]), [("ready", will), ("ready", maya), ("draw", will)])
+        # a room without Ready (an older GZreader's) is as it was: anyone draws the first
+        plain = self.call("will", "/api/v1/games", {"kind": "bingo", "players": [maya], "setup": {"rules": 1, "deck": {"size": 75}, "every": 3}})[1]["game"]
+        self.assertEqual(self.call("maya", "/api/v1/games/%d/draw" % plain["id"], {})[0], 200)
+        # Ready only with the hub's own draws
+        for bad in ({"deck": {"size": 75}, "ready": True}, {"deck": {"size": 75}, "every": 8, "ready": "yes"}, {"deck": {"size": 75}, "every": 8, "ready": False}):
+            self.assertEqual(self.call("will", "/api/v1/games", {"kind": "bingo", "setup": bad}), (400, {"error": "bad_setup"}), bad)
+
+    def test_the_maker_starts_the_calling_anyway(self):
+        """Bingo's Start anyway (the owner, 2026-12-21: "Yes start anyway for bingo"): whoever made a room with Ready
+        starts the calling without waiting for someone who hasn't pressed Ready or hasn't answered; two in the room at
+        least; nobody else can; once only. Whoever was asked can still come in."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        g = self.hub.games
+        setup = {"rules": 1, "deck": {"size": 75}, "every": 3, "ready": True}
+        kinds = lambda gid: [(e["kind"], e["by"]) for e in self.call("will", "/api/v1/games/%d/events" % gid)[1]["events"]]
+        room = self.call("will", "/api/v1/games", {"kind": "bingo", "invite": [maya, sam], "setup": setup})[1]["game"]
+        path = "/api/v1/games/%d" % room["id"]
+        self.call("will", path + "/events", {"kind": "ready", "body": {"ready": True}})
+        # alone in the room: not yet
+        self.assertEqual(self.call("will", path + "/start", {"anyway": True}), (409, {"error": "too_few"}))
+        # Maya comes in and doesn't press Ready; Sam hasn't answered: only whoever made the room starts it
+        self.call("maya", path + "/join", {"join": True})
+        self.assertEqual(self.call("maya", path + "/start", {"anyway": True}), (409, {"error": "not_maker"}))
+        self.assertEqual(self.call("sam", path + "/start", {"anyway": True})[0], 404)
+        self.assertIsNone(g.last_draw(room["id"]))
+        status, started = self.call("will", path + "/start", {"anyway": True})
+        self.assertEqual((status, started["game"]["invited"], started["game"]["players"]), (200, [sam], [will, maya]))
+        self.assertEqual(kinds(room["id"])[-2:], [("start", will), ("draw", will)])
+        self.assertEqual(self.call("will", path + "/events?after=0")[1]["events"][-2]["body"], {"anyway": True})
+        # once only; and the hub calls on by itself, at the room's pace
+        self.assertEqual(self.call("will", path + "/start", {"anyway": True}), (409, {"error": "started"}))
+        self.assertEqual(g.auto(room["id"], now=g.last_draw(room["id"]) + 3), 3)
+        # Sam, asked before it began, still comes in, and has every ball called so far
+        self.assertEqual(self.call("sam", path + "/join", {"join": True})[0], 200)
+        self.assertEqual(len([e for e in self.call("sam", path + "/events?after=0")[1]["events"] if e["kind"] == "draw"]), 2)
+        # nobody but the hub says a game was started: a device's own `start` event is refused
+        self.assertEqual(self.call("maya", path + "/events", {"kind": "start", "body": {"anyway": True}})[1]["error"], "bad_kind")
+        # a room without Ready has no Start anyway (anyone calls its first ball); a game that's over neither
+        plain = self.call("will", "/api/v1/games", {"kind": "bingo", "players": [maya], "setup": {"rules": 1, "deck": {"size": 75}, "every": 3}})[1]["game"]
+        self.assertEqual(self.call("will", "/api/v1/games/%d/start" % plain["id"], {"anyway": True}), (409, {"error": "no_ready"}))
+        self.call("will", path + "/close", {})
+        self.assertEqual(self.call("will", path + "/start", {"anyway": True}), (409, {"error": "over"}))
+
+    def test_leaving_a_game(self):
+        """Leave game (the owner, 2026-12-21: "any player should be able to close a game their in, it should say leave
+        game"): POST /api/v1/games/<id>/leave. In a room that keeps no place for whoever left (Bingo), they're a player
+        no more: their seat is free again, what the hub held for them goes with them, and the room passes on when it
+        was theirs. A game that keeps their place (they gave up, and it goes on) only comes off their lists."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        g = self.hub.games
+        listed = lambda who: {x["id"]: x for x in self.call(who, "/api/v1/games")[1]["games"]}
+        seats = lambda gid: [(r["user_id"], r["seat"]) for r in self.hub.db.all("SELECT user_id, seat FROM game_players WHERE game_id = ? ORDER BY seat", (gid,))]
+        room = self.call("will", "/api/v1/games", {"kind": "bingo", "invite": [maya, sam], "setup": {"rules": 1, "deck": {"size": 75}, "every": 3, "ready": True}})[1]["game"]
+        gid, path = room["id"], "/api/v1/games/%d" % room["id"]
+        self.call("maya", path + "/join", {"join": True})
+        self.call("sam", path + "/join", {"join": True})
+        nothing = "It hasn't begun, so there's nothing to forfeit: you just leave it."
+        self.assertEqual((listed("will")[gid]["leave"], listed("sam")[gid]["leave"]),
+                         ({"how": "room", "to": None, "heir": maya, "said": nothing + " You made it, so it passes to Maya."}, {"how": "room", "to": None, "heir": None, "said": nothing}))
+        # Maya leaves: a player no more, the seats closed up, the room off her list and no longer hers to see
+        status, left = self.call("maya", path + "/leave", {"leave": True})
+        self.assertEqual((status, left["left"], left["game"]["players"], left["game"]["by"]), (200, "room", [will, sam], will))
+        self.assertEqual((seats(gid), gid in listed("maya"), self.call("maya", path)[0], self.call("maya", path + "/leave", {"leave": True})[0]),
+                         ([(will, 0), (sam, 1)], False, 404, 404))
+        self.assertEqual(self.call("will", path + "/events?after=0")[1]["events"][-1], dict(self.call("will", path + "/events?after=0")[1]["events"][-1], kind="left", by=maya, body={"who": maya}))
+        # (not open, and she isn't asked any more: no way back in; opened, she takes the last seat)
+        self.assertEqual(self.call("maya", path + "/join", {"join": True})[0], 404)
+        g.set_open(gid, will, True)
+        self.assertEqual((self.call("maya", path + "/join", {"join": True})[0], seats(gid)), (200, [(will, 0), (sam, 1), (maya, 2)]))
+        # whoever made it leaves: it's the next player's, who the hub's own events are now put in the name of
+        status, left = self.call("will", path + "/leave", {"leave": True})
+        self.assertEqual((status, left["left"], left["game"]["players"], left["game"]["by"], seats(gid)), (200, "room", [sam, maya], sam, [(sam, 0), (maya, 1)]))
+        self.assertEqual(self.call("sam", path + "/events?after=0")[1]["events"][-1]["body"], {"who": will, "by": sam})
+        self.assertEqual((self.call("sam", path)[1]["game"]["may_close"], self.call("maya", path)[1]["game"]["may_close"]), (True, False))
+        self.assertEqual((self.call("maya", path + "/settings", {"every": 10})[0], self.call("sam", path + "/settings", {"every": 10})[0]), (404, 200))
+        for who in ("sam", "maya"):
+            self.call(who, path + "/events", {"kind": "ready", "body": {"ready": True}})
+        events = self.call("sam", path + "/events?after=0")[1]["events"]
+        self.assertEqual((events[-1]["kind"], events[-1]["by"], g.auto(gid, now=g.last_draw(gid) + 10)), ("draw", sam, 10))
+        # with balls called it's a forfeit, and still just out of the room; the last one out closes it
+        self.assertEqual(listed("maya")[gid]["leave"]["how"], "out")
+        self.assertEqual(self.call("maya", path + "/leave", {"leave": True})[1]["left"], "out")
+        self.assertEqual((listed("sam")[gid]["leave"]["how"], self.call("sam", path + "/leave", {"leave": True})[1]["left"]), ("close", "close"))
+        self.assertEqual((g.game(gid)["state"], g.game(gid)["result"]), ("over", {"closed": True, "by": sam}))
+        self.assertEqual(self.call("sam", path + "/leave", {"leave": True}), (409, {"error": "over"}))
+        # what the hub held for someone goes with them (a hand, a keep), and a turn that was theirs is nobody's
+        game = self.call("will", "/api/v1/games", {"kind": "mygame", "players": [maya, sam], "setup": {"hands": True, "deck": {"items": list("abcdefgh")}}, "turn": maya})[1]["game"]
+        other = game["id"]
+        self.assertEqual(self.call("maya", "/api/v1/games/%d/draw" % other, {"count": 3, "private": True})[0], 200)
+        self.assertEqual(self.call("maya", "/api/v1/games/%d/events" % other, {"kind": "word", "body": {}, "keep": {"a": 1}})[0], 200)
+        self.assertEqual((len(g.hand(other, maya)), g.keep_of(other, maya), g.game(other)["turn"]), (3, {"a": 1}, maya))
+        self.assertEqual((g.unseat(other, maya, turn=maya, set_turn=True)[1], g.unseat(other, maya, turn=99999, set_turn=True)[1], g.unseat(other, 99999)[1]),
+                         ("bad_turn", "bad_turn", "not_found"))
+        after, why = g.unseat(other, maya)
+        self.assertEqual((why, after["players"], after["turn"], g.hand(other, maya), g.keep_of(other, maya)), (None, [will, sam], None, [], None))
+        after, why = g.unseat(other, will, turn=sam, set_turn=True)
+        self.assertEqual((why, after["players"], after["turn"], after["by"]), (None, [sam], sam, sam))
+        # a game that keeps a place for whoever left: off their lists and their count of games going, and that's all
+        kept = self.call("will", "/api/v1/games", {"kind": "mygame", "players": [maya, sam], "setup": {}})[1]["game"]["id"]
+        going = g.person_stats(maya)["online"]["going"]
+        self.assertEqual((g.hide(kept, 99999), g.hide(kept, maya), g.hide(kept, maya)), (False, True, True))
+        self.assertEqual((kept in listed("maya"), kept in listed("will"), g.game(kept)["players"], g.hidden(maya), g.person_stats(maya)["online"]["going"]),
+                         (False, True, [will, maya, sam], {kept}, going - 1))
+        self.assertEqual(self.call("maya", "/api/v1/games/%d" % kept)[0], 200)  # (still theirs to look at, by its number)
+
+    def test_the_maker_sets_the_call_time(self):
+        """The game's maker changes how often the hub draws (Bingo's call time: the owner, 2026-12-21, "the host of the
+        game can set the call time"), before it starts and while it's on; nobody else can."""
+        will, maya = self.ids["will"], self.ids["maya"]
+        room = self.call("will", "/api/v1/games", {"kind": "bingo", "players": [maya], "setup": {"rules": 1, "deck": {"size": 75}, "every": 8, "ready": True}})[1]["game"]
+        path = "/api/v1/games/%d" % room["id"]
+        self.assertEqual(self.call("maya", path + "/settings", {"every": 10}), (404, {"error": "not_found"}))
+        for bad, why in ((2, "bad_setup"), (121, "bad_setup"), ("10", "bad_request"), (True, "bad_request")):
+            self.assertEqual(self.call("will", path + "/settings", {"every": bad}), (400, {"error": why}), bad)
+        status, said = self.call("will", path + "/settings", {"every": 15})
+        self.assertEqual((status, said["game"]["setup"]["every"]), (200, 15))
+        events = self.call("maya", path + "/events")[1]["events"]
+        self.assertEqual([(e["kind"], e["by"], e["body"]) for e in events], [("settings", will, {"every": 15})])
+        self.assertIn("will changed the settings: a ball every 15 seconds.", html.unescape(self.web.get("/games/%d" % room["id"])[1]))
+        # while it's on: the hub's next ball follows the new time
+        for who in ("will", "maya"):
+            self.call(who, path + "/events", {"kind": "ready", "body": {"ready": True}})
+        self.assertIn("maya is ready.", html.unescape(self.web.get("/games/%d" % room["id"])[1]).lower())
+        self.assertEqual(self.call("will", path + "/settings", {"every": 5})[0], 200)
+        first = self.hub.games.last_draw(room["id"])
+        self.assertAlmostEqual(self.hub.games.auto(room["id"], now=first + 1), 4, delta=0.01)
+        # a game without the hub's own draws has no call time; one that's over can't change
+        other = self.call("will", "/api/v1/games", {"kind": "tiles", "players": [maya], "setup": {"deck": {"size": 9}}})[1]["game"]
+        self.assertEqual(self.call("will", "/api/v1/games/%d/settings" % other["id"], {"every": 8}), (400, {"error": "bad_setup"}))
+        self.call("will", path + "/events", {"kind": "end", "body": {}, "over": {"winner": will}})
+        self.assertEqual(self.call("will", path + "/settings", {"every": 8}), (409, {"error": "over"}))
+
     def test_the_hub_draws(self):
         """The luck is the hub's: a seed it hands to every player alike, and a deck it shuffles, keeps and draws from."""
         will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
@@ -2240,6 +2788,24 @@ class GameServer(HubCase):
         self.call("will", path + "/events", {"kind": "end", "body": {}, "over": {"winner": will}})
         self.assertEqual(self.call("will", path + "/draw", {}), (409, {"error": "over"}))
 
+    def test_a_bingo_room_takes_twelve(self):
+        """Eleven asked and whoever made it (the owner, 2026-12-21: "Raise the bingo limit to 11"): the hub's twelve to
+        a room. One more asked is one too many, and with the twelve in it there's no seat for anyone else."""
+        others = [self.hub.db.add_user("friend%d" % n) for n in range(1, 13)]
+        setup = {"rules": 1, "deck": {"size": 75}, "draw": "any", "every": 8, "ready": True}
+        status, made = self.call("will", "/api/v1/games", {"kind": "bingo", "invite": others[:11], "setup": setup})
+        self.assertEqual((status, len(made["game"]["invited"]), made["game"]["seats"]), (200, 11, 12))
+        status, why = self.call("will", "/api/v1/games", {"kind": "bingo", "invite": others, "setup": setup})
+        self.assertEqual((status, why["error"]), (400, "bad_players"))
+        for other in others[:11]:
+            self.assertTrue(self.hub.games.join(made["game"]["id"], other)[0])
+        room = self.hub.games.game(made["game"]["id"])
+        self.assertEqual((len(room["players"]), room["invited"]), (12, []))
+        # (not open: someone not asked can't see it; opened to everyone: it's full)
+        self.assertEqual(self.hub.games.join(room["id"], others[11])[1], "not_found")
+        self.hub.games.set_open(room["id"], self.ids["will"], True)
+        self.assertEqual(self.hub.games.join(room["id"], others[11])[1], "full")
+
     def test_a_room_for_two(self):
         """setup.seats: a room that fills up (Mancala's two)."""
         will, maya = self.ids["will"], self.ids["maya"]
@@ -2273,7 +2839,12 @@ class GameServer(HubCase):
         # those asked see it among their games, and in their check-in
         self.assertIn(game["id"], [g["id"] for g in self.call("maya", "/api/v1/games")[1]["games"]])
         self.assertEqual(self.call("maya", path)[0], 200)
-        self.assertEqual(self.call("maya", "/api/v1/checkin", {})[1]["games"]["invites"], 1)
+        summary = self.call("maya", "/api/v1/checkin", {})[1]["games"]
+        self.assertEqual((summary["invites"], summary["invite_ids"]), (1, [game["id"]]))
+        poll = "/api/v1/games/invites"
+        self.assertEqual(Client(self.port).request("GET", poll)[0], 401)
+        self.assertEqual(self.call("maya", poll), (200, {"invite_ids": [game["id"]]}))
+        self.assertEqual(self.call("will", poll), (200, {"invite_ids": []}))
         # bad invites
         for bad in ([], [will], [maya, maya], [9999], ["2"], "x"):
             self.assertEqual(self.call("will", "/api/v1/games", {"kind": "wordtiles", "invite": bad, "setup": {"seats": 4}}), (400, {"error": "bad_players"}), bad)
@@ -2287,6 +2858,8 @@ class GameServer(HubCase):
         self.assertEqual(self.call("sam", path + "/decline", {}), (404, {"error": "not_found"}))
         kinds = [(e["kind"], e["body"]) for e in self.call("will", path + "/events")[1]["events"]]
         self.assertEqual(kinds, [("join", {}), ("decline", {"who": sam})])
+        for person in ("maya", "sam"):
+            self.assertEqual(self.call(person, poll)[1]["invite_ids"], [])
         # a device can't put the hub's own kinds on the list
         self.assertEqual(self.call("will", path + "/events", {"kind": "decline", "body": {"who": maya}}), (400, {"error": "bad_kind"}))
         # taking an invite back: only the maker, only someone still asked
@@ -2297,6 +2870,7 @@ class GameServer(HubCase):
         status, data = self.call("will", path2 + "/uninvite", {"who": sam})
         self.assertEqual((status, data["game"]["invited"]), (200, []))
         self.assertNotIn(game2["id"], [g["id"] for g in self.call("sam", "/api/v1/games")[1]["games"]])
+        self.assertEqual(self.call("sam", poll)[1]["invite_ids"], [])
         # an open game keeps a seat for each one asked
         game3 = self.call("will", "/api/v1/games", {"kind": "bingo", "turn": will, "invite": [sam], "setup": {"seats": 2}})[1]["game"]
         self.assertEqual(self.call("maya", "/api/v1/games/%d/join" % game3["id"], {"join": True}), (404, {"error": "not_found"}))
@@ -2305,6 +2879,75 @@ class GameServer(HubCase):
         self.call("will", path + "/events", {"kind": "resign", "body": {}, "over": {"winner": maya}})
         people = {p["id"]: p for p in self.call("maya", "/api/v1/people")[1]["people"]}
         self.assertEqual((people[will]["together"], people[sam]["together"], people[maya]["together"]), (1, 0, 0))
+
+    def test_playing_again(self):
+        """A game made after another (Play again): tied to it as its `next`, seen in its news, a finished game's news held till
+        there's one; two who press at once get one game; only a player of the game before may ask; the latest one made wins."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        first = self.call("will", "/api/v1/games", {"kind": "battleship", "turn": will, "invite": [maya], "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        path = "/api/v1/games/%d" % first["id"]
+        self.call("maya", path + "/join", {"join": True})
+        news = self.call("maya", path + "/events")[1]
+        self.assertEqual((news["follow"], news.get("next")), (True, None))
+        self.call("will", path + "/events", {"kind": "resign", "body": {}, "over": {"winner": maya}})
+        again = {"kind": "battleship", "turn": maya, "invite": [will], "setup": {"rules": 1, "seats": 2}, "after": first["id"]}
+        # only a player of that game may ask, and only for a game that's there
+        self.assertEqual(self.call("sam", "/api/v1/games", dict(again, invite=[will])), (404, {"error": "not_found"}))
+        self.assertEqual(self.call("maya", "/api/v1/games", dict(again, after=99999)), (404, {"error": "not_found"}))
+        self.assertEqual(self.call("maya", "/api/v1/games", dict(again, after="1")), (400, {"error": "bad_request"}))
+        # a finished game's news held for a game after it: Maya asks (Play again), and Will's table, waiting, hears of it at once
+        heard = {}
+
+        def follow():
+            started = time.monotonic()
+            heard["news"] = self.call("will", path + "/events?after=%d&wait=10&follow=1" % news["seq"])[1]
+            heard["took"] = time.monotonic() - started
+        waiter = threading.Thread(target=follow)
+        waiter.start()
+        time.sleep(0.5)
+        status, made = self.call("maya", "/api/v1/games", again)
+        waiter.join(15)
+        self.assertEqual(status, 200)
+        second = made["game"]
+        self.assertEqual((second["players"], second["invited"], second["by"]), ([maya], [will], maya))
+        self.assertLess(heard["took"], 5)
+        self.assertEqual(heard["news"]["next"], {"id": second["id"], "kind": "battleship", "by": maya, "players": [maya],
+                                                  "invited": [will], "state": "playing"})
+        # Will presses Play again too: he's asked to Maya's already, so it's that one (nothing new made)
+        count = self.hub.db.one("SELECT COUNT(*) AS n FROM games")["n"]
+        status, taken = self.call("will", "/api/v1/games", dict(again, turn=will, invite=[maya]))
+        self.assertEqual((status, taken["error"], taken["game"]["id"]), (409, "next_taken", second["id"]))
+        self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM games")["n"], count)
+        # a finished game's news without `follow` isn't held (older devices), and with it but a game after it there, isn't either
+        started = time.monotonic()
+        self.assertEqual(self.call("will", path + "/events?after=%d&wait=10" % news["seq"])[1]["next"]["id"], second["id"])
+        self.assertEqual(self.call("will", path + "/events?after=%d&wait=10&follow=1" % news["seq"])[1]["next"]["id"], second["id"])
+        self.assertLess(time.monotonic() - started, 3)
+        # with nothing after it, a held one ends when its time's up, saying so
+        lone = self.call("will", "/api/v1/games", {"kind": "mancala", "turn": will, "invite": [sam], "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        lone_path = "/api/v1/games/%d" % lone["id"]
+        self.call("sam", lone_path + "/join", {"join": True})
+        self.call("sam", lone_path + "/events", {"kind": "resign", "body": {}, "over": {"winner": will}})
+        started = time.monotonic()
+        quiet = self.call("sam", lone_path + "/events?wait=1&follow=1")[1]
+        self.assertTrue(0.8 < time.monotonic() - started < 5)
+        self.assertEqual((quiet["state"], quiet.get("next"), quiet["follow"]), ("over", None, True))
+        # Will says no to Maya's: it isn't his to see any more; he asks for Mancala after the same game, and that's the game after it now
+        self.call("will", "/api/v1/games/%d/decline" % second["id"], {})
+        self.assertIsNone(self.call("will", path + "/events")[1].get("next"))
+        status, third = self.call("will", "/api/v1/games", dict(again, kind="mancala", turn=will, invite=[maya]))
+        self.assertEqual(status, 200)
+        self.assertEqual(self.call("maya", path + "/events")[1]["next"]["id"], third["game"]["id"])
+        self.assertEqual(self.call("maya", path + "/events")[1]["next"]["kind"], "mancala")
+        # a player of the game before who isn't asked to the game after it doesn't see it
+        trio = self.call("will", "/api/v1/games", {"kind": "hangman", "invite": [maya, sam], "setup": {"rules": 1, "seats": 3}})[1]["game"]
+        trio_path = "/api/v1/games/%d" % trio["id"]
+        self.call("maya", trio_path + "/join", {"join": True})
+        self.call("sam", trio_path + "/join", {"join": True})
+        self.call("will", trio_path + "/events", {"kind": "end", "body": {}, "over": {"winner": will}})
+        self.assertEqual(self.call("will", "/api/v1/games", {"kind": "mancala", "invite": [maya], "setup": {"rules": 1, "seats": 2}, "after": trio["id"]})[0], 200)
+        self.assertEqual(self.call("maya", trio_path + "/events")[1]["next"]["kind"], "mancala")
+        self.assertIsNone(self.call("sam", trio_path + "/events")[1].get("next"))
 
     def test_glance_wins_and_pace(self):
         """A game's glance (the latest a player's device said), wins against each friend, a turn limit and skipping a late turn."""
@@ -2392,6 +3035,74 @@ class GameServer(HubCase):
         self.assertEqual(sorted(hands[str(will)]), sorted(mine["items"][2:] + played["items"]))
         self.assertEqual(sorted(hands[str(maya)]), sorted(maya_draw["items"][2:] + swapped["items"]))
         self.assertEqual(self.call("maya", path + "/events?after=999")[1]["hands"], hands)
+
+    def test_todays_word(self):
+        """One Five Letters word a day for everyone on the hub; a result each (the first stands); who played, never the word, on the Games page."""
+        import re as _re
+        from gzhub import daily as daily_mod
+        will, maya = self.ids["will"], self.ids["maya"]
+        d = self.hub.daily
+        # the hub's words are the Kindle's own list
+        lua = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "plugins", "gzreader.koplugin", "gzreader_wordguess.lua"), encoding="utf-8").read()
+        kindle = _re.search(r"G\.WORDS = \[\[\n(.*?)\]\]", lua, _re.S).group(1).split()
+        self.assertEqual(sorted(daily_mod.WORDS), sorted(kindle))
+        self.assertTrue(all(len(w) == 5 and w.isalpha() and w.isupper() for w in daily_mod.WORDS))
+        # a word a day, none again until all have come; the same for everyone asking; another hub key, another order
+        days = [(datetime.date(2026, 12, 16) + datetime.timedelta(days=i)).isoformat() for i in range(len(set(daily_mod.WORDS)))]
+        words = [d.word(day) for day in days]
+        self.assertEqual(len(set(words)), len(words))
+        self.assertEqual(d.word(days[0]), d.word(days[0]))
+        other = daily_mod.Daily(self.hub.db)
+        other.key = lambda: "another hub's key"
+        self.assertNotEqual([other.word(day) for day in days[:20]], words[:20])
+        self.assertEqual(d.day(time.mktime((2026, 12, 16, 23, 59, 0, 0, 0, -1))), "2026-12-16")
+        self.assertEqual(d.day_before("2027-01-01"), "2026-12-31")
+        # from two Kindles: the same day and word
+        status, mine = self.call("will", "/api/v1/daily/wordguess")
+        theirs = self.call("maya", "/api/v1/daily/wordguess")[1]
+        today = d.day()
+        self.assertEqual((status, mine["day"], mine["word"], mine["tries"], mine["results"], mine["me"]), (200, today, d.word(today), 6, [], will))
+        self.assertEqual((theirs["day"], theirs["word"], theirs["me"]), (today, mine["word"], maya))
+        # a result each: the first stands; the fewest guesses first, then a word not found
+        got = self.call("will", "/api/v1/daily/wordguess", {"day": today, "tries": 4, "won": True})
+        self.assertEqual(got, (200, {"day": today, "me": will, "results": [{"id": will, "name": "will", "tries": 4, "won": True}]}))
+        self.call("will", "/api/v1/daily/wordguess", {"day": today, "tries": 2, "won": True})
+        self.call("maya", "/api/v1/daily/wordguess", {"day": today, "tries": 6, "won": False})
+        results = self.call("maya", "/api/v1/daily/wordguess")[1]["results"]
+        self.assertEqual([(r["id"], r["tries"], r["won"]) for r in results], [(will, 4, True), (maya, 6, False)])
+        # yesterday's still counts (finished after midnight); another day, or nonsense, doesn't
+        self.assertEqual(self.call("maya", "/api/v1/daily/wordguess", {"day": d.day_before(today), "tries": 3, "won": True})[0], 200)
+        self.assertEqual(self.call("maya", "/api/v1/daily/wordguess", {"day": "2020-01-01", "tries": 3, "won": True}), (409, {"error": "wrong_day"}))
+        for bad in ({"day": today, "tries": 0, "won": True}, {"day": today, "tries": 7, "won": True}, {"day": today, "tries": "3", "won": True},
+                    {"day": today, "tries": 3, "won": 1}, {"tries": 3, "won": True}):
+            self.assertEqual(self.call("will", "/api/v1/daily/wordguess", bad), (400, {"error": "bad_request"}))
+        self.assertEqual(d.put(will, today, 3, True, now=time.time() + 3 * 86400), (None, "wrong_day"))
+        # the Games page: who played and how; never the word. Ten of the 437 words are on the page whatever the day's
+        # word is ("LABEL", "SOLID" and "TABLE" in its styles, "limit" and "start" in what it says), so looking for the word
+        # among the page's words failed one run in forty-four. Instead the word is counted on the page, and counted
+        # again on the same page of a hub with another key, whose word today is another one: a page that showed the
+        # day's word would have it once more than that page has
+        def words_on(text):
+            return _re.sub(r"<[^>]+>", " ", text).upper().split()
+        page = self.web.get("/games")[1]
+        self.assertIn('id="daily-word"', page)
+        self.assertIn('<li data-daily="%d"><b>will</b><span>4 of 6</span></li>' % will, page)
+        self.assertIn("<span>not found</span>", page)
+        def set_key(value):
+            self.hub.db.run("INSERT OR REPLACE INTO hub_settings (key, value) VALUES ('daily_key', ?)", (value,))
+            d._order = None
+        key_was = d.key()
+        for tried in range(1, 20):
+            set_key("another hub's key %d" % tried)
+            if d.word(today) != mine["word"]:
+                break
+        other_word, other_page = d.word(today), self.web.get("/games")[1]
+        set_key(key_was)
+        self.assertEqual((d.word(today), other_word != mine["word"]), (mine["word"], True))
+        self.assertEqual((words_on(page).count(mine["word"]), words_on(other_page).count(other_word)),
+                         (words_on(other_page).count(mine["word"]), words_on(page).count(other_word)))
+        # nothing of it in the hub's activity
+        self.assertFalse([row for row in self.hub.db.all("SELECT text FROM activity") if mine["word"].lower() in row["text"].lower().split()])
 
     def test_challenges(self):
         """The same puzzle for everyone asked: a result each (once), and the hub ranks them when everyone's done."""
@@ -2493,6 +3204,1347 @@ class GameServer(HubCase):
         self.assertEqual(self.call("will", "/api/v1/messages")[1]["messages"], [])
         self.assertEqual(sorted(p["name"] for p in self.call("will", "/api/v1/people")[1]["people"]), ["Sam", "will"])
         self.assertNotIn("Maya", [p["name"] for p in self.hub.games.people()])
+
+
+class AiService:
+    """A stand-in AI service: Claude's Messages API and OpenAI's Chat Completions, answering what it's told to; and the
+    lists of models in `pages` (path → answer; none: 404), each GET kept in `gets` (not in `seen`)."""
+
+    def __init__(self):
+        self.seen, self.next, self.gets, self.pages = [], [], [], {}
+        service = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_a):
+                pass
+
+            def do_GET(self):
+                service.gets.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}})
+                status, answer = (200, service.pages[self.path]) if self.path in service.pages else (404, {"error": {"message": "not found"}})
+                if isinstance(answer, tuple):
+                    status, answer = answer
+                raw = json.dumps(answer).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                service.seen.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body})
+                status, answer = service.next.pop(0) if service.next else (200, service.reply(self.path, body))
+                raw = json.dumps(answer).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    @staticmethod
+    def reply(path, body):
+        if path.endswith("/messages"):
+            return {"model": body["model"] + "-20261007", "content": [{"type": "text", "text": "An answer."}], "stop_reason": "end_turn",
+                    "usage": {"input_tokens": 1000, "output_tokens": 200}}
+        return {"model": body["model"], "choices": [{"message": {"content": "Another answer."}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 3000, "completion_tokens": 500}}
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class AiModels(HubCase):
+    """The service's own list of models, with prices (gzhub/aigateway.py: fetch_models, look_up): on AI → Settings for
+    the household's model and the daily paper's own, and on Customization → Daily paper (owner, 2026-12-20: "enable using
+    a separate ai model for generating the daily paper on the hub", "can the hub pull a list of models from the ai
+    connection? with prices?")."""
+
+    CLAUDE = {
+        "/v1/models?limit=1000": {"data": [
+            {"type": "model", "id": "claude-fable-5-2", "display_name": "Claude Fable 5.2", "lifecycle": "active"},
+            {"type": "model", "id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5", "lifecycle": "active"}],
+            "has_more": True, "first_id": "claude-fable-5-2", "last_id": "claude-haiku-5-5"},
+        "/v1/models?limit=1000&after_id=claude-haiku-5-5": {"data": [
+            {"type": "model", "id": "claude-sonnet-4-5-20250929", "display_name": "Claude Sonnet 4.5", "lifecycle": "deprecated"},
+            {"type": "model", "id": "claude-next-6", "display_name": "Claude Next 6", "lifecycle": "active"}],
+            "has_more": False, "first_id": "claude-sonnet-4-5-20250929", "last_id": "claude-next-6"},
+    }
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.service = AiService()
+        self.addCleanup(self.service.stop)
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.hub.db.user_by_name("will")["id"])})
+        self.token = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1))[1]["token"]
+
+    def settings(self, path="/ai/settings", **fields):
+        form = {"csrf": self.web.csrf(), "service": "claude", "model": "", "url": "", "limit": "", "paper_on": "1"}
+        form.update(fields)
+        status, text, _h = self.web.post(path, form)
+        return status, html.unescape(text)
+
+    def ask(self, what):
+        status, text, _h = Client(self.port).request("POST", "/api/v1/ai/ask", body={"text": "Hello", "what": what},
+                                                     headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
+        return status, json.loads(text)
+
+    def last_cost(self):
+        return self.hub.db.one("SELECT cost FROM ai_usage ORDER BY id DESC LIMIT 1")["cost"]
+
+    def test_claudes_models_with_anthropics_list_prices(self):
+        self.service.pages = self.CLAUDE
+        status, text = self.settings(on="1", key="sk-secret-for-tests")
+        self.assertIn("Saved. 4 models from the service, with Anthropic's list prices.", text)
+        # each page of the list in turn, with the key
+        self.assertEqual([g["path"] for g in self.service.gets], ["/v1/models?limit=1000", "/v1/models?limit=1000&after_id=claude-haiku-5-5"])
+        self.assertEqual({(g["headers"].get("x-api-key"), g["headers"].get("anthropic-version")) for g in self.service.gets}, {("sk-secret-for-tests", "2023-06-01")})
+        kept = self.hub.ai.models()
+        self.assertEqual([(m["id"], m["price"], m["old"]) for m in kept["models"]],
+                         [("claude-fable-5-2", [8.0, 40.0], None), ("claude-haiku-5-5", [0.1, 0.5], None),
+                          ("claude-sonnet-4-5-20250929", [3.0, 15.0], True), ("claude-next-6", None, None)])
+        # never the key in what's kept, nor on the page
+        self.assertFalse([r for r in self.hub.db.all("SELECT value FROM hub_settings") if "sk-secret" in r["value"]])
+        page = html.unescape(self.web.get("/ai/settings")[1])
+        self.assertNotIn("sk-secret", page)
+        for part in ('<option value="claude-haiku-5-5" selected>Claude Haiku 5.5 · $0.10 in, $0.50 out</option>', "Claude Fable 5.2 · $8.00 in, $40.00 out",
+                     "Claude Next 6 · price not known", '<optgroup label="Older (the service is retiring them)"><option value="claude-sonnet-4-5-20250929">'
+                     "Claude Sonnet 4.5 · $3.00 in, $15.00 out", "4 models from Claude, looked up just now.", "Anthropic's list prices (December 2026)"):
+            self.assertIn(part, page)
+        # the paper's own model, from the same list: the hub's own first
+        paper = page[page.index('id="ai-paper"'):]
+        self.assertIn('<option value="" selected>The hub\'s model (claude-haiku-5-5)</option>', paper)
+        self.assertIn("Claude Sonnet 4.5 · $3.00 in, $15.00 out", paper)
+        self.settings(on="1", model="claude-haiku-5-5", paper_model="claude-sonnet-4-5-20250929")
+        s = self.hub.ai.settings()
+        self.assertEqual((s["model"], s["paper_model"]), ("claude-haiku-5-5", "claude-sonnet-4-5-20250929"))
+        self.assertEqual(len(self.service.gets), 2)   # (nothing changed that needs the list again)
+        # the paper asks with it, and its cost is the list's price (Sonnet 4.5: $3 in, $15 out a million); anything else the hub's
+        self.assertEqual(self.ask("paper")[0], 200)
+        self.assertEqual(self.service.seen[-1]["body"]["model"], "claude-sonnet-4-5-20250929")
+        self.assertAlmostEqual(self.last_cost(), (1000 * 3 + 200 * 15) / 1e6)
+        self.ask("explain")
+        self.assertEqual(self.service.seen[-1]["body"]["model"], "claude-haiku-5-5")
+        # Another model…: what's typed (also when it isn't on the list); with nothing typed, the paper has no model of its own
+        self.settings(on="1", model="claude-haiku-5-5", paper_model="*", paper_model_other="claude-typed-1")
+        self.assertEqual(self.hub.ai.settings()["paper_model"], "claude-typed-1")
+        self.assertIn('<option value="*" selected>Another model…</option></select><input type="text" name="paper_model_other" value="claude-typed-1"',
+                      self.web.get("/ai/settings")[1])
+        self.settings(on="1", model="claude-haiku-5-5", paper_model="*")
+        self.assertEqual(self.hub.ai.settings()["paper_model"], "")
+        self.settings(on="1", model="*")
+        self.assertEqual(self.hub.ai.model(), "claude-haiku-5-5")  # (Claude's own when none is set)
+        # a model on the list without a price: its tokens counted at $0 (the AI tab asks for one); the list's prices aren't the page's own
+        self.settings(on="1", model="claude-next-6")
+        self.ask("explain")
+        self.assertEqual(self.last_cost(), 0)
+        self.assertIn("No price is set for claude-next-6", html.unescape(self.web.get("/ai")[1]))
+        self.assertNotIn("claude-sonnet-4-5-20250929", self.hub.ai.settings()["prices"])
+        self.assertIn("ai: the service's models were looked up (4)", "\n".join(self.log))
+
+    def test_an_openai_style_services_list_and_its_prices(self):
+        port = self.service.port
+        self.service.pages = {
+            "/api/v1/models": {"data": [
+                {"id": "openai/gpt-test", "name": "OpenAI: GPT Test", "pricing": {"prompt": "0.000002", "completion": "0.000008"}},
+                {"id": "free/model:free", "name": "A free one", "pricing": {"prompt": "0", "completion": "0"}},
+                {"id": "openrouter/auto", "name": "Auto Router", "pricing": {"prompt": "-1", "completion": "-1"}},
+                {"id": "bad\nname"}, "together/one"],
+                "links": {"next": "/api/v1/models?page=2"}},
+            "/api/v1/models?page=2": {"data": [
+                {"id": "anthropic/claude-haiku-5-5", "name": "Anthropic: Claude Haiku 5.5", "pricing": {"prompt": "0.0000001", "completion": "0.0000005"}},
+                {"id": "together/two", "pricing": {"input": 0.2, "output": 0.6}}],
+                "links": {"next": "https://elsewhere.example.com/api/v1/models?page=3"}},
+        }
+        url = "http://127.0.0.1:%d/api/v1" % port
+        status, text = self.settings(on="1", service="openai", url=url, model="openai/gpt-test", key="sk-or-test")
+        self.assertIn("Saved. 6 models from the service, with its prices for 4.", text)
+        # (a next page only on the service's own address)
+        self.assertEqual([g["path"] for g in self.service.gets], ["/api/v1/models", "/api/v1/models?page=2"])
+        self.assertEqual(self.service.gets[0]["headers"].get("authorization"), "Bearer sk-or-test")
+        self.assertEqual([(m["id"], m["price"]) for m in self.hub.ai.models()["models"]],
+                         [("anthropic/claude-haiku-5-5", [0.1, 0.5]), ("free/model:free", [0.0, 0.0]), ("openai/gpt-test", [2.0, 8.0]),
+                          ("openrouter/auto", None), ("together/one", None), ("together/two", [0.2, 0.6])])
+        page = html.unescape(self.web.get("/ai/settings")[1])
+        for part in ('<option value="openai/gpt-test" selected>OpenAI: GPT Test · $2.00 in, $8.00 out</option>', "A free one · free",
+                     "Auto Router · price not known", "together/two · $0.20 in, $0.60 out", "6 models from the service, looked up just now.",
+                     "Prices: the service's own, for 4 of them."):
+            self.assertIn(part, page)
+        # a request costs what the service says (3000 in, 500 out, at $2 and $8 a million)
+        self.assertEqual(self.ask("explain")[0], 200)
+        self.assertAlmostEqual(self.last_cost(), (3000 * 2 + 500 * 8) / 1e6)
+        # a price set on the AI page wins over the list's
+        self.settings(on="1", service="openai", url=url, model="openai/gpt-test", price_model="openai/gpt-test", price_in="1", price_out="1")
+        self.ask("explain")
+        self.assertAlmostEqual(self.last_cost(), 3500 / 1e6)
+        # an address ending in /chat/completions: the list from beside it
+        self.service.gets.clear()
+        self.settings(path="/ai/models", on="1", service="openai", url=url + "/chat/completions", model="openai/gpt-test")
+        self.assertEqual(self.service.gets[0]["path"], "/api/v1/models")
+
+    def test_look_up_its_models(self):
+        # none yet, and no key: nothing to look up
+        page = html.unescape(self.web.get("/ai/settings")[1])
+        self.assertIn("With a key saved, the hub looks up the service's models and their prices.", page)
+        self.assertEqual(self.service.gets, [])
+        # the service won't list them: said so, and the pickers offer the models with a price on the page
+        self.service.pages = {"/v1/models?limit=1000": (401, {"error": {"message": "invalid x-api-key"}})}
+        status, text = self.settings(on="1", key="sk-wrong")
+        self.assertIn("Saved. Kindles take it at their next check-in.", text)
+        status, text = self.settings(path="/ai/models", on="1")
+        self.assertIn("Saved, but the service didn't give its models: invalid x-api-key (401).", text)
+        self.assertIn("The service's models haven't been looked up.", text)
+        self.assertIn('<option value="claude-fable-5-2">claude-fable-5-2 · $8.00 in, $40.00 out</option>', text)
+        self.assertIsNone(self.hub.ai.models())
+        # (not tried again in the background straight after)
+        gets = len(self.service.gets)
+        self.web.get("/ai/settings")
+        self.assertEqual(len(self.service.gets), gets)
+        # Look up its models: the list, now
+        self.service.pages = self.CLAUDE
+        status, text = self.settings(path="/ai/models", on="1")
+        self.assertIn("Saved. 4 models from the service, with Anthropic's list prices.", text)
+        self.assertIn("4 models from Claude, looked up just now.", text)
+        # a day later, the page looks them up again in the background
+        kept = json.loads(self.hub.db.one("SELECT value FROM hub_settings WHERE key = 'ai_models'")["value"])
+        kept["at"] -= 2 * 86400
+        kept["models"] = kept["models"][:1]
+        self.hub.db.run("UPDATE hub_settings SET value = ? WHERE key = 'ai_models'", (json.dumps(kept),))
+        self.assertIn("1 model from Claude, looked up 2 days ago.", html.unescape(self.web.get("/ai/settings")[1]))
+        for _i in range(100):
+            if len(self.hub.ai.models()["models"]) == 4:
+                break
+            time.sleep(0.05)
+        self.assertEqual(len(self.hub.ai.models()["models"]), 4)
+        # another service: Claude's list isn't its own
+        self.hub.ai.looking.acquire()  # (none looked up for this step)
+        try:
+            s = self.hub.ai.settings()
+            s.update(service="openai", url="http://127.0.0.1:%d/v1" % self.service.port)
+            self.hub.ai.save(s)
+            self.assertIsNone(self.hub.ai.models())
+            self.assertIn("Looking up the service's models: reload in a moment.", html.unescape(self.web.get("/ai/settings")[1]))
+        finally:
+            self.hub.ai.looking.release()
+
+    def test_the_papers_model_on_the_daily_paper_page(self):
+        self.service.pages = self.CLAUDE
+        # the hub's AI not set up: no picker
+        self.assertNotIn('id="dp-paper-model"', self.web.get("/dailypaper")[1])
+        self.settings(on="1", key="sk-test")
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        part = page[page.index("The AI editor"):]
+        self.assertIn('<select id="dp-paper-model" name="paper_model"><option value="" selected>The hub\'s model (claude-haiku-5-5)</option>', part)
+        self.assertIn("Claude Haiku 5.5 · $0.10 in, $0.50 out", part)
+        # saved with the page's form: the AI settings' own
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "on": "1", "paper_model_form": "1", "paper_model": "claude-fable-5-2"})
+        self.assertEqual(self.hub.ai.settings()["paper_model"], "claude-fable-5-2")
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn("puts papers in order (claude-fable-5-2).", page)
+        self.assertIn('<option value="claude-fable-5-2" selected>', page)
+        self.assertIn("set the daily paper's AI model (claude-fable-5-2).", "\n".join(r["text"] for r in self.hub.db.activity()))
+        # the AI settings show the same
+        self.assertIn('<select id="ai-paper-model" name="paper_model"><option value="">The hub\'s model (claude-haiku-5-5)</option>',
+                      html.unescape(self.web.get("/ai/settings")[1]))
+        # a form without the picker leaves it as it was
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "on": "1"})
+        self.assertEqual(self.hub.ai.settings()["paper_model"], "claude-fable-5-2")
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "on": "1", "paper_model_form": "1", "paper_model": ""})
+        self.assertEqual(self.hub.ai.settings()["paper_model"], "")
+
+
+class AiGateway(HubCase):
+    """The hub as the household's AI gateway (gzhub/aigateway.py): one key, Kindles ask through it, what each used."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long password"})
+        self.ids = {name: self.hub.db.user_by_name(name)["id"] for name in ("will", "maya")}
+        self.tokens = {name: self.device_of(name) for name in ("will", "maya")}
+        self.service = AiService()
+        self.addCleanup(self.service.stop)
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+
+    def device_of(self, name):
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(self.ids[name])})
+        return self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1))[1]["token"]
+
+    def call(self, who, path, data=None):
+        headers = {"Authorization": "Bearer " + self.tokens[who], "Content-Type": "application/json"}
+        status, text, _h = Client(self.port).request("GET" if data is None else "POST", path, body=data, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def settings(self, **fields):
+        form = {"csrf": self.web.csrf(), "service": "claude", "model": "", "url": "", "limit": ""}
+        form.update(fields)
+        return self.web.post("/ai/settings", form)
+
+    def test_one_key_kindles_ask_through_the_hub(self):
+        will, maya = self.ids["will"], self.ids["maya"]
+        # off: nothing at check-in, and asking says so
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": False})
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Hello"}), (409, {"error": "no_gateway"}))
+        # on without a key: saved, but it says it isn't working
+        status, text, _h = self.settings(on="1")
+        self.assertEqual(status, 200)
+        self.assertIn("isn&#x27;t working yet", text)
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": False})
+        # the key: kept in a file of its own (the hub alone can read it), never in the database or the page
+        self.settings(on="1", key="sk-secret-for-tests")
+        path = os.path.join(self.hub.config.data_dir, "ai_key")
+        with open(path) as kept:
+            self.assertEqual(kept.read(), "sk-secret-for-tests")
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        self.assertFalse([r for r in self.hub.db.all("SELECT value FROM hub_settings") if "sk-secret" in r["value"]])
+        page = self.web.get("/ai/settings")[1]
+        self.assertNotIn("sk-secret", page)
+        self.assertIn("Kept on the hub", page)
+        self.assertIn("On · Claude Haiku 5.5 through the hub", html.unescape(self.web.get("/ai")[1]))
+        self.assertEqual(self.call("maya", "/api/v1/checkin", {})[1]["ai"], {"on": True, "name": "Claude", "model": "claude-haiku-5-5"})
+        # Maya's Kindle asks: the hub asks Claude with the key, in Claude's shape, and answers with the text alone
+        status, got = self.call("maya", "/api/v1/ai/ask", {"text": "What is a sonnet?", "system": "Be brief.", "what": "explain",
+                                                          "history": [{"role": "user", "text": "Hi"}, {"role": "assistant", "text": "Hello"}],
+                                                          "pngs": ["aGVsbG8="], "max_tokens": 300})
+        self.assertEqual((status, got), (200, {"text": "An answer.", "model": "claude-haiku-5-5-20261007"}))
+        sent = self.service.seen[-1]
+        self.assertEqual(sent["headers"].get("x-api-key"), "sk-secret-for-tests")
+        self.assertEqual(sent["body"]["model"], "claude-haiku-5-5")
+        self.assertEqual(sent["body"]["system"], "Be brief.")
+        self.assertEqual(sent["body"]["max_tokens"], 300)
+        self.assertEqual([m["role"] for m in sent["body"]["messages"]], ["user", "assistant", "user"])
+        self.assertEqual(sent["body"]["messages"][-1]["content"][0]["source"]["data"], "aGVsbG8=")
+        # written down: who, which Kindle, what for, tokens, cost (Haiku 5.5: $0.10 in, $0.50 out a million); never the question
+        row = dict(self.hub.db.one("SELECT * FROM ai_usage ORDER BY id DESC LIMIT 1"))
+        self.assertEqual((row["user_id"], row["what"], row["tokens_in"], row["tokens_out"], row["status"]), (maya, "explain", 1000, 200, "ok"))
+        self.assertAlmostEqual(row["cost"], (1000 * 0.10 + 200 * 0.50) / 1e6)
+        self.assertFalse([r for r in self.hub.db.all("SELECT * FROM ai_usage") if "sonnet" in json.dumps(dict(r)).lower()])
+        # an OpenAI-style service, at its address with its model
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test")
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": True, "name": "an online service", "model": "gpt-test"})
+        status, got = self.call("will", "/api/v1/ai/ask", {"text": "Read this", "what": "handwriting", "png": "aGk="})
+        self.assertEqual((status, got["text"]), (200, "Another answer."))
+        sent = self.service.seen[-1]
+        self.assertEqual((sent["path"], sent["headers"].get("authorization"), sent["body"]["model"]), ("/v1/chat/completions", "Bearer sk-secret-for-tests", "gpt-test"))
+        self.assertEqual(sent["body"]["messages"][-1]["content"][1]["image_url"]["url"], "data:image/png;base64,aGk=")
+        # a model with no price: tokens counted, $0, and the page says to add one
+        self.assertEqual(self.hub.db.one("SELECT cost FROM ai_usage ORDER BY id DESC LIMIT 1")["cost"], 0)
+        self.assertIn("No price is set for gpt-test", html.unescape(self.web.get("/ai")[1]))
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test", price_model="gpt-test", price_in="1", price_out="4")
+        self.call("will", "/api/v1/ai/ask", {"text": "Again", "what": "handwriting"})
+        self.assertAlmostEqual(self.hub.db.one("SELECT cost FROM ai_usage ORDER BY id DESC LIMIT 1")["cost"], (3000 * 1 + 500 * 4) / 1e6)
+        # a model that wants max_completion_tokens: asked once more, changed
+        self.service.next = [(400, {"error": {"message": "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead."}})]
+        status, got = self.call("will", "/api/v1/ai/ask", {"text": "Once more", "what": "explain"})
+        self.assertEqual(status, 200)
+        self.assertIn("max_completion_tokens", self.service.seen[-1]["body"])
+        # the service refuses: the Kindle is told why (not the key), and it's written down as not working
+        self.service.next = [(401, {"error": {"message": "invalid x-api-key"}})]
+        status, got = self.call("will", "/api/v1/ai/ask", {"text": "Bad", "what": "explain"})
+        self.assertEqual((status, got["error"], got["status"]), (502, "service", 401))
+        self.assertNotIn("sk-secret", json.dumps(got))
+        self.assertEqual(self.hub.db.one("SELECT status FROM ai_usage ORDER BY id DESC LIMIT 1")["status"], "401")
+        # nonsense isn't sent on
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": ""}), (400, {"error": "bad_request"}))
+        # the AI tab: what each person and Kindle used, and the latest requests, never a question
+        text = html.unescape(self.web.get("/ai")[1])
+        for part in ("Spent in", "Requests", "How it went", "the key was refused", "Spending by day", "People and their Kindles", "What it was for",
+                     "Explain and Translate", "Handwriting", "Maya", 'id="ai-latest"', "Usually answers in"):
+            self.assertIn(part, text)
+        self.assertNotIn("What is a sonnet", text)
+        for period in ("30", "all"):
+            self.assertIn("Explain and Translate", html.unescape(self.web.get("/ai?period=" + period)[1]))
+        # only those that didn't work
+        failed = html.unescape(self.web.get("/ai?failed=1")[1])
+        latest = failed[failed.index('id="ai-latest"'):]
+        self.assertIn("the key was refused", latest)
+        self.assertNotIn('class="st ok"', latest)
+        # Settings: the key is kept (who set it shows, never the key), the models with their prices
+        sett = html.unescape(self.web.get("/ai/settings")[1])
+        for part in ('id="ai-settings"', "Kept on the hub", "set by", "claude-haiku-5-5", "Monthly limits", "Household", "Try it"):
+            self.assertIn(part, sett)
+        self.assertNotIn("sk-secret", sett)
+        # Try it: one word with the saved key and model
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        self.service.next = [(200, {"content": [{"type": "text", "text": "ready"}], "model": "claude-haiku-5-5", "stop_reason": "end_turn",
+                                    "usage": {"input_tokens": 12, "output_tokens": 2}})]
+        tried = html.unescape(self.web.post("/ai/test", {"csrf": self.web.csrf()})[1])
+        self.assertIn("It works", tried)
+        self.assertIn("Last tried", tried)
+        self.assertEqual(self.hub.db.one("SELECT what, device_id FROM ai_usage ORDER BY id DESC LIMIT 1")["what"], "test")
+        # Maya sees her own use only, and no settings
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        mine = html.unescape(member.get("/ai")[1])
+        self.assertIn("Your AI use", mine)
+        self.assertIn("Explain and Translate", mine)
+        self.assertNotIn("Handwriting", mine)
+        self.assertNotIn('id="ai-settings"', mine)
+        self.assertNotEqual(member.get("/ai/settings")[0], 200)
+        self.assertNotEqual(member.post("/ai/settings", {"csrf": member.csrf(), "on": "1"})[0], 200)
+        self.assertNotEqual(member.post("/ai/test", {"csrf": member.csrf()})[0], 200)
+        # limits: each person's own, and the household's (everyone together)
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test",
+                      alert="1", **{"limit_%d" % maya: "0.01", "limit_%d" % will: "5"})
+        self.assertEqual(self.hub.ai.limit_of(maya), 0.01)
+        self.assertEqual(self.hub.ai.limit_of(will), 5)
+        self.hub.db.run("UPDATE ai_usage SET cost = 0.02 WHERE user_id = ?", (maya,))
+        self.assertEqual(self.call("maya", "/api/v1/ai/ask", {"text": "More"}), (402, {"error": "limit", "whose": "person", "limit": 0.01}))
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "More"})[0], 200)
+        self.hub.db.run("UPDATE ai_usage SET cost = 0 WHERE user_id = ?", (maya,))
+        self.hub.db.run("UPDATE ai_usage SET cost = 4.5 WHERE id = (SELECT MAX(id) FROM ai_usage)")
+        # past 80% of his own limit: the activity log says so, once a month
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Still more"})[0], 200)
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "And more"})[0], 200)
+        notes = [r["text"] for r in self.hub.db.all("SELECT text FROM activity WHERE kind = 'ai_limit'")]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("80%", notes[0])
+        self.settings(on="1", service="openai", url="http://127.0.0.1:%d/v1" % self.service.port, model="gpt-test", limit="1")
+        self.assertEqual(self.call("maya", "/api/v1/ai/ask", {"text": "More"}), (402, {"error": "limit", "whose": "household", "limit": 1}))
+        self.assertIsNone(self.hub.ai.limit_of(maya))
+        # forgetting the key turns it off for the Kindles; the activity log says the key was set and taken, never the key
+        self.settings(on="1", forget_key="1")
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.call("will", "/api/v1/checkin", {})[1]["ai"], {"on": False})
+        log = " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity"))
+        self.assertIn("set the hub's AI key", log)
+        self.assertIn("took the hub's AI key away", log)
+        self.assertNotIn("sk-secret", log)
+
+    def test_peoples_pages_say_ai_is_connected(self):
+        """While the hub's AI is on, everyone's AI is connected through it: their page's dot, its AI section, the tile."""
+        will, maya = self.ids["will"], self.ids["maya"]
+        page = self.web.get("/users/%d?s=ai" % maya)[1]
+        self.assertIn('<span class="dot" data-dot="%d:ai"></span>' % maya, page)
+        self.assertNotIn("data-hub-ai", page)
+        # on (a key; Maya with a limit of her own): connected, for everyone
+        self.settings(on="1", key="sk-secret-for-tests", **{"limit_%d" % maya: "5"})
+        page = html.unescape(self.web.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % maya, page)
+        self.assertIn("Connected through the hub's AI (Claude Haiku 5.5).", page)
+        self.assertIn("Their Kindles ask through the hub, with its key: nothing to set up on them. This month: $0.00 of their $5.00 limit.", page)
+        self.assertIn("A key of their own instead", page)  # (the vault's part: a key of their own, still)
+        self.assertNotIn("sk-secret", page)
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % will, page)  # (Will's page, in the same document)
+        page = html.unescape(self.web.get("/users/%d?s=ai" % will)[1])
+        self.assertIn("Your Kindles ask through the hub", page)
+        self.assertRegex(page, r'class="tile on hub" data-tile="%d:ai" aria-label="AI: through the hub\'s AI" data-hub="good"' % will)
+        # a key of Will's own kept too: kept (the vault's), and still connected
+        self.hub.db.run("INSERT INTO vault_items (user_id, service, label, sealed, rev) VALUES (?, 'ai_claude', 'Claude', 'x', 1)", (will,))
+        page = html.unescape(self.web.get("/users/%d?s=ai" % will)[1])
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % will, page)
+        self.assertRegex(page, r'class="tile on" data-tile="%d:ai"' % will)
+        self.assertIn("Your Kindles can ask through the hub, with its key; one set to your own key (kept below) uses that instead.", page)
+        # Maya sees it on her own page (a member's: what's connected, first)
+        mine = Client(self.port, self.hub.config.prefix)
+        mine.post("/login", {"username": "maya", "password": "another long password"})
+        page = html.unescape(mine.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('data-dot="%d:ai" data-hub="good"' % maya, page)
+        self.assertIn("Connected through the hub's AI (Claude Haiku 5.5).", page)
+        self.assertIn("Your Kindles ask through the hub", page)
+        self.assertNotIn("Not connected on any of your Kindles", page.split('data-panel="%d:ai"' % maya)[1].split("</section>")[0])
+        # (her Kindle ready for a sign-in: a key of her own offered after, folded away)
+        self.call("maya", "/api/v1/checkin", {"pubkey": "04" + "11" * 64})
+        panel = html.unescape(mine.get("/users/%d?s=ai" % maya)[1]).split('data-panel="%d:ai"' % maya)[1].split("</section>")[0]
+        self.assertIn("A key of your own instead, if you'd rather (Claude, or a service that speaks OpenAI's API).", panel)
+        self.assertIn('<details class="connect card" data-connect="ai_claude"', panel)
+        self.assertNotIn('<div class="connect card"', panel)
+        self.assertLess(panel.index("Connected through the hub's AI"), panel.index("A key of your own instead"))
+        # her month's limit reached: still connected, but she's told her Kindles can't ask
+        self.hub.db.run("INSERT INTO ai_usage (at, user_id, device_id, what, model, tokens_in, tokens_out, cost, ms, status) VALUES (?, ?, NULL, 'explain', 'claude-haiku-5-5', 1, 1, 6.0, 1, 'ok')",
+                        (int(time.time()), maya))
+        page = html.unescape(mine.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('<span class="dot wait" data-dot="%d:ai" data-hub="wait"></span>' % maya, page)
+        self.assertIn("but your limit for this month ($5.00) is reached: your Kindles can't ask until the month changes.", page)
+        # off again: not connected
+        self.settings(key="")
+        page = self.web.get("/users/%d?s=ai" % maya)[1]
+        self.assertIn('<span class="dot" data-dot="%d:ai"></span>' % maya, page)
+        self.assertNotIn("data-hub-ai", page)
+
+    def test_a_key_in_the_environment(self):
+        from gzhub import aigateway
+        g = aigateway.Gateway(self.hub.db, self.hub.config, env={"HUB_AI_KEY": "sk-from-env"})
+        self.assertEqual((g.key(), g.key_from_env()), ("sk-from-env", True))
+        self.hub.ai = g
+        g.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        self.settings(on="1", key="typed-one")
+        self.assertFalse(os.path.exists(os.path.join(self.hub.config.data_dir, "ai_key")))
+        self.assertIn("HUB_AI_KEY", self.web.get("/ai/settings")[1])
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Hi"})[0], 200)
+        self.assertEqual(self.service.seen[-1]["headers"].get("x-api-key"), "sk-from-env")
+
+    def test_units(self):
+        from gzhub import aigateway as A
+        self.assertEqual(A.use_name("drawing: pen pal"), "Pen pal")
+        self.assertEqual(A.use_name("explain translate"), "Explain and Translate")
+        self.assertEqual(A.use_name("explain define"), "Dictionary")
+        self.assertEqual(A.use_name("game board theme"), "Games")
+        self.assertEqual(A.use_name("something new"), "Something new")
+        self.assertEqual(A.use_name(""), "Other")
+        self.assertEqual(A.month_start(1797595200), 1796083200)  # 2026-12-18 noon → 2026-12-01 (UTC)
+        g = self.hub.ai
+        self.assertAlmostEqual(g.cost("claude-opus-5-5", 1_000_000, 1_000_000), 24.0)
+        self.assertAlmostEqual(g.cost("claude-sonnet-5-5-20260928", 1_000_000, 0), 2.0)
+        self.assertIsNone(g.cost("something-else", 10, 10))
+        q, _ = A.Gateway.clean({"text": "x", "max_tokens": 999999, "pngs": ["a"] * 20, "history": [{"role": "system", "text": "no"}]})
+        self.assertEqual((q["max_tokens"], len(q["pngs"]), q["history"]), (A.MAX_TOKENS, A.MAX_PICTURES, []))
+
+
+class DailyPaperOnHub(HubCase):
+    """The daily paper made on the hub (gzhub/dailypaper.py): the Kindles send their person's feeds, the hub fetches
+    once for the household, lays it out for the Kindle, and summarises through the hub's AI once."""
+
+    RSS = ("<?xml version=\"1.0\"?><rss><channel><title>World Desk</title>"
+           "<item><title>Bridge opens</title><link>https://news.example.com/bridge</link><pubDate>{d}</pubDate>"
+           "<description>A short line.</description>"
+           "<media:content url=\"https://img.example.com/b-240.jpg\" width=\"240\" medium=\"image\"/>"
+           "<media:content url=\"https://img.example.com/b-1200.jpg\" width=\"1200\" medium=\"image\"/></item>"
+           "<item><title>Rain &amp; wind</title><link>https://news.example.com/rain</link><pubDate>{d}</pubDate>"
+           "<description><![CDATA[<p>{long}</p>]]></description></item>"
+           "</channel></rss>")
+    ATOM = ("<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>My blog</title><entry><title>My own post</title>"
+            "<link href=\"https://blog.example.com/post\"/><updated>{d}</updated><content type=\"html\">&lt;p&gt;Hello there.&lt;/p&gt;</content></entry></feed>")
+    PAGE = "<html><head><meta property=\"og:image\" content=\"https://img.example.com/lead.png\"></head><body><nav>Menu</nav><article>%s</article></body></html>" % (
+        "".join("<p>Paragraph %d of the story about the bridge, which opened today after years of work by the town.</p>" % n for n in range(12)))
+    JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64
+    PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long password"})
+        self.ids = {name: self.hub.db.user_by_name(name)["id"] for name in ("will", "maya")}
+        self.tokens = {"will": self.device_of("will"), "will2": self.device_of("will"), "maya": self.device_of("maya")}
+        self.service = AiService()
+        self.addCleanup(self.service.stop)
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        self.fetched = []
+        stamp = time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())
+
+        def fetch(url, accept, limit, timeout=30):
+            self.fetched.append(url)
+            if url == "https://feeds.example.com/world.xml":
+                return self.RSS.format(d=stamp, long="Long text. " * 400).encode(), "application/rss+xml"
+            if url == "https://blog.example.com/feed?key=secret-in-address":
+                return self.ATOM.format(d=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())).encode(), "application/atom+xml"
+            if url == "https://local.example.com/rss":
+                return ("<rss><channel><title>Town News</title><item><title>Fair on Saturday</title><link>https://local.example.com/fair</link>"
+                        "<description>The fair opens at noon.</description></item></channel></rss>").encode(), "application/rss+xml"
+            if url == "https://news.example.com/bridge":
+                return self.PAGE.encode(), "text/html; charset=utf-8"
+            if url.endswith(".jpg"):
+                return self.JPEG, "image/jpeg"
+            if url.endswith(".png"):
+                return self.PNG, "image/png"
+            return None, "http_404"
+        self.hub.paper.fetch = fetch
+        # (the household's sources: GZreader's own feeds, out of reach here, off unless a test turns them on)
+        self.hub.paper.save(dict(self.hub.paper.settings(), sources={fid: False for fid in self.hub.paper.settings()["sources"]}))
+
+    device_of = AiGateway.device_of
+    call = AiGateway.call
+
+    FEEDS = [{"url": "https://feeds.example.com/world.xml", "name": "World Desk", "topic": "World"},
+             {"url": "https://blog.example.com/feed?key=secret-in-address", "name": "My blog", "topic": None},
+             {"url": "https://gone.example.com/rss", "name": "Gone", "topic": "Science"}]
+
+    def ask(self, who, **more):
+        body = {"day": time.strftime("%Y-%m-%d"), "tz": -5 * 3600, "feeds": self.FEEDS, "screen": {"w": 1986, "h": 2648, "colour": True}}
+        body.update(more)
+        for _try in range(30):
+            status, got = self.call(who, "/api/v1/paper/edition", body)
+            if status != 202:
+                return status, got
+            time.sleep(0.2)
+        return status, got
+
+    def test_only_household_feeds(self):
+        self.assertEqual(self.ask("will", feeds=[])[0], 400)
+        self.hub.paper.save(dict(self.hub.paper.settings(), feeds=[dict(self.FEEDS[0], on=True)]))
+        self.assertEqual(self.ask("will", feeds=[])[0], 200)
+
+    def test_reader_paper_controls(self):
+        def controls():
+            return self.call("will", "/api/v1/checkin", {"paper": {"rev": 0}})[1]["paper"]
+        self.hub.paper.save({"on": True, "order": "sections", "full": False})
+        self.assertEqual(controls()["controls"], {"order": "sections", "full": False})
+        self.hub.paper.save({"on": False})
+        self.assertNotIn("controls", controls())
+
+    def test_readable_feeds_only_kept_for_an_edition(self):
+        will = self.ids["will"]
+        path = self.hub.paper._path(will)
+        endpoint = "/api/v1/paper/status"
+        self.assertEqual(Client(self.port).get(endpoint)[0], 401)
+        self.assertEqual(self.call("will", endpoint), (200, {"on": True}))
+        legacy = {"paper": {"rev": 0, "list": self.FEEDS}}
+        status, got = self.call("will", "/api/v1/checkin", legacy)
+        self.assertEqual(status, 200)
+        self.assertTrue(got["paper"]["edition"])
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.ask("will")[0], 200)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        with open(path) as kept:
+            self.assertIn("secret-in-address", kept.read())
+        # The Hub's database holds only sealed personal feed sync, not the readable copy.
+        sealed = "ab" * 80
+        self.hub.db.set_paper_feeds(will, sealed, 1)
+        before = self.hub.db.paper_feeds(will)
+        self.assertFalse([1 for t in self.hub.db.all("SELECT name FROM sqlite_master WHERE type = 'table'")
+                          for r in self.hub.db.all("SELECT * FROM %s" % t["name"])
+                          if "secret-in-address" in json.dumps([str(v) for v in tuple(r)])])
+
+        preview = "/paper/%d/preview" % will
+        self.assertIn("My own post", self.preview(preview)[1])
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf()})
+        self.assertEqual(self.call("will", endpoint), (200, {"on": False}))
+        self.assertFalse(os.path.exists(path))
+        self.assertFalse(self.hub.paper.jobs)
+        self.assertFalse(self.hub.paper.previews)
+        self.assertFalse(self.hub.paper.feeds)
+        self.assertEqual(self.hub.db.paper_feeds(will), before)
+        self.assertFalse(self.call("will", "/api/v1/checkin", legacy)[1]["paper"]["edition"])
+        self.assertEqual(self.ask("will"), (409, {"error": "off"}))
+        self.assertFalse(os.path.exists(path))
+        self.fetched.clear()
+        self.assertNotIn("My own post", self.preview(preview)[1])
+        self.assertNotIn(self.FEEDS[1]["url"], self.fetched)
+
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "on": "1"})
+        self.assertEqual(self.call("will", endpoint), (200, {"on": True}))
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.ask("will")[0], 200)
+        self.assertTrue(os.path.exists(path))
+
+    def test_startup_cleans_readable_feeds_for_a_hub_already_off(self):
+        from gzhub.dailypaper import Paper
+        self.hub.paper.save({"on": False})
+        path = self.hub.paper._path(self.ids["will"])
+        for name in (path, path + ".tmp"):
+            with open(name, "w") as f:
+                json.dump({"feeds": self.FEEDS}, f)
+        paper_after_upgrade = Paper(self.hub.db, self.hub.config)
+        self.assertFalse(paper_after_upgrade.settings()["on"])
+        self.assertFalse(os.path.exists(path))
+        self.assertFalse(os.path.exists(path + ".tmp"))
+
+    def test_disabling_drops_an_in_flight_edition(self):
+        started, resume = threading.Event(), threading.Event()
+        fetch = self.hub.paper.fetch
+        secret_url = self.FEEDS[1]["url"]
+
+        def pause(url, *args):
+            if url == secret_url:
+                started.set()
+                resume.wait(10)
+            return fetch(url, *args)
+
+        self.hub.paper.fetch = pause
+        result = []
+        worker = threading.Thread(target=lambda: result.append(self.ask("will")))
+        worker.start()
+        try:
+            self.assertTrue(started.wait(5))
+            self.web.post("/dailypaper/settings", {"csrf": self.web.csrf()})
+        finally:
+            resume.set()
+            worker.join(10)
+        self.assertEqual(result, [(409, {"error": "off"})])
+        self.assertFalse(self.hub.paper.kept(self.ids["will"]))
+        self.assertNotIn(secret_url, self.hub.paper.feeds)
+
+    def test_an_edition_made_on_the_hub(self):
+        status, ed = self.ask("will")
+        self.assertEqual(status, 200, ed)
+        self.assertEqual(ed["made_by"], "hub")
+        topics = [s["topic"] for s in ed["sections"]]
+        self.assertEqual(topics, ["World", "Your feeds"])
+        self.assertEqual(ed["failed"], ["Gone"])
+        world = ed["sections"][0]["items"]
+        self.assertEqual([i["title"] for i in world], ["Bridge opens", "Rain & wind"])
+        self.assertEqual(world[0]["source"], "World Desk")
+        # the short story's own page, its article only
+        self.assertTrue(world[0]["full"])
+        self.assertIn("Paragraph 11 of the story", world[0]["text"])
+        self.assertNotIn("Menu", world[0]["text"])
+        self.assertEqual(ed["full"], 1)
+        # its picture: of the sizes offered, the one for the Scribe's width, fetched by the hub and served by it
+        self.assertIn("https://img.example.com/b-1200.jpg", self.fetched)
+        self.assertNotIn("https://img.example.com/b-240.jpg", self.fetched)
+        pic = world[0]["pic"]
+        self.assertEqual(pic["kind"], "jpg")
+        self.assertNotIn("pictures", world[0])
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port)
+        conn.request("GET", "/api/v1/paper/pictures/" + pic["id"], headers={"Authorization": "Bearer " + self.tokens["will"]})
+        got = conn.getresponse()
+        self.assertEqual((got.status, got.getheader("Content-Type"), got.read()), (200, "image/jpeg", self.JPEG))
+        conn.close()
+        # (no AI asked: the hub's is off)
+        self.assertNotIn("summaries", ed)
+        self.assertEqual(self.service.seen, [])
+        # a second Kindle of the household: nothing fetched again
+        before = len(self.fetched)
+        status, ed2 = self.ask("maya", screen={"w": 300})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.fetched) - before, 1)   # (the smaller picture, for the small screen: that's all)
+        self.assertIn("https://img.example.com/b-240.jpg", self.fetched[before:])
+        # an address never logged
+        self.assertNotIn("secret-in-address", "\n".join(self.log))
+        # nonsense
+        self.assertEqual(self.call("will", "/api/v1/paper/edition", {"day": "today", "feeds": []})[0], 400)
+        self.assertEqual(self.call("will", "/api/v1/paper/pictures/zz")[0], 404)
+
+    def test_summaries_once_through_the_hubs_ai(self):
+        self.hub.ai.set_key("sk-test")
+        s = self.hub.ai.settings()
+        s.update(on=True)
+        self.hub.ai.save(s)
+        self.service.next = [(200, {"model": "claude-haiku-5-5", "content": [{"type": "text", "text": '{"order":[3,1,2]}'}], "stop_reason": "end_turn",
+                                    "usage": {"input_tokens": 500, "output_tokens": 20}})]
+        summary = "A bridge opened today after years of work by the town, and the first people walked across it."
+        self.service.reply = lambda path, body: {"model": body["model"], "content": [{"type": "text", "text": summary}], "stop_reason": "end_turn",
+                                                 "usage": {"input_tokens": 1500, "output_tokens": 90}}
+        status, ed = self.ask("will", ai=True)
+        self.assertEqual(status, 200, ed)
+        self.assertEqual(ed["ai"], "hub")
+        self.assertEqual(ed["ai_order"][0], {"s": 2, "i": 1})
+        ordering = json.dumps(self.service.seen[0]["body"])
+        self.assertIn("(picture)", ordering)
+        self.assertIn("opens with one of them", ordering)
+        self.assertNotIn("secret-in-address", json.dumps(self.service.seen))
+        summed = [i for s in ed["sections"] for i in s["items"] if i.get("summary")]
+        self.assertEqual(len(summed), 2)   # (the bridge's whole page, and the long rain story; "Hello there." is its own summary)
+        self.assertEqual(summed[0]["summary"], summary)
+        self.assertEqual((ed["summaries"], ed["summaries_asked"]), (2, 2))
+        rows = self.hub.db.all("SELECT what, device_id, user_id FROM ai_usage")
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({r["what"] for r in rows}, {"paper"})
+        self.assertEqual({r["user_id"] for r in rows}, {self.ids["will"]})
+        # Maya's Kindle: the summaries already made aren't asked for again (her own order is)
+        asked = len(self.service.seen)
+        status, ed2 = self.ask("maya", ai=True, good=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.service.seen) - asked, 1)
+        self.assertEqual(ed2["summaries"], 2)
+        self.assertIn("mix the sections", json.dumps(self.service.seen[-1]["body"]))
+        # without the AI edition ticked, none
+        status, ed3 = self.ask("will2")
+        self.assertNotIn("summaries", ed3)
+        # past the person's limit: the paper still comes, without new summaries
+        self.hub.db.run("DELETE FROM paper_summaries")
+        s = self.hub.ai.settings()
+        s["limits"] = {str(self.ids["will"]): 0.000001}
+        self.hub.ai.save(s)
+        status, ed4 = self.ask("will", ai=True, full=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(ed4["summaries"], 0)
+
+    def test_made_ahead_in_the_morning(self):
+        from gzhub import dailypaper
+        self.assertEqual(self.ask("will")[0], 200)
+        now = time.time()
+        tz = (4 * 3600 + 1800 - int(now) % 86400) % 86400
+        tz = tz - 86400 if tz > 43200 else tz
+        kept = self.hub.paper.kept(self.ids["will"])
+        kept["tz"] = tz
+        self.hub.paper._keep(self.ids["will"], kept)
+        self.hub.paper.feeds.clear()
+        self.hub.paper.pages.clear()
+        before = len(self.fetched)
+        self.assertEqual(self.hub.paper.warm(now), 1)
+        self.assertIn("https://feeds.example.com/world.xml", self.fetched[before:])
+        self.assertEqual(self.hub.paper.warm(now), 0)      # (once a day)
+        self.assertEqual(self.hub.paper.warm(now + 3 * 3600), 0)  # (outside the hours)
+        # someone who hasn't read one here in a week: not made
+        kept = self.hub.paper.kept(self.ids["will"])
+        kept.update(read=int(now) - dailypaper.WARM_READERS - 60, warmed=None)
+        self.hub.paper._keep(self.ids["will"], kept)
+        self.assertEqual(self.hub.paper.warm(now), 0)
+
+    def preview(self, path, client=None):
+        client = client or self.web
+        for _try in range(40):
+            status, text, headers = client.get(path)
+            if "Making it" not in text:
+                return status, html.unescape(text), headers
+            time.sleep(0.2)
+        return status, html.unescape(text), headers
+
+    def test_household_settings_and_previews(self):
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        for part in ("Make the paper on the hub", "Make it ahead each morning", "Whole stories", "The household's own feeds", "Preview the household's paper",
+                     'href="/dailypaper"'):
+            self.assertIn(part, page)
+        self.assertEqual(member.get("/dailypaper")[0], 404)
+        # the household's own feed, fewer stories a feed
+        form = {"csrf": self.web.csrf(), "on": "1", "ahead": "1", "hour": "5", "full": "1", "per_feed": "1", "per_section": "8",
+                "f_name_0": "Town News", "f_topic_0": "", "f_url_0": "local.example.com/rss", "f_url_1": "not an address"}
+        status, text, _h = self.web.post("/dailypaper/settings", form)
+        self.assertIn("Saved.", html.unescape(text))
+        self.assertIn("1 address wasn't one", html.unescape(text))
+        st = self.hub.paper.settings()
+        self.assertEqual((st["hour"], st["per_feed"], st["feeds"]),
+                         (5, 1, [{"url": "https://local.example.com/rss", "name": "Town News", "topic": "Around here", "on": True}]))
+        status, ed = self.ask("will")
+        self.assertEqual(status, 200)
+        self.assertEqual([s["topic"] for s in ed["sections"]], ["World", "Your feeds", "Around here"])
+        self.assertEqual(len(ed["sections"][0]["items"]), 1)
+        # a person's preview: their paper as a newspaper page, its pictures from the hub
+        status, text, headers = self.preview("/paper/%d/preview" % self.ids["will"])
+        self.assertEqual(status, 200)
+        for part in ("The Daily Paper", "Made on the hub", "Bridge opens", "Fair on Saturday", "Read it at World Desk", "Couldn't be reached: Gone."):
+            self.assertIn(part, text)
+        pic = re.search(r'<img src="/paper/pictures/([0-9a-f]{16})"', text)
+        self.assertTrue(pic)
+        self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+        conn = http.client.HTTPConnection("127.0.0.1", self.port)
+        conn.request("GET", "/paper/pictures/" + pic.group(1), headers={"Cookie": "gzhub_session=" + self.web.cookie})
+        got = conn.getresponse()
+        self.assertEqual((got.status, got.getheader("Content-Type"), got.read()), (200, "image/jpeg", self.JPEG))
+        conn.close()
+        self.assertIn("Preview will's paper", html.unescape(self.web.get("/users/%d?s=paper" % self.ids["will"])[1]))
+        # a member: their own, not someone else's
+        self.assertEqual(member.get("/paper/%d/preview" % self.ids["will"])[0], 404)
+        self.assertIn("Preview your paper", html.unescape(member.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        status, text, _h = self.preview("/paper/%d/preview" % self.ids["maya"], member)
+        self.assertEqual(status, 200)
+        self.assertIn("Your paper", text)
+        # the household's: its sources (GZreader's own all off here) and its own feeds
+        status, text, _h = self.preview("/dailypaper/preview")
+        self.assertIn("Fair on Saturday", text)
+        self.assertNotIn("BBC News", text)
+        # turned off: Kindles make their own
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "hour": "4", "per_feed": "5", "per_section": "8"})
+        self.assertEqual(self.call("will", "/api/v1/paper/edition", {"day": time.strftime("%Y-%m-%d"), "feeds": self.FEEDS}), (409, {"error": "off"}))
+        self.assertFalse(self.call("will", "/api/v1/checkin", {"paper": {"rev": 0}})[1]["paper"]["edition"])
+        self.assertIn("changed the household's daily paper", " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
+
+    def test_the_households_sources(self):
+        from gzhub import dailypaper as D, paper as plain
+        # never set: GZreader's own feeds as they come (three there to tick on)
+        fresh = D.clean_settings({})
+        self.assertEqual(fresh["sources"], {fid: not off for fid, _t, _n, _s, off in plain.DEFAULT_FEEDS})
+        self.assertFalse(fresh["sources"]["hn"])
+        self.assertTrue(fresh["sources"]["bbc-world"])
+        self.assertEqual(D.clean_settings({"sources": {"hn": True, "bbc-world": "yes", "nobody": True}})["sources"]["hn"], True)
+        self.assertEqual(D.clean_settings({"sources": {"bbc-world": "yes"}})["sources"]["bbc-world"], True)   # (not a switch: as it comes)
+        self.assertNotIn("nobody", D.clean_settings({"sources": {"nobody": True}})["sources"])
+        bbc, npr = D.DEFAULT_URLS["bbc-world"], D.DEFAULT_URLS["npr-news"]
+        fetch = self.hub.paper.fetch
+
+        def with_bbc(url, *args):
+            if url in (bbc, npr):
+                self.fetched.append(url)
+                name = "BBC" if url == bbc else "NPR"
+                return ("<rss><channel><title>%s</title><item><title>%s story</title><link>https://%s.example.com/1</link>"
+                        "<description>Something happened.</description></item></channel></rss>" % (name, name, name.lower())).encode(), "application/rss+xml"
+            return fetch(url, *args)
+        self.hub.paper.fetch = with_bbc
+        # the page: Sources by section, each of GZreader's feeds a switch; the household's own feeds each with one
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn("Sources", page)
+        self.assertIn('name="switches" value="1"', page)
+        for part in ('name="src_bbc-world" value="1">', 'name="src_hn" value="1">', '<div class="topic">Good news</div>', 'name="f_on_0" value="1" checked'):
+            self.assertIn(part, page)
+        # BBC on, the rest off; the household's own feed there but off
+        status, text, _h = self.paper_form(switches="1", **{"src_bbc-world": "1"})
+        self.assertIn("Saved.", html.unescape(text))
+        st = self.hub.paper.settings()
+        self.assertEqual([fid for fid, on in st["sources"].items() if on], ["bbc-world"])
+        self.assertEqual(st["feeds"], [{"url": "https://local.example.com/rss", "name": "Town News", "topic": "Around here", "on": False}])
+        self.assertNotIn("local.example.com", " ".join(D.house_of(st)["household"]))
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn('name="src_bbc-world" value="1" checked', page)
+        self.assertIn('name="src_npr-news" value="1">', page)
+        self.assertIn('name="f_on_0" value="1" aria-label', page)
+        # a Kindle that ticked NPR (and not BBC): the household's sources instead; its own feeds kept; the household's feed left out
+        feeds = self.FEEDS + [{"url": npr, "name": "NPR", "topic": "World"}]
+        status, ed = self.ask("will", feeds=feeds)
+        self.assertEqual(status, 200, ed)
+        titles = [i["title"] for s in ed["sections"] for i in s["items"]]
+        self.assertIn("BBC story", titles)
+        self.assertIn("My own post", titles)
+        self.assertNotIn("NPR story", titles)
+        self.assertNotIn("Fair on Saturday", titles)
+        self.assertNotIn(npr, self.fetched)
+        self.assertNotIn("https://local.example.com/rss", self.fetched)
+        self.assertEqual(ed["sections"][0]["topic"], "World")
+        # the household's feed turned on, NPR too: a new edition for the same Kindle with both
+        self.paper_form(switches="1", f_on_0="1", **{"src_bbc-world": "1", "src_npr-news": "1"})
+        status, ed = self.ask("will", feeds=feeds)
+        titles = [i["title"] for s in ed["sections"] for i in s["items"]]
+        for title in ("BBC story", "NPR story", "Fair on Saturday", "My own post"):
+            self.assertIn(title, titles)
+        self.assertEqual([s["topic"] for s in ed["sections"]], ["World", "Your feeds", "Around here"])
+        # a form from a page before the switches: the sources as they were, its feeds on
+        self.paper_form(f_name_0="Town News")
+        st = self.hub.paper.settings()
+        self.assertEqual(sorted(fid for fid, on in st["sources"].items() if on), ["bbc-world", "npr-news"])
+        self.assertTrue(st["feeds"][0]["on"])
+        # the household's preview: its sources
+        status, text, _h = self.preview("/dailypaper/preview?again=1")
+        self.assertIn("BBC story", text)
+        self.assertIn("NPR story", text)
+        # each person's page says GZreader's feeds come from here while the hub makes the paper
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        self.assertIn("GZreader's own feeds in it are the household's", html.unescape(member.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        self.assertIn('href="/dailypaper">Customization → Daily paper</a>', html.unescape(self.web.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        self.paper_form(on="")
+        self.assertNotIn("GZreader's own feeds in it are the household's", html.unescape(member.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        self.assertIn("2 of GZreader's feeds", " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
+
+    def test_each_persons_sections_in_their_paper(self):
+        from gzhub import dailypaper as D
+        bbc = D.DEFAULT_URLS["bbc-world"]
+        fetch = self.hub.paper.fetch
+
+        def with_bbc(url, *args):
+            if url == bbc:
+                self.fetched.append(url)
+                return ("<rss><channel><title>BBC</title><item><title>BBC story</title><link>https://bbc.example.com/1</link>"
+                        "<description>Something happened.</description></item></channel></rss>").encode(), "application/rss+xml"
+            return fetch(url, *args)
+        self.hub.paper.fetch = with_bbc
+        # the household: BBC's World feed and its own local feed on
+        self.paper_form(switches="1", f_on_0="1", **{"src_bbc-world": "1"})
+        maya = self.ids["maya"]
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        page = html.unescape(member.get("/users/%d?s=paper" % maya)[1])
+        names = re.findall(r'name="sec_name_(\d+)" value="([^"]+)"', page)
+        self.assertEqual([n for _i, n in names], ["World", "Technology", "Science", "Books", "Curiosities", "Good news", "Around here"])
+        self.assertIn("Technology <small>none of its feeds is on for the household</small>", page)
+        self.assertNotIn("World <small>", page)
+        self.assertIn("GZreader's feeds on your Kindle</summary>", page)
+        # she turns World off on her own page
+        form = {"csrf": member.csrf(), "sections_form": "1", "enabled": "1"}
+        for i, n in names:
+            form["sec_name_" + i] = n
+            if n != "World":
+                form["sec_on_" + i] = "1"
+        member.post("/paper/%d/save" % maya, form)
+        self.assertEqual(json.loads(self.hub.db.paper(maya)[0])["sections"], {"World": False})
+        # her paper: no World, neither BBC's nor her own World feed; the rest as it was
+        status, ed = self.ask("maya")
+        self.assertEqual(status, 200, ed)
+        self.assertEqual([s["topic"] for s in ed["sections"]], ["Your feeds", "Around here"])
+        self.assertNotIn(bbc, self.fetched)
+        self.assertNotIn("https://feeds.example.com/world.xml", self.fetched)
+        # Will's: World as before
+        status, ed = self.ask("will")
+        self.assertEqual([s["topic"] for s in ed["sections"]], ["World", "Your feeds", "Around here"])
+        self.assertIn("BBC story", [i["title"] for i in ed["sections"][0]["items"]])
+        # her preview: hers
+        status, text, _h = self.preview("/paper/%d/preview?again=1" % maya, member)
+        self.assertNotIn("BBC story", text)
+        self.assertIn("Fair on Saturday", text)
+
+    def test_sections_the_ai_writes(self):
+        from gzhub import dailypaper as D
+        # kept to shape: a name of its own (not one of GZreader's sections, not twice) and what to write; six at most
+        got = D.clean_settings({"ai_sections": [{"name": " Horoscope ", "prompt": "Today's horoscope for each sign."},
+                                                {"name": "World", "prompt": "x"}, {"name": "horoscope", "prompt": "again"},
+                                                {"name": "No prompt", "prompt": "  "}, {"name": "Joke", "prompt": "A joke.", "on": False}]
+                               + [{"name": "S%d" % n, "prompt": "p"} for n in range(9)]})["ai_sections"]
+        self.assertEqual([a["name"] for a in got], ["Horoscope", "Joke", "S0", "S1", "S2", "S3"])
+        self.assertEqual((got[0]["prompt"], got[0]["on"], got[1]["on"]), ("Today's horoscope for each sign.", True, False))
+        # the page: a row each, and while the hub's AI is off it says so
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        for part in ("Sections the AI writes", "It needs the hub's AI for the paper", 'name="a_name_0" value="" maxlength="40" placeholder="Horoscope"'):
+            self.assertIn(part, page)
+        self.paper_form(switches="1", a_on_0="1", a_name_0="Horoscope", a_prompt_0="Today's horoscope for each of the twelve signs.",
+                        a_name_1="Joke", a_prompt_1="A joke for the day.")
+        self.assertEqual([(a["name"], a["on"]) for a in self.hub.paper.settings()["ai_sections"]], [("Horoscope", True), ("Joke", False)])
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn('name="a_name_2" value="" maxlength="40" placeholder="Joke of the day"', page)   # (an example not taken yet)
+        self.assertIn("not written: the hub's AI for the paper is off", page)
+        self.assertNotIn("/dailypaper/ai-write", page)
+        self.paper_form(f_name_0="Town News")   # (a form from a page before them: they stay)
+        self.assertEqual(len(self.hub.paper.settings()["ai_sections"]), 2)
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        # the hub's AI off: none in a paper, nothing asked
+        status, ed = self.ask("will", day=day, tz=0)
+        self.assertNotIn("Horoscope", [x["topic"] for x in ed["sections"]])
+        self.assertEqual(self.service.seen, [])
+        # on: written once for the household, at the back of everyone's paper
+        self.hub.ai.set_key("sk-test")
+        a = self.hub.ai.settings()
+        a.update(on=True)
+        self.hub.ai.save(a)
+        pieces = {"items": [{"title": "Aries", "text": "A bright day for new starts."}, {"title": "", "text": "Patience pays, Taurus."}]}
+        self.service.reply = lambda path, body: {"model": body["model"], "content": [{"type": "text", "text": "Here: " + json.dumps(pieces)}],
+                                                 "stop_reason": "end_turn", "usage": {"input_tokens": 300, "output_tokens": 120}}
+        status, ed = self.ask("will", day=day, tz=0)
+        self.assertEqual(status, 200, ed)
+        last = ed["sections"][-1]
+        self.assertEqual((last["topic"], last["back"], [i["title"] for i in last["items"]]), ("Horoscope", True, ["Aries", "Horoscope"]))
+        self.assertTrue(all(i["ai_written"] and i["full"] and i["source"] == "Written by the hub's AI" and "link" not in i for i in last["items"]))
+        self.assertEqual(len(self.service.seen), 1)
+        asked = json.dumps(self.service.seen[0]["body"])
+        for part in ("Today is " + D.date_text(day), "Horoscope", "Today's horoscope for each of the twelve signs.", "Reply with JSON only"):
+            self.assertIn(part, asked)
+        self.assertNotIn("A joke", asked)
+        self.assertEqual([(r["what"], r["device_id"]) for r in self.hub.db.all("SELECT what, device_id FROM ai_usage")], [("paper", None)])
+        self.assertEqual([it["title"] for it in self.hub.paper.front(ed)][-2:], ["Aries", "Horoscope"])
+        # Maya's: the same pieces, nothing asked again; she can turn it off on her page
+        status, ed2 = self.ask("maya", day=day, tz=0)
+        self.assertEqual([i["title"] for i in ed2["sections"][-1]["items"]], ["Aries", "Horoscope"])
+        self.assertEqual(len(self.service.seen), 1)
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        names = re.findall(r'name="sec_name_(\d+)" value="([^"]+)"', html.unescape(member.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        self.assertEqual(names[-1][1], "Horoscope")
+        form = {"csrf": member.csrf(), "sections_form": "1", "enabled": "1"}
+        for i, n in names:
+            form["sec_name_" + i] = n
+            if n != "Horoscope":
+                form["sec_on_" + i] = "1"
+        member.post("/paper/%d/save" % self.ids["maya"], form)
+        status, ed3 = self.ask("maya", day=day, tz=0)
+        self.assertNotIn("Horoscope", [x["topic"] for x in ed3["sections"]])
+        # the page: today's as written; Write it again now asks again (a manager only)
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn("Today's AI sections", page)
+        self.assertIn("written for " + D.date_text(day), page)
+        self.assertIn("<h4>Aries</h4>", page)
+        pieces = {"items": [{"title": "Gemini", "text": "Talk it through."}]}
+        status, text, _h = self.web.post("/dailypaper/ai-write", {"csrf": self.web.csrf(), "n": "0"})
+        self.assertIn("Written: Horoscope, 1 piece.", html.unescape(text))
+        self.assertIn("<h4>Gemini</h4>", html.unescape(text))
+        self.assertEqual(len(self.service.seen), 2)
+        self.assertEqual(member.post("/dailypaper/ai-write", {"csrf": member.csrf(), "n": "0"})[0], 404)
+        self.assertIn("had the hub's AI write today's Horoscope", " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
+        # an answer it can't use: no section, and not asked again at once
+        self.service.reply = lambda path, body: {"model": body["model"], "content": [{"type": "text", "text": "Sorry."}], "stop_reason": "end_turn",
+                                                 "usage": {"input_tokens": 300, "output_tokens": 3}}
+        status, ed4 = self.ask("will", day="2030-01-01", tz=0)
+        self.assertNotIn("Horoscope", [x["topic"] for x in ed4["sections"]])
+        seen = len(self.service.seen)
+        self.ask("will", day="2030-01-01", tz=0, full=False)
+        self.assertEqual(len(self.service.seen), seen)
+
+    def paper_form(self, **more):
+        """Customization → Daily paper's form as the page sends it (on, the household's feed, the usual numbers)."""
+        form = {"csrf": self.web.csrf(), "on": "1", "ahead": "1", "hour": "4", "full": "1", "per_feed": "5", "per_section": "8",
+                "f_name_0": "Town News", "f_topic_0": "", "f_url_0": "https://local.example.com/rss", "order": "kindle", "lead_words": "",
+                "leave_out": "", "fresh_hours": "36", "ai_good": "1", "editor_notes": "", "summary_length": "usual", "summary_style": "neutral",
+                "summary_notes": ""}
+        form.update(more)
+        return self.web.post("/dailypaper/settings", form)
+
+    def test_the_households_order_and_choice_of_stories(self):
+        status, text, _h = self.paper_form(order="newest", lead_words="bridge, Bridge,  ", lead_household="1", leave_out="rain", fresh_hours="24")
+        self.assertIn("Saved.", html.unescape(text))
+        st = self.hub.paper.settings()
+        self.assertEqual((st["order"], st["lead_words"], st["lead_household"], st["leave_out"], st["fresh_hours"]),
+                         ("newest", ["bridge"], True, ["rain"], 24))
+        status, ed = self.ask("will")
+        self.assertEqual(status, 200, ed)
+        titles = [i["title"] for s in ed["sections"] for i in s["items"]]
+        self.assertEqual(titles, ["Bridge opens", "My own post", "Fair on Saturday"])   # (the rain left out)
+        self.assertEqual(ed["left_out"], 1)
+        # the household's order for the Kindle: newest first, never the AI's; the bridge (mentioned) and the town's feed first
+        self.assertEqual(ed["house"], {"style": "newest", "ai": False, "lead": [{"s": 1, "i": 1}, {"s": 3, "i": 1}]})
+        from gzhub.dailypaper import reading_order
+        self.assertEqual(reading_order(ed), [(1, 1), (3, 1), (2, 1)])
+        # the page shows what's set; the preview is in that order and says so
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        for part in ('<option value="newest" selected>Newest first</option>', 'name="lead_words" value="bridge"', 'name="leave_out" value="rain"',
+                     '<option value="24" selected>a day</option>', "Order and choice of stories", "The AI editor", "What the AI is asked"):
+            self.assertIn(part, page)
+        status, text, _h = self.preview("/paper/%d/preview" % self.ids["will"])
+        self.assertIn("In the household's order: newest first, the stories it leads with first.", text)
+        self.assertIn("1 left out for what they mention.", text)
+        self.assertLess(text.index("Bridge opens"), text.index("Fair on Saturday"))
+        self.assertLess(text.index("Fair on Saturday"), text.index("My own post"))
+        # changed: the next edition is made anew, in the new order; back to each Kindle's own, nothing said
+        self.paper_form(order="sections")
+        status, ed = self.ask("will")
+        self.assertEqual(ed["house"], {"style": "sections", "ai": False})
+        self.assertEqual(len([i for s in ed["sections"] for i in s["items"]]), 4)
+        self.paper_form()
+        status, ed = self.ask("will")
+        self.assertNotIn("house", ed)
+        self.assertNotIn("left_out", ed)
+        # nonsense kept out
+        self.paper_form(order="random", fresh_hours="5", summary_length="huge", summary_style="<b>", lead_words=",".join("w%d" % n for n in range(40)))
+        st = self.hub.paper.settings()
+        self.assertEqual((st["order"], st["fresh_hours"], st["summary_length"], st["summary_style"], len(st["lead_words"])),
+                         ("kindle", 36, "usual", "neutral", 20))
+
+    def test_the_ai_editor_settings(self):
+        self.hub.ai.set_key("sk-test")
+        s = self.hub.ai.settings()
+        s.update(on=True)
+        self.hub.ai.save(s)
+        summary = "A bridge opened today after years of work by the town, and the first people walked across it."
+
+        def reply(path, body):
+            text = '{"order":[3,2,1,4]}' if "Reply with JSON only" in json.dumps(body) else summary
+            return {"model": body["model"], "content": [{"type": "text", "text": text}], "stop_reason": "end_turn",
+                    "usage": {"input_tokens": 500, "output_tokens": 40}}
+        self.service.reply = reply
+        notes = "Lead with town news.\n\n\n\nKeep sports near the end." + "x" * 600
+        self.paper_form(order="ai", ai_good="", editor_notes=notes, summary_length="short", summary_style="young",
+                        summary_notes="Explain any jargon.")
+        st = self.hub.paper.settings()
+        self.assertEqual(st["editor_notes"], ("Lead with town news.\n\nKeep sports near the end." + "x" * 600)[:500])
+        self.assertFalse(st["ai_good"])
+        # the AI editor's order for everyone: asked even for a Kindle without the AI edition (no summaries for it)
+        status, ed = self.ask("will2")
+        self.assertEqual(status, 200, ed)
+        self.assertEqual(ed["house"], {"style": "mixed", "ai": True})
+        self.assertEqual(ed["ai_order"][0], {"s": 2, "i": 1})
+        self.assertNotIn("summaries", ed)
+        self.assertEqual(len(self.service.seen), 1)
+        asked = json.dumps(self.service.seen[0]["body"])
+        self.assertIn("Lead with town news.", asked)
+        self.assertIn("The household's notes for the editor", asked)
+        self.assertNotIn("good, hopeful", asked)                  # (good news near the front: off)
+        # the AI edition's summaries: short, for young readers, with the household's notes
+        status, ed = self.ask("maya", ai=True)
+        sums = [x["body"] for x in self.service.seen if "Reply with JSON only" not in json.dumps(x["body"])]
+        self.assertEqual(len(sums), 2)
+        asked = json.dumps(sums[0])
+        for part in ("about 30 to 45 words", "a reader of about ten", "Explain any jargon."):
+            self.assertIn(part, asked)
+        self.assertEqual(sums[0]["max_tokens"], 200)
+        self.assertEqual(ed["summaries"], 2)
+        # written another way, they're new ones (the short ones not given for the usual)
+        self.paper_form(order="ai", ai_good="1")
+        before = len(self.service.seen)
+        status, ed = self.ask("maya", ai=True)
+        self.assertEqual(len([x for x in self.service.seen[before:] if "Reply with JSON only" not in json.dumps(x["body"])]), 2)
+        self.assertIn("good, hopeful", json.dumps(self.service.seen[before]["body"]))
+        # each Kindle's own order: the AI orders only a Kindle that asks for it, with the household's notes
+        self.paper_form(editor_notes="Town news first.")
+        before = len(self.service.seen)
+        status, ed = self.ask("will", ai=False)
+        self.assertNotIn("ai_order", ed)
+        self.assertEqual(len(self.service.seen), before)
+        status, ed = self.ask("will", ai=True)
+        self.assertIn("Town news first.", json.dumps(self.service.seen[before]["body"]))
+        # the page shows what's asked
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn("Town news first.</textarea>", page)
+        self.assertIn("The household's notes for the editor (follow them for the order", page)
+        self.assertIn('href="/dailypaper#dp-order"', self.web.get("/ai/settings")[1])
+
+    WIRE = ("<rss><channel><title>City Wire</title>"
+            "<item><title>SHOCK as bridge finally opens!!</title><link>https://wire.example.com/bridge</link><description>You won't believe it.</description></item>"
+            "<item><title>Rain &amp; wind</title><link>https://wire.example.com/rain</link><description>Rain again.</description></item>"
+            "<item><title>Council meets</title><link>https://wire.example.com/council</link><description>Minutes.</description></item>"
+            "</channel></rss>")
+
+    def test_the_ai_editor_picks_the_stories(self):
+        self.hub.ai.set_key("sk-test")
+        s = self.hub.ai.settings()
+        s.update(on=True)
+        self.hub.ai.save(s)
+        base = self.hub.paper.fetch
+
+        def fetch(url, *more):
+            if url == "https://wire.example.com/rss":
+                self.fetched.append(url)
+                return self.WIRE.encode(), "application/rss+xml"
+            return base(url, *more)
+        self.hub.paper.fetch = fetch
+        feeds = self.FEEDS + [{"url": "https://wire.example.com/rss", "name": "City Wire", "topic": "World"}]
+        answer = {"good": True}
+
+        def reply(path, body):
+            if "Choose the stories the paper prints" in json.dumps(body):
+                lines = body["messages"][-1]["content"][-1]["text"]
+                num = {m.group(2): int(m.group(1)) for m in re.finditer(r"^(\d+)\. \[[^\]]+\] [^:]+: (.+?)(?: \u2014 |$)", lines, re.M)}
+                text = json.dumps({"pick": [num["Bridge opens"], num["Fair on Saturday"], num["Rain & wind"], num["My own post"]],
+                                   "same": {str(num["Bridge opens"]): [num["SHOCK as bridge finally opens!!"]]},
+                                   "feed_only": [num["Bridge opens"]]}) if answer["good"] else "I'd rather not."
+            else:
+                text = "A bridge opened today after years of work by the town, and the first people walked across it."
+            return {"model": body["model"], "content": [{"type": "text", "text": text}], "stop_reason": "end_turn",
+                    "usage": {"input_tokens": 900, "output_tokens": 60}}
+        self.service.reply = reply
+
+        def picks():
+            return [x["body"] for x in self.service.seen if "Choose the stories the paper prints" in json.dumps(x["body"])]
+        # off (as it comes): the newest from each feed, nothing asked
+        status, ed = self.ask("will", feeds=feeds)
+        self.assertIn("SHOCK as bridge finally opens!!", [i["title"] for s in ed["sections"] for i in s["items"]])
+        self.assertNotIn("picked", ed)
+        self.assertEqual(picks(), [])
+        # on: the AI editor picks, one report of the bridge (the plainer one), the City Wire named under it
+        self.paper_form(ai_pick="1", editor_notes="Nothing about councils.")
+        self.assertTrue(self.hub.paper.settings()["ai_pick"])
+        self.fetched.clear()
+        status, ed = self.ask("will", feeds=feeds)
+        self.assertEqual(status, 200, ed)
+        self.assertEqual([(s["topic"], [i["title"] for i in s["items"]]) for s in ed["sections"]],
+                         [("World", ["Bridge opens", "Rain & wind"]), ("Your feeds", ["My own post"]), ("Around here", ["Fair on Saturday"])])
+        world = ed["sections"][0]["items"]
+        self.assertEqual((world[0]["also"], world[1]["also"]), (["City Wire"], ["City Wire"]))   # (the rain: the same headline from both)
+        self.assertEqual(ed["picked"], {"by": "ai", "from": 6, "kept": 4, "same": 2})
+        # its page not worth fetching, said the AI: not fetched
+        self.assertNotIn("https://news.example.com/bridge", self.fetched)
+        self.assertNotIn("full", world[0])
+        asked = picks()
+        self.assertEqual(len(asked), 1)
+        system = json.dumps(asked[0])
+        for part in ("at most 5 from any one outlet and 8 in any one section", "would print 6 today", "but at least 5", "Nothing about councils.",
+                     "most factual, complete and even-handed", "judge how each is written, not which outlet wrote it"):
+            self.assertIn(part, system)
+        self.assertEqual(asked[0]["max_tokens"], 1200)
+        self.assertEqual({r["what"] for r in self.hub.db.all("SELECT what FROM ai_usage")}, {"paper"})
+        # another Kindle with the same stories: the same pick, not asked again; the preview shows it, asking nothing
+        status, ed2 = self.ask("maya", feeds=feeds)
+        self.assertEqual([i["title"] for s in ed2["sections"] for i in s["items"]], ["Bridge opens", "Rain & wind", "My own post", "Fair on Saturday"])
+        self.assertEqual(len(picks()), 1)
+        status, text, _h = self.preview("/paper/%d/preview" % self.ids["will"])
+        self.assertIn("also reported by City Wire", text)
+        self.assertIn("The AI editor picked 4 of 6 stories, 2 of them other outlets' reports of a story it printed.", text)
+        self.assertEqual(len(picks()), 1)
+        # the household's numbers are its limits: one from a feed
+        self.paper_form(ai_pick="1", editor_notes="Nothing about councils.", per_feed="1")
+        status, ed = self.ask("will", feeds=feeds)
+        self.assertEqual([i["title"] for i in ed["sections"][0]["items"]], ["Bridge opens"])
+        self.assertEqual(len(picks()), 2)
+        # an answer it can't use: the newest from each feed, as without it
+        answer["good"] = False
+        self.paper_form(ai_pick="1", editor_notes="Something else.")
+        status, ed = self.ask("will", feeds=feeds)
+        self.assertEqual(status, 200)
+        self.assertIn("SHOCK as bridge finally opens!!", [i["title"] for s in ed["sections"] for i in s["items"]])
+        self.assertEqual(ed["picked"], {"by": None})
+        # the page: the switch, and what it's asked
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn('<input type="checkbox" name="ai_pick" value="1" checked> <b>The AI editor picks the stories</b>', page)
+        self.assertIn("To pick the stories", page)
+        self.assertIn("would print N today; print fewer on a quiet day, but at least a third of N (5 at least)", page)
+        # without the hub's AI: nothing asked, the paper as usual
+        s = self.hub.ai.settings()
+        s.update(on=False)
+        self.hub.ai.save(s)
+        before = len(self.service.seen)
+        status, ed = self.ask("will", feeds=feeds, day="2030-01-01")
+        self.assertNotIn("picked", ed)
+        self.assertEqual(len(self.service.seen), before)
+
+    def test_the_papers_ai_setting(self):
+        self.hub.ai.set_key("sk-test")
+        s = self.hub.ai.settings()
+        s.update(on=True, paper_model="claude-haiku-5-5-cheap")
+        self.hub.ai.save(s)
+        summary = "A bridge opened today after years of work by the town, and the first people walked across it."
+        self.service.reply = lambda path, body: {"model": body["model"], "content": [{"type": "text", "text": summary}], "stop_reason": "end_turn",
+                                                 "usage": {"input_tokens": 1500, "output_tokens": 90}}
+        status, ed = self.ask("will", ai=True, ai_order=False)
+        self.assertEqual(ed["summaries"], 2)
+        self.assertEqual({x["body"]["model"] for x in self.service.seen}, {"claude-haiku-5-5-cheap"})
+        self.assertIn('id="ai-paper"', self.web.get("/ai/settings")[1])
+        self.assertIn("Daily paper summaries", self.web.get("/ai/settings")[1])
+        # a preview asks for nothing: the summaries already written only
+        asked = len(self.service.seen)
+        status, text, _h = self.preview("/paper/%d/preview" % self.ids["will"])
+        self.assertIn(summary, text)
+        self.assertEqual(len(self.service.seen), asked)
+        # off: no summaries for the paper through the hub's AI, even a Kindle's own ask
+        form = {"csrf": self.web.csrf(), "on": "1", "service": "claude", "model": "", "url": "", "limit": "", "paper_model": ""}
+        self.web.post("/ai/settings", form)
+        self.assertFalse(self.hub.ai.settings()["paper_on"])
+        self.hub.db.run("DELETE FROM paper_summaries")
+        status, ed = self.ask("will", ai=True, full=False)
+        self.assertNotIn("summaries", ed)
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Sum it up", "what": "paper"}), (403, {"error": "paper_off"}))
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Explain", "what": "explain"})[0], 200)
+
+    def test_units(self):
+        from gzhub import dailypaper as P
+        self.assertEqual(P.date("Tue, 17 Nov 2026 07:05:00 GMT"), 1794899100)
+        self.assertEqual(P.date("2026-11-17T08:05:00+01:00"), 1794899100)
+        self.assertEqual(P.date("Tue, 17 Nov 26 02:05:00 EST"), 1794899100)
+        self.assertIsNone(P.date("yesterday"))
+        self.assertEqual(P.cut("one two three", 100), "one two three")
+        self.assertEqual(P.cut("one two three four", 15), "one two three\u2026")
+        self.assertEqual(P.cut("one two three four", 12), "one two thre\u2026")
+        self.assertEqual(P.text("<p>A &amp; B</p><ul><li>one</li></ul><script>x()</script>"), "A & B\n\n\u2022 one")
+        feed = P.parse(b"<rss><channel><title>T</title><item><title>A</title><guid>https://x.example.com/a</guid>"
+                       b"<description>The text. The post A appeared first on T.</description></item></channel></rss>")
+        self.assertEqual(feed["items"][0]["link"], "https://x.example.com/a")
+        self.assertEqual(feed["items"][0]["text"], "The text.")
+        self.assertIsNone(P.parse(b"<html><body>no</body></html>"))
+        self.assertIsNone(P.extract("<html><body><p>Too short.</p></body></html>"))
+        self.assertEqual(P.choose_picture([("a", 240), ("b", 800), ("c", 1600)], 1000), "b")
+        self.assertEqual(P.choose_picture([("a", 240), ("b", 400)], 1986), "b")
+        self.assertEqual(P.choose_picture([("a", 0)], 600), "a")
+        lst = [(1, 1, "W", {}), (1, 2, "W", {}), (2, 1, "S", {})]
+        self.assertEqual(P.order_from('Sure: {"order": [3, 1]}', lst), [{"s": 2, "i": 1}, {"s": 1, "i": 1}, {"s": 1, "i": 2}])
+        self.assertIsNone(P.order_from("no", lst))
+        self.assertEqual(P.picture_kind(b"RIFF0000WEBP00000000"), "webp")
+        # the household's order: the same mix as the Kindle's (daily_test.lua pins the same four orders)
+        ed = {"day": "2026-12-03", "sections": [{"topic": "World", "items": [{"title": "w1"}, {"title": "w2"}, {"title": "w3"}]},
+                                                {"topic": "Science", "items": [{"title": "s1"}, {"title": "s2"}]},
+                                                {"topic": "Good news", "items": [{"title": "g1"}, {"title": "g2"}]}]}
+
+        def titles(order):
+            return " ".join(ed["sections"][o["s"] - 1]["items"][o["i"] - 1]["title"] for o in order)
+        self.assertEqual([titles(P.mix(ed, day, good)) for good in (True, False) for day in ("2026-12-03", "2026-12-18")],
+                         ["g1 w1 g2 w2 s1 w3 s2", "g1 w1 g2 s1 w2 s2 w3", "w1 s1 w2 g1 w3 s2 g2", "s1 g1 s2 w1 g2 w2 w3"])
+        ed["sections"][0]["items"][0]["at"], ed["sections"][0]["items"][1]["at"] = 100, 300
+        ed["sections"][1]["items"][0]["at"], ed["sections"][2]["items"][1]["at"] = 500, 400
+        self.assertEqual(titles(P.newest(ed)), "s1 g2 w2 w1 g1 s2 w3")
+        ed["house"] = {"style": "sections", "ai": False, "lead": [{"s": 2, "i": 2}, {"s": 1, "i": 3}]}
+        ed["ai_order"] = [{"s": 3, "i": 1}]
+        self.assertEqual(P.reading_order(ed), [(1, 3), (2, 2), (1, 1), (1, 2), (2, 1), (3, 1), (3, 2)])
+        ed["house"] = {"style": "mixed_good", "ai": True}
+        self.assertEqual(P.reading_order(ed)[:2], [(3, 1), (1, 1)])
+        self.assertIsNone(P.house_view({"order": "kindle"}, []))
+        self.assertEqual(P.house_view({"order": "ai", "ai_good": False}, [{"s": 1, "i": 1}]), {"style": "mixed", "ai": True, "lead": [{"s": 1, "i": 1}]})
+        # words, and what a story mentions (whole words, any case: its headline or how it begins)
+        self.assertEqual(P.words(" Richmond, henrico ,RICHMOND,,\x00a "), ["Richmond", "henrico", "a"])
+        self.assertTrue(P.mentions({"title": "Henrico schools reopen"}, ["henrico"]))
+        self.assertFalse(P.mentions({"title": "Henricos"}, ["henrico"]))
+        self.assertTrue(P.mentions({"title": "News", "text": "In C++ today"}, ["C++"]))
+        self.assertFalse(P.mentions({"title": "News", "text": "x" * 500 + " rain"}, ["rain"]))
+        # what the AI is asked: the usual as before, the household's ways and notes added
+        self.assertEqual(P.summary_system(), P.SUMMARY_SYSTEM)
+        self.assertIn("Neutral tone, no opinion, no preamble", P.SUMMARY_SYSTEM)
+        self.assertTrue(P.summary_system("long", "plain", "Spell out abbreviations.").endswith("(the reply is still only the summary):\nSpell out abbreviations."))
+        self.assertEqual(P.summary_key({"link": "https://x.example.com/a", "title": "A"}, ["usual", "neutral", ""]),
+                         P._id("https://x.example.com/a|A"))
+        self.assertNotEqual(P.summary_key({"link": "https://x.example.com/a", "title": "A"}, ["short", "neutral", ""]), P._id("https://x.example.com/a|A"))
+        self.assertEqual(P.order_system(True, False, ""), P.ORDER_SYSTEM)
+        # the AI editor's pick, read from its answer: each story once, the set-aside ones only for printed ones, never twice
+        got = P.pick_from('Here: {"pick":[3, "1", 3, 9, true], "same":{"3":[2, 1, 4], "5":[6], "x":[7]}, "feed_only":[1, 2]}', 8)
+        self.assertEqual(got, {"pick": [3, 1], "same": {3: [2, 4]}, "feed_only": {1}})
+        self.assertIsNone(P.pick_from('{"pick":[]}', 8))
+        self.assertIsNone(P.pick_from("no", 8))
+        self.assertIsNone(P.pick_from('{"pick":[12]}', 8))
+        self.assertEqual((P.least_of(3), P.least_of(9), P.least_of(30)), (3, 5, 10))
+        self.assertIn("at most 2 from any one outlet and 6 in any one section", P.pick_system(2, 6, 20, 6))
+        self.assertTrue(P.pick_system(2, 6, 20, 6, "No sport.").endswith("the reply is still JSON only):\nNo sport."))
+        # without it: each section's feeds taking turns, each feed's number at most, each story once
+        a = [{"title": "A1"}, {"title": "A2"}, {"title": "A3"}]
+        b = [{"title": "B1"}, {"title": "a1"}]
+        got = P.plain_sections({"World": [a, b], "Science": [[{"title": "S1"}]]}, ["World", "Science"], 2, 3)
+        self.assertEqual([(s["topic"], [i["title"] for i in s["items"]]) for s in got], [("World", ["A1", "B1", "A2"]), ("Science", ["S1"])])
+        self.assertEqual(P.notes_text("a\r\n\r\n\r\nb\x07", 10), "a\n\nb")
+        # GZreader's own feeds: the same numbers as the Kindle's
+        with open(os.path.join(os.path.dirname(__file__), "..", "..", "plugins", "gzreader.koplugin", "gzreader_daily.lua")) as f:
+            lua = f.read()
+        for name in ("PER_FEED", "PER_SECTION", "MAX_TEXT", "FULL_ENOUGH", "MAX_FULL", "AI_MAX", "AI_TEXT", "AI_MIN", "AI_SUMMARY", "MAX_PICTURES"):
+            self.assertRegex(lua, r"%s = %s\b" % (name, getattr(P, name) if name not in ("MAX_TEXT",) else 16000))
+        self.assertIn(P.SUMMARY_SYSTEM[:60], lua.replace('"\n    .. "', ""))
+        for fid, url in P.DEFAULT_URLS.items():
+            self.assertRegex(lua, r'id = "%s",[^}]*url = "%s"' % (re.escape(fid), re.escape(url)))
 
 
 class SharedState(HubCase):
@@ -2638,6 +4690,134 @@ class SignedRequests(HubCase):
                                                           headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.token})
         self.assertEqual(status, 200)
         self.assertIsNone(headers["X-GZ-Proof"])
+
+
+class HouseholdWifi(HubCase):
+    """The Wi-Fi networks every Kindle of the hub shares (gzreader_hubwifi.lua): one list, sealed with the household key that
+    the vault's page makes and seals for each person (their vault item "house"). The hub keeps both and can read neither."""
+
+    WIFI = "a1" * 90   # (shaped like a sealed list: the hub can't tell what's in it)
+    WIFI2 = "a2" * 95
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.me = self.hub.db.user_by_name("will")["id"]
+        self.call("/credentials/start", {"salt": "0a" * 16, "iterations": 600000, "proof": "5e" * 39})
+        self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        self.token = self.enrol(pubkey=PUB)[1]["token"]
+        self.dev = self.hub.db.devices()[0]["id"]
+
+    def call(self, path, body=None):
+        headers = {"Content-Type": "application/json", "X-CSRF-Token": self.web.csrf()}
+        if body is None:
+            status, text, _h = self.web.get(path)
+        else:
+            status, text, _h = self.web.request("POST", path, body=body, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def device(self, path, body=None, token=None):
+        token = token or self.token
+        if body is None:
+            status, text, _h = Client(self.port).request("GET", path, headers={"Authorization": "Bearer " + token})
+            return status, json.loads(text)
+        return Client(self.port).api(path, body, token)
+
+    def test_the_household_key_and_the_list_every_kindle_shares(self):
+        send = lambda token=None, **body: self.device("/api/v1/vault/item", body, token)  # noqa: E731
+        # a Kindle that hasn't been handed its key: nothing to do with either
+        self.assertEqual(send(service="wifi", sealed=self.WIFI, base=0), (409, {"error": "no_key"}))
+        self.call("/credentials/device-key", {"device": self.dev, "pubkey": PUB, "epk": PUB2, "wrapped": SEALED})
+        # no household key yet: the vault's answer and the check-in as they were
+        status, got = self.device("/api/v1/vault")
+        self.assertEqual((status, "house" in got, "shared" in got), (200, False, False))
+        seen = self.device("/api/v1/checkin", {"battery": 50})[1]["vault"]
+        self.assertEqual(("house" in seen, "shared" in seen), (False, False))
+        # the vault's page seals it for each person: kept as their vault item "house"
+        self.assertEqual(self.call("/credentials/house", {"items": [{"person": self.me, "sealed": "c0" * 70}]}), (200, {}))
+        house = {item["service"]: item for item in self.hub.db.vault_items(self.me)}["house"]
+        self.assertEqual((house["label"], house["sealed"]), ("Household key", "c0" * 70))
+        # a Kindle gets it apart from its sign-ins (a GZreader before this one would call it a sign-in that didn't work)
+        got = self.device("/api/v1/vault")[1]
+        self.assertEqual(got["house"], {"sealed": "c0" * 70, "rev": house["rev"]})
+        self.assertNotIn("house", [item["service"] for item in got["items"]])
+        seen = self.device("/api/v1/checkin", {})[1]["vault"]
+        self.assertEqual((seen.get("house"), "shared" in seen), (True, False))
+        # the first list, sent from none (base 0)
+        self.assertEqual(send(service="wifi", sealed=self.WIFI, base=5, label="2 networks"), (409, {"error": "changed"}))
+        status, sent = send(service="wifi", sealed=self.WIFI, base=0, label="2 networks")
+        self.assertEqual(status, 200)
+        row = self.hub.db.shared_item("wifi")
+        self.assertEqual((row["sealed"], row["label"], row["rev"]), (self.WIFI, "2 networks", sent["rev"]))
+        self.assertEqual(self.device("/api/v1/vault")[1]["shared"], [{"service": "wifi", "sealed": self.WIFI, "rev": sent["rev"]}])
+        self.assertEqual(self.device("/api/v1/checkin", {})[1]["vault"]["shared"], sent["rev"])
+        # someone else's Kindle: the same list (everyone on the hub), opened with the household key sealed for its person
+        maya = self.hub.db.add_user("maya", "Maya")
+        self.call("/credentials/person-key", {"person": maya, "wrapped": SEALED})
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(maya)})
+        theirs = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle", pubkey=PUB2)[1]
+        self.call("/credentials/device-key", {"device": theirs["device"]["id"], "pubkey": PUB2, "epk": PUB, "wrapped": SEALED})
+        self.call("/credentials/house", {"items": [{"person": maya, "sealed": "c1" * 70}]})
+        got = self.device("/api/v1/vault", token=theirs["token"])[1]
+        self.assertEqual((got["person"], got["house"]["sealed"], got["shared"][0]["sealed"]), (maya, "c1" * 70, self.WIFI))
+        # sent from a list that isn't the hub's any more: refused, so nothing another Kindle sent is lost
+        self.assertEqual(send(theirs["token"], service="wifi", sealed=self.WIFI2, base=0), (409, {"error": "changed"}))
+        status, sent2 = send(theirs["token"], service="wifi", sealed=self.WIFI2, base=sent["rev"], label="3 networks")
+        self.assertEqual(status, 200)
+        self.assertGreater(sent2["rev"], sent["rev"])
+        # a Kindle can't send the household key, or a list that isn't one
+        self.assertEqual(send(service="house", sealed="c2" * 70, replace=True)[0], 400)
+        self.assertEqual(send(service="wifi", sealed="not hex", base=sent2["rev"])[0], 400)
+        self.assertEqual(send(service="wifi", sealed=self.WIFI, base="7")[0], 400)
+        self.assertEqual(send(service="wifi", sealed=self.WIFI)[0], 400)
+        self.assertEqual(self.hub.db.shared_item("wifi")["sealed"], self.WIFI2)
+        # the manager's page: the list, sealed, to open with the household key; changed there only from its rev
+        data = self.call("/credentials/data")[1]
+        self.assertEqual(data["shared"]["wifi"], {"sealed": self.WIFI2, "label": "3 networks", "rev": sent2["rev"]})
+        self.assertEqual(self.call("/credentials/shared", {"service": "wifi", "sealed": self.WIFI, "base": sent["rev"], "label": "1 network"}),
+                         (409, {"error": "changed"}))
+        status, saved = self.call("/credentials/shared", {"service": "wifi", "sealed": self.WIFI, "base": sent2["rev"], "label": "1 network"})
+        self.assertEqual((status, self.hub.db.shared_item("wifi")["rev"]), (200, saved["rev"]))
+        self.assertEqual(self.call("/credentials/shared", {"service": "memos", "sealed": self.WIFI, "base": saved["rev"]})[0], 400)
+        # the household key for someone without a vault key, or not sealed: refused
+        sam = self.hub.db.add_user("sam", "Sam")
+        self.assertEqual(self.call("/credentials/house", {"items": [{"person": sam, "sealed": "c3" * 70}]})[0], 400)
+        self.assertEqual(self.call("/credentials/house", {"items": [{"person": self.me, "sealed": "nope"}]})[0], 400)
+        self.assertEqual(self.call("/credentials/house", {"items": []})[0], 400)
+        # a new vault key for a person: the household key is sealed again with the rest of what's theirs
+        again = {item["service"]: "d0" * 60 for item in self.hub.db.vault_items(self.me)}
+        self.assertEqual(self.call("/credentials/person-rekey", {"person": self.me, "wrapped": SEALED, "items": again, "feeds": None})[0], 200)
+        self.assertEqual({item["service"]: item["sealed"] for item in self.hub.db.vault_items(self.me)}["house"], "d0" * 60)
+        # what's logged: what happened, never what's in it
+        text = "\n".join(self.log)
+        self.assertIn("vault: the household key was sealed for 1 person", text)
+        self.assertIn("vault: the shared list (wifi) was sent by a device", text)
+        self.assertIn("vault: the shared list (wifi) was changed at the hub", text)
+        said = json.dumps([dict(row) for row in self.hub.db.activity()])
+        self.assertIn("changed the Wi-Fi networks every Kindle of the hub shares", said)
+        self.assertIn("sealed the household key for Maya", said)
+        for hidden in (self.WIFI, self.WIFI2, "c0" * 70, "c1" * 70):
+            self.assertNotIn(hidden, text)
+            self.assertNotIn(hidden, said)
+
+    def test_the_card_on_a_managers_page(self):
+        # a manager's Users page: the Wi-Fi networks' card, opened by the vault's script once the padlock is open
+        text = self.web.get("/")[1]
+        self.assertIn('id="shared-wifi"', text)
+        self.assertIn("data-vault-wifi", text)
+        self.assertIn("Unlock the padlock at the top to see or change the Wi-Fi networks.", text)
+        # a member: not on their page
+        self.hub.db.add_user("sam", "Sam", pw_hash=auth.hash_password("another long password"))
+        sam = Client(self.port)
+        sam.post("/login", {"username": "sam", "password": "another long password"})
+        self.assertNotIn("data-vault-wifi", sam.get("/")[1])
+        # the page's script has the household key's and the list's labels the Kindle uses (gzreader_hubwifi.lua)
+        script = self.web.get("/static/vault.js")[1]
+        self.assertIn('"gzhub:shared:wifi"', script)
+        self.assertIn('"gzhub:item:" + who.id + ":house"', script)
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "plugins", "gzreader.koplugin", "gzreader_hubwifi.lua")) as handle:
+            kindle = handle.read()
+        self.assertIn('LABEL = "gzhub:shared:wifi"', kindle)
 
 
 class HubName(HubCase):
@@ -2934,6 +5114,20 @@ class SingleSignOn(unittest.TestCase):
 
 
 class Storage(unittest.TestCase):
+    def test_private_database_and_live_journal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "data", "hub.sqlite3")
+            for reopening in (False, True):
+                if reopening:
+                    os.chmod(path, 0o644)
+                db = Database(path)
+                try:
+                    self.assertEqual(os.stat(os.path.dirname(path)).st_mode & 0o077, 0)
+                    for suffix in ("", "-wal", "-shm"):
+                        self.assertEqual(os.stat(path + suffix).st_mode & 0o777, 0o600)
+                finally:
+                    db.close()
+
     def test_database_survives_a_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "sub", "hub.sqlite3")
@@ -3269,7 +5463,7 @@ class Papers(HubCase):
         self.assertIn('id="pictures"', text)
         self.assertIn('data-kind="papers"', text)
         # (one Notes tab at the top for stickers and paper; Paper is its sub-tab here)
-        self.assertIn('<a class="tab on" href="/stickers" title="Notes">', text)
+        self.assertIn('<a class="tab on" href="/sleep-and-wallpaper" title="Customization">', text)
         self.assertNotIn('class="tab" href="/papers"', text)
         self.assertRegex(text, r'<a class="subtab on" href="/papers" aria-current="page">.*Paper</a>')
         self.assertIn('<a class="subtab" href="/stickers">', text)
@@ -3292,14 +5486,20 @@ class Papers(HubCase):
         self.assertEqual(self.fetch("/papers/file/" + name)[0], 303)  # (signed out: to the sign-in page)
         # the old address of a person's daily paper still goes where it went
         self.assertEqual(self.web.get("/paper")[0], 303)
-        # someone who isn't a manager: no page, no tab, no data, no changes
+        # someone who isn't a manager: the page of their own packs (none yet), not the household's (PersonalPacks has more)
         self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
         maya = Client(self.port)
         maya.post("/login", {"username": "maya", "password": "another long one"})
-        self.assertEqual(maya.get("/papers")[0], 404)
-        self.assertNotIn('href="/papers"', maya.get("/games")[1])
-        self.assertEqual(maya.get("/papers/data")[0], 404)
-        self.assertEqual(self.call("/papers/pack/add", {"name": "Mine"}, client=maya)[0], 404)
+        status, text, _h = maya.get("/papers")
+        self.assertEqual(status, 200)
+        self.assertIn('data-manager=""', text)
+        self.assertIn("Your own paper packs", text)
+        self.assertNotIn('href="/dailypaper"', text)
+        self.assertIn('class="tab" href="/sleep-and-wallpaper" title="Customization"', maya.get("/games")[1])
+        mine = maya.get("/papers/data")[1]
+        self.assertEqual((json.loads(mine)["packs"], json.loads(mine)["missing"]), ([], []))
+        self.assertEqual(self.call("/papers/pack/rename", {"pack": state["packs"][0]["id"], "name": "Mine"}, client=maya)[0], 400)
+        self.assertEqual(self.call("/papers/restore", {}, client=maya)[0], 404)
         # a change needs the page's token
         self.assertEqual(self.call("/papers/pack/add", {"name": "Mine"}, csrf="wrong")[0], 403)
 
@@ -3451,6 +5651,57 @@ class Ornaments(HubCase):
         _s, index = self.index()
         self.assertEqual([len(p["items"]) for p in index["packs"] if p["slug"] == "seasonal"], [2])
 
+    def test_seasons_changed_and_new_ones_with_dates(self):
+        """An ornament's season (the owner, 2026-12-20: "Allow changing the date for seasonal ornaments in the hub and
+        enable adding new seasonal ornaments with dates"): changed on the page, or all year; new ones uploaded with
+        one; its words made from the dates; the Kindles read it from the index."""
+        def item(slug, n, index=None):
+            index = index or self.index()[1]
+            return [pack for pack in index["packs"] if pack["slug"] == slug][0]["items"][n]
+        state = self.call("/ornaments/data")[1]
+        tree = [pack for pack in state["packs"] if pack["slug"] == "seasonal"][0]["items"][1]
+        plant = [pack for pack in state["packs"] if pack["slug"] == "plants"][0]["items"][0]
+        # the page shows each one's season and its words (none: all year)
+        self.assertEqual((tree["name"], tree["season"], tree["when"]), ("Christmas tree", [11, 20, 1, 6], "20 November to 6 January"))
+        self.assertNotIn("season", plant)
+        rev = self.index()[1]["rev"]
+        # the tree from 1 December to Twelfth Night: its height and key stay; the Kindles see a new rev
+        status, out = self.call("/ornaments/season", {"picture": tree["id"], "season": [12, 1, 1, 6]})
+        self.assertEqual(status, 200)
+        self.assertEqual([it for p in out["packs"] for it in p["items"] if it["id"] == tree["id"]][0]["when"], "1 December to 6 January")
+        index = self.index()[1]
+        self.assertEqual([(it["season"], it["when"], it["tall"], it["key"]) for it in [item("seasonal", 1, index)]],
+                         [([12, 1, 1, 6], "1 December to 6 January", 0.95, "ornament-photo-christmas-tree.png")])
+        self.assertGreater(index["rev"], rev)
+        # a plant for the spring, then all year again
+        self.call("/ornaments/season", {"picture": plant["id"], "season": [3, 1, 5, 31]})
+        self.assertEqual((item("plants", 0)["season"], item("plants", 0)["when"]), ([3, 1, 5, 31], "March to May"))
+        self.assertEqual(self.call("/ornaments/season", {"picture": plant["id"], "season": None})[0], 200)
+        self.assertFalse({"season", "when"} & set(item("plants", 0)))
+        self.assertEqual(self.call("/ornaments/season", {"picture": plant["id"], "season": [12, 25, 12, 25]})[0], 200)
+        self.assertEqual(item("plants", 0)["when"], "25 December")
+        # what isn't a season; and the papers have none
+        for bad in ([2, 30, 3, 1], [4, 31, 5, 1], [13, 1, 1, 1], [1, 1, 1], ["12", 1, 1, 6], [12, 0, 1, 6], "winter", [True, 1, 1, 1]):
+            status, said = self.call("/ornaments/season", {"picture": tree["id"], "season": bad})
+            self.assertEqual((status, said["why"]), (400, "That isn't a season: a day it starts and a day it ends."), bad)
+        self.assertEqual(self.call("/ornaments/season", {"picture": 999999, "season": None})[1]["why"], "That ornament is gone.")
+        page = self.call("/papers/data")[1]["packs"][0]["items"][0]
+        self.assertEqual(self.call("/papers/season", {"picture": page["id"], "season": [1, 1, 1, 2]})[1]["why"], "Only ornaments have seasons.")
+        # a new seasonal ornament: uploaded with its dates (29 February is a day)
+        made = self.call("/ornaments/pack/add", {"name": "Our seasons"})[1]["made"]
+        status, out = self.call("/ornaments/upload?pack=%d&file=lantern.png&season=12-14-12-22" % made, raw=self.png(120, 200), ctype="image/png")
+        self.assertEqual(status, 200)
+        self.assertEqual([(it["name"], it["season"], it["when"]) for p in out["packs"] if p["id"] == made for it in p["items"]],
+                         [("Lantern", [12, 14, 12, 22], "14 December to 22 December")])
+        self.assertEqual(self.call("/ornaments/upload?pack=%d&file=leap.png&season=2-29-2-29" % made, raw=self.png(60, 80), ctype="image/png")[0], 200)
+        ours = [pack for pack in self.index()[1]["packs"] if pack["name"] == "Our seasons"][0]["items"]
+        self.assertEqual([(it["season"], it["when"]) for it in ours], [([12, 14, 12, 22], "14 December to 22 December"), ([2, 29, 2, 29], "29 February")])
+        self.assertEqual(self.call("/ornaments/upload?pack=%d&file=x.png&season=2-30-3-1" % made, raw=self.png(60, 80), ctype="image/png")[0], 400)
+        self.assertEqual(self.call("/ornaments/upload?pack=%d&file=x.png&season=spring" % made, raw=self.png(60, 80), ctype="image/png")[0], 400)
+        self.assertEqual(len(ours), 2)
+        # (the page's token is needed, as for any change)
+        self.assertEqual(self.call("/ornaments/season", {"picture": tree["id"], "season": None}, csrf="wrong")[0], 403)
+
 
 class Wallpapers(Papers):
     """The hub's wallpaper packs: the same library as the papers', for JPEG and PNG pictures (gzhub/pictures.py)."""
@@ -3486,7 +5737,8 @@ class Wallpapers(Papers):
         self.assertIn('data-kind="wallpapers"', text)
         self.assertIn('data-format="jpeg"', text)
         self.assertIn('data-fit="1072x1448"', text)
-        self.assertIn('href="/wallpapers" title="Wallpapers"', text)
+        self.assertIn('<a class="tab on" href="/sleep-and-wallpaper" title="Customization">', text)  # (a sub-tab of Customization)
+        self.assertRegex(text, r'<a class="subtab on" href="/wallpapers" aria-current="page">.*Wallpapers</a>')
         self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
         state = self.call("/wallpapers/data")[1]
         self.assertEqual([(pack["name"], len(pack["items"])) for pack in state["packs"]], [("Desk", 5), ("Paper and cloth", 5)])
@@ -3494,8 +5746,8 @@ class Wallpapers(Papers):
         self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
         maya = Client(self.port)
         maya.post("/login", {"username": "maya", "password": "another long one"})
-        self.assertEqual(maya.get("/wallpapers")[0], 404)
-        self.assertEqual(maya.get("/wallpapers/data")[0], 404)
+        self.assertIn("Your own wallpaper packs", maya.get("/wallpapers")[1])  # (a member's: their own packs only)
+        self.assertEqual(json.loads(maya.get("/wallpapers/data")[1])["packs"], [])
 
     def test_a_pack_of_your_own_backgrounds(self):
         pack = self.call("/wallpapers/pack/add", {"name": "Holidays"})[1]["made"]
@@ -3833,14 +6085,18 @@ class Stickers(HubCase):
         self.assertEqual(status, 200)
         self.assertIn('<script src="/static/stickers.js">', text)
         self.assertIn('id="stickers"', text)
-        self.assertIn('<a class="tab on" href="/stickers" title="Notes">', text)
+        self.assertIn('<a class="tab on" href="/sleep-and-wallpaper" title="Customization">', text)
         self.assertRegex(text, r'<a class="subtab on" href="/stickers" aria-current="page">.*Stickers</a>')
         self.assertIn('<a class="subtab" href="/papers">', text)
         self.assertEqual(self.web.get("/notes")[0], 303)  # (the Notes tab's own address: to Stickers)
         policy = headers["Content-Security-Policy"]
         self.assertIn("script-src 'self'", policy)
         self.assertIn("img-src 'self'", policy)
-        self.assertNotIn("img-src", self.web.get("/games")[2]["Content-Security-Policy"])
+        # (every page may show the hub's own pictures now, for its home-screen icons: nobody else's, and no script where there was none)
+        other = self.web.get("/games")[2]["Content-Security-Policy"]
+        self.assertIn("img-src 'self';", other)
+        self.assertNotIn("script-src", other)
+        self.assertNotIn("http", other)
         status, text, headers = self.web.get("/static/stickers.js")
         self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
         self.assertNotIn("innerHTML", text)
@@ -3854,14 +6110,20 @@ class Stickers(HubCase):
         self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
         self.assertNotIn("script-src", headers["Content-Security-Policy"])
         self.assertEqual(self.fetch("/stickers/file/" + name)[0], 303)  # (signed out: to the sign-in page)
-        # someone who isn't a manager: no page, no tab, no data, no changes
+        # someone who isn't a manager: the page of their own packs (none yet), not the household's (PersonalPacks has more)
         self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
         maya = Client(self.port)
         maya.post("/login", {"username": "maya", "password": "another long one"})
-        self.assertEqual(maya.get("/stickers")[0], 404)
-        self.assertNotIn('href="/stickers"', maya.get("/games")[1])
-        self.assertEqual(maya.get("/stickers/data")[0], 404)
-        self.assertEqual(self.call("/stickers/pack/add", {"name": "Mine"}, client=maya)[0], 404)
+        status, text, _h = maya.get("/stickers")
+        self.assertEqual(status, 200)
+        self.assertIn('data-manager=""', text)
+        self.assertIn("Your own sticker packs", text)
+        self.assertIn('class="tab" href="/sleep-and-wallpaper" title="Customization"', maya.get("/games")[1])
+        mine = json.loads(maya.get("/stickers/data")[1])
+        self.assertEqual((mine["packs"], mine["missing"], "people" in mine), ([], [], False))
+        self.assertEqual(self.call("/stickers/pack/remove", {"pack": state["packs"][0]["id"]}, client=maya)[0], 400)
+        self.assertEqual(self.call("/stickers/restore", {}, client=maya)[0], 404)
+        self.assertEqual(len(self.call("/stickers/data")[1]["packs"]), 3)
         # a change needs the page's token
         self.assertEqual(self.call("/stickers/pack/add", {"name": "X"}, csrf="wrong")[0], 403)
         self.assertEqual(self.call("/stickers/upload?pack=1&file=a.svg", raw=self.SVG, csrf="wrong", ctype="application/octet-stream")[0], 403)
@@ -4019,6 +6281,293 @@ class Stickers(HubCase):
             self.assertEqual(a.read(), b.read())
         self.assertEqual(sorted(os.listdir(os.path.join(mine, "files"))), sorted(os.listdir(os.path.join(site, "files"))))
         self.assertEqual(os.path.realpath(stickers.default_dir()), os.path.realpath(mine))
+
+
+class PersonalPacks(HubCase):
+    """A person's own packs (gzhub/stickers.py `scope`, `set_owner`): a member's Customization pages show and change only
+    theirs, only their Kindles get them; a manager sees every pack, makes one a person's own and the household's again."""
+
+    SVG = Stickers.SVG
+    JPEG = Wallpapers.JPEG
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.will = self.hub.db.user_by_name("will")["id"]
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        self.maya = self.hub.db.user_by_name("maya")["id"]
+        self.maya_web = Client(self.port)
+        self.maya_web.post("/login", {"username": "maya", "password": "another long one"})
+        self.mine = self.enrol(name="Will's Kindle")[1]["token"]
+        _s, text, _h = self.maya_web.post("/devices/add", {"csrf": self.maya_web.csrf()})
+        self.hers = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle")[1]["token"]
+
+    call = Stickers.call
+
+    def device(self, path, token):
+        status, data, _h = Stickers.fetch(self, path, headers={"Authorization": "Bearer " + token})
+        return status, (json.loads(data) if data[:1] == b"{" else data)
+
+    def slugs(self, kind, token):
+        return [pack["slug"] for pack in self.device("/api/v1/%s/index.json" % kind, token)[1]["packs"]]
+
+    def test_a_members_ornament_seasons(self):
+        # her own ornaments' seasons, not the household's; uploaded with one
+        made = self.call("/ornaments/pack/add", {"name": "Maya's holidays"}, client=self.maya_web)[1]["made"]
+        status, state = self.call("/ornaments/upload?pack=%d&file=dreidel.png&season=12-14-12-22" % made, raw=Papers.png(80, 100), client=self.maya_web,
+                                  ctype="image/png")
+        self.assertEqual(status, 200)
+        hers = state["packs"][0]["items"][0]
+        self.assertEqual((hers["season"], hers["when"]), ([12, 14, 12, 22], "14 December to 22 December"))
+        self.assertEqual(self.call("/ornaments/season", {"picture": hers["id"], "season": [12, 1, 12, 31]}, client=self.maya_web)[0], 200)
+        tree = [it for p in self.call("/ornaments/data")[1]["packs"] if p["slug"] == "seasonal" for it in p["items"]][1]
+        self.assertEqual(self.call("/ornaments/season", {"picture": tree["id"], "season": None}, client=self.maya_web)[1]["why"], "That ornament is gone.")
+        index = self.device("/api/v1/ornaments/index.json", self.hers)[1]
+        self.assertEqual([(it["season"], it["when"]) for p in index["packs"] if p["name"] == "Maya's holidays" for it in p["items"]], [([12, 1, 12, 31], "December")])
+        self.assertEqual([it["season"] for p in index["packs"] if p["slug"] == "seasonal" for it in p["items"]][1], [11, 20, 1, 6])
+
+    def test_a_members_own_sticker_packs(self):
+        household = [pack["slug"] for pack in self.call("/stickers/data")[1]["packs"]]
+        made = self.call("/stickers/pack/add", {"name": "Maya's doodles"}, client=self.maya_web)[1]
+        self.assertEqual([(pack["name"], pack["owner"]) for pack in made["packs"]], [("Maya's doodles", self.maya)])
+        self.assertEqual(made["me"], {"id": self.maya, "manager": False})
+        self.assertNotIn("people", made)
+        pack = made["made"]
+        status, state = self.call("/stickers/upload?pack=%d&file=leaf.svg" % pack, raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")
+        self.assertEqual((status, state["packs"][0]["items"][0]["name"]), (200, "Leaf"))
+        file = state["packs"][0]["items"][0]["file"]
+        # her Kindle: the household's packs and hers; everyone else's: the household's only, and not her stickers' files
+        self.assertEqual(self.slugs("stickers", self.hers), household + ["maya-s-doodles"])
+        self.assertEqual(self.slugs("stickers", self.mine), household)
+        self.assertEqual(self.device("/api/v1/stickers/files/" + file, self.hers)[0], 200)
+        self.assertEqual(self.device("/api/v1/stickers/files/" + file, self.mine)[0], 404)
+        # a manager's page: every pack, hers marked as hers, and who can be given one
+        state = self.call("/stickers/data")[1]
+        self.assertEqual([(p["slug"], p["owner"]) for p in state["packs"]][-1], ("maya-s-doodles", self.maya))
+        self.assertEqual([one["name"] for one in state["people"]], ["will", "Maya"])
+        self.assertEqual(state["me"], {"id": self.will, "manager": True})
+        # the household's packs aren't hers to change, nor anything in them; hers are
+        whimsy = state["packs"][0]
+        sticker = whimsy["items"][0]["id"]
+        group = self.call("/stickers/group/add", {"pack": whimsy["id"], "name": "Kept"})[1]["made_group"]
+        for path, body in (("/stickers/pack/rename", {"pack": whimsy["id"], "name": "Mine"}), ("/stickers/pack/remove", {"pack": whimsy["id"]}),
+                           ("/stickers/rename", {"sticker": sticker, "name": "Mine"}), ("/stickers/remove", {"sticker": sticker}),
+                           ("/stickers/move", {"sticker": sticker, "pack": pack}), ("/stickers/order", {"pack": whimsy["id"], "stickers": [sticker]}),
+                           ("/stickers/group/add", {"pack": whimsy["id"], "name": "Mine"}), ("/stickers/group/rename", {"group": group, "name": "Mine"}),
+                           ("/stickers/group/remove", {"group": group}), ("/stickers/pack/owner", {"pack": pack, "owner": None})):
+            self.assertEqual(self.call(path, body, client=self.maya_web)[0], 400, path)
+        self.assertEqual(self.call("/stickers/upload?pack=%d&file=x.svg" % whimsy["id"], raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")[0], 400)
+        self.assertEqual(self.call("/stickers/data")[1]["packs"][0]["items"][0]["name"], whimsy["items"][0]["name"])
+        self.assertEqual(self.call("/stickers/group/rename", {"group": group, "name": "Still kept"})[0], 200)
+        # her packs, in her order; the household's keep their places
+        second = self.call("/stickers/pack/add", {"name": "Second"}, client=self.maya_web)[1]["made"]
+        self.assertEqual(self.call("/stickers/pack/order", {"packs": [second, pack]}, client=self.maya_web)[0], 200)
+        self.assertEqual(self.call("/stickers/pack/order", {"packs": [whimsy["id"], second, pack]}, client=self.maya_web)[0], 400)
+        self.assertEqual(self.slugs("stickers", self.hers), household + ["second", "maya-s-doodles"])
+        self.assertEqual(self.call("/stickers/group/add", {"pack": pack, "name": "Leaves"}, client=self.maya_web)[0], 200)
+        self.assertEqual(self.call("/stickers/move", {"sticker": state["packs"][-1]["items"][0]["id"], "pack": second}, client=self.maya_web)[0], 200)
+        # a manager's own work on her pack, and her file served to her page but not another member's
+        self.assertEqual(self.call("/stickers/pack/rename", {"pack": pack, "name": "Doodles"})[0], 200)
+        self.assertEqual(Stickers.fetch(self, "/stickers/file/" + file, cookie=self.maya_web.cookie)[0], 200)
+
+    def test_a_manager_makes_a_pack_a_persons_own_and_back(self):
+        household = self.call("/stickers/data")[1]["packs"]
+        planner = household[2]
+        status, state = self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": self.maya})
+        self.assertEqual((status, state["packs"][2]["owner"]), (200, self.maya))
+        self.assertIn("stickers: a pack was made a person's own", self.log)
+        self.assertEqual(self.slugs("stickers", self.mine), [household[0]["slug"], household[1]["slug"]])
+        self.assertEqual(self.slugs("stickers", self.hers)[-1], planner["slug"])
+        self.assertEqual([p["name"] for p in self.call("/stickers/data", client=self.maya_web)[1]["packs"]], ["Planner"])
+        # every change tells the Kindles to look again (one number for every Kindle: a Kindle drops what it may no longer have)
+        rev = self.hub.stickers.rev()
+        self.assertEqual(self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": None})[0], 200)
+        self.assertGreater(self.hub.stickers.rev(), rev)
+        self.assertEqual(self.slugs("stickers", self.mine), [p["slug"] for p in household])
+        self.assertEqual(self.call("/stickers/data", client=self.maya_web)[1]["packs"], [])
+        # the manager's own; no one who isn't a person of the household
+        self.assertEqual(self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": self.will})[0], 200)
+        self.assertEqual(self.slugs("stickers", self.mine), [p["slug"] for p in household])
+        self.assertEqual(self.slugs("stickers", self.hers), [household[0]["slug"], household[1]["slug"]])
+        for nobody in (9999, "2", True):
+            self.assertEqual(self.call("/stickers/pack/owner", {"pack": planner["id"], "owner": nobody})[0], 400)
+        # a pack made a member's own on a paper, wallpaper or ornament page, the same way
+        wall = self.call("/wallpapers/data")[1]["packs"][0]
+        self.assertEqual(self.call("/wallpapers/pack/owner", {"pack": wall["id"], "owner": self.maya})[0], 200)
+        self.assertEqual(self.slugs("wallpapers", self.mine), [p["slug"] for p in self.call("/wallpapers/data")[1]["packs"][1:]])
+        self.assertEqual(self.slugs("wallpapers", self.hers), [p["slug"] for p in self.call("/wallpapers/data")[1]["packs"]])  # (in its place)
+        self.assertEqual(self.device("/api/v1/wallpapers/files/%s.jpg" % self.hub.wallpapers.items(wall["id"])[0]["file"], self.mine)[0], 404)
+        self.assertEqual(self.device("/api/v1/wallpapers/files/%s.jpg" % self.hub.wallpapers.items(wall["id"])[0]["file"], self.hers)[0], 200)
+
+    def test_a_members_own_wallpapers_and_limits(self):
+        made = self.call("/wallpapers/pack/add", {"name": "Holidays"}, client=self.maya_web)[1]["made"]
+        status, state = self.call("/wallpapers/upload?pack=%d&file=lake.jpg" % made, raw=self.JPEG, client=self.maya_web, ctype="application/octet-stream")
+        self.assertEqual((status, [p["name"] for p in state["packs"]]), (200, ["Holidays"]))
+        self.assertEqual(self.slugs("wallpapers", self.hers)[-1], "holidays")
+        self.assertNotIn("holidays", self.slugs("wallpapers", self.mine))
+        # her page doesn't put GZreader's packs back, nor take or give packs as a file
+        self.assertEqual(self.call("/wallpapers/restore", {}, client=self.maya_web)[0], 404)
+        self.assertEqual(self.maya_web.get("/packs/export")[0], 404)
+        # as many packs of her own as a person keeps; a person's own pictures, a share of the hub's
+        from gzhub import stickers
+        was = (stickers.MAX_OWN_PACKS, stickers.MAX_OWN_TOTAL)
+        try:
+            stickers.MAX_OWN_PACKS, stickers.MAX_OWN_TOTAL = 2, len(self.SVG) + 10
+            one = self.call("/stickers/pack/add", {"name": "One"}, client=self.maya_web)[1]["made"]
+            self.call("/stickers/pack/add", {"name": "Two"}, client=self.maya_web)
+            status, refused = self.call("/stickers/pack/add", {"name": "Three"}, client=self.maya_web)
+            self.assertEqual((status, refused["why"]), (400, "That's as many packs of their own as a person keeps (2)."))
+            self.assertEqual(self.call("/stickers/pack/owner", {"pack": self.call("/stickers/data")[1]["packs"][0]["id"], "owner": self.maya})[1]["why"],
+                             "They have as many packs of their own as a person keeps (2).")
+            self.assertEqual(self.call("/stickers/upload?pack=%d&file=a.svg" % one, raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")[0], 200)
+            status, refused = self.call("/stickers/upload?pack=%d&file=b.svg" % one, raw=self.SVG.replace(b"123456", b"654321"), client=self.maya_web,
+                                        ctype="application/octet-stream")
+            self.assertEqual((status, refused["why"]), (400, "A person's own stickers can be 0 MB together at most. Remove some first."))
+        finally:
+            stickers.MAX_OWN_PACKS, stickers.MAX_OWN_TOTAL = was
+        # a manager's packs are the household's (as before), and the household's limit is the household's packs alone
+        self.assertEqual(self.call("/stickers/pack/add", {"name": "Ours"})[1]["packs"][-1]["owner"], None)
+
+    def test_a_persons_packs_go_with_them(self):
+        made = self.call("/stickers/pack/add", {"name": "Hers"}, client=self.maya_web)[1]["made"]
+        self.call("/stickers/upload?pack=%d&file=leaf.svg" % made, raw=self.SVG, client=self.maya_web, ctype="application/octet-stream")
+        wall = self.call("/wallpapers/pack/add", {"name": "Hers"}, client=self.maya_web)[1]["made"]
+        self.hub.db.remove_user(self.maya)
+        self.assertIsNone(self.hub.stickers.pack(made))
+        self.assertIsNone(self.hub.wallpapers.pack(wall))
+        self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM stickers WHERE pack_id = ?", (made,))["n"], 0)
+
+
+class SleepAndWallpaper(HubCase):
+    """Customization → Sleep and wallpaper (gzhub/sleepwall.py): a person's Home background and sleep screen, kept in the
+    "wallpaper" document their Kindles share at check-in, read and changed on the page."""
+
+    JPEG = Wallpapers.JPEG
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.will = self.hub.db.user_by_name("will")["id"]
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        self.maya = self.hub.db.user_by_name("maya")["id"]
+        self.maya_web = Client(self.port)
+        self.maya_web.post("/login", {"username": "maya", "password": "another long one"})
+        self.mine = self.enrol(name="Will's Kindle")[1]["token"]
+        _s, text, _h = self.maya_web.post("/devices/add", {"csrf": self.maya_web.csrf()})
+        self.hers = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle")[1]["token"]
+
+    call = Stickers.call
+
+    def sync(self, token, **docs):
+        return Client(self.port).api("/api/v1/checkin", {"state": docs}, token)[1].get("state")
+
+    @staticmethod
+    def packed(doc):
+        from gzhub import solo
+        return {"v": 1, "data": solo.pack(doc)}
+
+    @staticmethod
+    def unpacked(value):
+        from gzhub import solo
+        return solo.unpack(value["data"])
+
+    def test_the_page_and_its_first_settings(self):
+        status, text, headers = self.web.get("/sleep-and-wallpaper")
+        self.assertEqual(status, 200)
+        self.assertIn('<script src="/static/sleepwall.js">', text)
+        self.assertIn('<a class="tab on" href="/sleep-and-wallpaper" title="Customization">', text)
+        self.assertRegex(text, r'<a class="subtab on" href="/sleep-and-wallpaper" aria-current="page">.*Sleep and wallpaper</a>')
+        self.assertIn('<option value="%d">Maya</option>' % self.maya, text)  # (a manager chooses whose)
+        self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+        status, text, headers = self.web.get("/static/sleepwall.js")
+        self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+        self.assertNotIn("innerHTML", text)
+        got = self.call("/sleep-and-wallpaper/data")[1]
+        self.assertEqual((got["rev"], got["known"], got["upload"]), (0, False, None))
+        self.assertEqual(got["settings"], {"home": {"pic": "none", "opacity": 100, "invert": True}, "sleep": {"mode": "auto", "source": "folder"}})
+        self.assertEqual([(p["slug"], p["own"], len(p["items"])) for p in got["packs"]], [("desk", False, 5), ("paper-cloth", False, 5)])
+        self.assertEqual(sorted(got["packs"][0]["items"][0]), ["id", "name", "tile", "type"])
+        self.assertEqual(got["person"], {"id": self.will, "name": "will", "mine": True})
+        # a member: their own page, nobody else's
+        status, text, _h = self.maya_web.get("/sleep-and-wallpaper")
+        self.assertEqual(status, 200)
+        self.assertNotIn('name="person"', text)
+        self.assertNotIn('href="/dailypaper"', text)
+        self.assertEqual(self.maya_web.get("/sleep-and-wallpaper?person=%d" % self.will)[0], 404)
+        self.assertEqual(self.call("/sleep-and-wallpaper/data?person=%d" % self.will, client=self.maya_web)[0], 404)
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"person": self.will, "rev": 0, "home": {"pic": "none"}, "sleep": {}}, client=self.maya_web)[0], 404)
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "none"}, "sleep": {}}, csrf="wrong")[0], 403)
+
+    def test_chosen_here_taken_by_the_kindles_and_back(self):
+        desk = self.call("/sleep-and-wallpaper/data")[1]["packs"][0]
+        oak = desk["items"][0]["id"]
+        status, got = self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "pack", "pack": "desk", "id": oak, "opacity": 70, "invert": False},
+                                                              "sleep": {"mode": "random_image", "source": "hub", "pack": "paper-cloth"}})
+        self.assertEqual((status, got["rev"], got["known"]), (200, 1, True))
+        self.assertEqual(got["settings"]["home"], {"pic": "pack", "pack": "desk", "id": oak, "opacity": 70, "invert": False})
+        self.assertIn("wallpaper: a person's sleep and wallpaper settings were changed at the hub", self.log)
+        self.assertIn("will changed their sleep and wallpaper settings.", [row["text"] for row in self.hub.db.activity()])
+        # his Kindle, which never had the hub's, sends its own and gets the hub's back to take; then they're level
+        here = {"v": 1, "home": {"pic": "none", "opacity": 100, "invert": True}, "sleep": {"mode": "auto", "source": "folder"}}
+        answer = self.sync(self.mine, wallpaper={"rev": 0, "value": self.packed(here)})["wallpaper"]
+        self.assertEqual((answer["rev"], answer["conflict"]), (1, True))
+        taken = self.unpacked(answer["value"])
+        self.assertEqual((taken["home"]["pic"], taken["home"]["id"], taken["home"]["opacity"], taken["sleep"]["pack"]), ("pack", oak, 70, "paper-cloth"))
+        self.assertEqual(self.sync(self.mine, wallpaper={"rev": 1}), {"wallpaper": {"rev": 1}})
+        # changed on the Kindle (a picture of its own, kept as it is): the page shows it, and keeps what it doesn't know
+        own = dict(taken, home={"pic": "file", "name": "Lake at dawn.jpg", "opacity": 70, "invert": False, "later": "kept"})
+        self.assertEqual(self.sync(self.mine, wallpaper={"rev": 1, "value": self.packed(own)}), {"wallpaper": {"rev": 2}})
+        got = self.call("/sleep-and-wallpaper/data")[1]
+        self.assertEqual((got["rev"], got["settings"]["home"]), (2, {"pic": "file", "name": "Lake at dawn.jpg", "opacity": 70, "invert": False}))
+        # a page still showing version 1: told to look again, and given what's there now
+        status, stale = self.call("/sleep-and-wallpaper/save", {"rev": 1, "home": {"pic": "none"}, "sleep": {}})
+        self.assertEqual((status, stale["error"], stale["rev"], stale["settings"]["home"]["pic"]), (409, "changed", 2, "file"))
+        # the Kindle's own picture can be kept (its opacity changed), not chosen anew; a change keeps what the page doesn't know
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 2, "home": {"pic": "file", "name": "Another.jpg"}, "sleep": {}})[0], 400)
+        status, got = self.call("/sleep-and-wallpaper/save", {"rev": 2, "home": dict(got["settings"]["home"], opacity=40), "sleep": got["settings"]["sleep"]})
+        self.assertEqual((status, got["rev"]), (200, 3))
+        kept = self.unpacked(json.loads(self.hub.db.state(self.will, "wallpaper")[0]))
+        self.assertEqual((kept["home"]["later"], kept["home"]["opacity"], kept["home"]["name"]), ("kept", 40, "Lake at dawn.jpg"))
+        # only what his Kindles can have
+        for home, sleep in (({"pic": "pack", "pack": "desk", "id": "0" * 16}, {}), ({"pic": "pack", "pack": "nope", "id": oak}, {}),
+                            ({"pic": "none"}, {"mode": "auto", "source": "hub", "pack": "nope"})):
+            self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 3, "home": home, "sleep": sleep})[0], 400, (home, sleep))
+        # her Kindle: none of his
+        self.assertEqual(self.sync(self.hers, wallpaper={"rev": 0}), {"wallpaper": {"rev": 0}})
+
+    def test_her_own_pictures_and_a_manager_for_her(self):
+        status, made = self.call("/sleep-and-wallpaper/pack", {}, client=self.maya_web)
+        self.assertEqual(status, 200)
+        pack = made["pack"]
+        self.assertEqual(self.call("/sleep-and-wallpaper/pack", {}, client=self.maya_web)[1]["pack"], pack)  # (one, made once)
+        status, up = self.call("/wallpapers/upload?pack=%d&file=lake.jpg" % pack, raw=self.JPEG, client=self.maya_web, ctype="application/octet-stream")
+        self.assertEqual(status, 200)
+        got = self.call("/sleep-and-wallpaper/data", client=self.maya_web)[1]
+        self.assertEqual([(p["name"], p["own"], len(p["items"])) for p in got["packs"]], [("Your pictures", True, 1), ("Desk", False, 5), ("Paper and cloth", False, 5)])
+        self.assertEqual(got["upload"], pack)
+        lake = got["packs"][0]["items"][0]["id"]
+        status, got = self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "pack", "pack": "your-pictures", "id": lake}, "sleep": {"mode": "auto"}},
+                                client=self.maya_web)
+        self.assertEqual((status, got["settings"]["home"]["id"]), (200, lake))
+        # her Kindle can download it; his can't, nor choose it
+        index = json.loads(Client(self.port).request("GET", "/api/v1/wallpapers/index.json", headers={"Authorization": "Bearer " + self.hers})[1])
+        self.assertIn("your-pictures", [p["slug"] for p in index["packs"]])
+        index = json.loads(Client(self.port).request("GET", "/api/v1/wallpapers/index.json", headers={"Authorization": "Bearer " + self.mine})[1])
+        self.assertNotIn("your-pictures", [p["slug"] for p in index["packs"]])
+        self.assertEqual(self.call("/sleep-and-wallpaper/save", {"rev": 0, "home": {"pic": "pack", "pack": "your-pictures", "id": lake}, "sleep": {}})[0], 400)
+        # a manager: her page, her pictures, and a change for her (in the activity log as such)
+        status, text, _h = self.web.get("/sleep-and-wallpaper?person=%d" % self.maya)
+        self.assertEqual(status, 200)
+        self.assertIn('data-person="%d" data-mine=""' % self.maya, text)
+        self.assertIn('<option value="%d" selected>Maya</option>' % self.maya, text)
+        got = self.call("/sleep-and-wallpaper/data?person=%d" % self.maya)[1]
+        self.assertEqual((got["person"]["mine"], got["upload"], got["settings"]["home"]["id"]), (False, pack, lake))
+        status, got = self.call("/sleep-and-wallpaper/save", {"person": self.maya, "rev": 1, "home": dict(got["settings"]["home"], opacity=55),
+                                                              "sleep": {"mode": "cover"}})
+        self.assertEqual((status, got["settings"]["home"]["opacity"], got["settings"]["sleep"]["mode"]), (200, 55, "cover"))
+        self.assertIn("will changed Maya's sleep and wallpaper settings.", [row["text"] for row in self.hub.db.activity()])
+        self.assertEqual(self.unpacked(self.sync(self.hers, wallpaper={"rev": 0})["wallpaper"]["value"])["sleep"]["mode"], "cover")
+        self.assertEqual(self.call("/sleep-and-wallpaper/data?person=9999")[0], 404)
 
 
 class PackFiles(HubCase):

@@ -65,20 +65,36 @@ local function writeFile(p, s)
     f:close()
     return os.rename(p .. ".tmp", p)
 end
--- Wi-Fi network names out of what's sent (crash.log's end, an older log)
-local hide_ok, hideNetworks = pcall(dofile, ((arg[0] or ""):match("^(.*)/") or ".") .. "/gzreader_netname.lua")
-if not hide_ok or type(hideNetworks) ~= "function" then hideNetworks = function(s) return s end end
-local function tail(p, n, max_chars)
-    local s = readFile(p)
-    if not s then return "" end
+-- Never forward raw log excerpts if a privacy filter is unavailable.
+local folder = (arg[0] or ""):match("^(.*)/") or "."
+local hide_ok, hideNetworks = pcall(dofile, folder .. "/gzreader_netname.lua")
+local redact_ok, redact = pcall(dofile, folder .. "/gzreader_redact.lua")
+local function tailText(s, n, max_chars)
     local lines = {}
     for line in s:gmatch("[^\n]+") do
         lines[#lines + 1] = line
         if #lines > n then table.remove(lines, 1) end
     end
-    local out = table.concat(lines, "\n")
+    if not hide_ok or not redact_ok then return "" end
+    local out = redact(hideNetworks(table.concat(lines, "\n")))
     if max_chars and #out > max_chars then out = out:sub(-max_chars) end
-    return hideNetworks(out)
+    return out
+end
+local function tail(p, n, max_chars)
+    local s = readFile(p)
+    if not s then return "" end
+    return tailText(s, n, max_chars)
+end
+
+--- crash.log as it was when GZreader stopped: what KOReader's start script added after `seen` bytes for the next
+--- start (its "launching..." banner on) left out. GZreader may have started again before the watchdog looked.
+function W.crashText(s, seen)
+    if not s then return "" end
+    seen = tonumber(seen)
+    if not seen or seen >= #s then return s end
+    local at = s:find("%-%-%-%-%-%-%-%-%-%-%-%-%-%-%-%-%-%-%-%-%-*\n%s*launching%.%.%.", seen + 1)
+    if at then return s:sub(1, at - 1) end
+    return s
 end
 local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
 
@@ -230,8 +246,10 @@ end
 local function alive(pid)
     local f = io.open("/proc/" .. pid .. "/stat", "rb")
     if not f then return false end
+    local st = f:read("*a") or ""
     f:close() -- (1.2.0–1.2.4 left this open: a file handle every 5 s until garbage collection)
-    return true
+    -- (ended but not yet collected by its parent, a "zombie": gone)
+    return st:match("^%d+ %(.-%) (%a)") ~= "Z"
 end
 
 local function heartbeat()
@@ -309,6 +327,21 @@ local own_pid = (readFile("/proc/self/stat") or ""):match("^(%d+)")
 writeFile(dir .. "/watchdog.pid", tostring(own_pid or "") .. "\n")
 local device = select(2, config())
 local frozen_since, last_loop, slow_reported, woke_at = nil, now(), 0, nil
+local crash_seen -- crash.log's size the last time GZreader was seen running
+
+--- Remove watchdog.pid when it's this watchdog's (the next run's may have written its own number there already).
+local function dropPid()
+    if (readFile(dir .. "/watchdog.pid") or ""):match("%d+") == tostring(own_pid) then os.remove(dir .. "/watchdog.pid") end
+end
+
+--- GZreader said it closed normally (gzreader_remote.lua R.beat "exit": exit.<pid>, its own, which the next run
+--- doesn't touch). The mark is removed.
+local function exitedCleanly()
+    local p = dir .. "/exit." .. tostring(ppid)
+    if not readFile(p) then return false end
+    os.remove(p)
+    return true
+end
 W.SLOW = tonumber(os.getenv("GZ_WD_SLOW")) or 45
 local function tagged(extra) local t = { "gzreader", device } for _i, x in ipairs(extra) do t[#t + 1] = x end return t end
 local state_id = "gzreader-frozen-" .. device:gsub("[^%w%-]", "-")
@@ -323,11 +356,12 @@ while true do
     last_loop = t
     if not alive(ppid) then
         local status, what = select(2, heartbeat())
-        if status ~= "exit" and status ~= "off" then
+        if not exitedCleanly() and status ~= "exit" and status ~= "off" then
             spool("send", { eventName = "GZreader crashed (" .. device .. ")", important = true, source = "gzreader",
                 tags = tagged({ "crash" }),
                 eventContent = "The GZreader process ended without closing normally. It was: " .. tostring(what) ..
-                    "\n\nEnd of crash.log:\n" .. tail(W.CRASH, 30, 2500) .. "\n\nEnd of gzreader.log:\n" .. tail(W.LOG, 25, 2000) })
+                    "\n\nEnd of crash.log:\n" .. tailText(W.crashText(readFile(W.CRASH), crash_seen), 30, 2500) ..
+                    "\n\nEnd of gzreader.log:\n" .. tail(W.LOG, 25, 2000) })
         end
         if frozen_since then spool("resolve", { eventId = state_id, source = "gzreader" }) end
         -- send it (Wi-Fi may still be up for a moment), then stop
@@ -338,12 +372,16 @@ while true do
             if left == 0 then break end -- (all sent; one set aside, *.failed, isn't waited for)
             sleep(5)
         end
-        os.remove(dir .. "/watchdog.pid")
+        dropPid()
         os.exit(0)
+    end
+    do
+        local f = io.open(W.CRASH, "rb")
+        if f then crash_seen = f:seek("end"); f:close() end
     end
     local hb, status, what = heartbeat()
     if status == "off" then -- remote debugging turned off
-        os.remove(dir .. "/watchdog.pid")
+        dropPid()
         os.exit(0)
     end
     if status == "run" and hb then

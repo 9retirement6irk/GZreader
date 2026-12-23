@@ -21,6 +21,10 @@ and for sending books.
 - Home wallpaper (on the Sleep screen tab): your own pictures made in the
   browser for this screen, put in resources/wallpapers and used; None; the
   wallpaper packs.
+- Wi-Fi (Kindles): the networks saved on the Kindle; add one (a name in
+  range or typed, its password) or forget one. Shared with every Kindle of
+  the device hub when that's on (gzreader_hubwifi.lua). Names are shown,
+  passwords never sent back; neither is logged.
 - Send books: files from the browser go into the GZreader folder.
 - Diagnostics (while diagnostic logging is on): download the log.
 
@@ -282,6 +286,8 @@ local function state(S, flash)
             host = host(hb.server), owner = hb.owner,
             form = sec == "devicehub" and flash.form or { server = hb.server }, error = sec == "devicehub" and flash.error or nil }
     end
+    -- Wi-Fi (Kindles): the networks saved here; never a password
+    st.wifi = Phone.wifiState(plugin, sec == "wifi" and flash.error or nil)
     -- the daily paper (gzreader_daily.lua): not on the Kindles without Wi-Fi
     st.paper = require("gzreader_daily").pageState(plugin)
     if st.paper and sec == "paper" then st.paper.error = flash.error end
@@ -590,6 +596,82 @@ end
 
 --- Open the page; opts.section ("grimmory", "notes", "calendar", "books")
 --- is where the phone starts; opts.on_close(changes) runs when it closes.
+--- The Wi-Fi tab (gzreader_wifiprofiles.lua): the networks saved on this Kindle (names: which one it's on, and
+--- whether each can be shared), the names in range, whether the hub shares them (gzreader_hubwifi.lua's status).
+--- nil on a Kindle without Wi-Fi, or where its Wi-Fi service can't be asked. Never a password.
+function Phone.wifiState(plugin, err)
+    if require("gzreader_usbsync").noWifi() then return nil end
+    local P = require("gzreader_wifiprofiles")
+    if not P.available() then return nil end
+    local list = P.list()
+    local current = P.current()
+    local saved, have = {}, {}
+    for _i, p in ipairs(list or {}) do
+        have[p.name] = true
+        saved[#saved + 1] = { name = p.name, current = p.name == current or nil, shareable = (p.psk ~= nil or p.open == true) or nil }
+    end
+    table.sort(saved, function(a, b)
+        if (a.current or false) ~= (b.current or false) then return a.current == true end
+        return a.name:lower() < b.name:lower()
+    end)
+    local near = {}
+    for _i, n in ipairs(P.inRange()) do
+        if #near >= 25 then break end
+        near[#near + 1] = { name = n.name, secured = n.secured, saved = have[n.name] or nil }
+    end
+    return { networks = saved, unreadable = list == nil or nil, near = near, shared = require("gzreader_hubwifi").status(plugin), error = err }
+end
+
+--- Save a network from the Wi-Fi tab's form ({ name, password }): true and what to say, or false and why. The hub
+--- gets it soon when it's shared. Neither the name nor the password is logged.
+function Phone.wifiAdd(plugin, form)
+    local P = require("gzreader_wifiprofiles")
+    local name = tostring(form.name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    local psk = tostring(form.password or "")
+    if not P.validName(name) then return false, _("Type the network's name (up to 32 characters), or pick one in range.") end
+    if not P.validPsk(psk) then return false, _("A Wi-Fi password is 8 to 63 characters long (or 64 hex digits).") end
+    if psk == "" then
+        for _i, n in ipairs(P.inRange()) do
+            if n.name == name and n.secured then return false, _("This network needs its password.") end
+        end
+    end
+    if name == P.current() then return false, _("Connect the Kindle to a different network before changing this one.") end
+    local ok, why = P.add(name, psk)
+    if not ok then
+        Log.warn("phone page: a Wi-Fi network wasn't saved:", tostring(why))
+        return false, _("The Kindle didn't save the network. Check its name and password, and try again.")
+    end
+    Log.info("phone page: a Wi-Fi network was saved", psk == "" and "(an open one)" or "")
+    local HubWifi = require("gzreader_hubwifi")
+    if HubWifi.on(plugin) then HubWifi.soon(plugin) end
+    if HubWifi.status(plugin) == "on" then
+        return true, _("Saved on this Kindle. Only networks the Kindle can share will reach other Kindles.")
+    end
+    return true, _("Saved on this Kindle. It connects by itself when the network is in range.")
+end
+
+--- Forget a network from the Wi-Fi tab ({ name }): not the one the Kindle is on (this page reaches it through it).
+--- true and what to say, or false and why.
+function Phone.wifiForget(plugin, form)
+    local P = require("gzreader_wifiprofiles")
+    local name = tostring(form.name or "")
+    if name == P.current() then
+        return false, _("The Kindle is on this network now, and this page reaches it through that network: forget it on the Kindle itself.")
+    end
+    local ok, why = P.forget(name)
+    if not ok then
+        Log.warn("phone page: a Wi-Fi network wasn't forgotten:", tostring(why))
+        return false, _("The Kindle didn't forget the network. Try again.")
+    end
+    Log.info("phone page: a Wi-Fi network was forgotten")
+    local HubWifi = require("gzreader_hubwifi")
+    if HubWifi.on(plugin) then HubWifi.soon(plugin) end
+    if HubWifi.status(plugin) == "on" then
+        return true, _("Forgotten on this Kindle, and your hub stops giving it out. The other Kindles keep theirs.")
+    end
+    return true, _("Forgotten on this Kindle.")
+end
+
 function Phone.open(plugin, opts)
     opts = opts or {}
     if Phone.session then return Phone.session end
@@ -1025,6 +1107,25 @@ function Phone.open(plugin, opts)
         S.changes.devicehub = true
         toast(_("Device hub: disconnected."))
         return back({ ok = true, text = _("Disconnected from the hub."), section = "devicehub" })
+    end
+    -- Wi-Fi: a network saved on the Kindle, or forgotten; wifid asked to look for networks again
+    routes["/wifi/add"] = function(form)
+        local ok, text = Phone.wifiAdd(plugin, form)
+        if not ok then return back({ section = "wifi", error = text }) end
+        S.changes.wifi = true
+        toast(_("Wi-Fi network saved."))
+        return back({ ok = true, text = text, section = "wifi" })
+    end
+    routes["/wifi/forget"] = function(form)
+        local ok, text = Phone.wifiForget(plugin, form)
+        if not ok then return back({ section = "wifi", error = text }) end
+        S.changes.wifi = true
+        return back({ ok = true, text = text, section = "wifi" })
+    end
+    routes["/wifi/scan"] = function()
+        local looked = require("gzreader_wifiprofiles").scan()
+        if not looked then return back({ section = "wifi", error = _("The Kindle didn't finish looking for networks. Try again.") }) end
+        return back({ ok = true, text = _("Looked for networks again: the ones in range are offered for the name."), section = "wifi" })
     end
     routes["/recipes/disconnect"] = function()
         require("gzreader_mealie").disconnect(plugin)
@@ -1731,6 +1832,7 @@ function Phone.afterClose(S)
         local pp = type(plugin.store.pinepods) == "table" and plugin.store.pinepods or {}
         lines[#lines + 1] = pp.key and _("Podcasts: connected to PinePods.") or _("Podcasts: disconnected.")
     end
+    if ch.wifi then lines[#lines + 1] = _("Wi-Fi: saved networks changed.") end
     if ch.books then
         lines[#lines + 1] = T(_("%1 books received (the Downloads tab shows them)."), ch.books)
         pcall(function()

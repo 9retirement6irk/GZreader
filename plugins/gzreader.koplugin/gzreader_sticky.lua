@@ -98,6 +98,9 @@ local rshift, band = bit.rshift, bit.band
 --- that lands on `src` (the rest filled white at once): 4.4× faster than in
 --- fractions on a Kindle's LuaJIT, the same picture within 2 levels of 255.
 --- In colour each of a pixel's 4 bytes is blended the same way.
+--- Where the four pixels around a point are the same (a note's paper, its
+--- margin and shadow: most of it) that one is copied: the blend gives exactly
+--- it. An emulated Scribe's note in colour: 34 ms of tilt before, 25 now.
 function Sticky.rotate(src, deg)
     local a = math.rad(deg)
     local ca, sa = math.cos(a), math.sin(a)
@@ -109,6 +112,10 @@ function Sticky.rotate(src, deg)
     local dst = Blitbuffer.new(dw, dh, rgb and Blitbuffer.TYPE_BBRGB32 or Blitbuffer.TYPE_BB8)
     local sp, ss = ffi.cast("uint8_t*", src.data), tonumber(src.stride)
     local dp, ds = ffi.cast("uint8_t*", dst.data), tonumber(dst.stride)
+    -- (colour: a pixel as one 32-bit number, to compare and copy it whole; rows a whole number of them)
+    local q32 = rgb and ss % 4 == 0 and ds % 4 == 0
+    local sp32 = q32 and ffi.cast("uint32_t*", src.data)
+    local dp32 = q32 and ffi.cast("uint32_t*", dst.data)
     local scx, scy, dcx, dcy = sw / 2, sh / 2, dw / 2, dh / 2
     local ONE = 65536
     local dfx, dfy = math.floor(ca * ONE + 0.5), math.floor(-sa * ONE + 0.5)
@@ -141,24 +148,33 @@ function Sticky.rotate(src, deg)
             if bpp == 1 then
                 for x = lo, hi do
                     local i = rshift(fy, 16) * ss + rshift(fx, 16)
-                    local tx, ty = rshift(band(fx, 0xffff), 8), rshift(band(fy, 0xffff), 8)
-                    local p00, p10 = sp[i], sp[i + ss]
-                    local top = p00 * 256 + (sp[i + 1] - p00) * tx
-                    local bot = p10 * 256 + (sp[i + ss + 1] - p10) * tx
-                    dp[row + x] = rshift(top * 256 + (bot - top) * ty + 32768, 16)
+                    local p00, p10, p01, p11 = sp[i], sp[i + ss], sp[i + 1], sp[i + ss + 1]
+                    if p00 == p01 and p00 == p10 and p00 == p11 then
+                        dp[row + x] = p00
+                    else
+                        local tx, ty = rshift(band(fx, 0xffff), 8), rshift(band(fy, 0xffff), 8)
+                        local top = p00 * 256 + (p01 - p00) * tx
+                        local bot = p10 * 256 + (p11 - p10) * tx
+                        dp[row + x] = rshift(top * 256 + (bot - top) * ty + 32768, 16)
+                    end
                     fx, fy = fx + dfx, fy + dfy
                 end
             else
                 for x = lo, hi do
                     local i = rshift(fy, 16) * ss + rshift(fx, 16) * 4
-                    local tx, ty = rshift(band(fx, 0xffff), 8), rshift(band(fy, 0xffff), 8)
-                    local o = row + x * 4
-                    for c = 0, 3 do
-                        local j = i + c
-                        local p00, p10 = sp[j], sp[j + ss]
-                        local top = p00 * 256 + (sp[j + 4] - p00) * tx
-                        local bot = p10 * 256 + (sp[j + ss + 4] - p10) * tx
-                        dp[o + c] = rshift(top * 256 + (bot - top) * ty + 32768, 16)
+                    local q = q32 and sp32[rshift(i, 2)]
+                    if q and q == sp32[rshift(i, 2) + 1] and q == sp32[rshift(i + ss, 2)] and q == sp32[rshift(i + ss, 2) + 1] then
+                        dp32[rshift(row, 2) + x] = q
+                    else
+                        local tx, ty = rshift(band(fx, 0xffff), 8), rshift(band(fy, 0xffff), 8)
+                        local o = row + x * 4
+                        for c = 0, 3 do
+                            local j = i + c
+                            local p00, p10 = sp[j], sp[j + ss]
+                            local top = p00 * 256 + (sp[j + 4] - p00) * tx
+                            local bot = p10 * 256 + (sp[j + ss + 4] - p10) * tx
+                            dp[o + c] = rshift(top * 256 + (bot - top) * ty + 32768, 16)
+                        end
                     end
                     fx, fy = fx + dfx, fy + dfy
                 end

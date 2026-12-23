@@ -12,8 +12,8 @@ Making the quick panel your own (Settings → Home and tabs → Quick panel):
   native_menu.lua):
     page    one of GZreader's pages ({ page }: Custom.PAGES): the Catalog,
             Notes, Quick note, Calendar, Recipes, House, the daily paper,
-            the game board… The tabs' pages open at Home only; Quick note,
-            the paper, the game board and the reading stats in a book too
+            the game board, the calculator… The tabs' pages open at Home only; Quick note,
+            the paper, the game board, the reading stats and the calculator in a book too
     plugin  a plugin's own screen or menu ({ key, method }): how a plugin
             copied into GZreader/app/plugins is opened, since the quick
             panel stands where KOReader's menu (with the plugins' entries) was
@@ -131,6 +131,9 @@ Custom.PAGES = {
             local p = plugin()
             if p then require("gzreader_statspage").show(p) end
         end },
+    -- (a window over whatever is on screen, as Quick note's: gzreader_calcwindow.lua; only when you add it)
+    { id = "calculator", label = _("Calculator"), panel_icon = "calculator", book = true,
+        open = function() require("gzreader_calcwindow").show(plugin()) end },
 }
 
 function Custom.page(id)

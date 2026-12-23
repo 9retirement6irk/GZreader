@@ -31,10 +31,14 @@ local Log = require("gzreader_log")
 
 local AI = {
     TIMEOUT = 60, -- (s) an answer at most
+    BUSY_WAIT = 2, BUSY_TRIES = 20, -- (s, times) AI.ask waits its turn behind other background work (a drawing being saved)
+    WIFI_WAIT = 100, -- (s) AI.ask without Wi-Fi by then says so (gzreader_net gives up at 90)
     CLAUDE_URL = "https://api.anthropic.com/v1/messages",
     CLAUDE_MODEL = "claude-haiku-5-5",
     CLAUDE_VERSION = "2023-06-01",
     OPENAI_URL = "https://api.openai.com/v1",
+    -- (the hub as the household's AI gateway: hub/gzhub/aigateway.py; the key stays on the hub)
+    HUB_PATH = "/api/v1/ai/ask",
 }
 
 ---------------------------------------------------------------- settings
@@ -50,33 +54,45 @@ function AI.settings(plugin)
     hw.openai = type(hw.openai) == "table" and hw.openai or {}
     local ai = type(store.ai) == "table" and store.ai or {}
     store.ai = ai
-    return { provider = ai.provider, claude = hw.claude, openai = hw.openai }
+    return { provider = ai.provider, claude = hw.claude, openai = hw.openai, hub = AI.hubCfg(plugin) }
+end
+
+--- The hub's AI, when this device is on a hub that has one (gzreader_hub.lua keeps what the check-in said):
+--- { server, id, token, name, model } (the device's own hub token: requests are signed with it), or {}.
+function AI.hubCfg(plugin)
+    local h = plugin and plugin.store and type(plugin.store.hub) == "table" and plugin.store.hub or nil
+    local g = h and type(h.ai) == "table" and h.ai or nil
+    if not (g and g.on == true and h.server and h.token) then return {} end
+    return { server = h.server, id = h.id, token = h.token, name = g.name, model = g.model }
 end
 
 --- Is a service set up? ("claude": a key; "openai": a key and a model.)
 function AI.ready(plugin, provider)
     local s = AI.settings(plugin)
+    if provider == "hub" then return s.hub.server ~= nil end
     if provider == "claude" then return (s.claude.key or "") ~= "" end
     if provider == "openai" then return (s.openai.key or "") ~= "" and (s.openai.model or "") ~= "" end
     return AI.provider(plugin) ~= nil
 end
 
 --- The service in use: the one chosen when it's set up, else the one that
---- is (Claude first); nil when neither.
+--- is (the hub's first, then Claude); nil when none.
 function AI.provider(plugin)
     local s = AI.settings(plugin)
     local function ok(p)
+        if p == "hub" then return s.hub.server ~= nil end
         if p == "claude" then return (s.claude.key or "") ~= "" end
         return p == "openai" and (s.openai.key or "") ~= "" and (s.openai.model or "") ~= ""
     end
     if ok(s.provider) then return s.provider end
+    if ok("hub") then return "hub" end
     if ok("claude") then return "claude" end
     if ok("openai") then return "openai" end
     return nil
 end
 
 function AI.setProvider(plugin, provider)
-    if provider ~= "claude" and provider ~= "openai" then return false end
+    if provider ~= "claude" and provider ~= "openai" and provider ~= "hub" then return false end
     AI.settings(plugin)
     plugin.store.ai.provider = provider
     return true
@@ -87,6 +103,7 @@ function AI.name(provider)
     local _ = require("gettext")
     if provider == "claude" then return "Claude" end
     if provider == "openai" then return _("Online service") end
+    if provider == "hub" then return _("Your hub's AI") end
     return _("not set up")
 end
 
@@ -115,6 +132,7 @@ function AI.snapshot(plugin)
     local provider = AI.provider(plugin)
     if not provider then return nil end
     local c = AI.settings(plugin)[provider]
+    if provider == "hub" then return { provider = "hub", cfg = { server = c.server, id = c.id, token = c.token, model = c.model } } end
     return { provider = provider, cfg = { key = c.key, model = c.model, url = c.url } }
 end
 
@@ -144,6 +162,19 @@ function AI.request(provider, cfg, q)
     local pictures = {}
     if q.png then pictures[#pictures + 1] = q.png end
     for _i, p in ipairs(type(q.pngs) == "table" and q.pngs or {}) do pictures[#pictures + 1] = p end
+    if provider == "hub" then
+        -- (GZreader's own shape: the hub turns it into its service's request, with its key; `what` says what it was
+        -- for, for the hub's AI page)
+        local history = {}
+        for _i, m in ipairs(type(q.history) == "table" and q.history or {}) do
+            if type(m) == "table" and (m.role == "user" or m.role == "assistant") and type(m.text) == "string" then
+                history[#history + 1] = { role = m.role, text = m.text }
+            end
+        end
+        -- (headers._hub: the sign-in AI.post sends it with, as a signature; it isn't a header)
+        return tostring(cfg.server) .. AI.HUB_PATH, { _hub = { server = cfg.server, id = cfg.id, token = cfg.token } }, Json.encode({ text = q.text, system = q.system, max_tokens = max_tokens,
+            history = #history > 0 and history or nil, pngs = #pictures > 0 and pictures or nil, what = q.what })
+    end
     if provider == "claude" then
         local content = {}
         for _i, p in ipairs(pictures) do
@@ -180,6 +211,18 @@ function AI.answerText(provider, code, body)
     local Json = require("gzreader_json")
     local ok, data = pcall(Json.decode, body or "")
     data = ok and type(data) == "table" and data or nil
+    if provider == "hub" then
+        if code == 200 then return AI.tidyText(data and data.text) end
+        local e = data and data.error
+        if code == 409 or e == "no_gateway" then return nil, "your hub's AI is off" end
+        if code == 402 or e == "limit" then
+            if data and data.whose == "household" then return nil, "the household's AI limit for this month is reached" end
+            return nil, "your AI limit for this month is reached"
+        end
+        if code == 401 then return nil, "the hub doesn't know this device any more" end
+        if data and type(data.why) == "string" then return nil, data.why:sub(1, 160) end
+        return nil, "the hub answered " .. tostring(code)
+    end
     if code ~= 200 then
         local msg = data and type(data.error) == "table" and data.error.message
         if code == 401 or code == 403 then return nil, "the key was refused (" .. tostring(code) .. ")" end
@@ -205,6 +248,11 @@ function AI.answerText(provider, code, body)
             text = table.concat(parts)
         end
     end
+    return AI.tidyText(text)
+end
+
+--- An answer's text with what a model wraps it in taken off: the text, or nil and why.
+function AI.tidyText(text)
     if type(text) ~= "string" then return nil, "the answer had no text" end
     text = text:gsub("^%s+", ""):gsub("%s+$", "")
     -- (a model that wraps its answer anyway: quotes or a code fence off)
@@ -223,6 +271,7 @@ end
 AI.RETRY_ROOM = 4
 AI.RETRY_MAX = 4096
 function AI.retryBody(provider, code, rbody, body)
+    if provider == "hub" then return nil end -- (the hub does this itself)
     local Json = require("gzreader_json")
     local okb, sent = pcall(Json.decode, body or "")
     local okr, got = pcall(Json.decode, rbody or "")
@@ -260,22 +309,50 @@ function AI.retryBody(provider, code, rbody, body)
     return more(sent.max_completion_tokens and "max_completion_tokens" or "max_tokens")
 end
 
+--- POST a request for the hub's AI (blocking: in a background process): code, body or nil, why. It goes as the hub's
+--- own requests do (gzreader_hub.lua Hub.request): signed with this device's token (`hub`: { server, id, token },
+--- which travels only as a signature), the hub's certificate checked, its answer taken only when signed back.
+function AI.postHub(hub, body, timeout)
+    local ok, q = pcall(require("gzreader_json").decode, body or "")
+    if not ok or type(q) ~= "table" then return nil, "bad request" end
+    local code, data, raw = require("gzreader_hub").request("POST", hub.server, AI.HUB_PATH, q, { id = hub.id, token = hub.token },
+        (timeout or AI.TIMEOUT) + 30)
+    if type(code) ~= "number" then return nil, data == "unreachable" and "the hub couldn't be reached" or ("the hub: " .. tostring(data)) end
+    return code, raw or ""
+end
+
 --- POST `body` to `url` (blocking: call it in a background process): code, body or nil, why.
 function AI.post(url, headers, body, timeout)
+    -- (a request for the hub's AI, AI.request("hub"): it goes as the hub's own requests do)
+    if type(headers) == "table" and headers._hub then return AI.postHub(headers._hub, body, timeout) end
     local ltn12 = require("ltn12")
     local socketutil = require("socketutil")
     local https = url:match("^https:") and require("ssl.https") or require("socket.http")
-    local chunks = {}
     headers["Content-Length"] = tostring(#body)
-    socketutil:set_timeout(20, timeout or AI.TIMEOUT)
-    local ok, r, code = pcall(https.request, {
-        url = url, method = "POST", headers = headers,
-        source = ltn12.source.string(body), sink = ltn12.sink.table(chunks),
-    })
-    socketutil:reset_timeout()
-    if not ok then return nil, tostring(r) end
-    if r == nil then return nil, tostring(code) end
-    return tonumber(code), table.concat(chunks)
+    for attempt = 1, 2 do
+        -- A TLS record alert can arrive before or after sending a paid
+        -- request. Only reconnect while the body is known to be unsent.
+        local chunks, started = {}, false
+        local source = ltn12.source.string(body)
+        socketutil:set_timeout(20, timeout or AI.TIMEOUT)
+        local ok, r, code = pcall(https.request, {
+            url = url, method = "POST", headers = headers,
+            source = function()
+                started = true
+                return source()
+            end,
+            sink = ltn12.sink.table(chunks),
+        })
+        socketutil:reset_timeout()
+        if ok and r ~= nil then return tonumber(code), table.concat(chunks) end
+        local reason = tostring(ok and code or r)
+        if not url:match("^https:") or not reason:lower():find("bad record mac", 1, true) then
+            return nil, reason
+        end
+        if started or attempt == 2 then
+            return nil, started and "TLS bad record MAC after starting request" or "TLS bad record MAC before sending request"
+        end
+    end
 end
 
 --- Ask and wait (inside a background job): the answer's text, or nil and why.
@@ -307,13 +384,30 @@ function AI.ask(plugin, q, on_done)
     local what = q.what or "ai"
     Log.info(string.format("%s: asking %s (%s), %d KB", what, snap.provider, url:match("^https?://([^/]+)") or "?", math.floor(#body / 1024)))
     local t0 = os.time()
-    require("gzreader_net").run(function()
-        local tries = 0
+    local UIManager = require("ui/uimanager")
+    local Net = require("gzreader_net")
+    -- (answered once, whatever happens: an answer, or why there's none)
+    local started, finished = false, false
+    local function finish(...)
+        if finished then return end
+        finished = true
+        return on_done(...)
+    end
+    Net.run(function()
+        if finished then return end -- (Wi-Fi came after it was given up on)
+        started = true
+        local tries, waits = 0, 0
         local function send()
             require("gzreader_async").background(function() return AI.post(url, headers, body, q.timeout) end, function(code, rbody)
+                -- (something else was running in the background, such as a drawing being saved: it waits its turn)
+                if not code and rbody == "busy" and waits < AI.BUSY_TRIES then
+                    waits = waits + 1
+                    if waits == 1 then Log.info(what .. ": something else is running in the background; waiting for it") end
+                    return UIManager:scheduleIn(AI.BUSY_WAIT, function() if not finished then send() end end)
+                end
                 if not code then
                     Log.warn(what .. ": no answer:", tostring(rbody))
-                    return on_done(nil, rbody == "timeout" and "it took too long" or "no answer (" .. tostring(rbody) .. ")")
+                    return finish(nil, rbody == "timeout" and "it took too long" or "no answer (" .. tostring(rbody) .. ")")
                 end
                 -- (once more, changed, when that can help: AI.retryBody; a second change, at most)
                 local again = tries < 2 and AI.retryBody(snap.provider, code, rbody, body)
@@ -325,11 +419,20 @@ function AI.ask(plugin, q, on_done)
                 end
                 local text, why = AI.answerText(snap.provider, code, rbody)
                 Log.info(what .. ": answered", code, "in", os.time() - t0, "s", text and (#text .. " characters") or why)
-                on_done(text, why)
+                finish(text, why)
             end, what, { timeout = (q.timeout or AI.TIMEOUT) + 10 })
         end
         send()
     end, { reason = q.reason or what })
+    -- (Wi-Fi that never comes: gzreader_net drops what was waiting without a word, and the one
+    -- who asked waited for ever. Told here instead; at once on a Kindle that syncs through a computer)
+    if not started and not finished then
+        UIManager:scheduleIn(Net.usb and 0 or AI.WIFI_WAIT, function()
+            if started or finished then return end
+            Log.warn(what .. ": no Wi-Fi; given up on")
+            finish(nil, "no Wi-Fi")
+        end)
+    end
 end
 
 ---------------------------------------------------------------- Settings → Accounts and services → AI
@@ -383,6 +486,13 @@ function AI.settingsItems(plugin)
               if tm and tm.closeMenu then tm:closeMenu() end
               require("gzreader_phone").open(plugin, { section = "ai" })
           end, separator = true },
+        { text_func = function()
+              local h = AI.settings(plugin).hub
+              return h.name and T(_("Your hub's AI (%1)"), h.name == "Claude" and "Claude" or _("online service")) or _("Your hub's AI")
+          end, radio = true,
+          help_text = _("Your device hub's AI: one key on the hub for the whole household. This Kindle asks through the hub, the key stays there, and the hub's AI tab shows what each person and Kindle used and what it cost. A manager sets it up on the hub's AI tab."),
+          enabled_func = function() return AI.ready(plugin, "hub") end,
+          checked_func = function() return AI.provider(plugin) == "hub" end, callback = function() choose("hub") end },
         { text = "Claude", radio = true,
           help_text = _("Anthropic's Claude. Needs an API key from console.anthropic.com (paid by use: reading a few handwritten words costs a fraction of a cent)."),
           enabled_func = function() return AI.ready(plugin, "claude") end,

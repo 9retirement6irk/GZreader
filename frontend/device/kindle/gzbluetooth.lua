@@ -52,7 +52,7 @@ function BT.before(lipc)
     if not state or state == 0 then return nil end
     local name = call(lipc.get_string_property, lipc, BT.SERVICE, "BTconnectedDevName")
     if type(name) ~= "string" or name == "" then name = nil end
-    return { name = name }
+    return { name = name, connected = name ~= nil or state == 2 }
 end
 
 --- The paired devices in Amazon's Bluetooth config (Bluedroid's format:
@@ -99,27 +99,41 @@ local function readConfig()
 end
 BT.readConfig = readConfig
 
---- After airplane mode: Bluetooth on again, and (CONNECT_DELAY seconds
---- later, through `schedule(seconds, fn)`) the device that was connected
---- asked to connect, on a handle from `open()` (closed after).
---- Returns true when Bluetooth was turned on again.
-local function reconnectLater(name, open, schedule)
-    if not schedule then return end
+-- Enabling the radio is separate from reconnecting a device. A setter
+-- can throw or return nil with a service error.
+local function enable(h, value)
+    local ok, reply, err = pcall(h.set_string_property, h, BT.SERVICE, "BTenable", value)
+    return ok and reply ~= false and not (reply == nil and err ~= nil)
+end
+
+local pending
+local function reconnectLater(before, open, schedule)
+    -- If the radio was just on, leave it on without contacting a paired
+    -- speaker. A newer airplane-mode or sleep transition retires this timer.
+    if not schedule or not (before.name or before.connected) then return end
+    local token = {}
+    pending = token
     schedule(BT.CONNECT_DELAY, function()
-        if BT.asleep then return end -- went to sleep meanwhile
-        local address = BT.addressFor(BT.readConfig(), name)
-        if not address then return end
+        if pending ~= token or BT.asleep then return end
+        pending = nil
         local h = open and call(open)
         if not h then return end
-        call(h.set_string_property, h, BT.SERVICE, "Connect", address)
+        local state = BT.state(h)
+        local active = state == 1 and call(h.get_string_property, h, BT.SERVICE, "BTconnectedDevName")
+        -- The firmware may have reconnected already, or the user may have
+        -- switched devices or turned the radio off during the delay.
+        if state == 1 and (active == "" or active == nil) then
+            local address = BT.addressFor(BT.readConfig(), before.name)
+            if address then call(h.set_string_property, h, BT.SERVICE, "Connect", address) end
+        end
         call(h.close, h)
     end)
 end
 
 function BT.after(lipc, before, open, schedule)
-    if not before or not lipc then return false end
-    call(lipc.set_string_property, lipc, BT.SERVICE, "BTenable", "1:1")
-    reconnectLater(before.name, open, schedule)
+    pending = nil
+    if BT.asleep or not before or not lipc or not enable(lipc, "1:1") then return false end
+    reconnectLater(before, open, schedule)
     return true
 end
 
@@ -130,13 +144,14 @@ BT.asleep = false
 BT.was_on = nil
 function BT.sleep(open)
     if BT.asleep then return false end
+    pending = nil
     local h = open and call(open)
     local before = h and BT.before(h)
     BT.asleep = true
     BT.was_on = before
-    if before then call(h.set_string_property, h, BT.SERVICE, "BTenable", "0:1") end
+    local off = before ~= nil and enable(h, "0:1")
     if h then call(h.close, h) end
-    return before ~= nil
+    return off
 end
 
 --- Waking up: Bluetooth on again and the device reconnected (CONNECT_DELAY
@@ -150,10 +165,9 @@ function BT.wake(open, schedule)
     if not before then return false end
     local h = open and call(open)
     if not h then return false end
-    call(h.set_string_property, h, BT.SERVICE, "BTenable", "1:1")
+    local enabled = BT.after(h, before, open, schedule)
     call(h.close, h)
-    reconnectLater(before.name, open, schedule)
-    return true
+    return enabled
 end
 
 return BT

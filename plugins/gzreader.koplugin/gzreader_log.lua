@@ -54,27 +54,10 @@ end
 local hideNetworks = require("gzreader_netname")
 Log.hideNetworks = hideNetworks
 
-local SECRET_KEYS = {
-    "password", "accessToken", "refreshToken", "access_token", "refresh_token",
-    "code", "code_verifier", "state", "nonce", "token", "id_token", "passwordMD5",
-}
+local hideCredentials = require("gzreader_redact")
 
---- Remove secrets from arbitrary text (URLs, JSON, form bodies, headers),
---- and Wi-Fi network names.
 function Log.redact(s)
-    s = hideNetworks(s)
-    s = s:gsub("([Bb]earer%s+)[%w%-%._~+/=]+", "%1<redacted>")
-    s = s:gsub("(/pair/)%x+", "%1<token>")
-    -- every pattern below needs "=" or a quoted key: most lines have neither
-    if not s:find("=", 1, true) and not s:find('"', 1, true) then return s end
-    for _, k in ipairs(SECRET_KEYS) do
-        -- key=value in query strings / form bodies
-        s = s:gsub("([?&]" .. k .. "=)[^&%s\"]*", "%1<redacted>")
-        s = s:gsub("^(" .. k .. "=)[^&%s\"]*", "%1<redacted>")
-        -- "key": "value" in JSON
-        s = s:gsub("(\"" .. k .. "\"%s*:%s*\")[^\"]*", "%1<redacted>")
-    end
-    return s
+    return hideCredentials(hideNetworks(s))
 end
 
 local function rotateIfNeeded(adding)
@@ -193,7 +176,7 @@ function Log.exportTo(dir, crash_log_path)
         local f = io.open(p, "rb")
         if f then
             -- (a safety net: no Wi-Fi network's name leaves the Kindle in a log)
-            out:write(hideNetworks(f:read("*a")))
+            out:write(Log.redact(f:read("*a")))
             f:close()
         end
     end
@@ -209,7 +192,7 @@ function Log.exportTo(dir, crash_log_path)
     if Log.probe_device then
         local text
         text, probe = Log.deviceProbe()
-        out:write("\n\n===== device probe (text-to-speech, audio, Wi-Fi, handwriting, microphone) =====\n", text)
+        out:write("\n\n===== device probe (text-to-speech, audio, Wi-Fi, handwriting, microphone) =====\n", Log.redact(text))
     end
     out:close()
     Log.info(string.format("log built in %.1f s", now() - started),

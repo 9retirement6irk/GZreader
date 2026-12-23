@@ -11,9 +11,11 @@ local function check(cond, msg)
     if cond then pass = pass + 1; print("  ok   " .. msg) else fail = fail + 1; print("  FAIL " .. msg) end
 end
 
+-- (LuaJSON stand-in: dkjson, with a null read as LuaJSON reads one, a function, so a drawing's nulls are there to keep)
 local dkjson = require("dkjson")
+local JSON_NULL = function() end
 package.preload["json"] = function()
-    return { decode = function(s) local v, _, err = dkjson.decode(s); if err then error(err) end; return v end,
+    return { decode = function(s) local v, _, err = dkjson.decode(s, 1, JSON_NULL); if err then error(err) end; return v end,
         encode = function(v) return dkjson.encode(v) end }
 end
 
@@ -136,6 +138,70 @@ print("== a pen Kindle (Scribe): only the pen draws")
     check(#out.taps == 1 and not out.taps[1].pen, "with the pen away, a finger taps the toolbar")
     out = run(sk, { { hover(500, 40) }, { pen(500, 40) }, { hover(500, 40) }, { penGone() } }, 20)
     check(#out.taps == 1 and out.taps[1].pen, "the pen taps the toolbar")
+end)()
+
+print("== smooth pen strokes")
+;(function()
+    local function start(tool, enabled)
+        local sk = Sketch.new{ canvas = CANVAS, per_unit = 2, pen_slot = PEN_SLOT }
+        sk.smooth_pen, sk.writing, sk.width = enabled, tool, 5
+        return sk
+    end
+    local function arc(sk, sample)
+        for _, x in ipairs{ 120, 140 } do sk:frame({ sample(x, 200) }, 1) end
+        local out = sk:frame({ sample(156, 212) }, 1.01)
+        local tip = out.segments[#out.segments]
+        sk:frame({ lift(PEN_SLOT, PEN), lift(0) }, 1.02)
+        return sk:live()[1].points, tip
+    end
+    local sk = start("pen", true)
+    local pts, tip = arc(sk, pen)
+    check(#pts == 4 and pts[2][1] == 140 and pts[3][1] > 148 and pts[3][2] < 106
+        and pts[4][1] == 156 and pts[4][2] == 112, "one extra point bows the chord and keeps every sample")
+    check(tip[3] == 156 and tip[4] == 212, "the newest tip is shown in the same frame")
+    check(sk:undo() and #sk:live() == 0 and sk:redo() and #sk:live() == 1, "one undo and redo for the curved line")
+    local saved = Sketch.fromScene(Drawing.decode(Drawing.encode(sk:scene())), { canvas = CANVAS, per_unit = 2 })
+    local pts2 = saved:live()[1].points
+    check(#pts2 == 4 and pts2[3][1] - pts2[2][1] > 8, "the curved ink stays editable after saving and reopening")
+    local hw = start("pen", true)
+    hw.hw = true
+    check(#arc(start("pen", false), pen) == 3 and #arc(start("pen", true), function(x,y) return finger(0,x,y) end) == 3
+        and #arc(hw, pen) == 3 and #arc(start("highlighter", true), pen) == 3 and #arc(start("shader", true), pen) == 3,
+        "off, finger, recognition, highlighter and shader keep their input points")
+    local plain = start("pen", true)
+    run(plain, { { pen(100, 210) }, { pen(135, 210) }, { pen(170, 210) }, { pen(170, 245) },
+        { pen(170, 240) }, { pen(172, 237) }, { pen(340, 175) }, { hover(340, 175) } }, 1)
+    check(#plain:live()[1].points == 7, "straight lines, corners, reversals, dense points and jumps stay exact")
+    local edge = start("marker", true)
+    edge.pageRect = function(s)
+        local pad = s:radius(s.width)
+        return { x = 0, y = 100 - pad, w = 300, h = 200 }
+    end
+    run(edge, { { pen(100, 212) }, { pen(116, 200) }, { pen(136, 200) }, { hover(136, 200) } }, 1)
+    check(#edge:live()[1].points == 3, "a curve at the top edge stays on the paper")
+    local function pressed(x, pressure, tilt)
+        local p = pen(x, 300)
+        p.pressure, p.tilt_x = pressure, tilt
+        return {p}
+    end
+    local fountain = start("fountain", true)
+    fountain:frame(pressed(100, 205), 1)
+    local out = fountain:frame(pressed(140, 4095), 1.01)
+    local n = #out.segments
+    check(n > 1 and n <= 4 and out.segments[1][5] < out.segments[n][5] and out.segments[n][3] == 140,
+        "a rapid pressure change tapers with at most three extra points")
+    local pencil = start("pencil", true)
+    pencil:frame(pressed(100, 300, 0), 1)
+    local bits = pencil:frame(pressed(140, 3800, 60), 1.01).segments
+    pencil:frame({ hover(140, 300) }, 1.02)
+    local points = pencil:live()[1].points
+    local same = #bits > 1
+    for i, b in ipairs(bits) do
+        local p, q = points[i], points[i + 1]
+        local grain = Sketch.grainDensity("pencil", (p[3] + q[3]) / 2, (p[4] + q[4]) / 2)
+        if b[8] ~= grain or p[3] >= q[3] or p[4] >= q[4] then same = false end
+    end
+    check(same, "pressure and tilt change gradually with the same pencil grain live and on repaint")
 end)()
 
 print("== palm rejection")
@@ -347,6 +413,10 @@ print("== the lasso: choose, move, resize, copy, cut, paste")
     b = sk:selectionBox()
     lasso({ { hover(b.x0 + 20 + CANVAS.x, b.y0 + 20 + oy) }, { pen(b.x0 + 20 + CANVAS.x, b.y0 + 20 + oy) }, { pen(b.x0 + 80 + CANVAS.x, b.y0 + 20 + oy) }, { hover(b.x0 + 80 + CANVAS.x, b.y0 + 20 + oy) } }, 100)
     check(st1.el == nil, "a stroke that came with an opened drawing, moved: saved where it is now (not as it came)")
+    check(st1.source ~= nil and st1.source.id == "from-memos", "…from the element it came as (what it is stays with it)")
+    check(sk:undo() and st1.el ~= nil and st1.el.id == "from-memos" and st1.source == nil, "…Undo: back where it was, saved as it came again")
+    check(sk:redo() and st1.el == nil and st1.source ~= nil and st1.source.id == "from-memos", "…Redo: moved again")
+    st1.source = nil
     -- another tool: let go of
     lasso({ { hover(900, 200) }, { pen(900, 200) }, { hover(900, 200) } }, 110)
     lasso({ { hover(350, 440) }, { pen(350, 440) }, { pen(600, 440) }, { pen(600, 620) }, { pen(350, 620) }, { pen(350, 450) }, { hover(350, 450) } }, 120)
@@ -358,6 +428,192 @@ print("== the lasso: choose, move, resize, copy, cut, paste")
     run(sk, { { penGone() }, { finger(0, 150, 250) }, { finger(0, 400, 250) }, { finger(0, 400, 420) }, { finger(0, 150, 420) }, { lift(0) } }, 200, 0.4)
     check(sk.selection == nil, "a finger on a pen Kindle doesn't lasso (fingers don't draw there)")
     Lasso.clipboard = nil
+end)()
+
+print("== memos' own strokes (its highlighter, strokes stored as drawn): what they are stays with them")
+;(function()
+    local Lasso = require("gzreader_lasso")
+    -- which tool a stroke from memos was drawn with
+    local function tool(t) return Sketch.toolOf(t) end
+    check(tool({ highlight = true, opacity = 100 }) == "highlight" and tool({ highlight = true, opacity = 40 }) == "highlight",
+        "a stroke memos marks as its highlighter's is one, whatever its opacity (it was guessed a pen or a pencil from that)")
+    check(tool({ opacity = 40 }) == "highlighter" and tool({ opacity = 80 }) == "pencil" and tool({ opacity = 100 }) == nil and tool({ highlight = false, opacity = 40 }) == "highlighter",
+        "without the mark: guessed from how see-through it is, as before")
+    check(tool({ customData = { gzTool = "highlighter" }, opacity = 35 }) == "highlighter" and tool({ customData = { gzTool = "pencil" }, highlight = true }) == "pencil"
+        and tool({ customData = { gzTool = "pen" }, opacity = 40 }) == nil,
+        "a stroke drawn here says its own tool, which comes first")
+    check(tool({ asDrawn = true }) == "drawn" and tool({ asDrawn = true, customData = { gzTool = "pen" } }) == "drawn"
+        and tool({ asDrawn = true, customData = { gzTool = "marker" } }) == "marker" and tool({ asDrawn = true, highlight = true }) == "highlight"
+        and tool({ asDrawn = false }) == nil and tool(nil) == nil and tool({ asDrawn = function() end }) == nil,
+        "a pen's line memos stored as drawn (what its eraser left of one): drawn as stored; another tool's keeps its tool")
+    check(Sketch.TOOL_STYLE.highlight == nil and Sketch.TOOL_STYLE.drawn == nil and Sketch.toolStyle("highlight") == Sketch.MEMOS_STYLE.highlight
+        and Sketch.toolStyle("drawn").scale == 1 and Sketch.toolStyle("no such tool") == Sketch.TOOL_STYLE.pen,
+        "they aren't tools to take in hand (kept apart from the tools' styles)")
+    -- as wide as memos draws them
+    check(Sketch.radiusFor(Sketch.widthAcross(20), 2) == 20 and Sketch.radiusFor(Sketch.widthAcross(12), 2) == 12 and Sketch.radiusFor(Sketch.widthAcross(36), 1) == 18
+        and Sketch.radiusFor(Sketch.widthAcross(14), 2) == 14,
+        "a width for a line of a given size across: half of it, in pixels, to each side")
+    check(Sketch.toolRadius("highlight", 20, 1) == 20 and Sketch.toolRadius("highlight", 20, 0.5) == 10 and Sketch.toolRadius("drawn", 14, 0.81) == 11
+        and Sketch.toolRadius("drawn", 14, 0) == 1 and Sketch.toolRadius("highlight", 20) == 20,
+        "…and at each point the share of it the point says")
+
+    local scene = assert(Drawing.readFile(HERE .. "/media/memos-v3.canvas.png"))
+    local original = Drawing.encode(scene)
+    local PAGE = { x = 0, y = 100, w = 1900, h = 1400 }
+    local sk = Sketch.fromScene(scene, { canvas = PAGE, per_unit = 2, pen_only = true, pen_slot = PEN_SLOT })
+    local kinds = {}
+    for _i, st in ipairs(sk.strokes) do kinds[st.kind or "pen"] = (kinds[st.kind or "pen"] or 0) + 1 end
+    check(sk.per_unit == 2 and #sk.strokes == 7 and kinds.pen == 2 and kinds.drawn == 2 and kinds.highlight == 3 and #sk.locked == 9 and #sk:liveTexts() == 1,
+        "a version 3 drawing opened: 2 pen strokes, 2 stored as drawn, 3 of memos' highlighter; its shapes kept as they are")
+    check(Drawing.encode(sk:scene()) == original and original:find('"endArrowhead":null', 1, true) ~= nil and original:find('"startBinding":null', 1, true) ~= nil
+        and original:find('"note":null', 1, true) ~= nil, "…and written back untouched as it was read, with what memos wrote as null")
+    local hl, cut_hl, cut_pen
+    for _i, st in ipairs(sk.strokes) do
+        if st.kind == "highlight" and st.el.asDrawn ~= true then hl = st end
+        if st.kind == "highlight" and st.el.asDrawn == true then cut_hl = cut_hl or st end
+        if st.kind == "drawn" then cut_pen = cut_pen or st end
+    end
+    check(sk:radius(hl.width) == 20 and hl.points[1][3] == 1 and hl.points[#hl.points][3] == 1 and hl.color == "#ffd43b",
+        "its highlighter: 20 across for a width of 2 (40 pixels at 2 a unit), one width all along whatever the points' pressures")
+    check(sk:radius(cut_hl.width) == 20 and cut_hl.points[1][3] == 0 and cut_hl.points[#cut_hl.points][3] == 1,
+        "a highlight stored as drawn: as wide at each point as the point says (its round end, its straight cut)")
+    check(sk:radius(cut_pen.width) == 14 and cut_pen.points[1][3] == 0 and math.abs(cut_pen.points[#cut_pen.points][3] - 0.81) < 1e-9 and cut_pen.color == nil,
+        "a pen stroke stored as drawn: 14 across at full width for a width of 4, by its points")
+    local b = sk:strokeBox(hl)
+    local hx, hy = sk:toCanvas(310, 262)
+    check(b.x0 <= hx - 20 and b.y0 <= hy - 20 and b.y1 >= hy + 20, "its box on the page takes in its whole width (to draw it again, to rub it out)")
+    check(Drawing.encode(sk:scene()) == original, "nothing changed: the same scene goes back, exactly")
+
+    -- moved with the lasso: still a highlight
+    sk:setTool("lasso")
+    local function frames(list, t) for i, fr in ipairs(list) do sk:frame(fr, t + i * 0.4) end end
+    local x0, y0 = b.x0 - 10, b.y0 - 10 + PAGE.y
+    local x1, y1 = b.x1 + 10, b.y1 + 10 + PAGE.y
+    frames({ { hover(x0, y0) }, { pen(x0, y0) }, { pen(x1, y0) }, { pen(x1, y1) }, { pen(x0, y1) }, { pen(x0, y0 + 4) }, { hover(x0, y0 + 4) } }, 10)
+    check(sk.selection and #sk.selection.strokes == 1 and sk.selection.strokes[1] == hl, "a loop around the highlight over the words: it's chosen (the words under it aren't a stroke)")
+    local el = hl.el
+    local mx, my = (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2 + PAGE.y
+    frames({ { hover(mx, my) }, { pen(mx, my) }, { pen(mx + 100, my + 60) }, { hover(mx + 100, my + 60) } }, 20)
+    check(hl.el == nil and hl.source == el and hl.kind == "highlight", "moved: no longer where its element has it, still what it was")
+    local out = sk:scene()
+    local moved, at
+    for i, e in ipairs(out.elements) do if e.id == el.id then moved, at = e, i end end
+    local was
+    for i, e in ipairs(scene.elements) do if e == el then was = i end end
+    check(moved ~= nil and moved ~= el and moved.highlight == true and moved.asDrawn == false and moved.strokeColor == "#ffd43b" and moved.strokeWidth == 2
+        and moved.simulatePressure == true and moved.opacity == 100,
+        "a moved highlight is written as a highlight: its mark, colour, width and opacity as memos made them")
+    check(math.abs(moved.x - (el.x + 50)) < 0.02 and math.abs(moved.y - (el.y + 30)) < 0.02 and moved.width == el.width and #moved.points == #el.points
+        and moved.points[2][1] == el.points[2][1] and moved.points[2][3] == el.points[2][3],
+        "…where it is now (50 right, 30 down in the drawing's units), its points as they were")
+    check(at == was and #out.elements == #scene.elements and out.version == 3 and Drawing.validElement(moved),
+        "…in its own place among the elements, with its own id; the drawing still version 3")
+    local others = true
+    for i, e in ipairs(out.elements) do if i ~= at and e ~= scene.elements[i] then others = false end end
+    check(others and el.x == 310, "…every other element is memos' own, untouched (and so is the element it was read from)")
+    check(Drawing.decode(Drawing.encode(out)) ~= nil, "…and the scene is one memos opens")
+    -- resized: the same
+    b = sk:selectionBox()
+    frames({ { hover(b.x1, b.y1 + PAGE.y) }, { pen(b.x1, b.y1 + PAGE.y) }, { pen(b.x1 + 60, b.y1 + PAGE.y + 20) }, { hover(b.x1 + 60, b.y1 + PAGE.y + 20) } }, 30)
+    out = sk:scene()
+    local bigger
+    for _i, e in ipairs(out.elements) do if e.id == el.id then bigger = e end end
+    check(bigger and bigger.highlight == true and bigger.width > el.width + 5 and bigger.strokeWidth == 2, "resized: longer, and still a highlight of its width")
+    check(sk:undo() and sk:undo() and hl.el == el and hl.source == nil and Drawing.encode(sk:scene()) == original,
+        "Undo, twice: back where it was, and the scene exactly as it was read again")
+    check(sk:redo() and hl.el == nil and hl.source == el, "Redo: moved again, still written from its element")
+    sk:undo()
+
+    -- copied and pasted: a second highlight; cut and pasted: the same one, elsewhere
+    frames({ { hover(60, 60 + PAGE.y) }, { pen(60, 60 + PAGE.y) }, { hover(60, 60 + PAGE.y) } }, 40) -- (a tap elsewhere: let go)
+    frames({ { hover(x0, y0) }, { pen(x0, y0) }, { pen(x1, y0) }, { pen(x1, y1) }, { pen(x0, y1) }, { pen(x0, y0 + 4) }, { hover(x0, y0 + 4) } }, 50)
+    Lasso.clipboard = nil
+    check(sk:lassoCopy() and Lasso.clipboard and Lasso.clipboard.strokes[1].source == el and Lasso.clipboard.strokes[1].kind == "highlight",
+        "copied: what it is goes with the copy")
+    check(sk:lassoPaste(1500, 1200), "pasted")
+    out = sk:scene()
+    local copy = out.elements[#out.elements]
+    check(#out.elements == #scene.elements + 1 and copy.highlight == true and copy.id ~= el.id and #copy.id == 10 and copy.strokeColor == "#ffd43b"
+        and out.elements[was] == el and #copy.boundElements == 0,
+        "a pasted copy is a highlight too: a new element with its own id, over the rest; the first still in its place")
+    check(Drawing.decode(Drawing.encode(out)) ~= nil, "…in a scene memos opens")
+    sk:undo()
+    frames({ { hover(60, 60 + PAGE.y) }, { pen(60, 60 + PAGE.y) }, { hover(60, 60 + PAGE.y) } }, 60)
+    frames({ { hover(x0, y0) }, { pen(x0, y0) }, { pen(x1, y0) }, { pen(x1, y1) }, { pen(x0, y1) }, { pen(x0, y0 + 4) }, { hover(x0, y0 + 4) } }, 70)
+    check(sk:lassoCut() and sk:lassoPaste(1500, 1200) and sk:lassoPaste(1500, 600), "cut, and pasted twice")
+    out = sk:scene()
+    local same_id, n_hl = 0, 0
+    for i, e in ipairs(out.elements) do
+        if e.id == el.id then same_id = same_id + 1; at = i end
+        if e.highlight == true then n_hl = n_hl + 1 end
+    end
+    check(#out.elements == #scene.elements + 1 and same_id == 1 and at == was and out.elements[was + 1].highlight == true and out.elements[was + 1].id ~= el.id
+        and n_hl == 4, "cut and pasted: the first copy takes its element's place and id (as a move), the second follows it with an id of its own")
+    sk:undo(); sk:undo(); sk:undo()
+    check(Drawing.encode(sk:scene()) == original, "…all taken back: the scene as it was read")
+
+    -- pasted into another drawing (a new one, made here: version 1)
+    local other = Sketch.new{ canvas = PAGE, pen_only = true, pen_slot = PEN_SLOT, per_unit = 2 }
+    other:setTool("lasso")
+    check(other:lassoPaste(400, 400), "pasted into a new drawing")
+    out = other:scene()
+    check(#out.elements == 1 and out.elements[1].highlight == true and out.elements[1].strokeColor == "#ffd43b" and out.elements[1].id ~= el.id
+        and out.version == 1 and (out.elements[1].customData == nil or out.elements[1].customData.gzTool == nil),
+        "…a highlight there too, never written as a tool of ours; the new drawing stays version 1")
+    local again = Sketch.fromScene(Drawing.decode(Drawing.encode(out)), { canvas = PAGE, per_unit = 2 })
+    check(#again.strokes == 1 and again.strokes[1].kind == "highlight" and again:radius(again.strokes[1].width) == 20,
+        "…and read back as one, as wide")
+    Lasso.clipboard = nil
+
+    -- one of them with nothing to go by (it can't be, by any way to one): still written as what it is
+    local lost = Sketch.new{ canvas = PAGE, per_unit = 2 }
+    lost.strokes[1] = { points = { { 100, 100, 1 }, { 300, 100, 1 } }, width = Sketch.widthAcross(36), color = "#ffd43b", kind = "highlight" }
+    lost.strokes[2] = { points = { { 100, 300, 0.5 }, { 300, 300, 1 } }, width = Sketch.widthAcross(8), kind = "drawn" }
+    out = lost:scene()
+    check(#out.elements == 2 and out.elements[1].highlight == true and out.elements[1].strokeWidth == 4 and out.elements[1].customData == nil
+        and out.elements[2].asDrawn == true and out.elements[2].strokeWidth == 2 and out.elements[2].simulatePressure == false
+        and out.elements[2].points[1][3] == 0.5 and Drawing.validElement(out.elements[1]) and Drawing.validElement(out.elements[2]),
+        "a stroke of memos' own that lost its element: written as a highlight (or as drawn) of its width, not as a tool memos doesn't know")
+    -- what a stroke was given after it left its element goes with it (the pen pal's mark, in a build that has one)
+    hl.ask = "memo-7"
+    hl.source, hl.el = el, nil
+    out = sk:scene()
+    for _i, e in ipairs(out.elements) do if e.id == el.id then moved = e end end
+    check(moved.customData ~= nil and moved.customData.gzAsked == "memo-7" and el.customData == nil, "a mark put on a stroke after it was moved is written with it (not on the element it was read from)")
+    hl.ask, hl.el, hl.source = nil, el, nil
+
+    -- Tidy on writing that came with a drawing: saved where it's tidied to (it was saved where it came)
+    ;(function()
+        local Tidy = require("gzreader_tidy")
+        local written = Drawing.newScene()
+        for w = 0, 5 do
+            local pts = {}
+            for i = 0, 10 do pts[#pts + 1] = { 100 + w * 80 + i * 5, 200 + w * 9 + ((i % 2 == 0) and 0 or 18) } end
+            Drawing.addStroke(written, pts, { width = 2, color = "#c92a2a" })
+        end
+        local tsk = Sketch.fromScene(Drawing.decode(Drawing.encode(written)), { canvas = PAGE, per_unit = 2 })
+        local as_read = Drawing.encode(tsk:scene())
+        local first = tsk.strokes[1].el
+        local tidied = Tidy.apply(tsk, tsk.strokes)
+        local now = tsk:scene()
+        check(tidied and Drawing.encode(now) ~= as_read and #now.elements == 6 and now.elements[1].id == first.id and now.elements[1].strokeColor == "#c92a2a"
+            and now.elements[6].y ~= tsk.base.elements[6].y,
+            "Tidy on writing that came with an opened drawing: written where it was tidied to, each stroke still its element (id, colour)")
+        check(tsk:undo() and Drawing.encode(tsk:scene()) == as_read and tsk.strokes[1].el == first, "…Undo: the drawing as it was read")
+        check(tsk:redo() and Drawing.encode(tsk:scene()) ~= as_read and tsk.strokes[1].el == nil, "…Redo: tidied again")
+    end)()
+
+    -- a page only to look at: nothing draws on it, whatever tool is in hand
+    local look = Sketch.fromScene(Drawing.pictureScene(io.open(HERE .. "/media/memos-v3.canvas.png", "rb"):read("*a"), require("gzreader_b64").encode),
+        { canvas = PAGE, per_unit = 2, pen_only = true, pen_slot = PEN_SLOT })
+    look.read_only = true
+    check(#look.locked == 1 and look.locked[1].type == "image" and #look.strokes == 0, "a drawing shown as its picture: one picture, nothing to change")
+    for _i, name in ipairs({ "pen", "highlighter", "eraser", "lasso", "text", "sticker", "shape" }) do
+        look:setTool(name)
+        local o = run(look, { { hover(300, 500) }, { pen(300, 500) }, { pen(380, 560) }, { pen(460, 520) }, { hover(460, 520) }, { penGone() } }, 100 + _i * 10)
+        check(#look.strokes == 0 and #look:liveTexts() == 0 and #look.locked == 1 and #look.history == 0 and o.segments == 0 and look.selection == nil,
+            "…the pen with the " .. name .. " in hand: nothing drawn, chosen, rubbed out or put down")
+    end
 end)()
 
 print("== pictures with the lasso: placed chosen, moved, resized, copied, deleted")
@@ -1080,8 +1336,21 @@ print("== pen pressure and tilt (a Kindle with a pen)")
     check(Sketch.tilt(R, nil, nil) == nil and Sketch.tilt(R, 0, 0) == 0 and Sketch.tilt(R, 35, 0) == 0 and Sketch.tilt(R, 0, -40) == 0,
         "tilt: none told, none; a pen held to write (up to 40 degrees over) counts as upright")
     check(math.abs(Sketch.tilt(R, 50, 0) - 0.5) < 0.01 and Sketch.tilt(R, 0, -60) == 1 and Sketch.tilt(R, 63, 20) == 1
-        and math.abs(Sketch.tilt(R, 36, 36) - 0.546) < 0.01,
+        and math.abs(Sketch.tilt(R, 36, 36) - 0.289) < 0.01,
         "…from there to 60 degrees: 0 to 1, whichever way it leans (both axes together)")
+    local diag, angle = Sketch.tilt(R, 40, -40)
+    local side = Sketch.tilt(R, 49.87926, 0)
+    check(math.abs(diag - side) < 0.0001 and math.abs(angle - 49.87926) < 0.001
+        and diag == Sketch.tilt(R, -40, 40) and Sketch.tilt(R, -30, 30) == 0,
+        "the same physical lean shades equally at an angle and sideways")
+    check(Sketch.toolRadius("pencil", 10, 0.5, diag) == Sketch.toolRadius("pencil", 10, 0.5, side)
+        and Sketch.toolRadius("marker", 10, nil, diag) == Sketch.toolRadius("marker", 10, nil, side),
+        "the pencil and marker keep their widths when the pen turns")
+    local hundredths = {}
+    local scale = Sketch.noteRange(hundredths, 1024, 4000, -4000)
+    check(scale == diag and hundredths.lean_max == angle and hundredths.lean_sum == angle
+        and Sketch.tilt(hundredths, -9000, 20) == 1 and Sketch.tilt(hundredths, nil, 5000) == 0.5,
+        "the log and ink agree in hundredths of a degree, even with one axis or a horizontal pen")
     check(Sketch.toolRadius("pencil", 10, 0.5, 0) == Sketch.toolRadius("pencil", 10, 0.5) and math.abs(Sketch.toolRadius("pencil", 10, 0.5, 1) - 4 * Sketch.toolRadius("pencil", 10, 0.5)) <= 2
         and Sketch.toolRadius("pencil", 10, 0.5, 0.5) > 2 * Sketch.toolRadius("pencil", 10, 0.5),
         "the pencil laid over: up to four times as wide (the side of the lead)")
@@ -1559,6 +1828,57 @@ print("== writing turned into text (handwriting to text)")
     s2.hw = true
     run(s2, { { hover(300, 300) }, { pen(300, 300) }, { pen(320, 310) }, { pen(340, 300) }, { hover(340, 300) }, { penGone() } }, 0)
     check(s2:live()[1] and s2:live()[1].hw == true, "a stroke written with the text tool's Write is marked to be read")
+end)()
+
+print("== erase just the touched parts")
+;(function()
+    local sk = Sketch.new{ canvas = CANVAS, per_unit = 2, pen_slot = PEN_SLOT }
+    local original = { points = { { 50, 150, 0.2, 0.1 }, { 950, 150, 0.8, 0.9 } },
+        kind = "fountain", color = "#1971c2", width = 2 }
+    sk.strokes = { original }
+    sk.erase_parts = true
+    sk:frame({ pen(500, 180, ERASER) }, 1)
+    local change = sk:frame({ pen(500, 320, ERASER) }, 1.1)
+    check(change.redraw and change.area and change.area.x1 - change.area.x0 < 100,
+        "a fast eraser crossing refreshes a narrow strip of a long line")
+    sk:frame({ pen(500, 250, ERASER) }, 1.15)
+    sk:frame({ pen(540, 250, ERASER) }, 1.2)
+    sk:frame({ hover(540, 250, ERASER) }, 1.3)
+    local a, b = unpack(sk:live())
+    check(#sk:live() == 2 and a.points[1][1] == 50 and a.points[2][1] < 500 and b.points[1][1] > 540 and b.points[2][1] == 950,
+        "cut between two sparse points, continue along the line, keep the ends")
+    check(a.color == original.color and b.kind == original.kind and a.width == 2 and math.abs(a.points[2][3] - 0.5) < 0.03
+        and math.abs(b.points[1][4] - 0.54) < 0.03, "cut boundaries interpolate pressure and tilt and keep the brush")
+    check(#sk.history == 1 and #sk.strokes == 3 and sk:undo() and #sk:live() == 1 and sk:live()[1] == original,
+        "one undo per drag, no trace of intermediate cuts")
+    check(sk:redo() and #sk:live() == 2 and sk:live()[2] == b, "redo restores exactly the same pieces")
+    sk:setView(4, 0, 0)
+    check(original.points[1][1] == 100 and a.points[1][1] == 100, "zoom moves each point once")
+    sk:setView(2, 0, 0)
+    local reopened = Sketch.fromScene(sk:scene(), { canvas = CANVAS, per_unit = 2 })
+    check(#reopened:live() == 2 and not reopened:strokeAt(500, 150, 1) and reopened:live()[1].kind == "fountain",
+        "save and reopen keep the gap and the tool")
+    reopened.erase_parts, reopened.tool = true, "eraser"
+    local second = reopened:live()[2].el
+    run(reopened, { { finger(0, 220, 250) }, { lift(0) } })
+    local scene = reopened:scene()
+    check(#scene.elements == 3 and scene.elements[3] == second and scene.elements[1].id ~= scene.elements[2].id
+        and scene.elements[1].strokeColor == "#1971c2", "recut a saved line in its own layer with fresh ids")
+    check(reopened:undo() and #reopened:scene().elements == 2 and reopened:redo() and #reopened:live() == 3, "undo and redo an imported line")
+    local dots = Sketch.new{ canvas = CANVAS, per_unit = 2 }
+    dots.tool, dots.erase_parts = "eraser", true
+    dots.strokes = { { points = { { 50, 50 } }, width = 1 }, { points = { { 50, 50 }, { 50, 50 } }, width = 2 },
+        { points = { { 200, 50 }, { 300, 50 } }, width = 1 } }
+    run(dots, { { finger(0, 50, 150) }, { lift(0) } })
+    check(#dots:live() == 1 and dots:undo() and #dots:live() == 3, "a tap removes overlapping dots and repeated points")
+    run(dots, { { finger(0, 700, 700) }, { lift(0) } })
+    check(dots:canRedo() and #dots.history == 0, "missing ink leaves redo alone")
+    local zig = Sketch.new{ canvas = CANVAS, per_unit = 2 }
+    zig.tool, zig.erase_parts = "eraser", true
+    zig.strokes = { { points = { { 50, 100 }, { 500, 100 }, { 500, 300 }, { 50, 300 } }, width = 2 } }
+    run(zig, { { finger(0, 200, 130) }, { finger(0, 200, 450) }, { lift(0) } })
+    check(#zig:live() == 3 and not zig:strokeAt(200, 100, 1) and not zig:strokeAt(200, 300, 1) and zig:strokeAt(500, 200, 1),
+        "a single sweep can split the same bent line twice")
 end)()
 
 print("== the eraser on a full page: only strokes near it tested point by point")

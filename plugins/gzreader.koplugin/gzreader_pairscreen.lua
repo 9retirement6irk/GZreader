@@ -1,6 +1,7 @@
 -- Full-screen QR code shown while waiting for the phone to complete pairing.
 -- With `address` and `pin`: also the address to type into a browser and the
--- PIN it asks for (the setup page, gzreader_phone.lua).
+-- PIN it asks for (the setup page, gzreader_phone.lua), or a game's code to
+-- join with (`address_intro`, `pin_label`: gzreader_gamefriends.lua).
 
 local Blitbuffer = require("ffi/blitbuffer")
 local Button = require("ui/widget/button")
@@ -28,6 +29,9 @@ local PairScreen = InputContainer:extend{
     on_cancel = nil,
     address = nil, -- typed into a browser (with `pin`)
     pin = nil,     -- 6 digits
+    address_note = nil, -- (without `pin`) what's said above the address, in place of "Same Wi-Fi as this Kindle…"
+    address_intro = nil, -- (with `pin`) what's said above the address, in place of "Or in a browser on the same Wi-Fi, go to"
+    pin_label = nil,     -- (with `pin`) how the PIN is shown, in place of "PIN %1" ("Code %1")
 }
 
 local function spacedPin(pin) return pin:sub(1, 3) .. " " .. pin:sub(4) end
@@ -64,7 +68,7 @@ function PairScreen:init()
     if self.pin and self.address then
         -- or type the address into any browser on the Wi-Fi, then the PIN
         table.insert(group, TextBoxWidget:new{
-            text = _("Or in a browser on the same Wi-Fi, go to"),
+            text = self.address_intro or _("Or in a browser on the same Wi-Fi, go to"),
             face = Font:getFace("cfont", 18),
             width = text_w,
             alignment = "center",
@@ -73,7 +77,7 @@ function PairScreen:init()
             width = text_w, alignment = "center" })
         table.insert(group, VerticalSpan:new{ width = Size.span.vertical_large })
         self.pin_widget = TextBoxWidget:new{
-            text = T(_("PIN %1"), spacedPin(self.pin)),
+            text = T(self.pin_label or _("PIN %1"), spacedPin(self.pin)),
             face = Font:getFace("tfont", 30),
             bold = true,
             width = text_w,
@@ -83,7 +87,7 @@ function PairScreen:init()
         table.insert(group, gap)
     else
         table.insert(group, TextBoxWidget:new{
-            text = _("Same Wi-Fi as this Kindle. No camera? Open this address:") .. "\n" .. self.url,
+            text = (self.address_note or _("Same Wi-Fi as this Kindle. No camera? Open this address:")) .. "\n" .. self.url,
             face = Font:getFace("smallinfofont", 16),
             width = text_w,
             alignment = "center",
@@ -118,7 +122,7 @@ end
 --- A new PIN, or (pin nil) why there's none now.
 function PairScreen:setPin(pin, why)
     if not self.pin_widget then return end
-    self.pin_widget:setText(pin and T(_("PIN %1"), spacedPin(pin)) or why or "")
+    self.pin_widget:setText(pin and T(self.pin_label or _("PIN %1"), spacedPin(pin)) or why or "")
     UIManager:setDirty(self, "ui")
 end
 

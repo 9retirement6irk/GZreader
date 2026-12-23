@@ -3,7 +3,7 @@ The **device hub** is a small server you run yourself, for a household with seve
 - see every device: its name, when it was last seen, its model, version and battery;
 - keep each person's **sign-ins** (books, notes, photos, music, recipes, house, calendars, AI) in one place, so every device signs in by itself;
 - keep the **daily paper** and the **game board** the same on all of a person's devices;
-- play **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman** and **Battleship** with the other people in the household;
+- play **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman**, **Battleship** and **Five Letters** with the other people in the household;
 - turn on automatic updates for each device.
 
 It's optional: GZreader works the same without one. Kindles without Wi‑Fi (the Kindle 2 and DX) can't join.
@@ -72,17 +72,29 @@ If sign-in fails, the page gives the provider's reason. Usually the client secre
 
 ## The hub's page
 
-Four tabs at the top, **Users**, **Devices**, **Games** and **Activity**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
+Tabs at the top: **Users**, **Devices**, **Games**, **AI**, **Activity** and **Customization**, then the **padlock** (managers) and Sign out. The page is dressed like a reading nook, as the GZreader website is: your services are notes pinned on a cork board, everyone else is a library card, a person's page is a card file with a notepad, and the padlock is a brass one. It follows your computer's dark mode.
 
 - **Users** has a card for each person. Yours shows your Kindles (green dot: has its key; orange: waiting; grey: hasn't sent one) and a tile for each service: ✓ kept at the hub, + not set.
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
 - The **padlock** locks and unlocks the sign-ins. Tap it for the passphrase (or **Lock**), every Kindle and whether it has its key, and **Look for new Kindles**. It stays unlocked while you move around; saving a form locks it again.
 
+### On your phone's home screen
+
+The hub's pages can be added to a phone's or tablet's home screen as an app: it gets the GZ icon, opens in a window of its own without the browser's address bar, and starts at **Games → Play**.
+
+- **iPhone or iPad (Safari):** open the hub, tap **Share**, then **Add to Home Screen**.
+- **Android (Chrome):** open the hub, tap the **⋮** menu, then **Add to Home screen** or **Install app**.
+- **A computer (Chrome or Edge):** the install icon at the end of the address bar.
+
+If you were signed out, you sign in and land on Play. Someone without a Kindle can do the same from the **/join** page: their icon opens at /join, which takes them back to their games. When the phone can't reach the hub, the app says so with a **Try again** button; it keeps nothing of the hub's pages on the phone.
+
+This needs the hub on **https** (see Behind a reverse proxy). Over plain http a phone only saves a bookmark, which opens in the browser.
+
 ## Devices: every Kindle at a glance
 
 The **Devices** tab lists every Kindle that's joined the hub, one card each. A manager sees everyone's (with whose it is); a member sees their own.
 
-- **When it was last seen.** A green dot and **On now** if it checked in within the last 10 minutes; otherwise "Seen 5 hours ago", **Not seen for 9 days** (three days or more), or **Never checked in** for one that joined and hasn't come back. A Kindle checks in when its Wi-Fi comes up and while it's in use, so one that's asleep or has Wi-Fi off isn't "on".
+- **When it was last seen.** A green dot and **On now** if it checked in within the last 10 minutes; otherwise "Seen 5 hours ago", **Not seen for 9 days** (three days or more), or **Never checked in** for one that joined and hasn't come back. A Kindle checks in when its Wi-Fi comes up, every half hour while it's awake with Wi-Fi on, and when it starts or wakes (turning Wi-Fi on for it after 6 hours without one), so one that's asleep or switched off isn't "on".
 - **Battery and storage** as bars (red when low), its **model**, **GZreader version** and **firmware**.
 - **Behind** marks a Kindle whose GZreader is older than the newest one among the hub's Kindles. Test builds count as the version they're built on.
 - Whether updates are automatic, its last backup, whether it has its key, and anything it's been asked to do that hasn't happened yet.
@@ -103,6 +115,10 @@ Under each Kindle's card, **Ask it to**: **Install update**, **Restart GZreader*
 - An update or a restart never interrupts: it waits until Home (or the Downloads tab) is on screen, as installing updates automatically does. An update also waits for downloads and playing to finish and for some battery. **Install update** works even when automatic updates are off for that Kindle.
 - The card lists the last few actions: waiting for its next check-in (with **Take back**), sent to it, done (with what the Kindle said, "already up to date (2026.11.30)", say), or didn't work. Each is in the Activity log too.
 - Pressing a button twice asks once.
+
+## Home Assistant
+
+Managers can let [Home Assistant](Home-Assistant-Integration) in. Make a token in the **Home Assistant** card at the bottom of **Devices**; the hub shows it once, and lists each token with when it was last used and a **Remove** button. With a token, Home Assistant reads every Kindle's battery, storage and check-ins and each person's games. It can also send notifications, which each Kindle shows at its next check-in (listed on its card as **Notification**), and press the same buttons as **Ask it to**.
 
 ## Backups of each Kindle
 
@@ -138,6 +154,16 @@ The **Activity** tab lists what happened, newest first: sign-ins (and failed one
 - Lines are kept a year. To keep them longer or shorter, set `HUB_ACTIVITY_DAYS` (in days, a week at least).
 - Behind a reverse proxy, the address is the one your proxy puts last in `X-Forwarded-For` (Caddy and nginx do), believed only when the request came from a private address.
 
+## Wi‑Fi networks every Kindle shares
+
+Every Kindle on the hub shares the Wi‑Fi networks saved on it, whoever's Kindle it is: a network saved on one (in its own Wi‑Fi settings, or on its [setup page's Wi‑Fi tab](Wi-Fi#add-a-network-from-your-phone)) is saved on all the others at their next check‑in, and a changed password reaches them too. A network forgotten on a Kindle comes off the hub's list; the other Kindles keep theirs.
+
+The list is sealed with the **household key**, which the hub can't open. A manager's browser makes that key the first time the padlock is opened on the hub's page, and seals it for each person under their own key, so each Kindle opens it with the key it was handed. Someone added later gets it the next time the padlock is opened.
+
+**Users** has a **Wi‑Fi networks** card under the people. With the padlock open it lists the networks (names only), and a manager can **Add a network** (its name and password; the same name replaces one, which is how a password is changed) or **Remove** one. Removed there, the Kindles that have it keep it, but it isn't given out again. Each change is in the Activity log, never a name or a password.
+
+On a Kindle, **Settings → Device hub → Share Wi‑Fi networks** turns it off for that Kindle. More in [Wi‑Fi](Wi-Fi#every-kindle-on-your-hub-shares-its-networks).
+
 ## People: the household
 
 On **Users** a manager adds the household (the last card):
@@ -153,11 +179,11 @@ On **Users** a manager adds the household (the last card):
 2. On the device: **Settings → Accounts and services → Device hub** → **Connect by typing** (or **Connect with QR code** to use your phone). The setup guide offers it too.
 3. Enter the hub's address and the code.
 
-The device checks in when Wi‑Fi comes on, at most every 30 minutes. **Check in now** does it at once. You can rename it on the device or in the hub.
+The device checks in at most every 30 minutes: when Wi‑Fi comes on, every 30 minutes while it's awake with Wi‑Fi on, and when it starts or wakes up. At start or on waking, if its last check-in is over 6 hours old, it turns Wi‑Fi on for one by itself (quietly, and not when Wi‑Fi is set to Off). A Kindle that's asleep, switched off or out of battery doesn't check in. **Check in now** does it at once. You can rename it on the device or in the hub.
 
 ## Credentials: sign-ins kept for each person's devices
 
-A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory or BookOrbit), Notes, Photos, Music (Plex), Recipes, House, Calendar (an account and calendar links) and AI keys. Each of their devices signs in by itself at its next check-in. BookOrbit's and Immich's forms say what the API key needs, where to make it and what to tick: see [BookOrbit](BookOrbit#the-api-key-what-to-tick) for BookOrbit; Immich's needs album.read, asset.read and asset.view (or all permissions), and user.read if you want the Kindle to show whose key it is.
+A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory or BookOrbit), Notes, Photos, Music (Plex), Recipes, House, Calendar (an account and calendar links) and AI keys. Each of their devices signs in by itself at its next check-in. AI can have a key for Claude and one for an OpenAI-compatible service at once: a device uses the one you changed most recently on the hub, and you can still pick the other on the Kindle. BookOrbit's and Immich's forms say what the API key needs, where to make it and what to tick: see [BookOrbit](BookOrbit#the-api-key-what-to-tick) for BookOrbit; Immich's needs album.read, asset.read and asset.view (or all permissions), and user.read if you want the Kindle to show whose key it is.
 
 **The hub can't read them.** They're locked in your browser with a **vault passphrase** you choose the first time. If you lose it, nobody can open them, not even the hub: you'd enter the sign-ins again.
 
@@ -175,22 +201,81 @@ A person's page keeps their sign-ins (unlock the padlock first): Books (Grimmory
 - **Already signed in on a device?** Settings → Accounts and services → Device hub → **Send sign-ins to the hub** sends them to the hub, locked. (Grimmory passwords can't be sent: type that one on the hub.)
 - A service the hub signed in says **Managed by hub** on the device. Change it at the hub, or turn off **Sign-ins from the hub** on the device.
 
+### Members: their own services
+
+A member (someone who isn't a manager) sees the same sections on their own page: Books, Notes, Photos, Recipes, House, Calendar, Music, Podcasts and AI, each with a dot (green: connected).
+
+- **What's connected**: each section lists what their Kindles say they're connected to (for example "Sean's Kindle: BookOrbit · sean · books.example.com"), and whether a sign-in is kept at the hub for them.
+- **Connecting one themselves**: each section has the service's form (the other kind of Books under **Or Grimmory**). They fill it in and press **Send to my Kindles**.
+  - What they type is locked in their browser for their own Kindles' keys. The hub can't read it, and keeps it only until the Kindle takes it.
+  - Each Kindle connects at its next check-in, once Home is on screen. Its card under **Kindles** shows **Connect BookOrbit**, sent to it, then done or why not, and the Activity log says so too.
+  - A Kindle that has the person's key (handed over by a manager) also keeps it at the hub, locked, so their other Kindles and new ones get it too.
+  - Connecting again replaces what the Kindle had.
+  - A Kindle has to have checked in once since joining (it sends its key then). Calendar links are added on the Kindle's setup page or by a manager.
+
 The page needs HTTPS (passkeys too, and the hub's address must be a name, not a bare IP address). Passkeys belong to that address: if the hub moves to another one, add them again. Each device's key has a short name (like `16C0-6010`) shown on the hub and on the device: if they match, it's the right device.
+
+## AI: one key for the household
+
+The hub can hold one AI key for everyone, so no Kindle needs a key of its own. Managers set it up on the hub's **AI** tab:
+
+1. Choose the service: **Claude**, or a service that speaks OpenAI's Chat Completions API (give its address).
+2. Type the model (Claude's default is `claude-haiku-5-5`) and paste the key.
+3. Tick **Kindles ask through the hub** and **Save**.
+
+At their next check-in the Kindles on the hub use it for everything that uses AI: handwriting, Explain and Translate, the dictionary, flashcards, pen pals and the daily paper's AI edition. On the Kindle it shows as **Your hub's AI** under Settings → Accounts and services → AI. Someone can still choose their own key there, and turning the hub's AI off goes back to it.
+
+While it's on, everyone's page on the hub shows their AI as connected: a green dot by **AI**, and at the top of its section "Connected through the hub's AI" with the model, and what they've spent this month against their limit. Once their month's limit (or the household's) is reached, the dot turns amber and says their Kindles can't ask until the month changes. A key of their own can still be kept for them below it (a member: "A key of your own instead").
+
+The key stays on the hub (in a file of its own in the data folder, not in the database). Or set `HUB_AI_KEY` in the hub's environment and it's used instead.
+
+The **AI** tab shows what was used this month, in the last 30 days, or for everything kept:
+
+- what was spent against the household's limit, and about where the month will end at this pace;
+- how many requests and tokens, how many were answered, why the others weren't (busy, refused key, took too long), and how long an answer usually takes;
+- spending by day (by month for everything kept), a colour for each person;
+- each person with their Kindles: what they spent, and this month against their own limit;
+- what it was for (handwriting, Explain and Translate, the dictionary, flashcards, pen pals, the daily paper…);
+- the latest requests: when, who, which Kindle, what for, tokens and cost. **Only those that didn't work** narrows the list to failures.
+
+**Settings** (the button at the top, managers only) turns it on or off and sets the service, the model, the key (who set it and when shows; never the key), the limits and the prices. **Try it** asks the service for one word with what's saved and says whether it worked.
+
+What was asked and answered is never kept. The cost comes from the prices on the page: Claude's are Anthropic's list prices from December 2026, and you can change them or add another model's. Check them against your bill.
+
+**The service's models**: with a key saved, the hub asks the service for its list of models, and the **Model** picker offers them with what a million tokens cost, in and out. For Claude, the prices are Anthropic's list prices, matched by each model's name; an OpenAI-style service's are its own when it gives them (OpenRouter does), and otherwise **price not known** (add one under **Prices**). The list is looked up again when the service, its address or the key changes, once a day when Settings is opened, and with **Look up its models again**. Models the service is retiring are grouped as **Older**. A price set under **Prices** is used instead of the list's.
+
+**Model for the paper** (under **Daily paper summaries**) is the model everything the hub's AI writes for the [daily paper](Daily-Paper) uses: the summaries, the order, the stories it picks and its own sections. Pick one from the same list, or keep **The hub's model**; a cheaper one is usually enough. The same picker is on **Customization → Daily paper** under **The AI editor**.
+
+**Monthly limits** (in dollars): one for the household (everyone together) and one for each person. Past the household's, every Kindle says so; past a person's, their Kindles do, until the month changes (UTC). With the box ticked, the Activity tab notes it once a month when someone, or the household, reaches 80% of their limit (the hub doesn't send email). Members see their own use on the AI tab, but not the settings.
 
 ## The daily paper and the game board, the same everywhere
 
 With nothing to set up, a person's devices share:
 
 - **the game board**: games in progress (pick up a crossword on another device), the history and achievements;
-- **the daily paper**: on or off, the feeds and the paper's settings. **Daily paper** on each person's page changes them. Your own feeds are locked like a sign-in.
+- **the daily paper**: on or off, the feeds and the paper's settings. **Daily paper** on each person's page changes them. Your own feeds are locked like a sign-in for the other Kindles.
+
+The hub also **makes the paper** each Kindle reads: see [Made on the hub](Daily-Paper#made-on-the-hub). For that a Kindle sends it the feeds, your own included, readable, when it asks for its paper (not at check-in), and only while the hub makes papers.
 
 Each device brings its changes when it checks in and takes the others'. If you played on two devices in between, nothing is lost.
 
+## Computer games
+
+For all twelve timed puzzle challenges, **Race the computer** sets a fixed time to beat, shown before you start. Each help adds 30 seconds to your time. On Kindle, choose the same option again to resume the offline trial. A themed puzzle uses the theme of your solo game.
+
+Open a game and choose **Against the computer** on the hub’s Play page or on the Kindle. On a Kindle this works offline. Mancala, Mosaic, Battleship and Word Tiles use their existing local opponents. Install the Word Tiles dictionary before going offline. Offline saves stay on that Kindle. Choose **Continue with computer** in the same menu to return to a practice table.
+
+For Word Search Race, Hive Together, Crossword Together and Mahjong Turns, first open Word search, Spelling Hive, Crossword or Mahjong. Hive and Crossword offer two computer modes. **With the computer** gives you a partner who adds an answer after each of yours. **Against the computer** awards a point per answer. The computer searches every 35 seconds, or every 18 seconds in Word Search Race.
+
+The offline version of Property Lane is a short 15-round game scored by cash and sites. Category Rush uses three untimed rounds. Offline Five Letters gives both players the same word. In Hangman, hide a word for the computer. In Bingo, both cards mark automatically. The Hub uses its regular game rules and keeps computer rooms private.
+
 ## Games with each other
 
-People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and Battleship](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles and deals Mosaic's trays, so no device knows them in advance, and nobody's device is told anyone else's tiles. For Hangman and Battleship the hub also keeps what each player hides (the word, each fleet) and answers each guess or shot itself, so no other device ever has it; it's shown to the players when the game is over. Finished games drop off the list after a while.
+People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman, Battleship and Five Letters](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles and deals Mosaic's trays, so no device knows them in advance, and nobody's device is told anyone else's tiles. For Hangman, Battleship and Five Letters the hub also keeps what each player hides (the word, each fleet, the word each chose for the other) and answers each guess or shot itself, so no other device ever has it; it's shown to the players when the game is over. Finished games drop off the list after a while.
 
 ### The Games tab
+
+The Games tab has two sub-tabs: **Play** (playing in your browser: below) and **Rooms and scores**:
 
 - **Your games, by what they want:** **Your turn** first, then **Open rooms** anyone can join, games **Going on**, and those **Finished lately**. Each card shows its players, the scores the Kindles last sent (★ the winner), whose turn it is and when it last moved. A manager sees every game in the household.
 - **Activity:** what happened in your games, in words, in a card that scrolls on its own: "Ball 46 called.", "Maya played 3 tiles.", "Sam joined.", "Will passed."
@@ -198,6 +283,7 @@ People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and
   - **How it stands** (or **How it ended**): the game's board, drawn from its moves. Word Tiles: the board with every tile and the words played, newest first. Battleship: both seas with the hits and misses, and the ships once the game is over. Hangman: the word as far as it's guessed and the wrong letters, and the whole word once it's over. Bingo: the balls called. Mancala: the pits and stores. A challenge: everyone's time. Mosaic has no board here, only its scores.
   - **Details**: when it started, how long it's run, how many turns each player has taken, and how it ended.
   - **What happened**: the newest moves in words.
+- **Today's word**: who has played today's Five Letters word (the one the hub sets for everyone, a new one at the hub's midnight) and in how many guesses. The page never shows the word.
 - **Players**: everyone on the hub, with how many games they've played and won with people here. Open someone for **their stats**: games finished (as their Kindles count them, alone too), games with people and how many won, days running, trophies; a table by game; their record against each person; every game finished with this week's, this month's and the best time; and their latest games. Someone who turned off "Show me on the hub's leaderboard" on their Kindle is listed and shown only to themselves and managers.
 - For the game's maker or a manager, a game's page also has **Room and settings**:
   - **Close the room to new players**, or **Open the room to anyone**. People asked can still come.
@@ -213,6 +299,75 @@ People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman and
   Games going on keep theirs; change one on its own page.
 - Each change is in the Activity log.
 
+### Play: the games in your browser
+
+The **Games** tab opens on **Play** (its other sub-tab is **Rooms and scores**, described above). Play is your [game board](Game-Board), laid out as on a Kindle, on a computer or a phone, signed in as yourself. Every game on a Kindle's board is here, and they're the same games: what's going on your Kindle goes on here, and what you play here is on your Kindle after its next check-in (with the Game board on and the Kindle joined to the hub).
+
+On a phone, the board shows three cards across. Open a game to use the full width and tap **×** beside its title to return to the board. In Five Letters you can tap the letter keys, correct a letter with **⌫**, then tap **Enter**. Tap the text field if you prefer your phone’s keyboard.
+
+- **Game board** across the top, with today's date. Under it, as on a Kindle:
+  - **Keep playing**: the games going, two of them a tap from their page ("3 going · 1 more under the tabs").
+  - **Invites**: a red strip when someone on the hub has asked you to a game. Tap it for the list.
+  - **Words**, **Puzzles** and **Tables**: a tab for each kind of game, with a card each game: its picture, how it stands ("Space · started", "Choose a theme"), a ▶ ring on one that's going, and **Your turn**, **Invite** or **Open game** on a table game waiting on you. Swipe sideways on a phone, or use the arrow keys on a tab, to change tabs. `/play#tables` opens on a tab, `/play#maze` on a game's card.
+  - **Trophies** (how many of the 54 are won, the latest, and how near the next one is), **This week** (the days running, a square a day) and **Friends** (the games waiting on you, the invites, and **Leaderboard**, on Rooms and scores).
+- **A game's card** opens its sheet: **Continue** when one's going, and **New game**:
+  - **Crossword**, **Word search** and **Scramble** ask for a theme: **This season**, **A bit of everything**, or one of the board's categories and seasons. A theme a Kindle made (from a book, today's paper, flashcards or the AI) is played here as it is, and **New game** on its page offers **the same theme** again.
+  - These and the **Maze**, the **Sudoku**, **Five Letters** and **Groups of Four** have **Easy**, **Normal** and **Hard**, as on a Kindle. The page remembers your choice; a Kindle keeps its own.
+  - **Mahjong** asks which table: **Pyramid** or **Towers**.
+  - The table games (**Mancala**, **Hangman**, **Battleship**, **Bingo**, **Mosaic**, **Word Tiles**) start an **Open game** on the hub (Word Tiles: for 2, 3 or 4) that anyone can join from their Kindle or their browser, and list your games of it and the ones you can join. Playing the computer is on your Kindle.
+  - **Five Letters** has both: **New game** on your own, and under **With people** an **Open game** for two, head to head.
+  - **With people…** starts a game with the people you choose, as a Kindle's **New game with friends** does. Tick people on your hub (and your guests); they get the invite on their Kindle, or on the hub's Games page in a browser, a phone's too. **People without a Kindle** (− and +) keeps seats for people who join with the game's code; the game's page shows the code as soon as it opens. Word Tiles also has **A turn within**. At the top it says how many the game takes: a Bingo game takes 12 (you and 11 more), Word Tiles and Hangman 4, the others 2.
+- **The puzzles on your own**:
+  - **Crossword**: tap a square (tap it again to turn between across and down) and type; the clue you're on shows above the grid, and a clue in the lists takes you to its word. **Check** marks the wrong squares (and counts as help, as on a Kindle). On an easy one each word's first letter is printed.
+  - **Word search**: drag across a word, or tap its first letter and then its last.
+  - **Scramble**: tap two letters to swap them; a word put right moves on to the next. **Hint** puts a letter right.
+  - **Maze**: the arrows (on the page, or the keyboard's) walk to the next turning, or draw your way through with a finger or the mouse.
+  - **Sudoku**: tap a square, then a number on the pad (or type it). **Check** marks the wrong ones.
+  - **Mahjong**: tap a free tile, then its match. **Hint**, **Shuffle** and **Undo** as on a Kindle.
+  - **Pattern Tiles**: tap a tile, then another with the same ground, frame or heart.
+  - **Triangles**: tap a dot, then another, to draw a line of the picture.
+  - **Five Letters**, **Groups of Four**, **Spelling Hive** and **Letter Square**, as before.
+  A puzzle made here is made from the same seed and rules as a Kindle's, so a Kindle plays exactly the one you see (a maze started here keeps its size on the Kindle). A finished one goes into the board's history and totals, and the Kindle gives you the trophies they earn when it takes them; the board counts those already. If you play on both at once, your Kindle keeps its game and adds the hub's finished ones to its history, as with two Kindles.
+- **A table game's page** shows the board from your side and waits for the others' moves: it moves on by itself when someone plays, on their Kindle or here.
+  - **Mancala**: your pits along the bottom and your store on the right. Tap a pit to sow it.
+  - **Hangman**: whoever started it types the word (only they and the hub know it); the others tap letters in turn.
+  - **Five Letters with two**: type a five-letter word for the other player (only you and the hub know it), then guess theirs in six tries, in your own time; the hub marks each guess. Under your grid you see how their guesses at your word were marked. Fewer guesses wins.
+  - **Battleship**: **Shuffle** your fleet till you like it, then **Put to sea**. Tap a square of their sea to fire on your turn. Your ships are drawn as ships, each over its own squares; a hit is a red cross on the deck, and a ship you've sunk is drawn dark where it lay in their sea.
+  - **Bingo**: everyone presses **Ready**, and the hub calls the first ball once everyone is (the page says who's ready and who isn't yet). If you made the game and are ready yourself, **Start anyway** begins the calling without the ones it's waiting for (it asks first). If you made the game, **Call time** sets how often a ball comes (5 to 60 seconds), before the calling starts or while it's on. Tap a number on your card once it's called; a line of five is your BINGO. (Your daubs are kept in that browser.)
+  - **Mosaic**: tap tiles of one colour on a tray or in the middle, then one of your rows (the ones they fit are outlined) or the floor.
+  - **Word Tiles**: tap a tile on your rack, then a square (a blank asks which letter); tap a tile you laid to take it back. **Play** sends the turn; **Swap…** and **Pass** as on a Kindle. Words are checked against GZreader's own word list, which the hub downloads from GZreader's site the first time (as it does the dictionary).
+  - **Five Dice**: for two to six. On your turn press **Roll**, tap the dice to keep, **Roll again** (three rolls at most), then press the outlined number in the box you want to fill. The hub rolls the dice and keeps the score. **Rules** has the scoring. A table for more than two can be started sooner by whoever made it (**Start with 2**).
+  - **Four in a Row**: for two. The hub says who goes first (their discs are the red ones). On your turn press any place in a column: your disc falls to the lowest empty place, shown by a dashed ring. The last disc played has a dot, and the winning four are ringed.
+  - **Category Rush**: for two to eight, everyone at once. Whoever made the game presses a line to set the time, the categories and the rounds; everyone presses **Ready**. Then type something beginning with the round's letter in each box before the clock runs out, and press **Done** (it asks first if a box is empty). What you type goes to the hub as you leave each box, and nobody sees it until the round ends. The answers are then shown with their points: press someone else's answer to object to it, and again to take that back. The page isn't drawn again under a box you're typing in, so a phone's keyboard stays up.
+  - **Dots and Boxes**: for two to four. On your turn press between two dots to draw a line; the place to press is wider than the line. The fourth side of a box makes it yours, with your letter in it, and you go again. The last line drawn is marked, and the boxes are counted by each name.
+  - **Checkers**: for two. The hub says who goes first, with the red pieces; you see the board from your own side, your pieces at the foot of it. Press one of your pieces (those you can move have a white ring), then one of the squares marked with a dot. You must jump when you can: where a jump lands has a ring round its dot, and a piece that can jump again is picked up for you. A crown marks a king. The squares the last piece moved between are lighter, a cross is where a piece was taken, and the pieces left are counted by each name.
+  - **Crazy Eights** for two to six. Only you see your hand. Match suit or rank, or play an eight to name the suit. First out wins.
+  - **Go Fish** for two to six. Ask a friend for a rank you hold. Collect all four to make a book. Most books wins.
+  - **Rummy** for two to six. Draw a card, discard one and group your hand into sets and runs. The hub finds your best groups.
+  - Open Word search for **Word Search Race**, Spelling Hive for **Hive Together**, Crossword for **Crossword Together** or Mahjong for **Mahjong Turns**. The same menus still offer solo play and challenges.
+  - **Hive Together** lets two to six players fill one shared list. Everyone can enter words at the same time.
+  - **Word Search Race** for two to six. Play on one shared grid. Choose the first and last letters of a word to claim it. The first correct claim earns a point.
+  - **Crossword Together** for two to six. Choose a clue and fill the same crossword at the same time. Everyone sees the letters from each solved clue.
+  - **Mahjong Turns** for two to six. Share a stack of tiles with two to six players. Take one matching pair per turn. Most pairs wins.
+  - **Last Card** for two to six. Play on the suit pile or number pile. A card that matches both earns another turn. Empty your hand first to win.
+  - **Property Sets** for two to six. Pick one building from the shared market each turn. Build a home, a shop and a park in the same district for a bonus.
+  - **Property Lane**: for two to six. Whoever made the game presses **Theme** and **The game ends** to choose them, then **Start**. On your turn press **Roll**; where you land is shown in the middle of the board with what it costs and earns, and **Buy** or **Don't buy** when nobody owns it. Press any space to see its card (press it again to go back); on your turn the card of a place of yours has buttons to build, sell a house, mortgage or pay a mortgage off. Each player's money is by their name, and the list under the board says where everyone is. **What happened** on the page has the last thirty things anyone did. If you owe more than you have, the game waits while you raise it; **Go bankrupt** asks first.
+  - **Give up** ends the game, as on a Kindle.
+  - **Leave game** is beside each game you're in, in a card's **On your hub** list and in **Friends**. It says what leaving does and asks first, as on a Kindle: with two playing you forfeit and the other player wins; with more, the game goes on without you and comes off your lists; a game that hasn't begun has nothing to forfeit, and passes to the next player if you made it. A game with no **Give up** of its own has **Leave game** on its page too: a Bingo room, Hangman with several guessing, a table that hasn't begun.
+  - **Close game** ends a game for everyone with nobody winning. You can close a game you started; a manager can close any game in their lists. It's on the game's page, and beside each game in a card's **On your hub** list and in **Friends**. It asks first. The players' Kindles and pages then say the game was closed.
+  - **At the end**, the page asks as a Kindle does: **Play again**, or another game for as many people. If someone asks first, their invite comes up there: **Play** or **No thanks**.
+  - **People without a Kindle?** While your game has a seat free, **Make a code**. The page shows where they go (your hub's `/join` address) and a six-digit code. Tell them both, or **Copy the link** (or **Share…** on a phone), which has the code in it. They type the code and their own name on a phone or a computer and play in its browser, with no account. The code works for a day, until the seats are taken. Their phone must be able to reach your hub.
+- **Manage guest** appears beside each of your guests under **With people…**. If the guest changes browsers or clears their data, choose **New private link** and send it only to them. It opens their existing games and invites. Their earlier links still work. If they have no games, invite them first. **Remove guest** asks for confirmation, cancels their invites, revokes all their links and frees the name for a new guest. Finish or close games they are playing first.
+- **The join page** (`/join`): the code, then their name. A wrong code says so; after too many wrong codes it asks them to wait a few minutes. The browser remembers them: on the same page later, **Your games here** takes them back to their games, and a new code joins them under the same name without asking it. Another person can't take a name a guest of yours already has.
+- **A guest's page** (where the code or a link takes them): their game, **Play** or **No thanks** to an invite, and the board as anyone's; nothing else of your hub. If they have more than one game going, buttons at the top switch between them. At the end it asks **Play again** (the same game), and when you play again with them their page follows into the new game. The link keeps working for their next games until they haven't played for 30 days.
+- A win in the browser counts as one with people on the hub, in the Games tab's stats.
+- **Challenges** (the same puzzle for each of you, fastest wins) are on the Play page as they are on a Kindle, and a challenge is the same puzzle in both places. A puzzle's card has **Challenge friends…** under **Challenges**: tick who (up to 7 people on your hub) and each of you gets it, on their Kindle or on this page. A crossword, word search or scramble is made from the theme you're playing, so start a game of it first.
+  - The challenges you're in or asked to are listed on the puzzle's card and in **Friends**. One you're asked to says **Answer**: its page asks **Play** or **No thanks**.
+  - A challenge's page is the puzzle itself, your own copy of it: your own game of that kind stays where you left it. The clock starts with your first move, and the page says what counts as help in that puzzle (30 seconds each) and what counts as not finished.
+  - When you finish, the page shows your time, the results so far and who's still to finish, with your finished puzzle under them to look at. It turns to the final results by itself when the last person finishes. Nobody sees the others' times before they've finished their own.
+  - Whoever made a challenge, or a manager, can **Close challenge**, on its page and beside it in the lists.
+  - Spelling Hive and Letter Square are made from GZreader's word lists, which the hub downloads from GZreader's site. A hub that can't get them says so, and those two are then played on Kindles only.
+
 ## The dictionary
 
 A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open English WordNet) from the hub, not from GZreader's website. The first time a Kindle asks, the hub fetches it from the website, checks it against the website's list (its size and SHA‑256), and keeps it in its data folder (`dictionary/`). After that every Kindle gets the hub's copy. The hub checks the website's list again at most every six hours and takes a new edition when there is one, removing the old one. If the website can't be reached, the copy it has is served. If the hub can't give it to a Kindle at all, the Kindle downloads it from the website itself.
@@ -221,7 +376,7 @@ A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open E
 
 ## Stickers: the packs Kindles download
 
-Managers have a **Notes** tab at the top, with two sub-tabs: **Stickers** and **Paper**. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
+Everyone has a **Customization** tab at the top, with the sub-tabs **Sleep and wallpaper** (below), **Stickers**, **Paper**, **Wallpapers** and **Ornaments** (and **Daily paper** for managers). A member's show only their own packs (see [Your own packs](#your-own-packs) below); a manager's show every pack. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
 
 - **GZreader's own packs** (Whimsy, Neon dream, Planner) are put in when the hub first starts. After that they're packs like any other: change them or remove them. If you remove one, **Put GZreader's packs back** adds it again as it comes.
 - **+ New pack** makes a pack: type its name in the box that opens there and press Enter. **Rename pack** (or a double-click on the open pack's tab) and **Remove pack** are on its sheet. Names are always typed where they are: Enter or clicking away saves, Esc leaves it as it was. Removing asks on the page, with **Remove** or **Keep**.
@@ -236,9 +391,11 @@ Managers have a **Notes** tab at the top, with two sub-tabs: **Stickers** and **
 
   On the Kindle, a pack's Stickers tab shows one sub-pack at a time: its name is a button that opens the list of them (each with how many stickers it has), as Kid Pix's categories do. One inside another is named with the ones it's in, “Animals › Farm”; stickers in no sub-pack are under **Other**. The sub-pack you last opened is the one shown next time. A pack can have up to 100, counting every depth.
 - The cross on a sticker removes it.
-- **Kid Pix** has a tab that can't be changed. Those stickers aren't on the hub: a Kindle gets them from its Memos server, and only when that Memos has them (the Memos fork).
+- **Kid Pix** has a tab that can't be changed. Those stickers aren't on the hub: a Kindle gets them from its Memos server, and only when that Memos has them (the Memos fork with its Kid Pix plugin).
 
 A hub keeps up to 40 packs of up to 1,000 stickers each (512 MB of stickers in all). On a Kindle the packs show in colour on colour screens; SVGs are drawn by KOReader's SVG reader, which knows shapes, paths and gradients but not text or filters, so a fancy SVG may look different there (a PNG always looks the same).
+
+The Kindle downloads the whole pack for offline use. When you open it in a drawing, the Stickers window loads only the pictures in view. Scrolling frees the pictures that leave the window and loads the next rows from the device.
 
 ### Packs as a file: export and import
 
@@ -254,7 +411,7 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 
 ## Papers: paper packs and your own backgrounds
 
-**Notes → Paper** holds the paper packs Kindles joined to the hub can download: more pages to draw and write on. A Kindle joined to the hub gets its paper packs from here, not from GZreader's site: when drawing, the Paper window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it, from the Kindle's next check-in; a pack removed at the hub is taken off the Kindles that had it (pages already drawn on its paper keep it).
+**Customization → Paper** holds the paper packs Kindles joined to the hub can download: more pages to draw and write on. A Kindle joined to the hub gets its paper packs from here, not from GZreader's site: when drawing, the Paper window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it, from the Kindle's next check-in; a pack removed at the hub is taken off the Kindles that had it (pages already drawn on its paper keep it).
 
 - **GZreader's own papers** come first: **Paper**, **Planners**, **Health** and **Money**, the Paper window's own tabs, with their groups as sub-packs (Lines, Grids and dots, Layouts…; Day, Week, Month…). Each page is marked **GZ**: it comes with GZreader and the Kindle draws it (a dated planner page for this month or year), so there's nothing to upload or download. Here you arrange them:
   - rename a page or a pack;
@@ -274,24 +431,55 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 
 ## Wallpapers: wallpaper packs and your own photos
 
-Managers have a **Wallpapers** tab (beside Notes), which works like Notes → Paper (sub-packs too, though the Kindle's wallpaper window lists a pack's wallpapers together). It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
+**Customization → Wallpapers** works like Customization → Paper (sub-packs too, though the Kindle's wallpaper window lists a pack's wallpapers together). It holds the wallpaper packs the hub's Kindles can download (Settings → Sleep and wallpaper → Home background → Choose a wallpaper → + Packs). GZreader's two packs are put in when the hub first starts. For your own photos, make a pack and **Upload wallpapers…**: each is made to fit a screen in the browser (1072 × 1448, a JPEG in colour; **Pale** fades it so Home stays easy to read). A wallpaper can be 1000 kB at most, 40 a pack.
 
 ## Ornaments
 
-The **Wallpapers** tab has a second sub-tab, **Ornaments**: the packs of things standing on the bookshelves that the hub's Kindles can download (Bookshelf theme → **Ornament packs…**). It works like **Stickers**:
+**Customization → Ornaments**: the packs of things standing on the bookshelves that the hub's Kindles can download (Bookshelf theme → **Ornament packs…**). It works like **Stickers**:
 
 - **GZreader's own packs** come first: Plants, Clocks and lights, Vases and jugs, Curios (with the sub-packs Figures and Seaside) and Seasonal. Rename, reorder, sort into sub-packs, move to other packs or remove; **Put GZreader's packs back** adds a removed one again. The pumpkin and the Christmas tree keep their seasons wherever you move them.
 - **Your own**: make a pack with **+ New pack**, then **Upload ornaments…**. A photo of one thing on a clear background (a PNG with transparency) works best. The page cuts away the clear edges, makes it 400 pixels at most, in greys, and keeps its colour picture for colour Kindles. Its bottom edge stands on the shelf.
+- **Seasons**: under each ornament is when it stands: **All year**, or its dates (**20 Nov – 6 Jan**). Click them to change them: **All year**, or **Between two dates**, a day and a month for each, then **Save**. A season may run over New Year. Any ornament can have one, GZreader's or your own.
+- **New seasonal ornaments**: above the sheet, **New ones stand** sets the season the next uploads get. Choose **Between two dates** and the dates, then **Upload ornaments…**.
+- On a Kindle, an ornament with a season stands on the shelves only in its season, unless you ticked or unticked it by hand in **Which ornaments**.
 - A Kindle keeps the packs it downloaded as they are here, from its next check-in.
+
+## Your own packs
+
+A pack of stickers, paper, wallpapers or ornaments is everyone's (every Kindle of the hub can download it) or one person's own: then only that person's Kindles can download it.
+
+- **A member's pages** under Customization show only their own packs. **+ New pack** makes one of their own; they upload, rename, sort and remove there as described above. The household's packs and Kid Pix aren't on their pages, and neither are Put GZreader's packs back and the packs file row.
+- **A manager's pages** show every pack. A person's own has their name on its tab (“Maya's”, or “Yours”). **Whose pack**, beside Rename pack, makes the pack shown someone's own (yours too) or **Everyone's** again. A pack a manager makes with + New pack is everyone's until you choose otherwise.
+- A Kindle that had downloaded a pack it may no longer have takes it off at its next check-in. A Kindle that may now have one finds it in + Packs, as with any new pack.
+- A person can have up to 10 packs of their own of each kind. Their own stickers can be 64 MB together, and their own papers, wallpapers or ornaments a quarter of what the hub keeps of each kind. Everyone's packs count towards the hub's 40 a kind; a person's own don't.
+- When a person is removed from the hub, their own packs go too. A packs file doesn't say whose a pack is: imported packs are everyone's, except that one put in the place of a person's own pack stays theirs.
+
+## Sleep and wallpaper: the same on all your Kindles
+
+**Customization → Sleep and wallpaper** (the tab opens on it) sets how your Kindles look between books: the picture behind Home and the tabs, and the sleep screen. They're the same on every Kindle of yours. Each Kindle takes them at its next check-in, and a change made on a Kindle (Settings → Sleep and wallpaper) shows here after that Kindle's check-in, then goes to your other Kindles.
+
+- **Home background**: **No wallpaper**, **A picture from your Immich album**, or a picture: one of yours, or one of the hub's wallpaper packs. The frame on the left shows it behind Home's shelves. **Opacity** fades it; **Invert with dark mode** is the Kindle's setting of that name. A Kindle without an Immich album keeps its own wallpaper.
+- **+ Upload pictures…** takes photos and pictures. Each is made to fill a screen in the browser (1072 × 1448, a JPEG, its edges cropped) and kept in your own wallpaper pack **Your pictures**, made the first time (see [Your own packs](#your-own-packs)). The last one uploaded becomes your wallpaper.
+- **Sleep screen**: the choices on the Kindle (Settings → Sleep and wallpaper → Wallpaper): the book's cover while reading and a picture elsewhere (GZreader's own), Book cover, A picture, Reading progress, Book status, Today's or This week's calendar (on Kindles with a calendar), and Leave the screen as it is.
+- **Pictures from**, for the two picture ones: the Kindle's screensavers folder, your Immich album, or one of the hub's wallpaper packs. Each Kindle downloads that pack's pictures for its sleep screen, and keeps them up to date when the pack changes. On the Kindle this is "A picture from your hub" in Settings → Sleep and wallpaper → Wallpaper.
+- Every choice is saved at once. If one of your Kindles changed them meanwhile, the page says so and shows what the Kindle has, to choose again.
+- A Kindle takes them only on Home with nothing open over it, so nothing is drawn again over a book. A picture of a pack it hasn't downloaded is downloaded first. A picture only one Kindle has (one of its own, or one chosen there by hand) shows here as that Kindle's; your other Kindles keep theirs.
+- Managers have **Whose** at the top, to set someone else's. A member sees only their own.
+
+The first of your Kindles to check in with this version sends what it has to the hub, and your other Kindles take that, so they all match from then on.
 
 ## What the hub keeps
 
 - Accounts (a password only as a hash) and the household.
 - Each device's name, model, version, battery, last check-in, storage, memory, firmware, the last warning in its log, and which services it's connected to (never a password or token).
-- Sign-ins and your own feeds, only locked: the hub can't open them.
+- Sign-ins, only locked: the hub can't open them. Your own feeds, locked for the other Kindles, and sent in readable form only when a Kindle asks an enabled hub for an edition (in `/data/paper/feeds`, one file a person, not in the database). Turning off **Make the paper on the hub** deletes the readable lists without touching sealed sync.
+- The daily paper's stories, pictures and summaries, for a few days (in `/data/paper` and the database).
 - Each person's game board and paper settings, and the games people are playing together.
 - The sticker packs and their pictures.
+- GZreader's dictionary and the games' word list, as downloaded from GZreader's site (in `/data/dictionary` and `/data/game-words`).
 - The activity log (a year of it).
+- The hub's AI key, if one is set (`/data/ai_key`), and a line for each AI request: who, which Kindle, what for, tokens and cost, never what was asked.
+- The household's daily paper settings and its own feeds (Customization → Daily paper).
 - Each Kindle's last few backups, sealed (in `/data/backups`), and nightly copies of the hub's own database (in `/data/backups/hub`).
 
-Back up the `/data` folder.
+The hub creates its database and SQLite working files with access limited to the hub account. The account needs permission to set file modes on the data volume. Back up the `/data` folder.

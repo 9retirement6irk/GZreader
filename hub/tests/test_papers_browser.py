@@ -189,13 +189,13 @@ def main():
         page.click('#pictures .tabx >> text="Music"')
         page.wait_for_function("() => document.querySelectorAll('#pictures .cell').length === 7")
         check(names()[:2] == ["Music", "Guitar tab"] and page.locator("#pictures .cell .gz").count() == 1, "Music: GZreader's own music page first (GZ), then its six pictures")
-        check(page.locator("header .tab.on").inner_text().strip() == "Notes" and page.locator('header a.tab[href="/papers"]').count() == 0
+        check(page.locator("header .tab.on").inner_text().strip() == "Customization" and page.locator('header a.tab[href="/papers"]').count() == 0
               and page.locator(".subtab.on").inner_text().strip() == "Paper",
-              "Paper is a sub-tab of Notes at the top (beside Stickers), not a tab of its own")
+              "Paper is a sub-tab of Customization (beside Stickers), not a tab of its own")
         page.click(".subtab >> text=Stickers")
         page.wait_for_selector("#stickers .tabx")
-        check(page.locator(".subtab.on").inner_text().strip() == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Notes",
-              "…its Stickers sub-tab opens the stickers, still under Notes")
+        check(page.locator(".subtab.on").inner_text().strip() == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Customization",
+              "…its Stickers sub-tab opens the stickers, still under Customization")
         page.go_back()
         page.wait_for_selector("#pictures .tabx")
         shot("1-papers")
@@ -373,7 +373,32 @@ def main():
               and picture[:3] == b"\xff\xd8\xff" and hashlib.sha256(picture).hexdigest()[:16] == mine["items"][0]["id"] and "tile" in mine["items"][0],
               "a photo uploaded there: a device is served a JPEG the size of a screen (1072 x 1448, %d kB), with a tile" % (len(picture) // 1024))
         shot("4-wallpapers")
-        # the Ornaments page (Wallpapers' second sub-tab): GZreader's five packs; a coloured thing on a clear ground uploaded
+        # a pack made a member's own (Whose pack): only her Kindles get it; her page shows it, and none of the household's
+        web.post("/people/add", {"csrf": web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long one", "password2": "another long one"})
+        maya = Client(port)
+        maya.post("/login", {"username": "maya", "password": "another long one"})
+        page.reload()
+        page.wait_for_selector("#pictures .cell")
+        page.click("#pictures .tabx:has-text('Holidays')")
+        page.wait_for_selector("#whose")
+        page.select_option("#whose", label="Maya's own")
+        says("is Maya's own now")
+        _s, text, _h = Client(port).request("GET", "/api/v1/wallpapers/index.json", headers=auth)
+        check([pack["name"] for pack in json.loads(text)["packs"]] == ["Desk", "Paper and cloth"] and page.inner_text("#pictures .tabx.on .whose") == "Maya's",
+              "a wallpaper pack made Maya's own: the kitchen's Kindle no longer gets it; its tab is marked hers")
+        theirs = browser.new_context(viewport={"width": 900, "height": 800})
+        theirs.add_cookies([{"name": "gzhub_session", "value": maya.cookie, "url": base}])
+        mpage = theirs.new_page()
+        mpage.on("pageerror", lambda err: problems.append(str(err)))
+        mpage.goto(base + "/wallpapers")
+        mpage.wait_for_selector("#pictures .cell img")
+        check(mpage.eval_on_selector_all("#pictures .tabx", "els => els.map(e => e.textContent)") == ["Holidays", "+ New pack"]
+              and mpage.locator("#whose").count() == 0 and mpage.locator("#pictures .files").count() == 0 and "Your own wallpaper packs" in mpage.inner_text("main"),
+              "her Wallpapers page: her own pack only, no Whose pack, no files")
+        if SHOTS:
+            mpage.screenshot(path=os.path.join(SHOTS, "4b-member-wallpapers.png"), full_page=True)
+        theirs.close()
+        # the Ornaments page (Customization's last sub-tab): GZreader's five packs; a coloured thing on a clear ground uploaded
         page.click('.subtab >> text="Ornaments"')
         page.wait_for_selector("#pictures .cell")
         check(tabs() == ["Plants", "Clocks and lights", "Vases and jugs", "Curios", "Seasonal", "+ New pack"] and names()[0] == "Potted plant"
@@ -419,6 +444,50 @@ def main():
         page.wait_for_function("() => [...document.querySelectorAll('#pictures .cell img')].every(i => i.complete)")
         check(page.evaluate("() => document.querySelector('#pictures .cell img').naturalWidth") == 100,
               "…the page shows it (its colour picture)")
+        check(page.inner_text("#pictures .cell .season") == "All year", "…standing all year, as new ones do unless a season is chosen")
+        # a new seasonal ornament: uploaded with its dates (31 October to 2 November)
+        page.select_option("#pic-season-mode", "dates")
+        page.select_option("#pic-season-from-month", "10")
+        page.select_option("#pic-season-from-day", "31")
+        page.select_option("#pic-season-to-month", "11")
+        page.select_option("#pic-season-to-day", "2")
+        with tempfile.TemporaryDirectory() as folder:
+            lantern = os.path.join(folder, "paper_lantern.png")
+            with open(lantern, "wb") as handle:
+                handle.write(rgba_png(300, 300, (100, 50, 200, 280)))
+            page.set_input_files("#pic-files", lantern)
+            says("1 ornament added")
+        _s, text, _h = Client(port).request("GET", "/api/v1/ornaments/index.json", headers=auth)
+        made = json.loads(text)["packs"][-1]["items"][-1]
+        check((made["name"], made["season"], made["when"]) == ("Paper lantern", [10, 31, 11, 2], "31 October to 2 November")
+              and page.locator("#pictures .cell .season").all_inner_texts() == ["All year", "31 Oct – 2 Nov"],
+              "a new ornament uploaded with its season: %r" % [made.get("season"), made.get("when")])
+        # the Christmas tree's season changed: from 1 December; the pumpkin all year
+        page.click('#pictures .tabx >> text="Seasonal"')
+        page.wait_for_selector('#pictures .cell .season >> text="20 Nov – 6 Jan"')
+        check(page.locator("#pictures .cell .season").all_inner_texts() == ["15 Sep – 30 Nov", "20 Nov – 6 Jan"], "Seasonal: each one's dates under it")
+        page.click('#pictures .cell .season >> text="20 Nov – 6 Jan"')
+        page.wait_for_selector("#pictures .seasonedit")
+        editor = "#pictures .seasonedit"
+        check("Christmas tree" in page.inner_text(editor + " h2") and page.input_value(editor + " select[id$='-mode']") == "dates"
+              and (page.input_value(editor + " select[id$='-from-month']"), page.input_value(editor + " select[id$='-from-day']")) == ("11", "20")
+              and (page.input_value(editor + " select[id$='-to-month']"), page.input_value(editor + " select[id$='-to-day']")) == ("1", "6"),
+              "its season to change, above the ornaments: 20 November to 6 January")
+        page.select_option(editor + " select[id$='-from-month']", "12")
+        page.select_option(editor + " select[id$='-from-day']", "1")
+        if SHOTS:
+            page.screenshot(path=os.path.join(SHOTS, "6-ornament-season.png"), full_page=True)
+        page.click(editor + ' button >> text="Save"')
+        says("“Christmas tree” stands 1 December to 6 January, every year.")
+        page.click('#pictures .cell .season >> text="15 Sep – 30 Nov"')
+        page.select_option("#pictures .seasonedit select[id$='-mode']", "")
+        page.click('#pictures .seasonedit button >> text="Save"')
+        says("“Pumpkin” stands all year.")
+        _s, text, _h = Client(port).request("GET", "/api/v1/ornaments/index.json", headers=auth)
+        seasonal = [p for p in json.loads(text)["packs"] if p["slug"] == "seasonal"][0]["items"]
+        check([(it["name"], it.get("season"), it.get("when")) for it in seasonal] == [("Pumpkin", None, None), ("Christmas tree", [12, 1, 1, 6], "1 December to 6 January")]
+              and page.locator("#pictures .cell .season").all_inner_texts() == ["All year", "1 Dec – 6 Jan"] and page.locator("#pictures .seasonedit").count() == 0,
+              "the Kindles read the new seasons: %r" % [(it["name"], it.get("season")) for it in seasonal])
         shot("5-ornaments")
         check(problems == [], "the page's script ran without errors (%r)" % problems)
         check(popups == [], "nothing asked in the browser's pop-ups %r" % popups)

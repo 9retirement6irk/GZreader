@@ -2307,7 +2307,12 @@ gets a password or token.
       var d = new Date(t), p = function (n) { return (n < 10 ? "0" : "") + n; };
       return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
     },
-    // r: { text, note, device, version, test_build, when, how }; throws when the feed can't be reached
+    // (ms) a part the feed refused, or that didn't get there, is sent once more after this (R.RETRY_WAIT): the
+    // firewall in front of the feed has refused one part of a report and taken the same lines in the next
+    RETRY_WAIT: 3000,
+    // r: { text, note, device, version, test_build, when, how }. Each part is sent, a refused one once more; one
+    // still refused is left out and the others go on (until the feed can't be reached). Returns { sent, total, why }
+    // (why: "" when all of it arrived); throws when none of it did.
     send: async function (out, r) {
       var cut = Report.parts(r.text || "");
       if (!cut.parts.length) throw new Error("the log is empty");
@@ -2317,21 +2322,28 @@ gets a password or token.
         + "\n\nWhat happened: " + (note || "(nothing typed)");
       var summary = note.replace(/\s+/g, " ");
       if (summary.length > 80) summary = (summary.slice(0, 79).match(/^(.*) /) || [null, summary.slice(0, 79)])[1] + "…";
-      var url = Report.feed(out) + "/send";
+      var url = Report.feed(out) + "/send", sent = 0, why = "";
       for (var k = 0; k < cut.parts.length; k++) {
         var tags = ["gzreader", r.device, "debug-log", r.test_build ? "test-build" : "release", "sync-page"];
         if (note) tags.push("with-comment");
-        var res;
-        try {
-          res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-            eventName: "Debug report from " + r.device + " (" + (k + 1) + "/" + cut.parts.length + ")" + (k === 0 && summary ? ": " + summary : ""),
-            eventContent: (k === 0 ? head + "\n\n" : "") + cut.parts[k],
-            tags: tags, source: "gzreader", important: false,
-          }) });
-        } catch (e) { throw new Error("the developer's feed couldn't be reached"); }
-        if (res.status >= 400) throw new Error("the developer's feed answered " + res.status);
+        var body = JSON.stringify({
+          eventName: "Debug report from " + r.device + " (" + (k + 1) + "/" + cut.parts.length + ")" + (k === 0 && summary ? ": " + summary : ""),
+          eventContent: (k === 0 ? head + "\n\n" : "") + cut.parts[k],
+          tags: tags, source: "gzreader", important: false,
+        });
+        var status = 0;
+        for (var tries = 0; tries < 2; tries++) {
+          if (tries) await new Promise(function (go) { setTimeout(go, Report.RETRY_WAIT); });
+          try { status = (await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: body })).status; }
+          catch (e) { status = -1; }
+          if (status > 0 && status < 400) break;
+        }
+        if (status < 0) { why = why || "the developer's feed couldn't be reached"; break; } // (the parts after it wouldn't get there either)
+        if (status >= 400) { why = why || "the developer's feed answered " + status; continue; }
+        sent++;
       }
-      return cut.parts.length;
+      if (!sent) throw new Error(why);
+      return { sent: sent, total: cut.parts.length, why: why };
     },
     info: function (out) {
       var o = out || {}, rep = o.report || {};
@@ -2358,8 +2370,9 @@ gets a password or token.
         var meta = list[i].meta, name = "report-" + list[i].stamp;
         var text = await Drive.readText(dir, name + ".txt");
         if (text == null) { await Drive.remove(dir, name + ".json"); continue; } // (half a report: nothing to send)
+        var got;
         try {
-          await Report.send(out, { text: text, note: meta.note, device: meta.device || base.device, version: meta.version || base.version,
+          got = await Report.send(out, { text: text, note: meta.note, device: meta.device || base.device, version: meta.version || base.version,
             test_build: meta.test_build != null ? meta.test_build === true : base.test_build,
             when: meta.at ? Report.stamp(meta.at * 1000) + " (the Kindle's clock)" : "?",
             how: "Saved on the Kindle, sent from the sync page " + Report.stamp(Date.now()) + "." });
@@ -2367,6 +2380,8 @@ gets a password or token.
           log("The Kindle's report for the developer couldn't be sent (" + e.message + "): it waits for the next sync.");
           return sent;
         }
+        // (part of it arrived: deleted all the same; sent again, its first parts would come twice at every sync)
+        if (got.why) log("The Kindle's report for the developer: " + got.sent + " of its " + got.total + " parts sent (" + got.why + ").");
         await Drive.remove(dir, name + ".json");
         await Drive.remove(dir, name + ".txt");
         sent++;
@@ -2396,11 +2411,11 @@ gets a password or token.
       var logs = await Report.readLogs();
       if (logs == null) throw new Error("No GZreader logs on this drive (koreader/gzreader.log)");
       var info = Report.info(out);
-      var n = await Report.send(out, { text: logs.text, note: note, device: info.device, version: info.version, test_build: info.test_build,
+      var got = await Report.send(out, { text: logs.text, note: note, device: info.device, version: info.version, test_build: info.test_build,
         when: (logs.exported ? "log exported when Sync was pressed, sent " : "log files read ") + Report.stamp(Date.now()),
         how: "Sent from the sync page (the Kindle has no Wi-Fi)." });
       if (logs.exported) await Drive.remove(Drive.sync, "reports/latest.txt"); // (sent: not sent twice)
-      return { parts: n, saved: sent, exported: logs.exported };
+      return { parts: got.sent, total: got.total, why: got.why, saved: sent, exported: logs.exported };
     },
     render: async function () {
       var list = Drive.sync ? await Report.saved() : [];
@@ -3370,7 +3385,8 @@ gets a password or token.
         if (!Drive.sync) throw new Error("Choose the Kindle's drive first.");
         var r = await Report.sendNow(K.out, $("#rep-note").value);
         $("#rep-note").value = "";
-        res.textContent = "Sent to the developer" + (r.saved ? " (with " + r.saved + " saved on the Kindle)" : "") + ". Thank you!";
+        res.textContent = (r.why ? "Sent " + r.parts + " of the " + r.total + " parts to the developer (" + r.why + " for the others)" : "Sent to the developer")
+          + (r.saved ? " (with " + r.saved + " saved on the Kindle)" : "") + ". Thank you!";
         res.classList.add("ok");
       } catch (e) {
         res.textContent = "Not sent: " + e.message + ".";

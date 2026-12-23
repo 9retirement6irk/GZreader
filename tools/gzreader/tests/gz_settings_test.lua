@@ -49,6 +49,7 @@ local gz = {
     sectionItems = function(_self, section)
         if section ~= "general" then return {} end
         return {
+            lock = { text = "Lock screen" },
             -- (gzreader_net.lua Net.menuItem)
             wifi = { text = "Wi-Fi", mandatory_func = function() return "Auto" end, sub_item_table = {
                 { text = "On", radio = true }, { text = "Off", radio = true },
@@ -63,7 +64,13 @@ local gz = {
         }
     end,
 }
+local vivid_supported, vivid = false, false
 local stubs = {
+    ["common/color_style"] = {
+        isSupported = function() return vivid_supported end,
+        isVivid = function() return vivid end,
+        setVivid = function(_cfg, on) vivid = on; return true end,
+    },
     -- branded as frontend/gettext.lua does: "KOReader"/"ZenOS" inside a UI string → "GZreader"
     gettext = function(s)
         if s == "KOReader" or s == "KOReader menu" or s == "KOReader settings" then return s end
@@ -148,6 +155,60 @@ local plugin = { config = config, saveConfig = function() end, version = "4.3.0"
 local hid_applied = false
 package.loaded["modules/menu/bluetooth_adapters/kindle_hid"] = { isSupported = function() return true end,
     isApplied = function() return hid_applied end, teardown = function() return true end, reboot = function() end }
+do
+    local author = assert(loadfile(ZEN .. "/common/author_sort.lua"))()
+    check(author.key("Ada North", "authors_last") == "North" and author.key("North, Ada", "authors") == "Ada",
+        "author sort handles first and last names")
+    check(author.countLess(5, 3) and not author.countLess(2, 3) and author.countLess(3, 3, function() return true end),
+        "more books first, ties use names")
+    local adapter = read("modules/menu/bluetooth_adapters/kindle.lua")
+    check(not adapter:find("stop audiomgrd", 1, true) and not adapter:find("/var/log/messages", 1, true),
+        "Kindle Bluetooth leaves audio running and does not collect system logs")
+    check(not read("main.lua"):find("zen_updater.build_skipped_changelog_text", 1, true),
+        "the GZreader updater has its own skipped version notes")
+end
+-- Exercise the upstream colour backend against temporary files only.
+do
+    local function backend(kind)
+        local device = { isKindle = function() return kind == "kindle" end, isKobo = function() return kind == "kobo" end,
+            hasColorScreen = function() return true end, exit = function() return "exit" end }
+        local redraws = 0
+        local modules = { device = device, ["ui/uimanager"] = { setDirty = function(_, scope, mode)
+            if scope == "all" and mode == "full" then redraws = redraws + 1 end
+        end }, ["libs/libkoreader-lfs"] = { attributes = function(path) local f = io.open(path, "r"); if f then f:close(); return "file" end end } }
+        local chunk = assert(loadfile(ZEN .. "/common/color_style.lua"))
+        setfenv(chunk, setmetatable({ require = function(name) return modules[name] end }, { __index = _G }))
+        local color = chunk()
+        local param, stash, original, vivid_file = os.tmpname(), os.tmpname(), os.tmpname(), os.tmpname()
+        color.stash = stash
+        color.kindle.param, color.kindle.vivid, color.kobo.param = param, vivid_file, param
+        local function current()
+            local file = assert(io.open(param, "r"))
+            local value = file:read("*l")
+            file:close()
+            return value
+        end
+        local file = assert(io.open(param, "w"))
+        file:write(original, "\n")
+        file:close()
+        local cfg = {}
+        color.init(cfg)
+        check(current() == original and not color.isVivid(cfg), kind .. ": stock colours on startup")
+        if kind == "grey" then
+            check(not color.isSupported() and not color.setVivid(cfg, true) and redraws == 0, "no colour control: no write or redraw")
+        else
+            check(color.setVivid(cfg, true) and current() == color[kind].vivid and color.isVivid(cfg) and redraws == 1,
+                kind .. ": vivid selected and screen refreshed")
+            check(color.setVivid(cfg, false) and current() == original and redraws == 2, kind .. ": original colours restored")
+            color.setVivid(cfg, true)
+            check(device:exit() == "exit" and current() == original, kind .. ": exit restores original colours")
+        end
+        for _, path in ipairs({ param, stash, original, vivid_file }) do os.remove(path) end
+    end
+    backend("grey")
+    backend("kindle")
+    backend("kobo")
+end
 local okb, root = pcall(require("modules/settings/zen_settings").build, plugin)
 check(okb and type(root) == "table", "Settings build " .. tostring(not okb and root or ""))
 if okb then
@@ -170,6 +231,9 @@ if okb then
     end
     check(table.concat(lines, ",") == "2,5,6,7", "lines after Bluetooth, Sleep and wallpaper, Home and tabs, Accounts and services " .. table.concat(lines, ","))
     local general = find(items, "General").sub_item_table
+    local sleep = find(items, "Sleep and wallpaper")
+    local rows = sleep.sub_item_table or sleep.sub_item_table_func()
+    check(find(rows, "Lock screen") and not find(general, "Lock screen"), "Lock screen under Sleep and wallpaper")
     local gen = texts(general)
     print("    General: " .. gen)
     check(gen == "|About|Software update|Storage|Battery|Time and date|Language|Transfer|Add-ons|Printing|Setup Guide|",
@@ -265,6 +329,20 @@ if okb then
     print("    Display and light: " .. texts(display))
     check(texts(display):find("^|Screen|Brightness and warmth|Dark mode|") ~= nil and display[3].separator == true,
         "Display and light: Screen, Brightness and warmth, Dark mode, then a line " .. texts(display))
+    check(not find(display, "Color"), "no vivid toggle on screens without a colour control")
+    vivid_supported = true
+    local color_root = require("modules/settings/zen_settings").build(plugin).sub_item_table
+    local color = find(find(color_root, "Display and light").sub_item_table, "Color")
+    local toggle = color and find(color.sub_item_table, "Vivid colors")
+    check(toggle and not toggle.checked_func() and not find(find(color_root, "General").sub_item_table, "Color"),
+        "vivid colours in Display and light only, initially off")
+    if toggle then
+        toggle.callback()
+        check(toggle.checked_func(), "vivid colours turn on")
+        toggle.callback()
+        check(not toggle.checked_func(), "vivid colours turn off")
+    end
+    vivid_supported = false
     local screen = find(display, "Screen")
     local srows = screen and screen.sub_item_table_func and screen.sub_item_table_func()
     print("    Screen: " .. texts(srows))
@@ -628,6 +706,22 @@ if PLUGIN then
         P.choose("auto")
         check(P.current() == "auto" and store.gzreader_sleep_source == nil, "GZreader's own again, from the folder")
         store.gzreader_immich_album = nil
+        -- a wallpaper pack of the device hub's chosen for the sleep screen (its Sleep and wallpaper page): two more tiles
+        store.gzreader_sleep_source = "hub"
+        ids = {}
+        for _i, c in ipairs(P.choices()) do ids[#ids + 1] = c.id end
+        check(table.concat(ids, ",") == "auto,cover,random_image,hub_auto,hub,readingprogress,bookstatus,disable",
+            "with a pack of the hub's: cover while reading + the hub's, and the hub's always " .. table.concat(ids, ","))
+        P.choose("hub")
+        check(P.current() == "hub" and store.gzreader_sleep_auto == false and store.screensaver_type == "random_image" and store.gzreader_sleep_source == "hub",
+            "choosing the hub's always: a picture, from the hub's pack")
+        P.choose("hub_auto")
+        check(P.current() == "hub_auto" and store.gzreader_sleep_auto == true and store.gzreader_sleep_source == "hub", "choosing the cover and the hub's")
+        P.choose("auto")
+        ids = {}
+        for _i, c in ipairs(P.choices()) do ids[#ids + 1] = c.id end
+        check(P.current() == "auto" and store.gzreader_sleep_source == nil and not table.concat(ids, ","):find("hub", 1, true),
+            "GZreader's own again: from the folder, and no hub tiles without the hub's pictures")
         -- a calendar set up (Settings → Accounts and services → Calendar): two more tiles
         gzp.has_calendar = true
         ids = {}

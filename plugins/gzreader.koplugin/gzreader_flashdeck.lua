@@ -1805,7 +1805,7 @@ end
 function Deck.show(plugin, m, d)
     local Screen = deckScreen()
     Log.info("notes: a flashcard deck opened,", #d.cards, "cards")
-    local v = Screen:new{ plugin = plugin, memo = m, deck = d }
+    local v = Screen:new{ plugin = plugin, memo = m, deck = d, _gz_private_note = true }
     widgets().UIManager:show(v, "full")
     return v
 end

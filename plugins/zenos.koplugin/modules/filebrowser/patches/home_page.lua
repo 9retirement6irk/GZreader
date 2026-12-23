@@ -2254,8 +2254,12 @@ local function build_data_provider(cfg, dcfg, strip_page_state)
         local group_view = type(cfg.group_view) == "table" and cfg.group_view or {}
         if kind == "authors" and #groups > 1 then
             local collate = author_sort.normalize(group_view.authors_collate)
-            local compare = author_sort.comparator(collate)
+            local compare = author_sort.comparator(collate == "count" and "authors" or collate)
             table.sort(groups, function(a, b)
+                if collate == "count" then
+                    return author_sort.countLess(#a.files, #b.files,
+                        function() return compare(a.label, b.label) end)
+                end
                 return compare(a.label, b.label)
             end)
             local reverse = type(group_view.group_reverse) == "table"
@@ -2268,6 +2272,10 @@ local function build_data_provider(cfg, dcfg, strip_page_state)
             local natural = collate == "title_natural"
             local compare = title_sort.comparator(natural)
             table.sort(groups, function(a, b)
+                if collate == "count" then
+                    return author_sort.countLess(#a.files, #b.files,
+                        function() return compare(a.label, b.label) end)
+                end
                 return compare(a.label, b.label)
             end)
             local reverse = type(group_view.group_reverse) == "table"
@@ -4062,10 +4070,22 @@ function M.showHomeView(injectNavbar, initial_refresh_type)
         if not _home_menu._zen_home_parked then return _home_menu, false end
         local parked = _home_menu
         parked._zen_home_parked = nil
-        if parked._zen_home_clock_tick then
-            require("common/clock_timer").bind(parked, parked._zen_home_clock_tick)
+        -- GZreader: Home with its own status bar (the widget board, a Home with no current
+        -- book) is ticked by the status row's own binding, which parking took away too:
+        -- without it back, Home's clock stood still after the first book was opened.
+        local gz_clock_tick = parked._zen_home_clock_tick or parked._gz_status_clock_tick
+        if gz_clock_tick then
+            require("common/clock_timer").bind(parked, gz_clock_tick)
         end
         UIManager:show(parked)
+        -- GZreader: and the time a book took shows at once, not at the next minute
+        if parked._gz_status_clock_tick and not parked._zen_home_clock_tick then
+            UIManager:nextTick(function()
+                if rawequal(_home_menu, parked) and not parked._zen_home_closing and not parked._zen_home_parked then
+                    pcall(parked._gz_status_clock_tick, parked)
+                end
+            end)
+        end
         if M.resumeActive(initial_refresh_type) then return _home_menu, false end
         M.closeAll()
     end

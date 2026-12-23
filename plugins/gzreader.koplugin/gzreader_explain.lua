@@ -187,7 +187,7 @@ function Explain.ask(plugin, chat, action, arg)
     local AI = require("gzreader_ai")
     local q, sent = Explain.next(chat, action, arg)
     local name = AI.name(AI.provider(plugin))
-    local waiting = InfoMessage:new{ text = action == "explain" and T(_("Asking %1 to explain…"), name) or T(_("Asking %1…"), name) }
+    local waiting = require("gzreader_noticebar").message(InfoMessage, { text = action == "explain" and T(_("Asking %1 to explain…"), name) or T(_("Asking %1…"), name) })
     UIManager:show(waiting)
     AI.ask(plugin, q, function(answer, why)
         UIManager:close(waiting)

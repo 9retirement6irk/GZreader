@@ -506,40 +506,16 @@ function ZenUI:init()
                 require("ui/uimanager"):show(QuickstartScreen:new{
                     pages    = pages_to_show,
                     on_close = function()
-                        self.config._meta.quickstart_completed = true
-                        self.config._meta.quickstart_menu_tour_pending = true
-                        self.config._meta.quickstart_reader_tour_pending = true
-                        self:saveConfig()
-                        -- scheduleIn(0) lets UIManager finish the close-frame before
-                        -- we force a full repaint and navbar reinject.
+                        -- First install defaults: no CoverBrowser description hint, no auto-shown reader bottom menu.
+                        local ok_bim, BookInfoManager = pcall(require, "bookinfomanager")
+                        if ok_bim then
+                            pcall(BookInfoManager.saveSetting, BookInfoManager,
+                                "no_hint_description", true)
+                        end
+                        G_reader_settings:makeFalse("show_bottom_menu")
+                        require("common/quickstart/quickstart_pages").finish(self)
                         require("ui/uimanager"):scheduleIn(0, function()
-                            if shown_ver == false then -- first install defaults
-                                -- Disable CoverBrowser description hint (on by default).
-                                local ok_bim, BookInfoManager = pcall(require, "bookinfomanager")
-                                if ok_bim then
-                                    pcall(BookInfoManager.saveSetting, BookInfoManager,
-                                        "no_hint_description", true)
-                                end
-                                -- Disable auto-show bottom menu in reader.
-                                G_reader_settings:makeFalse("show_bottom_menu")
-                                -- Refresh file manager status bar with the chosen clock format.
-                                local ok_fm2, FileManager2 = pcall(require, "apps/filemanager/filemanager")
-                                local fm2 = ok_fm2 and FileManager2 and FileManager2.instance
-                                if fm2 and type(fm2._updateStatusBar) == "function" then
-                                    fm2:_updateStatusBar()
-                                end
-                            end
-                            local reinject = _G.__ZEN_UI_REINJECT_FM_NAVBAR
-                            if type(reinject) == "function" then
-                                reinject()
-                            else
-                                -- fallback when navbar feature is disabled
-                                local ok, FileManager = pcall(require, "apps/filemanager/filemanager")
-                                local fm = ok and FileManager and FileManager.instance
-                                if fm and type(fm.onHome) == "function" then fm:onHome() end
-                            end
-                            -- Navigate to new home_dir if it was set during quickstart
-                            -- (reinject only repaints; it doesn't change the FM path).
+                            -- Open the home folder chosen during setup.
                             local ok_fm3, FM3 = pcall(require, "apps/filemanager/filemanager")
                             local fm3 = ok_fm3 and FM3 and FM3.instance
                             if fm3 and fm3.file_chooser then
@@ -988,6 +964,7 @@ function ZenUI:onResume()
     local UIManager = require("ui/uimanager")
     UIManager:unschedule(resume_clock_timer)
     UIManager:scheduleIn(2, resume_clock_timer)
+    require("modules/menu/bluetooth/bluetooth").onResume()
     require("common/hid_keys").rescanSoon()
 end
 
@@ -1057,6 +1034,7 @@ function ZenUI:onSuspend()
     UIManager:unschedule(resume_clock_timer)
     require("common/clock_timer").pause()
     require("modules/menu/bluetooth/bluetooth").onSuspend()
+    require("common/hid_keys").stopRescan()
     local ok_incognito, Incognito = pcall(require, "modules/global/patches/incognito_mode")
     if ok_incognito and type(Incognito.onSuspend) == "function" then
         Incognito.onSuspend()
@@ -1095,9 +1073,15 @@ function ZenUI:onNetworkConnected()
     zen_updater.on_network_connected()
 end
 
+function ZenUI:onNetworkDisconnecting()
+    if self._zenos_brand_inert then return end
+    require("modules/menu/bluetooth/bluetooth").onNetworkDisconnecting()
+end
+
 function ZenUI:onNetworkDisconnected()
     if self._zenos_brand_inert then return end
     BatteryStats.wifiChanged()
+    require("modules/menu/bluetooth/bluetooth").onNetworkDisconnected()
 end
 
 -- ZenOS's non-blocking Wi-Fi reports switching on / off without a connection

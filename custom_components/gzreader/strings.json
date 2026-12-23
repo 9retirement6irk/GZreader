@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "GZreader hub",
+        "description": "The hub's address (for example http://192.168.1.20:8080) and a token: on the hub, open Devices and, in the Home Assistant card, Make a token.",
+        "data": {
+          "url": "Hub address",
+          "token": "Token",
+          "verify_ssl": "Check the hub's certificate"
+        }
+      },
+      "reauth_confirm": {
+        "title": "A new token",
+        "description": "The hub at {url} no longer takes the token Home Assistant has. Make a new one on the hub's Devices page and put it here.",
+        "data": {
+          "token": "Token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The hub can't be reached at that address.",
+      "invalid_auth": "The hub doesn't know that token."
+    },
+    "abort": {
+      "already_configured": "That hub is added already.",
+      "reauth_successful": "The new token works."
+    }
+  },
+  "services": {
+    "send_notification": {
+      "name": "Send a notification",
+      "description": "A notification for Kindles on a GZreader hub. Each shows it when it next checks in with the hub (when its Wi-Fi is on and it's awake).",
+      "fields": {
+        "message": {"name": "Message", "description": "What it says (up to 500 characters)."},
+        "title": {"name": "Title", "description": "A title above it (up to 80 characters)."},
+        "timeout": {"name": "Shown for", "description": "Seconds it stays on screen; none: until it's tapped away."},
+        "device_id": {"name": "Kindles or people", "description": "Kindles, or people (each of their Kindles)."},
+        "everyone": {"name": "Every Kindle", "description": "Send it to every Kindle on the hub."}
+      }
+    }
+  }
+}

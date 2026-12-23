@@ -201,7 +201,7 @@ end
 --- Pen mode on (once the last ordinary update is done). False when it can't be.
 function PenMode.enter(screen)
     if PenMode.on then return true end
-    if PenMode.failed or PenMode.queued then return false end
+    if PenMode.failed or PenMode.queued or PenMode.recovering then return false end
     if PenMode.ordinary then
         -- (only one that could still be on its way: the driver is asked about that one update)
         local t = PenMode.now()
@@ -237,7 +237,7 @@ function PenMode.leave(screen)
     -- (KOReader waits for the update before a UI or flashing one to be handed to the
     -- panel; that one was ink sent in pen mode, which the driver may not keep track
     -- of: it has had its time already, so it isn't waited for)
-    if screen.marker ~= nil and screen.dont_wait_for_marker ~= nil then screen.dont_wait_for_marker = screen.marker end
+    if screen.marker ~= nil then screen.dont_wait_for_marker = screen.marker end
 end
 
 --- The updates to send for a run of ink: `rects` ({ x, y, w, h }, in the
@@ -247,17 +247,22 @@ end
 --- is cut into strips.
 function PenMode.split(rects, max_area)
     max_area = max_area or PenMode.MAX_AREA
+    assert(max_area > 1, "a pen update must fit at least one pixel")
     local out = {}
     local cur
     local function push(r)
         if r.w * r.h < max_area then out[#out + 1] = r; return end
         -- (too big on its own: strips along its longer side)
-        local n = math.ceil(r.w * r.h / (max_area - 1))
+        -- Round down so even the widest strip stays strictly below the limit.
+        if math.min(r.w, r.h) >= max_area then
+            for y = r.y, r.y + r.h - 1 do push({ x = r.x, y = y, w = r.w, h = 1 }) end
+            return
+        end
         if r.w >= r.h then
-            local step = math.ceil(r.w / n)
+            local step = math.floor((max_area - 1) / r.h)
             for x = r.x, r.x + r.w - 1, step do out[#out + 1] = { x = x, y = r.y, w = math.min(step, r.x + r.w - x), h = r.h } end
         else
-            local step = math.ceil(r.h / n)
+            local step = math.floor((max_area - 1) / r.w)
             for y = r.y, r.y + r.h - 1, step do out[#out + 1] = { x = r.x, y = y, w = r.w, h = math.min(step, r.y + r.h - y) } end
         end
     end
@@ -283,12 +288,27 @@ end
 
 --- New ink in `rects` (screen pixels), shown now in pen mode. False when
 --- pen mode can't be used just now (the caller shows it the ordinary way).
-function PenMode.ink(screen, rects)
+function PenMode.ink(screen, rects, live)
     if not PenMode.enter(screen) then return false end
     local list = PenMode.split(rects)
     PenMode.sending = true
+    if live and not PenMode.colour_failed then
+        local ok, sent = pcall(live.send, screen, list)
+        if ok and sent then
+            PenMode.sending = false
+            PenMode.last_ink = PenMode.now()
+            count("updates", #list)
+            count("colour", #list)
+            count("runs")
+            return true, true
+        end
+        -- Retry this run via KOReader. Keep all subsequent runs on the old path.
+        PenMode.colour_failed = true
+    end
     for _i, r in ipairs(list) do
         local ok, err = pcall(screen.refreshFast, screen, r.x, r.y, r.w, r.h)
+        -- A watchdog reset inside refreshFast has switched the driver off.
+        if not PenMode.on then PenMode.sending = false; return false end
         if not ok then PenMode.sending = false; PenMode.failed = tostring(err); return false end
     end
     PenMode.sending = false

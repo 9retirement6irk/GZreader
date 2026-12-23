@@ -722,6 +722,8 @@ local function pageClass()
         if mine and self.turn_was_mine == false then loud = true end
         self.turn_was_mine = mine
         UIManager:setDirty(self, loud and "flashui" or "ui")
+        -- (the end, the tiles left counted: Play again, or another game with the same people: gzreader_gameagain.lua)
+        require("gzreader_gameagain").ended(self, "wordtiles", (self.room.final or (self.room.over and self.room.state == "over")) and true or false, data)
     end
 
     function Page:fetch()
@@ -831,13 +833,16 @@ local function pageClass()
                     end)
                 end
                 rows[#rows + 1] = row(_("Leave, and keep the game for later"), function() self:onWtClose() end)
-                rows[#rows + 1] = row(_("Give up"), function()
-                    Room().resign(self.plugin, self.room, function(note)
-                        if self.closed then return end
-                        if note and note ~= "" then self.note = note; return self:redraw() end
-                        self:fetch()
+                -- (not for someone who gave up already: Your online games has Leave game, to take it off the list)
+                if Room().mayResign(self.room) then
+                    rows[#rows + 1] = row(_("Give up"), function()
+                        Room().resign(self.plugin, self.room, function(note)
+                            if self.closed then return end
+                            if note and note ~= "" then self.note = note; return self:redraw() end
+                            self:fetch()
+                        end)
                     end)
-                end)
+                end
             else
                 rows[#rows + 1] = row(_("Leave"), function() self:onWtClose() end)
             end
@@ -851,6 +856,8 @@ local function pageClass()
     end
 
     function Page:newGame(asked)
+        -- (a finished game with people: Play again, or another game with them)
+        if self.room and self.again and not asked then return require("gzreader_gameagain").ask(self) end
         if not asked then
             -- (on a device joined to a hub: on your own again, or with people on the hub?)
             require("gzreader_gameboardscreen").newGameAsk(self.plugin, "wordtiles", self, function() self:newGame(true) end)

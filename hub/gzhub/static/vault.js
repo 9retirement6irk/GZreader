@@ -284,7 +284,38 @@
       notice = waiting === 1 ? "1 Kindle is waiting for its key: open the padlock and check its key name."
         : waiting + " Kindles are waiting for their key: open the padlock and check their key names.";
     }
+    await spreadHouse();
     return waiting;
+  }
+
+  // The household key: what every Kindle of the hub opens the Wi-Fi networks they share with (gzreader_hubwifi.lua).
+  // Made here once, and sealed for each person under their own key, as their vault item "house": each of their Kindles
+  // opens it with the key it was handed. Anyone without it (new, or given a new key) gets it the next time the vault
+  // opens here.
+  var houseRaw = null; // (its bytes, while the vault is open)
+  var WIFI_LABEL = "gzhub:shared:wifi", WIFI_MAX = 30;
+  async function spreadHouse() {
+    var found = null, missing = [];
+    for (var p = 0; p < state.people.length; p++) {
+      var person = state.people[p];
+      if (!personKeys[person.id]) { continue; }
+      var item = itemOf(person, "house");
+      var opened = item ? await openItem(person, item) : null;
+      var key = opened && typeof opened.key === "string" && /^[0-9a-f]{64}$/.test(opened.key) ? opened.key : null;
+      if (key && !found) { found = key; }
+      if (!key || key !== found) { missing.push(person); }
+    }
+    if (!found) { found = hex(random(32)); }
+    houseRaw = unhex(found);
+    if (!missing.length) { return; }
+    var items = [];
+    for (var m = 0; m < missing.length; m++) {
+      var who = missing[m];
+      items.push({ person: who.id, sealed: await seal(await aesKey(personKeys[who.id]),
+        encoder.encode(JSON.stringify({ v: 1, service: "house", key: found })), "gzhub:item:" + who.id + ":house") });
+    }
+    await call("/credentials/house", { items: items });
+    await refresh();
   }
 
   // Hand a person's key to one of their Kindles: only after a manager has checked that the key name shown here is
@@ -369,7 +400,7 @@
   function openPop(error) { pop.open = true; pop.error = error || ""; drawLock(); var f = document.getElementById("vault-pass"); if (f) { f.focus(); } }
   function closePop() { if (pop.open) { pop.open = false; pop.error = ""; drawLock(); } }
 
-  function lock() { passKey = null; passRaw = null; personKeys = {}; notice = "Locked."; render(); }
+  function lock() { passKey = null; passRaw = null; personKeys = {}; houseRaw = null; notice = "Locked."; render(); }
 
   function when(seconds) { return new Date(seconds * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" }); }
 
@@ -1011,12 +1042,15 @@
       CATEGORIES.forEach(function (category) {
         if (category.feeds) { return; } // (the paper's tile and dot are whether it's on: the page's own)
         var on = categorySet(person, category);
+        // (data-hub: AI through the hub's AI, which the page was drawn with: connected whatever's kept of their own)
         [].forEach.call(document.querySelectorAll('[data-tile="' + person.id + ":" + category.id + '"]'), function (tile) {
-          tile.className = on ? "tile on" : "tile";
-          tile.setAttribute("aria-label", category.name + ": " + (on ? "kept at the hub" : "not set"));
+          var hub = tile.getAttribute("data-hub");
+          tile.className = on ? "tile on" : hub ? "tile on hub" : "tile";
+          tile.setAttribute("aria-label", category.name + ": " + (on ? "kept at the hub" : hub ? "through the hub's AI" : "not set"));
         });
         [].forEach.call(document.querySelectorAll('[data-dot="' + person.id + ":" + category.id + '"]'), function (dot) {
-          dot.className = on ? "dot good" : "dot";
+          var hub = dot.getAttribute("data-hub");
+          dot.className = on ? "dot good" : hub ? "dot " + hub : "dot";
         });
       });
       person.devices.forEach(function (device) {
@@ -1026,12 +1060,94 @@
     });
   }
 
+  // ---- the Wi-Fi networks every Kindle of the hub shares (gzreader_hubwifi.lua): one list, sealed with the household key ----
+  // A network: { name, psk } or { name, open: true }, as the Kindles write it. Taken off here, Kindles that have it keep
+  // it (it isn't given out again); added or changed here, every Kindle saves it at its next check-in.
+  function wifiName(name) { return typeof name === "string" && name.length > 0 && encoder.encode(name).length <= 32 && !/[\u0000-\u001f]/.test(name); }
+  function wifiPsk(psk) { return psk === "" || /^[0-9a-fA-F]{64}$/.test(psk) || (psk.length >= 8 && psk.length <= 63 && !/[\u0000-\u001f]/.test(psk)); }
+
+  async function openWifi(item) {
+    var plain = await unseal(await aesKey(houseRaw), item.sealed, WIFI_LABEL);
+    var data = null;
+    try { data = plain ? JSON.parse(decoder.decode(plain)) : null; } catch (err) { data = null; }
+    if (!data || !Array.isArray(data.networks)) { return null; }
+    return data.networks.filter(function (n) {
+      return n && wifiName(n.name) && (n.open === true || (typeof n.psk === "string" && n.psk !== "" && wifiPsk(n.psk)));
+    }).map(function (n) { return n.open === true ? { name: n.name, open: true } : { name: n.name, psk: n.psk }; });
+  }
+
+  function wifiEditor(list, item) {
+    var nets = list || [];
+    var box = el("div", { class: "card", "data-wifi": "" }, []);
+    function save(next, button, text) {
+      busy(button, text);
+      next.sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+      aesKey(houseRaw).then(function (key) {
+        return seal(key, encoder.encode(JSON.stringify({ v: 1, service: "wifi", networks: next })), WIFI_LABEL);
+      }).then(function (sealed) {
+        return call("/credentials/shared", { service: "wifi", sealed: sealed, base: item ? item.rev : 0,
+                                             label: next.length + (next.length === 1 ? " network" : " networks") });
+      }).then(refresh).then(function () {
+        notice = "Saved. Every Kindle on the hub takes the change at its next check-in.";
+        render();
+      }).catch(function (err) {
+        notice = err.message === "changed" ? "A Kindle changed the list meanwhile: here it is as it is now." : "It wasn't saved: " + err.message + ".";
+        refresh().then(render, render);
+      });
+    }
+    if (!list) {
+      box.appendChild(el("p", { class: "err", text: "The list was sealed with another household key and can't be opened here. Adding a network starts a new list; the Kindles send theirs again." }));
+    } else if (!nets.length) {
+      box.appendChild(el("p", { class: "note", text: "None yet: a Kindle sends its networks at its next check-in, or add one here." }));
+    }
+    nets.forEach(function (n) {
+      box.appendChild(el("div", { class: "tools", "data-network": n.name }, [
+        el("strong", { text: n.name }),
+        el("span", { class: "note", text: n.open ? "open network" : "password kept" }),
+        el("button", { type: "button", class: "danger", text: "Remove", on: { click: function (event) {
+          save(nets.filter(function (o) { return o.name !== n.name; }), event.currentTarget, "Removing…");
+        } } })]));
+    });
+    var form = el("form", { class: "tools", "data-wifi-add": "" }, [].concat(
+      field("wifi-name", "Network name", "text", { name: "name", maxlength: "32", required: "" }),
+      field("wifi-psk", "Password (empty: an open network)", "password", { name: "psk", maxlength: "64" }),
+      [el("button", { text: "Add" })]));
+    var err = el("p", { class: "err", hidden: "" });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var name = form.querySelector('[name="name"]').value, psk = form.querySelector('[name="psk"]').value;
+      var others = nets.filter(function (o) { return o.name !== name; });
+      var problem = !wifiName(name) ? "A network's name is 1 to 32 characters." : !wifiPsk(psk) ? "A Wi-Fi password is 8 to 63 characters (or 64 hex digits)."
+        : others.length >= WIFI_MAX ? "At most " + WIFI_MAX + " networks." : "";
+      if (problem) { err.textContent = problem; err.hidden = false; return; }
+      save(others.concat([psk === "" ? { name: name, open: true } : { name: name, psk: psk }]), form.querySelector("button"), "Saving…");
+    });
+    box.appendChild(el("h3", { text: "Add a network" }));
+    box.appendChild(form);
+    box.appendChild(err);
+    box.appendChild(el("p", { class: "note", text: "A network with the same name is replaced: that's how a password is changed. Taken off here, the Kindles that have it keep it; it's no longer given out." }));
+    return box;
+  }
+
+  function fillWifi(mount) {
+    while (mount.firstChild) { mount.removeChild(mount.firstChild); }
+    if (!passKey) { mount.appendChild(lockedNote({ name: "the Wi-Fi networks" })); return; }
+    if (!houseRaw) { mount.appendChild(el("p", { class: "note", text: "Opening…" })); return; }
+    var item = state.shared && state.shared.wifi;
+    var waiting = el("p", { class: "note", text: "Opening…" });
+    mount.appendChild(waiting);
+    (item ? openWifi(item) : Promise.resolve([])).then(function (list) {
+      if (waiting.parentNode) { mount.replaceChild(wifiEditor(list, item), waiting); }
+    });
+  }
+
   function render() {
     var box = document.getElementById("vault-notice");
     if (box) { box.textContent = notice; box.hidden = !notice; }
     notice = "";
     drawLock();
     [].forEach.call(root.querySelectorAll("[data-vault]"), fill);
+    [].forEach.call(root.querySelectorAll("[data-vault-wifi]"), fillWifi);
     [].forEach.call(root.querySelectorAll("[data-rekey]"), fillRekey);
     marks();
   }

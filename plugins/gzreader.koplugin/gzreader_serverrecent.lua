@@ -388,7 +388,7 @@ function Recent.open(plugin, key)
         require("gzreader_audiobook").choose(plugin, it.book)
         return true
     end
-    if it.listen then return Recent.openBoth(plugin, it, path) end
+    if it.listen and require("gzreader_touch").player() then return Recent.openBoth(plugin, it, path) end
     if path then
         plugin:openBook(path)
         return true

@@ -282,12 +282,10 @@ function M.new(NetworkMgr)
             callback(false, handle_error)
             return
         end
-        local requested, scan_error = pcall(handle.set_string_property, handle,
-            "com.lab126.wifid", "scan", "")
-        if not requested then
-            logger.warn("Kindle Wi-Fi scan refused:", tostring(scan_error))
+        local Scan = require("device/kindle/gzwifiscan")
+        if not Scan.request(handle) then
             pcall(handle.close, handle)
-            callback(false, scan_error)
+            callback(false, "scan unavailable")
             return
         end
         scan_handle = handle
@@ -305,17 +303,15 @@ function M.new(NetworkMgr)
         scan_poll = function()
             if closed then return end
             attempts = attempts + 1
-            local ok_state, state = pcall(handle.get_string_property, handle,
-                "com.lab126.wifid", "scanState")
+            local state = Scan.state(handle)
+            if not state then return finish(false, "scan unavailable") end
             if state ~= last_state then
-                logger.dbg("Kindle Wi-Fi scan state", "state=", ok_state and state or "unavailable")
+                logger.dbg("Kindle Wi-Fi scan state", "state=", state)
                 last_state = state
             end
-            local scanning = type(state) == "string" and state ~= "idle" and state ~= ""
+            local scanning = state ~= "idle" and state ~= ""
             idle_polls = scanning and 0 or idle_polls + 1
-            if not ok_state then
-                finish(false, state)
-            elseif not scanning and (started or idle_polls >= 4) then
+            if not scanning and (started or idle_polls >= 4) then
                 logger.dbg("Kindle Wi-Fi scan completed")
                 finish(true)
             elseif attempts >= 80 then

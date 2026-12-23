@@ -807,7 +807,8 @@ function Print.find(plugin, after)
             return Print.typeAddress(plugin, after)
         end
         local InfoMessage = require("ui/widget/infomessage")
-        local msg = InfoMessage:new{ text = _("Looking for printers on this Wi-Fi…"), timeout = 0 }
+        -- (said until they're found: with a timeout of 0 it was put away the moment it was shown)
+        local msg = require("gzreader_noticebar").message(InfoMessage, { text = _("Looking for printers on this Wi-Fi…") })
         UIManager:show(msg)
         local function poll()
             b1:poll()

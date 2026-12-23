@@ -1376,6 +1376,22 @@ local function pageClass()
     return Page
 end
 
+-- The table owns the widgets until its next refresh. Use exactly the solo
+-- font, colour tints, word rings and strike-through list for races too.
+function Screen_.paintRace(bb, x, y, b, grid, words, first, list, widgets)
+    local painter = pageClass()
+    local view = { board=b, ws={size=b.n,grid=grid,words=words}, found={}, list=list,
+        glyph=painter.glyph, glyphs={} }
+    if first then view.wsel = { first % b.n + 1, math.floor(first / b.n) + 1 } end
+    for i, w in ipairs(words) do
+        if type(w.x) == "number" and type(w.y) == "number" and type(w.dx) == "number" and type(w.dy) == "number" then
+            view.found[i] = true
+        end
+    end
+    painter.paintWords(view, bb, x, y)
+    for _, g in pairs(view.glyphs) do widgets[#widgets + 1] = g end
+end
+
 --- Achievements just unlocked, said for a moment.
 function Screen_.unlocked(list)
     local names = {}

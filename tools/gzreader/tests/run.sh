@@ -61,6 +61,9 @@ grep "FAIL" "$WORK/out.txt"
 tail -1 "$WORK/out.txt"
 [ $rc -eq 0 ] || { fail; tail -30 "$WORK/out.txt"; }
 
+sec "Lock screen"
+luajit "$T/lock_test.lua" "$REPO/plugins/gzreader.koplugin" || fail
+
 sec "JSON (rapidjson, or LuaJSON)"
 (cd "$T" && luajit json_test.lua "$REPO/plugins/gzreader.koplugin" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
@@ -76,6 +79,9 @@ timeout 60 python3 -I "$T/drawing_format_test.py" "$WORK/drawings" 2>&1 | grep -
 
 sec "the drawing screen's input (finger; pen only, palm rejection)"
 (cd "$T" && luajit sketch_test.lua "$REPO/plugins/gzreader.koplugin" "$T/lib" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+sec "what memos' own sheet draws (sticky notes, labels, its highlighter, lined paper), painted on real pixels"
+(cd "$T" && luajit drawshapes_test.lua "$REPO/plugins/gzreader.koplugin" "$T/lib" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 sec "handwriting read on the Kindle (Ink Away's own tests, on GZreader's copies: tests/hwr/README.md)"
 HWD="$WORK/hwr"; mkdir -p "$HWD/ink/data" "$HWD/tests"
@@ -99,8 +105,11 @@ sec "a two-finger tap without a first event (KOReader's gesture detector)"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "the Kindle Scribe's pen mode (ink that keeps up with the pen)"
-(cd "$T" && luajit penmode_test.lua "$REPO/plugins/gzreader.koplugin") 2>&1 | grep -E "FAIL|passed"
+(cd "$T" && luajit penmode_test.lua "$REPO/plugins/gzreader.koplugin" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "Scribe report regressions"
+luajit "$T/scribe_report_test.lua" "$REPO/plugins/gzreader.koplugin" || fail
 
 sec "the display not finishing its updates (logged; pen mode off and a full refresh)"
 (cd "$T" && luajit einkwatch_test.lua "$REPO/plugins/gzreader.koplugin") 2>&1 | grep -E "FAIL|passed"
@@ -157,6 +166,8 @@ sec "the daily paper (feeds read, an edition a day, Home's widget and Settings)"
 sec "the game board (themed puzzles, words from books, the AI's theme, history, achievements)"
 (cd "$T" && luajit gameboard_test.lua "$REPO/plugins/gzreader.koplugin" "$T/lib") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
+sec "offline computer games"
+luajit "$T/practice_test.lua" "$REPO/plugins/gzreader.koplugin" "$T/lib" || fail
 
 sec "flashcard decks in the Notes tab (the Memos fork's cards, the quiz, its answer choices)"
 (cd "$T" && luajit flashdeck_test.lua "$REPO/plugins/gzreader.koplugin" "$T/lib") 2>&1 | grep -E "FAIL|passed"
@@ -164,6 +175,10 @@ sec "flashcard decks in the Notes tab (the Memos fork's cards, the quiz, its ans
 
 sec "screen rotation (Auto-rotate tile, Home keeps the rotation, notes turn with the screen)"
 (cd "$T" && luajit rotation_test.lua "$REPO/plugins/gzreader.koplugin") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "the quick panel's Calculator (its sums, a key at a time)"
+(cd "$T" && luajit calculator_test.lua "$REPO/plugins/gzreader.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "Settings → Downloads → Books: Double-tap only on touch Kindles"
@@ -178,8 +193,24 @@ sec "device hub (hub/: the portal, sign-in, devices)"
 python3 -I "$REPO/hub/tests/test_hub.py" 2>&1 | tail -3
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub: the Play tab (the games in a browser, the Kindles' room code following each one)"
+python3 -I "$REPO/hub/tests/test_play.py" 2>&1 | tail -3
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "device hub: the Play tab in a browser (two people playing, desktop and phone)"
+python3 -I "$REPO/hub/tests/test_play_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "device hub: the pages as an app on a phone's home screen, in a browser (the manifest, the worker, the hub out of reach)"
+python3 -I "$REPO/hub/tests/test_webapp_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "device hub: the vault (padlock, Users page) in a browser (the vault's encryption)"
 python3 -I "$REPO/hub/tests/test_vault_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error|test_vault_browser.py\", line|^  AI key not saved|^  notice:|^  form errors|^  padlock open" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "device hub: a member connecting a service themselves, in a browser (sealed for their Kindles)"
+python3 -I "$REPO/hub/tests/test_connect_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "device hub: passkeys that unlock the vault, in a browser (WebAuthn PRF)"
@@ -207,12 +238,24 @@ sec "ZenOS settings (sections)"
 (cd "$T" && luajit zen_settings_test.lua "$REPO/plugins/zenos.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "Kindle battery icons during page turns"
+(cd "$T" && luajit battery_display_test.lua "$REPO") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "Settings → Reader in groups"
 (cd "$T" && luajit settings_reader_test.lua "$REPO/plugins/zenos.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "Kindle battery readings when powerd is unavailable"
+(cd "$T" && luajit kindle_battery_test.lua "$REPO") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "Kindles with Bluetooth: Wi-Fi off keeps Bluetooth on"
 (cd "$T" && luajit kindle_bt_test.lua "$REPO") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "Kindle Wi-Fi scan responses"
+(cd "$T" && luajit kindle_scan_test.lua "$REPO") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "the Cards menu style (common/gz_cards.lua)"
@@ -255,6 +298,17 @@ sec "Reading Wrapped from the book server (every device's year, merged with this
 (cd "$T" && luajit wrapped_server_test.lua "$REPO/plugins/zenos.koplugin" "$REPO/plugins/gzreader.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub: Home Assistant's way in (tokens, the Kindles read, notifications given at check-in)"
+python3 -I "$REPO/hub/tests/test_integrations.py" 2>&1 | tail -3
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "Home Assistant: the GZreader integration (custom_components/gzreader) against the hub"
+if python3 -c "import pytest_homeassistant_custom_component" 2>/dev/null; then
+    (cd "$REPO" && python3 -m pytest -q -p no:cacheprovider -c hub/tests/ha/pytest.ini hub/tests/ha 2>&1 | tail -5; exit "${PIPESTATUS[0]}") || fail
+else
+    echo "skipped: Home Assistant's test kit isn't installed here (pip install pytest-homeassistant-custom-component); its own CI check runs it"
+fi
+
 sec "the shelves' look"
 (cd "$T" && luajit shelf_look_test.lua "$REPO" "$KOBASE") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
@@ -269,6 +323,10 @@ fi
 
 sec "Nook launcher helper"
 timeout 120 python3 "$T/nook_launcher_test.py" 2>&1 | grep -E "FAIL|passed|BusyBox"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "Nook start script: the card and the Wi-Fi of each Nook"
+timeout 120 python3 "$T/nook_start_test.py" 2>&1 | grep -E "FAIL|passed|shell"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "settings and book sidecars read as data, not run"
@@ -321,12 +379,20 @@ sec "Nook: GZreader's files on the card"
 timeout 120 python3 "$T/nook_app_test.py" 2>&1 | grep -E "FAIL|passed|shell"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "Nook: the processor's speed while GZreader runs"
+timeout 120 python3 "$T/nook_cpu_test.py" 2>&1 | grep -E "FAIL|passed|shell"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "auto brightness (the light follows the room: Kindles with a light sensor)"
 (cd "$T" && luajit autolight_test.lua "$REPO/plugins/gzreader.koplugin") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "Wi-Fi power saving off while downloading"
 (cd "$T" && luajit wifips_test.lua "$REPO") 2>&1 | grep -E "FAIL|passed"
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "Wi-Fi networks (saved from the phone page; shared by every Kindle of the hub, sealed with the household key)"
+(cd "$T" && luajit wifi_test.lua "$REPO" "$T/lib") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "GZreader in a folder of its own (the Nook's card, a Kobo's library kept out; no move at start)"
@@ -355,8 +421,16 @@ sec "device hub: the Stickers page in a browser (packs, uploads, dragging with t
 python3 -I "$REPO/hub/tests/test_stickers_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub: Sleep and wallpaper in a browser (each person's, set for all their Kindles; your own pictures)"
+python3 -I "$REPO/hub/tests/test_sleepwall_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "device hub: the Papers and Wallpapers pages in a browser (packs, your own pictures made to fit, dragging with the mouse)"
 python3 -I "$REPO/hub/tests/test_papers_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
+sec "the sticker window (visible rows and scrolling)"
+(cd "$T" && luajit sticker_visibility_test.lua "$REPO") 2>&1 | grep -E "FAIL|passed|luajit:"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "sticker packs to download (GZreader's site: docs/stickers)"

@@ -60,6 +60,11 @@ local function home_api()
     return ok and type(home) == "table" and home or nil
 end
 
+function HB.privacyChanged()
+    local home = home_api()
+    if home and home.rebuildActive then home.rebuildActive() end
+end
+
 --- A Kindle whose Home was a desk has the board; what was taken off the desk stays off the
 --- board (the parts with the same names). Once: the Desk view's settings are gone after it.
 function HB.migrate()
@@ -253,15 +258,19 @@ function HB.things(plugin, ctx)
             open = function() require("gzreader_dailyscreen").show(plugin) end })
     end
 
-    -- Memos: the latest notes, with Write, Draw and Journal
+    -- Memos: the latest notes, with Write, Draw and Journal. With the passcode on Notes only (gzreader_lock.lua) the
+    -- card stays, its notes not shown: a tap, Write or Draw asks for the passcode first (the owner, 2026-12-19).
     local Notes = try(require, "gzreader_notes")
+    local lock = package.loaded.gzreader_lock
+    local locked = lock and lock.private() or false
     if Notes and try(function() return Notes.client(plugin):isConnected() end) then
         -- (the Notes tab's own list when it's been opened: newer than the file)
         local list = type(Notes.notes) == "table" and #Notes.notes > 0 and Notes.notes or nil
-        if not list then
+        if not list and not locked then
             local cache = try(function() return require("gzreader_memos").loadCache() end)
             list = cache and type(cache.notes) == "table" and cache.notes or {}
         end
+        if locked then list = {} end
         local notes, count = {}, 0
         for _i, m in ipairs(list) do
             if type(m) == "table" and not m.archived and not m.parent then
@@ -274,7 +283,7 @@ function HB.things(plugin, ctx)
         local actions = { { id = "write", label = _("Write"), open = function() Notes.edit(plugin, nil) end } }
         if try(Notes.canDraw, plugin) then actions[#actions + 1] = { id = "draw", label = _("Draw"), open = function() Notes.draw(plugin) end } end
         actions[#actions + 1] = { id = "journal", label = _("Journal"), open = function() Notes.journal(plugin) end }
-        add({ id = "notes", label = _("Notes"), notes = notes, actions = actions,
+        add({ id = "notes", label = _("Notes"), notes = notes, actions = actions, locked = locked or nil,
             foot = count == 1 and _("1 note") or count > 1 and T(_("%1 notes"), count) or nil,
             open = function() Notes.show(plugin) end })
     end
@@ -812,12 +821,22 @@ function HB.layout(ids, w, h, s)
 end
 
 --- The greeting for the hour ("Good morning"…). Pure.
-function HB.greeting(hour)
+local function greetingByHour(hour)
     hour = tonumber(hour) or 12
     if hour < 5 then return _("Good night") end
     if hour < 12 then return _("Good morning") end
     if hour < 18 then return _("Good afternoon") end
     return _("Good evening")
+end
+
+function HB.greeting(hour, plugin)
+    local greeting = greetingByHour(hour)
+    local hub = plugin and plugin.store and plugin.store.hub
+    if type(hub) ~= "table" or not hub.server or not hub.token or type(hub.owner) ~= "string" then return greeting end
+    -- The hub falls back to a login name. Keep email addresses off Home.
+    local first = hub.owner:match("[^%s%c]+")
+    if not first or first:find("@", 1, true) then return greeting end
+    return T(_("%1, %2"), greeting, first)
 end
 
 ---------------------------------------------------------------- the drawing
@@ -1079,7 +1098,7 @@ end
 --- The greeting over the board: "Good afternoon", the day under it.
 function Page:paintGreeting(bb, x, y, w, h)
     local now = os.time()
-    local gh = words(bb, HB.greeting(tonumber(os.date("%H", now))), face(21), x, y, w, { bold = true })
+    local gh = words(bb, HB.greeting(os.date("%H", now), plugin_of()), face(21), x, y, w, { bold = true })
     if h - gh > S(12) then
         words(bb, os.date("%A, ", now) .. tostring(tonumber(os.date("%d", now))) .. os.date(" %B", now), face(13), x, y + gh - S(2), w, { color = SOFT })
     end
@@ -1342,6 +1361,10 @@ function Page:paintNotes(bb, x, y, w, h, t)
         hit(t, cx - r - math.floor(gap / 2), y, side + gap, side + p + S(6), key.open)
     end
     local row_h = S(22)
+    if t.locked then
+        words(bb, _("Locked with your passcode. Tap to open Notes."), face(13), x + p, ty, w - 2 * p, { color = SOFT })
+        return
+    end
     if #t.notes == 0 then
         words(bb, _("Your notes show up here."), face(13), x + p, ty, w - 2 * p, { color = SOFT })
         return

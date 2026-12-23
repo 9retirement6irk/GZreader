@@ -1,7 +1,7 @@
 --[[
-A game's menu on a touch screen (the game board's card, a game's New game):
+A game's menu on a touch screen or 5-way (the game board's card, a game's New game):
 the same choices as the list it replaces (gzreader_gameboardscreen.lua's
-Screen_.gameMenu, which still makes that list on a Kindle with keys), set
+Screen_.gameMenu, which keeps the list as a fallback), set
 out by what they are instead of one under another:
 
   the game and how it stands, a ✕ to close;
@@ -20,6 +20,11 @@ The same sheet also asks one question (GameMenu.pick: a game's theme, how
 hard it is): the question as its title, a line under it, and the answers as
 a list, each with a line on what it means, a tick on the one that holds, and
 a › on one that opens another list. Many answers go in two columns.
+
+And Play again at the end of a game with people (gzreader_gameagain.lua):
+the main key plays the same again, and the other games with the same people
+are tiles (`id` "game:<kind>": each with a picture of the game) under a
+heading of its own (`new_label`).
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -42,12 +47,14 @@ GameMenu.FONT = { title = 26, standing = 14, main = 20, label = 11, tile = 15, n
 --- The rows sorted by where they go (pure): { main = row or nil, new = { … }, hub = { … }, extra = { … } }.
 --- With nothing to continue, the first "new" row that is the game on your own is the main key.
 function GameMenu.groups(rows)
-    local g = { new = {}, hub = {}, extra = {} }
+    local g = { new = {}, hub = {}, extra = {}, setting = {}, category = {} }
     for _i, r in ipairs(rows or {}) do
         local b = type(r) == "table" and r[1]
         if type(b) == "table" then
             if b.group == "main" and not g.main then g.main = b
-            elseif b.group == "new" then g.new[#g.new + 1] = b
+            elseif b.group == "category" then g.category[#g.category + 1] = b
+            elseif b.group == "setting" then g.setting[#g.setting + 1] = b
+            elseif b.group == "new" then table.insert(g.new, b.id == "computer" and 1 or #g.new + 1, b)
             elseif b.group == "hub" then g.hub[#g.hub + 1] = b
             elseif b.group == "extra" then g.extra[#g.extra + 1] = b end
         end
@@ -121,6 +128,15 @@ function Sheet:init()
         GmSwipe = { GestureRange:new{ ges = "swipe", range = self.dimen } },
     }
     if Device:hasKeys() then self.key_events = { GmClose = { { Device.input.group.Back } } } end
+    if self.dpad then
+        local k = self.key_events
+        k.GmUp = { { "Up" }, event = "GmMove", args = "up" }
+        k.GmDown = { { "Down" }, event = "GmMove", args = "down" }
+        k.GmLeft = { { "Left" }, event = "GmMove", args = "left" }
+        k.GmRight = { { "Right" }, event = "GmMove", args = "right" }
+        k.GmPress = { { "Press" } }
+        self.focus = 1
+    end
     self.widgets = {}
     self:build()
 end
@@ -131,13 +147,23 @@ function Sheet:text(str, face, max_w, fg, bold)
     return w
 end
 
+--- A letter for a tile's picture (Word Tiles'), made once and kept till the sheet closes.
+function Sheet:glyph(str, face, fg)
+    self.glyphs = self.glyphs or {}
+    local key = tostring(str) .. "|" .. tostring(face) .. "|" .. (fg and "grey" or "")
+    if not self.glyphs[key] then self.glyphs[key] = self:text(str, face, nil, fg) end
+    return self.glyphs[key]
+end
+
 function Sheet:build()
     local W, H = self.dimen.w, self.dimen.h
     local F = GameMenu.FONT
-    local pad, gap = S(22), S(16)
+    local g = GameMenu.groups(self.buttons)
+    -- Five Letters can have two saved positions and seven ways to play on the same sheet.
+    local compact = #g.new >= 5 and #g.hub >= 2
+    local pad, gap = S(compact and 16 or 22), S(compact and 9 or 16)
     local sw = math.min(W - S(48), S(620))
     local inner = sw - pad * 2
-    local g = GameMenu.groups(self.buttons)
     local f_label = Font:getFace("smallinfofontbold", F.label)
     self.hits, self.parts = {}, {}
     local y = pad
@@ -157,27 +183,57 @@ function Sheet:build()
     part({ kind = "head", y = y, h = head_h, title = title, standing = standing, cd = cd })
     self.close_at = { x = sw - pad - cd, y = y, w = cd, h = cd }
     y = y + head_h + gap
+    local function keys(items)
+        if #items == 0 then return end
+        local f_extra = Font:getFace("smallinfofont", F.extra)
+        local eh, eg = S(46), S(10)
+        local labels, widths = {}, {}
+        for i, b in ipairs(items) do
+            labels[i] = self:text(b.label or b.text, f_extra, inner - S(32), b.checked and white or nil)
+            widths[i] = labels[i]:getSize().w + S(32)
+        end
+        for _r, row in ipairs(GameMenu.wrap(widths, inner, eg)) do
+            -- (a row's keys share its width)
+            local sum = 0
+            for _k, i in ipairs(row) do sum = sum + widths[i] end
+            local spare = math.floor((inner - sum - eg * (#row - 1)) / #row)
+            local ex = pad
+            for _k, i in ipairs(row) do
+                local w = widths[i] + spare
+                part({ kind = "extra", x = ex, y = y, w = w, h = eh, label = labels[i], checked = items[i].checked })
+                hit(ex, y, w, eh, items[i])
+                if self.dpad and items[i].refocus then self.focus = #self.hits end
+                ex = ex + w + eg
+            end
+            y = y + eh + eg
+        end
+        y = y - eg + gap
+    end
+    if g.main and g.main.id == "alone" then keys(g.setting) end
     -- the main key
     if g.main then
-        local mh = S(64)
+        local mh = S(compact and 52 or 64)
         part({ kind = "main", y = y, h = mh, label = self:text(g.main.id == "alone" and g.main.text or g.main.label or g.main.text, Font:getFace("smallinfofontbold", F.main), inner - S(60), white) })
         hit(pad, y, inner, mh, g.main)
         y = y + mh + gap
     end
+    if not g.main or g.main.id ~= "alone" then keys(g.setting) end
+    keys(g.category)
     -- NEW GAME: tiles
     if #g.new > 0 then
-        local label = self:text(_("NEW GAME"), f_label)
+        local label = self:text(self.new_label or (g.main and g.main.id == "alone" and _("OTHER WAYS TO PLAY") or _("NEW GAME")), f_label, inner)
         part({ kind = "label", y = y, label = label })
         y = y + label:getSize().h + S(8)
         local across = GameMenu.across(#g.new)
         local tg = S(10)
         local tw = math.floor((inner - tg * (across - 1)) / across)
         local f_tile, f_note = Font:getFace("smallinfofontbold", F.tile), Font:getFace("smallinfofont", F.note)
-        local th = S(14) + S(34) + S(8) + self:text("Ag", f_tile):getSize().h + S(4) + self:text("Ag", f_note):getSize().h + S(14)
+        local edge, icon, space = S(compact and 6 or 14), S(compact and 26 or 34), S(compact and 4 or 8)
+        local th = edge * 2 + icon + space + self:text("Ag", f_tile):getSize().h + S(4) + self:text("Ag", f_note):getSize().h
         for i, b in ipairs(g.new) do
             local col, row = (i - 1) % across, math.floor((i - 1) / across)
             local tx, ty = pad + col * (tw + tg), y + row * (th + tg)
-            part({ kind = "tile", x = tx, y = ty, w = tw, h = th, id = b.id,
+            part({ kind = "tile", x = tx, y = ty, w = tw, h = th, id = b.id, edge = edge, icon = icon, space = space,
                 label = self:text(b.label or b.text, f_tile, tw - S(12)), note = b.note and self:text(b.note, f_note, tw - S(12)) or nil })
             hit(tx, ty, tw, th, b)
         end
@@ -189,7 +245,7 @@ function Sheet:build()
         local label = self:text(_("ON YOUR HUB"), f_label)
         part({ kind = "label", y = y, label = label })
         y = y + label:getSize().h + S(8)
-        local rh = S(54)
+        local rh = S(compact and 42 or 54)
         local f_row, f_badge = Font:getFace("smallinfofontbold", F.row), Font:getFace("smallinfofontbold", F.badge)
         local list = part({ kind = "list", y = y, h = rh * #g.hub, rh = rh, rows = {} })
         for i, b in ipairs(g.hub) do
@@ -233,37 +289,13 @@ function Sheet:build()
         end
         y = y + list.h + gap
     end
-    -- the rest: small keys
-    if #g.extra > 0 then
-        local f_extra = Font:getFace("smallinfofont", F.extra)
-        local eh, eg = S(46), S(10)
-        local labels, widths = {}, {}
-        for i, b in ipairs(g.extra) do
-            labels[i] = self:text(b.label or b.text, f_extra, inner - S(32))
-            widths[i] = labels[i]:getSize().w + S(32)
-        end
-        for _r, row in ipairs(GameMenu.wrap(widths, inner, eg)) do
-            -- (a row's keys share its width)
-            local sum = 0
-            for _k, i in ipairs(row) do sum = sum + widths[i] end
-            local spare = math.floor((inner - sum - eg * (#row - 1)) / #row)
-            local ex = pad
-            for _k, i in ipairs(row) do
-                local w = widths[i] + spare
-                part({ kind = "extra", x = ex, y = y, w = w, h = eh, label = labels[i] })
-                hit(ex, y, w, eh, g.extra[i])
-                ex = ex + w + eg
-            end
-            y = y + eh + eg
-        end
-        y = y - eg + gap
-    end
+    keys(g.extra)
     local sh = y - gap + pad
     self.sheet = { x = math.floor((W - sw) / 2), y = math.max(S(8), math.floor((H - sh) / 2)), w = sw, h = sh, pad = pad }
 end
 
 -- a tile's picture, 34 units square at (x, y): the Kindle (on your own), two people (with friends), a door (open game),
--- a stopwatch (a challenge)
+-- a stopwatch (a challenge), a calendar's leaf (today's word)
 local function picture(bb, id, x, y, u, ink, tint)
     local Tint = require("gzreader_tint")
     local t = math.max(2, math.floor(u * 2.5))
@@ -274,7 +306,22 @@ local function picture(bb, id, x, y, u, ink, tint)
         else bb:paintBorder(x + px(bx), y + px(by), px(bw), px(bh), t, ink, r and px(r) or 0) end
     end
     local function dot(cx, cy, r) bb:paintCircle(math.floor(x + cx * u), math.floor(y + cy * u), math.floor(r * u), ink) end
-    if id == "friends" then
+    if id == "computer" or id == "teammate" then
+        box(1, 3, 32, 22, 3)
+        box(15, 25, 4, 5, 0, true)
+        box(8, 30, 18, 3, 1, true)
+        dot(12, 12, 2); dot(22, 12, 2)
+        box(13, 17, 8, 2, 0, true)
+    elseif id == "race" then
+        -- Chequered flag beside the team's two people.
+        box(4, 3, 3, 29, 1, true)
+        for row = 0, 2 do
+            for col = 0, 3 do
+                if (row + col) % 2 == 0 then box(7 + col * 6, 4 + row * 6, 6, 6, 0, true) end
+            end
+        end
+        box(6, 3, 26, 20, 0)
+    elseif id == "friends" then
         box(3, 20, 18, 11, 5, true)
         box(19, 21, 12, 10, 4, true)
         dot(12, 12, 6); dot(25, 14, 5)
@@ -296,6 +343,14 @@ local function picture(bb, id, x, y, u, ink, tint)
         GC.disc(bb, cx, cy, math.floor(8 * u), white)
         bb:paintRect(cx - math.floor(t / 2), cy - math.floor(6.5 * u), t, math.floor(6.5 * u) + math.floor(t / 2), ink)
         bb:paintRect(cx, cy - math.floor(t / 2), math.floor(4.5 * u), t, ink)
+    elseif id == "daily" then
+        -- a calendar's leaf: its rings, a band across the top, and a letter tile on it
+        box(4, 6, 26, 25, 3, true)
+        bb:paintRect(x + px(4), y + px(6), px(26), px(7), ink)
+        bb:paintRect(x + px(10), y + px(2), t, px(7), ink)
+        bb:paintRect(x + px(23), y + px(2), t, px(7), ink)
+        bb:paintRect(x + px(11), y + px(16), px(12), px(11), white)
+        bb:paintBorder(x + px(11), y + px(16), px(12), px(11), math.max(1, math.floor(t / 2)), ink)
     else -- on your own: against this Kindle
         box(5, 8, 24, 19, 4, true)
         bb:paintRect(math.floor(x + 8 * u), math.floor(y + 11 * u), math.floor(18 * u), math.floor(13 * u), white)
@@ -304,7 +359,7 @@ local function picture(bb, id, x, y, u, ink, tint)
     end
 end
 
-GameMenu.TILE_COLOURS = { alone = "sky", friends = "here", open = "warm", challenge = "storm" }
+GameMenu.TILE_COLOURS = { computer = "sky", alone = "sky", friends = "here", race = "warm", open = "warm", challenge = "storm", daily = "here" }
 
 function Sheet:paintTo(bb, x, y)
     local Tint = require("gzreader_tint")
@@ -349,9 +404,15 @@ function Sheet:paintTo(bb, x, y)
             local tx = sx + p.x
             bb:paintRoundedRect(tx, py, p.w, p.h, white, S(12))
             bb:paintBorder(tx, py, p.w, p.h, math.max(2, S(2)), black, S(12))
-            local u = S(34) / 34
-            picture(bb, p.id, tx + math.floor((p.w - S(34)) / 2), py + S(14), u, black, Tint.named(GameMenu.TILE_COLOURS[p.id] or "sky"))
-            local ly = py + S(14) + S(34) + S(8)
+            local u = p.icon / 34
+            local game = type(p.id) == "string" and p.id:match("^game:(.+)$")
+            if game then
+                GameMenu.gamePicture(bb, game, tx + math.floor((p.w - p.icon) / 2), py + p.edge, u, black, Tint.named(GameMenu.GAME_COLOURS[game] or "sky"),
+                    function(str, face, fg) return self:glyph(str, face, fg) end)
+            else
+                picture(bb, p.id, tx + math.floor((p.w - p.icon) / 2), py + p.edge, u, black, Tint.named(GameMenu.TILE_COLOURS[p.id] or "sky"))
+            end
+            local ly = py + p.edge + p.icon + p.space
             p.label:paintTo(bb, tx + math.floor((p.w - p.label:getSize().w) / 2), ly)
             if p.note then p.note:paintTo(bb, tx + math.floor((p.w - p.note:getSize().w) / 2), ly + p.label:getSize().h + S(4)) end
         elseif p.kind == "list" then
@@ -406,11 +467,42 @@ function Sheet:paintTo(bb, x, y)
             end
         elseif p.kind == "extra" then
             local ex = sx + p.x
-            bb:paintRoundedRect(ex, py, p.w, p.h, white, math.floor(p.h / 2))
+            bb:paintRoundedRect(ex, py, p.w, p.h, p.checked and black or white, math.floor(p.h / 2))
             bb:paintBorder(ex, py, p.w, p.h, math.max(1, S(1.5)), black, math.floor(p.h / 2))
             p.label:paintTo(bb, ex + math.floor((p.w - p.label:getSize().w) / 2), py + math.floor((p.h - p.label:getSize().h) / 2))
         end
     end
+    local h = self.hits[self.focus]
+    if h then
+        local d = S(4)
+        bb:paintBorder(sx + h.x - d, sy + h.y - d, h.w + 2*d, h.h + 2*d, thick, black, S(6))
+    end
+end
+
+-- Move along a row or to the nearest key in the next row, including narrow final rows.
+function Sheet:onGmMove(direction)
+    local here = self.hits[self.focus]
+    if not here then return true end
+    local best, distance
+    for i, h in ipairs(self.hits) do
+        local dx, dy = (h.x + h.w/2) - (here.x + here.w/2), h.y - here.y
+        local across = dy == 0 and ((direction == "left" and dx < 0) or (direction == "right" and dx > 0))
+        if across or (direction == "up" and dy < 0) or (direction == "down" and dy > 0) then
+            local cost = math.abs(dy) * self.sheet.w + math.abs(dx)
+            if not distance or cost < distance then best, distance = i, cost end
+        end
+    end
+    if best then
+        self.focus = best
+        self:onShow()
+    end
+    return true
+end
+
+function Sheet:onGmPress()
+    local h = self.hits[self.focus]
+    if h and h.run then h.run() end
+    return true
 end
 
 --- Put away without choosing (✕, a tap beside it, Back): `on_cancel` after, when the asker gave one.
@@ -471,6 +563,90 @@ function GameMenu.pick(o)
         return nil
     end
     return sheet
+end
+
+--- Each game's colour on its tile (a colour screen): Mancala's board, Battleship's ship, Bingo's counters and ball.
+GameMenu.GAME_COLOURS = { mancala = "wood", battleship = "cloud", bingo = "red", wordguess = "here" }
+
+--- A game's picture on its tile, 34 units square at (x, y): Word Tiles' and Mosaic's own tiles, Hangman's gallows,
+--- a Mancala board, a ship on the sea, a Bingo card with a ball, Five Letters' rows of boxes, a table game's own. `tint`: a colour for what's filled (nil on a grey
+--- screen: black, with white in it); `texts(str, face, fg)`: a TextWidget kept by the sheet (Word Tiles' letters).
+function GameMenu.gamePicture(bb, kind, x, y, u, ink, tint, texts)
+    local Tint = require("gzreader_tint")
+    local GC = require("gzreader_gamecolour")
+    local t = math.max(2, math.floor(u * 2.5))
+    -- (whole pixels only, as in a tile's own pictures)
+    local function px(v) return math.floor(v * u + 0.5) end
+    local function fill(bx, by, bw, bh, r) Tint.box(bb, x + px(bx), y + px(by), px(bw), px(bh), tint, ink, r and px(r) or 0) end
+    local function disc(cx, cy, r, colour) GC.disc(bb, x + px(cx), y + px(cy), math.max(1, px(r)), colour) end
+    local function corner(i) return x + px((i - 1) % 2 == 0 and 1 or 18), y + px(i <= 2 and 1 or 18) end
+    if kind == "wordtiles" then
+        local W = require("gzreader_wordtilesscreen")
+        for i, l in ipairs({ "W", "O", "R", "D" }) do
+            local cx, cy = corner(i)
+            W.drawTile(bb, cx, cy, px(15), l, nil, texts)
+        end
+    elseif kind == "mosaic" then
+        local tile = require("gzreader_mosaicscreen").drawTile
+        for i, k in ipairs({ 1, 2, 4, 5 }) do
+            local cx, cy = corner(i)
+            tile(bb, cx, cy, px(15), k)
+        end
+    elseif kind == "hangman" then
+        require("gzreader_hangmanscreen").drawGallows(bb, x + px(3), y + px(1), px(28), px(32), 6)
+    elseif kind == "mancala" then
+        -- the board, a store at each end, two rows of three pits, a stone in some
+        fill(1, 7, 32, 20, 7)
+        for _i, sx in ipairs({ 3, 26.5 }) do bb:paintRoundedRect(x + px(sx), y + px(9.5), px(4.5), px(15), white, px(2)) end
+        for row = 0, 1 do
+            for col = 0, 2 do
+                local cx, cy = 12 + col * 5, 12.5 + row * 9
+                disc(cx, cy, 2.6, white)
+                if (row + col) % 2 == 0 then disc(cx, cy, 1.2, ink) end
+            end
+        end
+    elseif kind == "battleship" then
+        -- a ship: the hull narrowing to the keel, a deckhouse and a funnel, portholes; the sea under it
+        local rows = px(8)
+        for k = 0, rows - 1 do
+            local inset = math.floor(px(4) * k / rows)
+            Tint.box(bb, x + px(3) + inset, y + px(17) + k, px(28) - inset * 2, 1, tint, ink, 0)
+        end
+        fill(10, 11, 12, 6, 1)
+        fill(17, 5, 4, 6)
+        for _i, cx in ipairs({ 11, 17, 23 }) do disc(cx, 20.5, 1.3, white) end
+        for _i, wx in ipairs({ 2, 13, 24 }) do bb:paintRect(x + px(wx), y + px(29), px(8), t, ink) end
+    elseif kind == "bingo" then
+        -- a card three by three with counters on a line, and a ball
+        local c = px(7.5)
+        local gx, gy = x + px(1), y + px(10)
+        local thin = math.max(1, math.floor(t / 2))
+        for i = 0, 3 do
+            bb:paintRect(gx + i * c, gy, thin, c * 3 + thin, ink)
+            bb:paintRect(gx, gy + i * c, c * 3 + thin, thin, ink)
+        end
+        for i = 0, 2 do
+            local cx, cy = gx + i * c + math.floor(c / 2), gy + i * c + math.floor(c / 2)
+            GC.disc(bb, cx, cy, math.max(2, math.floor(c * 0.34)), tint or ink)
+        end
+        disc(28, 8, 5.5, tint or ink)
+        disc(28, 8, 3, white)
+    elseif kind == "wordguess" then
+        -- three rows of five letter boxes: two guesses with more letters placed each time, and the word found
+        local c, gap = px(6), px(0.8)
+        local thin = math.max(1, math.floor(t / 2))
+        local placed = { [0] = { [1] = true }, [1] = { [1] = true, [3] = true, [4] = true } }
+        for row = 0, 2 do
+            for col = 0, 4 do
+                local cx, cy = x + px(0.4) + col * (c + gap), y + px(5) + row * (c + px(2.6))
+                if row == 2 or placed[row][col] then Tint.box(bb, cx, cy, c, c, tint, ink, 0)
+                else bb:paintBorder(cx, cy, c, c, thin, ink) end
+            end
+        end
+    elseif require("gzreader_tablegames").is(kind) then
+        -- (a table the hub referees: its card's own picture)
+        require("gzreader_tablescreen").picture(bb, x + px(1), y + px(1), px(32), kind)
+    end
 end
 
 return GameMenu

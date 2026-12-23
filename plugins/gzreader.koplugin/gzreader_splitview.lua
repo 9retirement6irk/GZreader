@@ -162,6 +162,8 @@ end
 --- reading): the board, a note's page and the editor laid out in the notes'
 --- part (gzreader_notespane.lua), a drawing in it too. Returns false, why when it can't.
 function Split.notes(plugin)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Split.notes(plugin) end) then return end
     local Notes = require("gzreader_notes")
     if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end
     local ui, pane = begin()

@@ -25,7 +25,7 @@ strokes inside, which memos opens as a drawing you can go on editing.
   into strokes, and new ink is put straight on the screen with the fastest
   black-and-white refresh (A2). The controls lie over the page: a touch on
   one is a tap, never ink, and ink running under one isn't painted over it.
-- Eraser rubs out whole strokes, as memos' eraser does. Undo takes back the
+- Eraser rubs out whole strokes or cuts out the touched parts. Undo takes back the
   last stroke, rub-out or Clear; Redo does it again.
 - Paper and All pages open their own screens (`gzreader_drawpages.lua`).
 ]]
@@ -58,7 +58,7 @@ local DrawScreen = InputContainer:extend{
     -- a pen or finger stroke that starts near the top; gzreader_panelgate.lua's swipe would open it mid-stroke)
     gz_no_panel = true,
     ox = 0, oy = 0, -- (where its corner is on the screen: not 0, 0 in a pane beside a book)
-    name = "gz_drawscreen",
+    name = "gz_drawscreen", _gz_private_note = true,
     covers_fullscreen = true,
     -- the note's drawings: { att (in Memos), path (a copy here, edited or new), filename, changed }
     pages = nil,
@@ -271,9 +271,6 @@ function DrawScreen:init()
     if #self.pages == 0 then self.pages[1] = { new = true } end
     self.index = math.max(1, math.min(self.start or 1, #self.pages))
     self.gone = {} -- pages deleted here: { att, removed = true } for those in Memos
-    -- (a drawing left unsaved, opened again as a new note: kept under its id until saved)
-    local Draft = require("gzreader_drawdraft")
-    if not self.journal and Draft.reopened then self.draft_id, Draft.reopened = Draft.reopened, nil end
     self.toolbar_side = DrawScreen.side()
     self.toolbar_hidden = false
     self.flyout = nil -- "pen" (its widths) or "eraser" (Clear page), open beside the toolbar
@@ -282,6 +279,7 @@ function DrawScreen:init()
     -- (the highlighter has a button of its own, and its own width)
     if self.writing == "highlighter" then self.tool, self.writing = "highlighter", "pen" end
     self.hl_width = oneOf("gzreader_drawing_hl_width", Sketch.WIDTHS, 2)
+    self.erase_parts = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_erase_parts") == true
     self.eraser_width = oneOf("gzreader_drawing_eraser_width", Sketch.ERASER_WIDTHS, 4)
     -- the sticker last put down (the Stickers tool stamps it: a tap at its usual size, a drag at the drag's)
     do
@@ -295,8 +293,14 @@ function DrawScreen:init()
     local shape = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_shape")
     self.shape = Sketch.SHAPE_SET[shape or ""] and shape or "square"
     self.has_color = DrawScreen.hasColor()
+    if self.has_color and self.pen_fast and require("gzreader_liveink").supported(Screen) then
+        self.live_available = true
+        self.live_enabled = not (G_reader_settings and G_reader_settings:isFalse("gzreader_drawing_live_colour"))
+        self.gz_no_flash = true
+    end
     -- a Kindle with a pen: its pressure and tilt make the line heavier (a choice in the pen's panel)
     self.pressure_on = DrawScreen.pressureOn()
+    self.smooth_pen = self.has_pen and G_reader_settings ~= nil and G_reader_settings:isTrue("gzreader_smooth_pen")
     -- draw and hold: a rough shape becomes a clean one (on unless turned off in the Shapes panel)
     self.snap_shapes = not (G_reader_settings and G_reader_settings:isFalse("gzreader_drawing_snap"))
     -- the text tool's Write: what's written with it turns into text (gzreader_handwriting.lua)
@@ -367,6 +371,12 @@ function DrawScreen:sketchOf(p)
     if not file then return nil, "no-file" end
     local scene, err = Drawing.readFile(file)
     if not scene then return nil, err end
+    if Log.enabled then
+        -- (what came, for the log: its format version and how many of each kind of thing; nothing drawn or written)
+        local d = self:diag()
+        d.read = (d.read or 0) + 1
+        if d.read <= DrawScreen.DIAG_PAGES then Log.info("drawing: a drawing read:", Drawing.describe(scene)) end
+    end
     p.sketch = self:newSketch(scene)
     p.opened = true
     return p.sketch
@@ -388,7 +398,7 @@ end
 --- Leaving page `p` of a PDF's sheet (the one shown): written down when it
 --- was written on (and isn't empty), and let go; then only SHEET_HELD looked-at pages kept.
 function DrawScreen:leaveSheetPage(p)
-    if p.modified and p.sketch and not p.sketch:isEmpty() then
+    if p.modified and not p.broken and p.sketch and not p.sketch:isEmpty() then
         local res, err = self:save()
         if res then
             p.path, p.filename, p.changed, p.modified = res.path, res.filename, true, nil
@@ -417,8 +427,18 @@ function DrawScreen:showPage(i, first)
     local t1 = t0 and DrawScreen.clock()
     if not sk then
         Log.warn("drawing: page", i, "not opened:", tostring(err))
-        p.sketch = self:newSketch(nil, "blank")
-        p.broken = true
+        if p.att or p.path then
+            -- A drawing that's there and couldn't be read (made with a newer Memos than this
+            -- GZreader reads; damaged; not on the Kindle yet). It was a blank page to write on, and
+            -- what was written there was then saved over the drawing. Now its picture to look at
+            -- (pictureSketch), never a page to write on: Done hands it back as it came.
+            p.sketch = self:pictureSketch(p) or self:newSketch(nil, "blank")
+            p.sketch.read_only = true
+            p.broken = type(err) == "string" and err or "unreadable"
+        else
+            -- (a page that couldn't be made, with no drawing of its own to lose: a blank one)
+            p.sketch = self:newSketch(nil, "blank")
+        end
         sk = p.sketch
     end
     self.index = i
@@ -439,7 +459,53 @@ function DrawScreen:showPage(i, first)
     if Log.enabled then self:noteMemory(i, first, t0 and (t1 - t0), t1 and (DrawScreen.clock() - t1)) end
     -- (a pen pal's answers still waiting: asked again, with Wi-Fi on)
     UIManager:nextTick(function() if not self._closed and self.sketch == sk then pcall(require("gzreader_drawask").resume, self) end end)
+    -- (a drawing that couldn't be read: said once, when its page is the one looked at)
+    if p.broken and not p.told then
+        UIManager:nextTick(function() if not self._closed and self.page == p and not p.told then self:tellLookOnly(p) end end)
+    end
 end
+
+--- Page `p`'s own drawing as a picture to look at, when the drawing in it
+--- can't be read here: a sketch holding only the picture the drawing was saved
+--- as (Drawing.pictureScene). Nil when there's no picture to show either.
+function DrawScreen:pictureSketch(p)
+    local file = p.path or (p.att and require("gzreader_memos").filePath(p.att))
+    local f = file and io.open(file, "rb")
+    if not f then return nil end
+    local png = f:read("*a")
+    f:close()
+    local scene = png and Drawing.pictureScene(png, require("gzreader_b64").encode)
+    return scene and self:newSketch(scene) or nil
+end
+
+--- Why a page is only shown and can't be changed (`reason`: why its drawing couldn't be read, Drawing.readFile's).
+function DrawScreen.lookOnlyText(reason)
+    if Drawing.unreadable(reason) then
+        return _("This drawing was made with a newer Memos than this GZreader can read. It's shown as its picture and can't be changed here. Update GZreader to draw on it.")
+    end
+    return _("This drawing couldn't be opened, so it can't be changed here. It stays in the note as it is.")
+end
+
+function DrawScreen:tellLookOnly(p)
+    p.told = true
+    Log.info("drawing: a page shown as its picture only:", tostring(p.broken))
+    UIManager:show(require("ui/widget/infomessage"):new{ text = DrawScreen.lookOnlyText(p.broken) })
+end
+
+--- True for a button that would change the page (`t`: the button) when the
+--- page is one that's only shown (a drawing that couldn't be read), and says
+--- why it does nothing. The pen and fingers only move such a page
+--- (gzreader_sketch.lua: read_only), whatever tool is in hand.
+function DrawScreen:lookOnly(t)
+    local p = self.page
+    if not (p and p.broken) then return false end
+    if not (t.sticky_paper or DrawScreen.CHANGES_PAGE[t.id or ""]) then return false end
+    self:setFlyout(nil)
+    UIManager:show(require("ui/widget/infomessage"):new{ text = DrawScreen.lookOnlyText(p.broken), timeout = 5 })
+    return true
+end
+-- (Clear page, Paper, a picture from Immich, the pen pal, Paste, Tidy)
+DrawScreen.CHANGES_PAGE = { clear = true, paper = true, immich = true, ask = true, paste = true, ["sel-tidy"] = true }
 
 -- ---------------------------------------------------------------- numbers for the log
 -- (while diagnostic logging is on: how long full redraws take and how much
@@ -527,6 +593,8 @@ end
 
 --- This page changed (drawn on, rubbed out, its paper).
 function DrawScreen:touched()
+    -- (a drawing that couldn't be read, shown as its picture: never changed, so never saved over)
+    if self.page.broken then return end
     self.page.modified = true
     self.page.thumb_stale = true
     self.changed = true
@@ -570,7 +638,9 @@ function DrawScreen:keptPages()
     local out = {}
     for _i, p in ipairs(self.pages or {}) do
         local scene
-        if p.sketch then
+        if p.broken then -- luacheck: ignore 542
+            -- (a drawing that couldn't be read: only its picture is here, and that isn't the drawing)
+        elseif p.sketch then
             scene = p.sketch:scene()
         elseif p.scene then
             scene = p.scene
@@ -673,7 +743,9 @@ function DrawScreen:syncTool()
     sk.hl_color = self.hl_color
     sk.shape = self.shape
     sk.eraser_width = self.eraser_width
+    sk.erase_parts = self.erase_parts
     sk.pressure_on = self.pressure_on
+    sk.smooth_pen = self.smooth_pen
     sk.snap_shapes = self.snap_shapes and not hw
     -- the lasso: how near a corner of the frame counts as its handle; another tool lets go of what's chosen
     sk.lasso_handle, sk.lasso_pad = S(26), S(10)
@@ -701,7 +773,11 @@ function DrawScreen:flyoutRows(which)
             rows[#rows + 1] = { id = "colors2", cells = "color", from = 6, to = #Sketch.COLORS }
         end
         if self.has_pen then
+            if self.live_available then
+                rows[#rows + 1] = { id = "live-colour", row = true, switch = self.live_enabled, label = _("Live colour") }
+            end
             rows[#rows + 1] = { id = "pressure", row = true, switch = self.pressure_on, label = _("Pressure and tilt") }
+            rows[#rows + 1] = { id = "smooth-pen", row = true, switch = self.smooth_pen, label = _("Smooth pen strokes") }
         end
     elseif which == "highlighter" then
         for k, w in ipairs(Sketch.WIDTHS) do
@@ -718,6 +794,7 @@ function DrawScreen:flyoutRows(which)
         rows[#rows + 1] = { id = "write-text", row = true, switch = self.write_text == true, label = _("Write by hand: it turns into text") }
         rows[#rows + 1] = { id = "hw-how", row = true, label = T(_("Read: %1"), DrawScreen.hwEngineName(self.plugin)) }
     elseif which == "eraser" then
+        rows[#rows + 1] = { id = "erase-parts", row = true, switch = self.erase_parts == true, label = _("Erase parts of strokes") }
         for k, w in ipairs(Sketch.ERASER_WIDTHS) do
             rows[#rows + 1] = { id = "e" .. tostring(w), row = true, eraser_width = w, bar = k, hollow = true, label = DrawScreen.WIDTH_NAMES[k] }
         end
@@ -1049,6 +1126,7 @@ function DrawScreen:heading()
     return self.title and self.title ~= "" and self.title or _("Drawing")
 end
 function DrawScreen:hint()
+    if self.page and self.page.broken then return _("Shown as its picture: this drawing can't be changed here") end
     local paper = Notepaper.get(self.sketch:paper())
     local on = paper and paper.id ~= "blank" and paper.label or nil
     -- zoomed (pinch): how much, and how back
@@ -1254,7 +1332,8 @@ end
 --- Ink for one segment (screen coordinates; seg[6]: its colour, nil for memos'
 --- ink) into the page, and into `screen_bb` too when given. A colour shows
 --- on a colour screen (black on the others) and always goes into the PNG.
-function DrawScreen:ink(seg, screen_bb)
+--- A partial repaint supplies clip in page pixels (right and bottom excluded).
+function DrawScreen:ink(seg, screen_bb, clip)
     local c = self.sketch.canvas
     local r = seg[5]
     local rows = self:disc(r)
@@ -1266,21 +1345,32 @@ function DrawScreen:ink(seg, screen_bb)
     end
     local tint = self.tint_bb and DrawScreen.rgb32(hex or Drawing.INK)
     local shown = hex and self.has_color and DrawScreen.rgb32(hex)
-    if seg[7] then return self:inkGray(seg, screen_bb, rows, tint) end
+    if seg[7] then return self:inkGray(seg, screen_bb, rows, tint, clip) end
     for _i, p in ipairs(Sketch.stamps(seg[1], seg[2], seg[3], seg[4], r)) do
         -- (ink that runs under the toolbar is on the page, not painted over the toolbar)
         local under = screen_bb and self:underControls(p[1], p[2], r)
-        for dy = -r, r do
+        local lo, hi = -r, r
+        if clip then
+            local y = p[2] - c.y
+            lo, hi = math.max(lo, clip.y0 - y), math.min(hi, clip.y1 - 1 - y)
+        end
+        for dy = lo, hi do
             local dx = rows[dy]
             local px, py, pw = p[1] - dx - c.x, p[2] + dy - c.y, 2 * dx + 1
-            self.ink_bb:paintRect(px, py, pw, 1, Blitbuffer.COLOR_BLACK)
-            if tint then self.tint_bb:paintRectRGB32(px, py, pw, 1, tint) end
-            if shown then
-                self.canvas_bb:paintRectRGB32(px, py, pw, 1, shown)
-                if screen_bb and not under then screen_bb:paintRectRGB32(p[1] - dx + self.ox, p[2] + dy + self.oy, pw, 1, shown) end
-            else
-                self.canvas_bb:paintRect(px, py, pw, 1, Blitbuffer.COLOR_BLACK)
-                if screen_bb and not under then screen_bb:paintRect(p[1] - dx + self.ox, p[2] + dy + self.oy, pw, 1, Blitbuffer.COLOR_BLACK) end
+            if clip then
+                local left = math.max(px, clip.x0)
+                px, pw = left, math.min(px + pw, clip.x1) - left
+            end
+            if pw > 0 then
+                self.ink_bb:paintRect(px, py, pw, 1, Blitbuffer.COLOR_BLACK)
+                if tint then self.tint_bb:paintRectRGB32(px, py, pw, 1, tint) end
+                if shown then
+                    self.canvas_bb:paintRectRGB32(px, py, pw, 1, shown)
+                    if screen_bb and not under then screen_bb:paintRectRGB32(px + c.x + self.ox, py + c.y + self.oy, pw, 1, shown) end
+                else
+                    self.canvas_bb:paintRect(px, py, pw, 1, Blitbuffer.COLOR_BLACK)
+                    if screen_bb and not under then screen_bb:paintRect(px + c.x + self.ox, py + c.y + self.oy, pw, 1, Blitbuffer.COLOR_BLACK) end
+                end
             end
         end
     end
@@ -1360,7 +1450,7 @@ function DrawScreen.grey32(p, i, o)
     return v
 end
 
-function DrawScreen:inkGray(seg, screen_bb, rows, tint)
+function DrawScreen:inkGray(seg, screen_bb, rows, tint, clip)
     local c = self.sketch.canvas
     local r, gray = seg[5], seg[7]
     -- The pencil: graphite on the paper's tooth (Sketch.grain): only some of the
@@ -1414,12 +1504,12 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint)
     end
     -- On a colour screen the tool's colour (memos' ink when none) is laid over what's
     -- under it, as a highlighter's is on paper: multiplied, at the tool's strength.
-    local mul
+    local mul, page32, page32_stride
     if self.has_color then
         local cr, cg, cb = DrawScreen.hexRGB(seg[6] or Drawing.INK)
         local a = st.tint or 0.5
         cr, cg, cb = 255 - a * (255 - cr), 255 - a * (255 - cg), 255 - a * (255 - cb)
-        local page32, page32_stride = DrawScreen.bytes32(self.canvas_bb)
+        page32, page32_stride = DrawScreen.bytes32(self.canvas_bb)
         local mul32 = DrawScreen.mul32
         if page32 then
             mul = function(x, y) mul32(page32, y * page32_stride + 4 * x, o32, cr, cg, cb) end
@@ -1452,7 +1542,12 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint)
         -- (the first disc of this piece: only when the piece starts where the last one ended)
         local q = prev
         if q and ((n == 1 and (q.x ~= p[1] or q.y ~= p[2])) or q.under ~= under) then q = nil end
-        for dy = -r, r do
+        local lo, hi = -r, r
+        if clip then
+            local y = p[2] - c.y
+            lo, hi = math.max(lo, clip.y0 - y), math.min(hi, clip.y1 - 1 - y)
+        end
+        for dy = lo, hi do
             local dx = rows[dy]
             local px, py = p[1] - dx - c.x, p[2] + dy - c.y
             -- (this row of the disc, less what the disc before covered of it: a piece to its left, a piece to its right)
@@ -1466,6 +1561,12 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint)
                         b1, a2, b2 = math.min(b1, kl - 1), math.max(a1, kr + 1), 2 * dx
                     end
                 end
+            end
+            -- Keep the original disc centre for grain and overlapping stamps.
+            if clip then
+                local left, right = clip.x0 - px, clip.x1 - 1 - px
+                a1, b1 = math.max(a1, left), math.min(b1, right)
+                a2, b2 = math.max(a2, left), math.min(b2, right)
             end
             visited = visited + math.max(0, b1 - a1 + 1) + math.max(0, b2 - a2 + 1)
             for part = 1, 2 do
@@ -1514,7 +1615,18 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint)
                         darken(self.canvas_bb, x, py, cw, ch)
                     end
                 end
-                if hit and screen_bb and not under then
+                if self._live_preview and screen_bb and not under then
+                    -- Use the composited page pixel, including the paper under a highlighter.
+                    local sx, sy = p[1] - dx + k + self.ox, p[2] + dy + self.oy
+                    if new and sx >= 0 and sy >= 0 and sx < sw and sy < sh then
+                        if scr32 and page32 then
+                            local i, j = sy * scr32_stride + 4 * sx, py * page32_stride + 4 * x
+                            scr32[i], scr32[i+1], scr32[i+2], scr32[i+3] = page32[j], page32[j+1], page32[j+2], page32[j+3]
+                        else
+                            screen_bb:setPixel(sx, sy, self.canvas_bb:getPixel(x, py))
+                        end
+                    end
+                elseif hit and screen_bb and not under then
                     -- On the screen, while the pen moves: black points an e-ink screen shows at once
                     -- (the pencil: all of them; the highlighter: one in four, so it reads as light).
                     -- A refresh that shows greys takes about half a second each time, which made the
@@ -1560,12 +1672,13 @@ end
 --- Stroke `st`'s segments to ink (screen coordinates), a list; or, with
 --- `each`, each given to it in turn in one table used again (the whole page
 --- drawn again, at every step of a pinch or a pan, made one for every point).
-local function strokeSegments(sk, st, each)
-    local c, r, out = sk.canvas, sk:radius(st.width), {}
+local function strokeSegments(sk, st, each, first, last)
+    local c, r, out = sk.canvas, sk:radius(st.width), not each and {}
     local pts = st.points
     local gray = Sketch.toolStyle(st.kind).gray
     local seg = each and {}
-    for i = 1, #pts do
+    -- A range names the endpoints. Its first segment still starts at the preceding point.
+    for i = first or 1, last or #pts do
         local a, b = pts[math.max(1, i - 1)], pts[i]
         -- (a stroke with a pen's pressure: as wide as it was pressed, as its tool draws it)
         local w = b[3] and (a[3] and (a[3] + b[3]) / 2 or b[3]) or nil
@@ -1715,11 +1828,7 @@ function DrawScreen:paintPicture(el)
     local bw, bh = math.min(w - sx, c.w - dx), math.min(h - sy, c.h - dy)
     if bw <= 0 or bh <= 0 then return true end
     DrawScreen.blitPicture(self.canvas_bb, bb, dx, dy, sx, sy, bw, bh)
-    if not self.color_bb then
-        self.color_bb = Blitbuffer.new(c.w, c.h, Blitbuffer.TYPE_BBRGB24)
-        self.color_bb:fill(Blitbuffer.ColorRGB24(DrawScreen.hexRGB(Drawing.PAPER)))
-    end
-    DrawScreen.blitPicture(self.color_bb, bb, dx, dy, sx, sy, bw, bh)
+    DrawScreen.blitPicture(self:colourLayer(), bb, dx, dy, sx, sy, bw, bh)
     return true
 end
 
@@ -1743,55 +1852,274 @@ function DrawScreen:paintPicturePart(el, x1, y1, w, h)
     end)
     if not ok or not part then return false end
     DrawScreen.blitPicture(self.canvas_bb, part, dx0, dy0, 0, 0, dx1 - dx0, dy1 - dy0)
-    if not self.color_bb then
-        self.color_bb = Blitbuffer.new(c.w, c.h, Blitbuffer.TYPE_BBRGB24)
-        self.color_bb:fill(Blitbuffer.ColorRGB24(DrawScreen.hexRGB(Drawing.PAPER)))
-    end
-    DrawScreen.blitPicture(self.color_bb, part, dx0, dy0, 0, 0, dx1 - dx0, dy1 - dy0)
+    DrawScreen.blitPicture(self:colourLayer(), part, dx0, dy0, 0, 0, dx1 - dx0, dy1 - dy0)
     part:free()
     return true
 end
 
---- An opened drawing's shapes and text (made in memos), drawn simply: kept
---- as they are, not changed here. Pictures go under them.
+-- ------------------------------------------------- what Memos' own sheet draws
+-- Its highlighter, sticky notes, the words of a shape or on an arrow, curved
+-- lines, arrowheads at either end, lined or dotted paper (drawings in its
+-- scene format versions 2 and 3). gzreader_drawshapes.lua has where each goes
+-- and how it's painted; here they're put on this page's layers.
+local Shapes = require("gzreader_drawshapes")
+
+--- The saved picture's paper with its colours (pictures, fills and
+--- highlights, under the ink), made when something first needs it: memos'
+--- paper all over.
+function DrawScreen:colourLayer()
+    if not self.color_bb then
+        local c = self.canvas or self.sketch.canvas
+        self.color_bb = Blitbuffer.new(c.w, c.h, Blitbuffer.TYPE_BBRGB24)
+        self.color_bb:paintRectRGB32(0, 0, c.w, c.h, DrawScreen.rgb32(Drawing.PAPER))
+    end
+    return self.color_bb
+end
+
+--- The page, or part of it (x0, y0, w, h: canvas pixels), was made empty to
+--- be drawn again. What's painted once each time that happens starts over:
+--- Memos' highlighter strokes (DrawScreen.ink below), and the pattern of the
+--- drawing's paper, which goes on now, under everything else.
+function DrawScreen:pageCleared(x0, y0, w, h)
+    self._hl_pass = { clip = x0 and { x0 = x0, y0 = y0, x1 = x0 + w, y1 = y0 + h } or nil, done = {} }
+    local sk = self.sketch
+    local paper = Shapes.paper(type(sk.base) == "table" and sk.base.appState, Drawing.PAPER)
+    if not paper or not Shapes.paperShown(paper, sk.per_unit) then return end
+    local c = sk.canvas
+    local clip = self._hl_pass.clip or { x0 = 0, y0 = 0, x1 = c.w, y1 = c.h }
+    Shapes.paintPaper({ screen = self.canvas_bb, paper = self:colourLayer() }, paper, DrawScreen.viewOf(sk),
+        clip.x0, clip.y0, clip.x1, clip.y1)
+end
+
+--- One of Memos' own strokes (Sketch.MEMOS_STYLE) on the page: all of it at
+--- once, from where it lies (gzreader_drawshapes.lua's band), the first time
+--- a bit of it is asked for since the page (or the part being drawn again)
+--- was made empty.
+---   * Its highlighter isn't ink: the page under its band is multiplied by its
+---     colour at half strength, on the screen and in the saved picture's
+---     paper, so writing under it stays as dark as it was; and once, wherever
+---     it crosses itself, as in Memos.
+---   * A stroke it stored as drawn is ink, as wide at each point as the point
+---     says, and ends straight across where Memos' eraser cut it.
+--- Returns how many pixels it covers (0: none of it is on the part drawn).
+function DrawScreen:inkMemos(st)
+    local pass = self._hl_pass
+    if not pass then pass = { done = {} }; self._hl_pass = pass end
+    if pass.done[st] then return 0 end
+    pass.done[st] = true
+    local sk = self.sketch
+    local c = sk.canvas
+    local el = st.el or st.source
+    local flat = st.kind == "drawn" or (type(el) == "table" and el.asDrawn == true)
+    -- (half its full width, in pixels: what Sketch.radiusFor rounds, Sketch.memosStroke's width)
+    local half = Drawing.strokeDiameter(st.width) * Drawing.SPEED_WIDTH * sk.per_unit / 2
+    local band = Shapes.band(st.points, half, flat, pass.clip or { x0 = 0, y0 = 0, x1 = c.w, y1 = c.h })
+    if not band then return 0 end
+    if st.kind == "highlight" then
+        local cr, cg, cb = DrawScreen.hexRGB(st.color or Drawing.INK)
+        local fr, fg, fb = Shapes.highlightFactor(cr, cg, cb, type(el) == "table" and tonumber(el.opacity) or nil)
+        Shapes.highlight({ screen = self.canvas_bb, paper = self:colourLayer() }, band, fr, fg, fb, not self.has_color)
+    else
+        local layers = { screen = self.canvas_bb, ink = self.ink_bb, colour = self.has_color == true }
+        local r, g, b
+        if st.color or self.tint_bb then
+            layers.tint = self:tintLayer()
+            r, g, b = DrawScreen.hexRGB(st.color or Drawing.INK)
+        end
+        layers.colour = layers.colour and st.color ~= nil
+        Shapes.inkBand(layers, band, r, g, b)
+    end
+    return band.n
+end
+
+--- The ink's own colours in the saved picture, made when something first
+--- has one: memos' ink all over (as DrawScreen.ink makes it for a stroke).
+function DrawScreen:tintLayer()
+    if not self.tint_bb then
+        local c = self.canvas or self.sketch.canvas
+        self.tint_bb = Blitbuffer.new(c.w, c.h, Blitbuffer.TYPE_BBRGB24)
+        self.tint_bb:fill(DrawScreen.rgb32(Drawing.INK))
+    end
+    return self.tint_bb
+end
+
+-- (every bit of a stroke comes through DrawScreen.ink: Memos' own aren't inked bit by bit, see above)
+local inkOf = DrawScreen.ink
+function DrawScreen:ink(seg, ...)
+    local st = seg[9]
+    if st and Sketch.MEMOS_STYLE[st.kind or ""] then return self:inkMemos(st) end
+    return inkOf(self, seg, ...)
+end
+
+--- The face a label's words are set in on this page, as big as the label says.
+function DrawScreen:labelFace(label)
+    local px = math.max(6, math.floor(Shapes.fontSize(label) * self.sketch.per_unit))
+    local one = Screen:scaleBySize(100) / 100
+    return Font:getFace("cfont", math.max(6, math.floor(px / one)))
+end
+
+--- A label's lines for the page: wrapped at `wrap` pixels and placed by the
+--- label's own alignment, a quarter of the text's size between them (as Memos sets them).
+function DrawScreen:labelWidget(label, wrap)
+    local align = label.textAlign
+    return require("ui/widget/textboxwidget"):new{ text = label.text, face = self:labelFace(label),
+        width = math.max(1, math.floor(wrap + 0.5)), alignment = (align == "left" or align == "right") and align or "center",
+        alignment_strict = true, line_height = Shapes.LINE_HEIGHT - 1, fgcolor = Blitbuffer.COLOR_BLACK }
+end
+
+--- How wide a label is as it was typed, not wrapped: its widest line, in pixels.
+function DrawScreen:labelNatural(label)
+    local face, widest = self:labelFace(label), 0
+    for line in (label.text .. "\n"):gmatch("(.-)\n") do
+        local tw = TextWidget:new{ text = line, face = face }
+        widest = math.max(widest, tw:getSize().w)
+        tw:free()
+    end
+    return widest
+end
+
+--- A label's lines (`tw`: its widget) onto the page as ink, their box's
+--- corner at canvas pixel (x, y): in the label's colour where the screen
+--- shows colour and in the saved picture, black on a grey screen (white
+--- there for light words on a dark fill, `on_dark`: a step marker's number).
+--- The paper and what's on it show between the letters (as DrawScreen.inkText).
+function DrawScreen:inkLabel(tw, x, y, label, on_dark)
+    if not tw._bb then return end
+    local mask, w, h = Shapes.lettersMask(tw._bb)
+    local hex = Sketch.inkColor(label.color)
+    local layers = { screen = self.canvas_bb, ink = self.ink_bb }
+    local ink, shown
+    if hex then
+        ink = { DrawScreen.hexRGB(hex) }
+        if self.has_color then shown = ink
+        elseif on_dark and not Shapes.isDark(ink[1], ink[2], ink[3]) then shown = { 255, 255, 255 } end
+    elseif self.tint_bb then
+        ink = { DrawScreen.hexRGB(Drawing.INK) }
+    end
+    if ink then layers.tint = self:tintLayer() end
+    Shapes.inkMask(layers, mask, math.floor(x + 0.5), math.floor(y + 0.5), w, h, ink, shown)
+    mask:free()
+end
+
+--- A box, an ellipse or a diamond made in Memos: its fill (a sticky note is
+--- one with no outline, and has a sheet's shadow and edge), its outline in
+--- its own colour (none at a width of 0), and its words inside.
+--- `seg(ax, ay, bx, by, r, hex)`: a bit of line as ink, scene units.
+function DrawScreen:paintShape(el, seg)
+    local sk = self.sketch
+    local c = sk.canvas
+    local per = sk.per_unit
+    local x0, y0, x1, y1 = Shapes.box(el)
+    local fr, fg, fb = Shapes.rgb(el.backgroundColor)
+    if fr then
+        local px0, py0 = sk:toCanvas(x0, y0)
+        local px1, py1 = sk:toCanvas(x1, y1)
+        local clip = { x0 = 0, y0 = 0, x1 = c.w, y1 = c.h }
+        local layers = { screen = self.canvas_bb, paper = self:colourLayer(), ink = self.ink_bb }
+        local alpha = math.max(0, math.min(1, (tonumber(el.opacity) or 100) / 100))
+        local note = Shapes.isNote(el)
+        if note then Shapes.noteEdge(layers, px0, py0, px1, py1, per, false, clip, false, alpha) end
+        Shapes.fill(layers, el.type, px0, py0, px1, py1, Shapes.corner(el) * per, fr, fg, fb, alpha, clip)
+        if note then Shapes.noteEdge(layers, px0, py0, px1, py1, per, Shapes.isDark(fr, fg, fb), clip, true, alpha) end
+    end
+    local sw = tonumber(el.strokeWidth) or 2
+    if sw > 0 and el.strokeColor ~= "transparent" then
+        local r = math.max(1, math.floor(sw * per / 2 + 0.5))
+        local hex = Sketch.inkColor(el.strokeColor)
+        local pts = Shapes.outline(el)
+        for k = 2, #pts do seg(pts[k - 1][1], pts[k - 1][2], pts[k][1], pts[k][2], r, hex) end
+    end
+    local label = Shapes.label(el)
+    if not label then return end
+    -- its words: wrapped where Memos wraps them (the widgets made to count lines are kept for the one drawn)
+    local made = {}
+    local function at(wrap)
+        local w = math.max(1, math.floor(wrap * per + 0.5))
+        made[w] = made[w] or self:labelWidget(label, w)
+        return made[w], w
+    end
+    local wrap = Shapes.labelWrap(el, label, function(w) return (at(w)):getAllLineCount() end)
+    -- (a step marker's number never wraps: as wide as it is, and a little, so its last letter can't fall to a second line)
+    if not wrap then wrap = (self:labelNatural(label) + 4) / per end
+    local tw, w = at(wrap)
+    local ax, ay = Shapes.labelAt(el, w / per, tw:getSize().h / per)
+    local cx, cy = sk:toCanvas(ax, ay)
+    self:inkLabel(tw, cx, cy, label, fr ~= nil and Shapes.isDark(fr, fg, fb))
+    for _w, widget in pairs(made) do widget:free() end
+end
+
+--- A line or an arrow made in Memos: straight pieces or one curve, a head at
+--- each end that's marked for one, in its own colour; and its words, upright
+--- in the middle of its length, with the line left out under them.
+function DrawScreen:paintLine(el, seg)
+    local path = Shapes.path(el)
+    if #path < 2 then return end
+    local sk = self.sketch
+    local per = sk.per_unit
+    local label = Shapes.label(el)
+    local tw, lx, ly, gap
+    if label then
+        local wrap = math.max(1, math.floor(Shapes.lineLabelWrap(label, (self:labelNatural(label) + 4) / per) * per + 0.5))
+        tw = self:labelWidget(label, wrap)
+        -- (its box is as wide as its widest line, in the middle of the path's length)
+        local widest = 0
+        for _i, line in ipairs(tw.vertical_string_list or {}) do widest = math.max(widest, tonumber(line.width) or 0) end
+        widest = math.min(wrap, widest > 0 and widest or wrap)
+        local x, y
+        x, y, gap = Shapes.lineLabelAt(path, widest / per, tw:getSize().h / per)
+        lx, ly = sk:toCanvas(x, y)
+        -- (the widget is as wide as the wrap: put so that its lines are where that box is)
+        if label.textAlign == "right" then lx = lx - (wrap - widest)
+        elseif label.textAlign ~= "left" then lx = lx - (wrap - widest) / 2 end
+    end
+    local sw = tonumber(el.strokeWidth) or 2
+    if sw > 0 and el.strokeColor ~= "transparent" then
+        local r = math.max(1, math.floor(sw * per / 2 + 0.5))
+        local hex = Sketch.inkColor(el.strokeColor)
+        -- (the line stops short of its words by Memos' gap: measured to the line's edge, which is round here)
+        local out = gap and { x0 = gap.x0 - sw / 2, y0 = gap.y0 - sw / 2, x1 = gap.x1 + sw / 2, y1 = gap.y1 + sw / 2 }
+        for k = 2, #path do
+            for _j, part in ipairs(Shapes.outside(path[k - 1][1], path[k - 1][2], path[k][1], path[k][2], out)) do
+                seg(part[1], part[2], part[3], part[4], r, hex)
+            end
+        end
+        for _j, h in ipairs(Shapes.heads(el)) do
+            seg(h[3], h[4], h[1], h[2], r, hex)
+            seg(h[1], h[2], h[5], h[6], r, hex)
+        end
+    end
+    if tw then
+        self:inkLabel(tw, lx, ly, label)
+        tw:free()
+    end
+end
+
+--- An opened drawing's shapes and text (made in memos), drawn as Memos
+--- draws them (above): kept as they are, not changed here. Pictures go
+--- under them; the strokes are drawn after them all.
 function DrawScreen:paintLocked(list)
     local sk = self.sketch
     local c = sk.canvas
-    local function seg(ax, ay, bx, by, r)
+    local function seg(ax, ay, bx, by, r, hex)
         local x1, y1 = sk:toCanvas(ax, ay)
         local x2, y2 = sk:toCanvas(bx, by)
-        self:ink({ x1 + c.x, y1 + c.y, x2 + c.x, y2 + c.y, r })
+        self:ink({ x1 + c.x, y1 + c.y, x2 + c.x, y2 + c.y, r, hex })
     end
     for _i, el in ipairs(list or sk.locked) do
         local x, y = tonumber(el.x) or 0, tonumber(el.y) or 0
         local w, h = tonumber(el.width) or 0, tonumber(el.height) or 0
-        local r = math.max(1, math.floor(Sketch.radiusFor(tonumber(el.strokeWidth) or 2, sk.per_unit) / 2 + 0.5))
         if el.type == "image" and self:paintPicture(el) then -- luacheck: ignore 542
             -- (drawn: its pixels)
-        elseif el.type == "rectangle" or el.type == "image" then
+        elseif el.type == "image" then
+            -- (a picture that couldn't be shown: where it is)
+            local r = math.max(1, math.floor(Sketch.radiusFor(tonumber(el.strokeWidth) or 2, sk.per_unit) / 2 + 0.5))
             seg(x, y, x + w, y, r); seg(x + w, y, x + w, y + h, r); seg(x + w, y + h, x, y + h, r); seg(x, y + h, x, y, r)
-        elseif el.type == "diamond" then
-            seg(x + w / 2, y, x + w, y + h / 2, r); seg(x + w, y + h / 2, x + w / 2, y + h, r)
-            seg(x + w / 2, y + h, x, y + h / 2, r); seg(x, y + h / 2, x + w / 2, y, r)
-        elseif el.type == "ellipse" then
-            local n, px, py = 48, nil, nil
-            for k = 0, n do
-                local a = 2 * math.pi * k / n
-                local qx, qy = x + w / 2 + w / 2 * math.cos(a), y + h / 2 + h / 2 * math.sin(a)
-                if px then seg(px, py, qx, qy, r) end
-                px, py = qx, qy
-            end
+        elseif (tonumber(el.opacity) or 100) <= 0 then -- luacheck: ignore 542
+            -- (wholly see-through in Memos: nothing of it shows)
+        elseif el.type == "rectangle" or el.type == "ellipse" or el.type == "diamond" then
+            self:paintShape(el, seg)
         elseif (el.type == "line" or el.type == "arrow") and type(el.points) == "table" then
-            local pts = el.points
-            for k = 2, #pts do seg(x + pts[k - 1][1], y + pts[k - 1][2], x + pts[k][1], y + pts[k][2], r) end
-            if el.type == "arrow" and #pts >= 2 then
-                local a, b = pts[#pts - 1], pts[#pts]
-                local ang = math.atan2(b[2] - a[2], b[1] - a[1])
-                local len = 4 * (tonumber(el.strokeWidth) or 2) + 6
-                for _j, d in ipairs({ 2.6, -2.6 }) do
-                    seg(x + b[1], y + b[2], x + b[1] + len * math.cos(ang + d), y + b[2] + len * math.sin(ang + d), r)
-                end
-            end
+            self:paintLine(el, seg)
         elseif el.type == "text" and type(el.text) == "string" and el.text ~= "" then
             local cx, cy = sk:toCanvas(x, y)
             local px = math.max(6, math.floor((tonumber(el.fontSize) or 20) * sk.per_unit))
@@ -1807,11 +2135,13 @@ end
 
 --- The page drawn again from the strokes (after an undo, a rub-out, Clear).
 function DrawScreen:repaintCanvas()
+    self._shade_stroke = nil -- a cleared page needs a fresh shader pass, even for the same stroke
     local t0 = Log.enabled and DrawScreen.clock() or nil -- (for the log)
     self.canvas_bb:fill(Blitbuffer.COLOR_WHITE)
     self.ink_bb:fill(Blitbuffer.COLOR_WHITE)
     if self.color_bb then self.color_bb:free(); self.color_bb = nil end
     if self.tint_bb then self.tint_bb:free(); self.tint_bb = nil end
+    self:pageCleared()
     -- pictures first (the paper at the bottom), then shapes and text, then the strokes
     local pictures, others = {}, {}
     for _i, el in ipairs(self.sketch.locked) do
@@ -1997,8 +2327,11 @@ function DrawScreen:repaintArea(area, quiet)
     local zp = sk.zoomed and self._zoom_paper
     if sk.zoomed and not (zp and sameView(zp.view, DrawScreen.viewOf(sk)) and not self.color_bb and not self.tint_bb
         and zp.locked_n == #sk.locked and zp.locked_last == sk.locked[#sk.locked]) then return false end
-    local x0, y0 = math.max(0, area.x0), math.max(0, area.y0)
-    local x1, y1 = math.min(c.w, area.x1), math.min(c.h, area.y1)
+    -- Selected pictures can have fractional canvas bounds. Clear and replay
+    -- the same whole pixels. A fractional clip would index between disc rows.
+    if area.x1 <= area.x0 or area.y1 <= area.y0 then return true end
+    local x0, y0 = math.max(0, math.floor(area.x0)), math.max(0, math.floor(area.y0))
+    local x1, y1 = math.min(c.w, math.ceil(area.x1)), math.min(c.h, math.ceil(area.y1))
     local w, h = x1 - x0, y1 - y0
     if w <= 0 or h <= 0 then return true end
     if w * h > 0.5 * c.w * c.h then return false end -- (most of the page: all of it is as quick)
@@ -2011,8 +2344,12 @@ function DrawScreen:repaintArea(area, quiet)
         if el.type == "image" then
             pictures[#pictures + 1] = { el = el, x = math.floor(ex0 + 0.5), y = math.floor(ey0 + 0.5),
                 w = math.floor(ex1 + 0.5) - math.floor(ex0 + 0.5), h = math.floor(ey1 + 0.5) - math.floor(ey0 + 0.5) }
-        elseif crosses(math.min(ex0, ex1) - S(8), math.min(ey0, ey1) - S(8), math.max(ex0, ex1) + S(8), math.max(ey0, ey1) + S(8)) then
-            return false
+        else
+            -- (and what's drawn of it past its box: an arrow's head, words wider than a short line, a note's shadow)
+            local m = S(8) + math.ceil(Shapes.reach(el) * sk.per_unit)
+            if crosses(math.min(ex0, ex1) - m, math.min(ey0, ey1) - m, math.max(ex0, ex1) + m, math.max(ey0, ey1) + m) then
+                return false
+            end
         end
     end
     if #sk:liveTexts() > 0 then
@@ -2042,6 +2379,7 @@ function DrawScreen:repaintArea(area, quiet)
     end
     if self.tint_bb then self.tint_bb:paintRectRGB32(x0, y0, w, h, DrawScreen.rgb32(Drawing.INK)) end
     if self.color_bb then self.color_bb:paintRectRGB32(x0, y0, w, h, DrawScreen.rgb32(Drawing.PAPER)) end
+    self:pageCleared(x0, y0, w, h)
     -- …its paper…
     for _i, part in ipairs(parts) do
         local p = part.p
@@ -2052,8 +2390,17 @@ function DrawScreen:repaintArea(area, quiet)
             if self.color_bb then DrawScreen.blitPicture(self.color_bb, part.bb, dx0, dy0, dx0 - p.x, dy0 - p.y, dx1 - dx0, dy1 - dy0) end
         end
     end
-    -- …and the bits of line that cross it (highlighters under the rest, as on the whole page;
-    -- a bit reaching outside paints what's there already again: the same pixels)
+    -- Never paint a crossing stroke past the cleared area. It might
+    -- shade the outside twice or paint over a different coloured line.
+    local clip = { x0 = x0, y0 = y0, x1 = x1, y1 = y1 }
+    local function ink(seg)
+        local r = seg[5] + 2
+        if crosses(math.min(seg[1], seg[3]) - c.x - r, math.min(seg[2], seg[4]) - c.y - r,
+            math.max(seg[1], seg[3]) - c.x + r, math.max(seg[2], seg[4]) - c.y + r) then
+            self:ink(seg, nil, clip)
+        end
+    end
+    self._shade_stroke = nil
     local list = sk:live()
     local cur = sk:current()
     if cur then list[#list + 1] = cur end
@@ -2063,21 +2410,32 @@ function DrawScreen:repaintArea(area, quiet)
                 local b = sk:strokeBox(st)
                 if b and crosses(b.x0, b.y0, b.x1, b.y1) then
                     self._gray_prev = nil -- (the area was cleared: nothing of this stroke is on it yet)
-                    for _j, seg in ipairs(strokeSegments(sk, st)) do
-                        local r = seg[5] + 2
-                        if crosses(math.min(seg[1], seg[3]) - c.x - r, math.min(seg[2], seg[4]) - c.y - r,
-                            math.max(seg[1], seg[3]) - c.x + r, math.max(seg[2], seg[4]) - c.y + r) then
-                            self:ink(seg)
+                    if #st.points <= Sketch.HIT_CHUNK then
+                        strokeSegments(sk, st, ink)
+                    else
+                        -- The eraser's boxes include the segment joining two runs.
+                        -- Allow full pressure and tilt here, then test the actual width in ink().
+                        local r = Sketch.toolRadius(st.kind, sk:radius(st.width), 1, 1) + 2
+                        for _j, chunk in ipairs(Sketch.hitIndex(st).chunks) do
+                            if crosses(chunk[3] - r, chunk[4] - r, chunk[5] + r, chunk[6] + r) then
+                                strokeSegments(sk, st, ink, chunk[1], chunk[2])
+                            end
                         end
                     end
                 end
             end
         end
     end
+    self._gray_prev = nil -- the last disc was clipped
     if quiet then return true, x0, y0, w, h end
     local shown = Geom:new{ x = x0 + c.x + self.ox, y = y0 + c.y + self.oy, w = w, h = h }
     UIManager:setDirty(self, function() return "ui", shown end)
     return true
+end
+
+function DrawScreen:liveInk()
+    if not self.live_enabled or not self.pen_fast or Screen.night_mode or require("gzreader_penmode").colour_failed then return end
+    if Screen:isColorEnabled() and require("device/kindle/gzcolourrefresh").mode() ~= "off" then return require("gzreader_liveink") end
 end
 
 --- A rubbed-out stroke on the Scribe with Fast ink (pen mode) on: its place
@@ -2091,7 +2449,7 @@ end
 --- this way (no pen mode, the place unknown, too big for a few small
 --- updates, under the controls, zoomed in…): the caller does it as before.
 --- `screen`: the device's (stood in for by tests).
-function DrawScreen:eraseShown(area, screen)
+function DrawScreen:eraseShown(area, screen, live_only)
     if not self.pen_fast or not area then return false end
     screen = screen or Screen
     local c = self.canvas
@@ -2110,7 +2468,12 @@ function DrawScreen:eraseShown(area, screen)
     if not px then return true end -- (none of it on the page)
     local wx, wy = px + c.x, py + c.y -- (on the drawing screen; on the screen: + ox, oy)
     screen.bb:blitFrom(self.canvas_bb, wx + self.ox, wy + self.oy, px, py, pw, ph)
-    if not PenMode.ink(screen, { { x = wx + self.ox, y = wy + self.oy, w = pw, h = ph } }) then
+    local fast, live = PenMode.ink(screen, { { x = wx + self.ox, y = wy + self.oy, w = pw, h = ph } }, self:liveInk())
+    if live then return true end
+    -- Undo/Redo have no pen lift to finish a monochrome preview. Let
+    -- their caller repaint both the area and the controls normally.
+    if live_only then return false end
+    if not fast then
         if PenMode.failed then
             self.pen_fast = false
             Log.info("drawing: the Kindle's pen mode can't be used here, ink shown as before:", tostring(PenMode.failed))
@@ -2235,7 +2598,7 @@ function DrawScreen:hook()
     local orig = gd.feedEvent
     local screen = self
     rawset(gd, "feedEvent", function(det, tevs)
-        if screen._closed or UIManager:getTopmostVisibleWidget() ~= screen then return orig(det, tevs) end
+        if (UIManager._gz_lock and UIManager._gz_lock.prompt) or screen._closed or UIManager:getTopmostVisibleWidget() ~= screen then return orig(det, tevs) end
         -- (beside a book: touches that began on the book are the book's, as KOReader reads them)
         if screen.pane and not screen:paneFrame(det, tevs) then return orig(det, tevs) end
         -- (the pen moved, on the page or hovering: no copy kept for a moment, see keepWait)
@@ -2304,6 +2667,11 @@ function DrawScreen:unhook()
         -- (numbers only: how long pen mode's waits were, the long ones already written as they happened)
         if st and Log.enabled then Log.info(PenMode.waitSummary(st)) end
         if st then
+            if self.live_available then
+                Log.info("drawing: live colour updates", st.colour or 0, "fallback", PenMode.colour_failed == true)
+                Log.info("drawing: toolbar in pen mode: switches", self._live_switches or 0,
+                    "undo/redo", self._live_edits or 0, "at a pause", self._live_bars or 0)
+            end
             -- (numbers only, for a report: how the pen mode went)
             Log.info(string.format("drawing: pen mode: on %d times, %d runs of ink in %d updates, %d the ordinary way; waited %.0f ms before and %.0f ms after%s",
                 st.entered or 0, st.runs or 0, st.updates or 0, self._ink_ordinary or 0, (st.waited_before or 0) * 1000, (st.waited_after or 0) * 1000,
@@ -2419,7 +2787,8 @@ function DrawScreen:apply(out)
         self:touched()
         local screen_bb = Screen.bb
         local x0, y0, x1, y1
-        local grey = false
+        local grey, coloured = false, false
+        self._live_preview = self:liveInk()
         -- (ink again before what was left for a pause was done: it waits for the next pause)
         if self._settle_timer then UIManager:unschedule(self._settle_timer); self._settle_timer = nil end
         local c0 = self.canvas
@@ -2443,6 +2812,7 @@ function DrawScreen:apply(out)
             -- they'll be: no refresh after, which flashed the page at every stroke; the owner, 2026-11-17)
             -- (and a colour on a colour screen: its points are drawn black while the pen moves)
             if seg[7] and (not seg[8] or (seg[6] and self.has_color)) then grey = true end
+            if seg[6] and self.has_color and self.pen_fast then coloured = true end
             local r = seg[5]
             x0 = math.min(x0 or math.huge, seg[1] - r, seg[3] - r)
             y0 = math.min(y0 or math.huge, seg[2] - r, seg[4] - r)
@@ -2464,6 +2834,7 @@ function DrawScreen:apply(out)
             else
                 self._stroke_area = { x0 = x0, y0 = y0, x1 = x1, y1 = y1 }
             end
+            if coloured then self._stroke_area.colour = true end
         end
     end
     -- the lasso
@@ -2514,6 +2885,12 @@ function DrawScreen:apply(out)
         -- (over a picture: its greys shown properly again; only where the stroke is, not anywhere on its page)
         local over = d and self:inkRefresh(d) ~= "a2"
         local clean = d and (self._stroke_grey or over)
+        if self._stroke_live and d then
+            -- Every rectangle already carried the final pixels. A second
+            -- colour waveform here makes the finished line blink.
+            clean, d.colour = false, nil
+        end
+        self._stroke_live, self._live_preview = nil, nil
         if d then
             local n = self._ink_counts or { quick = 0, picture = 0 }
             self._ink_counts = n
@@ -2529,6 +2906,9 @@ function DrawScreen:apply(out)
             -- the end of a stroke either), all of it at once.
             local w = self._settle or {}
             self._settle = w
+            if d and d.colour and self:colourCleanup() then
+                w.colour, clean = true, true
+            end
             if clean then
                 if w.x0 then
                     w.x0, w.y0, w.x1, w.y1 = math.min(w.x0, d.x0), math.min(w.y0, d.y0), math.max(w.x1, d.x1), math.max(w.y1, d.y1)
@@ -2548,7 +2928,7 @@ function DrawScreen:apply(out)
         end
         self._stroke_area, self._stroke_grey = nil, nil
     end
-    for _i, tap in ipairs(out.taps) do self:tapAt(tap.x, tap.y) end
+    for _i, tap in ipairs(out.taps) do self:tapAt(tap.x, tap.y, tap.held) end
     if out.sticker_tap then self:stampSticker(out.sticker_tap.x, out.sticker_tap.y) end
     if out.sticker_box then self:stampSticker(nil, nil, out.sticker_box) end
     if out.text_tap then self:textTap(out.text_tap) end
@@ -2596,6 +2976,14 @@ function DrawScreen:tintedUnder(d)
     return ok and found == true
 end
 
+-- Only the colour Kindle wrapper interprets the picture hint as a colour request.
+-- UIManager drops that hint with hardware dithering disabled.
+function DrawScreen:colourCleanup()
+    if not self.has_color or Screen._gz_colour_refresh ~= true or Screen.night_mode then return false end
+    local mode = require("device/kindle/gzcolourrefresh").mode()
+    return mode == "every" or (Screen.hw_dithering and mode ~= "off" and mode ~= "nodither")
+end
+
 --- A finished stroke's area shown properly: a grey tool's (the highlighter:
 --- the page painted again, so its real grey replaces the black points), or
 --- ink on a paper (shown with a refresh that keeps the paper's greys).
@@ -2614,7 +3002,11 @@ function DrawScreen:cleanStroke(d, grey, redrive)
         mode = "flashpartial"
         self._tint_redrawn = (self._tint_redrawn or 0) + 1
     end
-    if grey then
+    -- The colour REAGL path already drives the whole region. [partial] avoids
+    -- counting strokes as page turns and promoting them to flashing updates.
+    if redrive and (d.colour or (d.erased and mode == "flashpartial")) and self:colourCleanup() then
+        UIManager:setDirty(self, function() return "[partial]", area, true end)
+    elseif grey then
         UIManager:setDirty(self, function() return mode, area end)
     else
         UIManager:setDirty(nil, mode, area)
@@ -2624,6 +3016,7 @@ end
 --- Pen mode: what the strokes left for a pause in the writing, done now
 --- (these are ordinary updates: gzreader_penmode turns pen mode off for them).
 function DrawScreen:settle()
+    if self._settle and self._settle.bar and not self._settle.x0 and self:liveToolbar() then return end
     if self._settle then require("gzreader_penmode").settled() end -- (when, for the log)
     local w = self._settle
     self._settle = nil
@@ -3092,7 +3485,7 @@ function DrawScreen:showInk(x0, y0, x1, y1)
             self._ink_timer = nil
             if not self._closed then self:flushInk() end
         end
-        UIManager:scheduleIn(DrawScreen.INK_BEHIND, self._ink_timer)
+        UIManager:scheduleIn(self._live_preview and DrawScreen.inkInterval(self._lag) or DrawScreen.INK_BEHIND, self._ink_timer)
     end
 end
 
@@ -3105,16 +3498,17 @@ function DrawScreen:flushInk(done)
         if self._stroke_stats then self._stroke_stats.shown = self._stroke_stats.shown + 1 end
         local rects = self._pen_rects
         self._pen_rects = nil
-        local fast = false
+        local fast, live = false, false
         if self.pen_fast and rects and #rects > 0 then
             -- (the Scribe's pen mode: small updates sent to the screen at once, not at the next repaint)
             local PenMode = require("gzreader_penmode")
-            fast = PenMode.ink(Screen, rects)
+            fast, live = PenMode.ink(Screen, rects, self._live_preview)
             if PenMode.failed then
                 self.pen_fast = false
                 Log.info("drawing: the Kindle's pen mode can't be used here, ink shown as before:", tostring(PenMode.failed))
             end
         end
+        self._stroke_live = self._stroke_live ~= false and live == true
         if not fast then
             if self.pen_fast then self._ink_ordinary = (self._ink_ordinary or 0) + 1 end
             UIManager:setDirty(nil, self:inkRefresh(d), Geom:new{ x = d.x0 + self.ox, y = d.y0 + self.oy, w = d.x1 - d.x0, h = d.y1 - d.y0 })
@@ -3140,8 +3534,37 @@ DrawScreen.LONG_STROKE = 300
 function DrawScreen.inkRefreshFor(locked, sk, area)
     for _i, el in ipairs(locked or {}) do
         if el.type == "image" and (not area or DrawScreen.pictureUnder(sk, el, area)) then return "fast" end
+        -- (a sticky note or a filled shape made in Memos: a colour or a grey under the ink, as a picture is)
+        if Shapes.filled(el) and (not area or DrawScreen.pictureUnder(sk, el, area)) then return "fast" end
     end
+    if sk and DrawScreen.greyUnder(sk, area) then return "fast" end
     return "a2"
+end
+
+-- (the strokes of Memos' highlighter on each sketch, found again when its strokes change in number)
+local memos_highlights = setmetatable({}, { __mode = "k" })
+
+--- Whether Memos' own paper or highlighter puts a grey under ink in `area`
+--- (as DrawScreen.inkRefreshFor's; none: anywhere on the page): its lined or
+--- dotted paper, all over the page; a stroke of its highlighter, where it is.
+function DrawScreen.greyUnder(sk, area)
+    local paper = Shapes.paper(type(sk.base) == "table" and sk.base.appState, Drawing.PAPER)
+    if paper and Shapes.paperShown(paper, sk.per_unit) then return true end
+    local strokes = sk.strokes or {}
+    local found = memos_highlights[sk]
+    if not found or found.n ~= #strokes then
+        found = { n = #strokes }
+        for _i, st in ipairs(strokes) do if st.kind == "highlight" then found[#found + 1] = st end end
+        memos_highlights[sk] = found
+    end
+    for _i, st in ipairs(found) do
+        if not st.gone then
+            if not area then return true end
+            local b = sk:strokeBox(st)
+            if b and b.x0 < area.x1 and b.x1 > area.x0 and b.y0 < area.y1 and b.y1 > area.y0 then return true end
+        end
+    end
+    return false
 end
 
 --- Whether picture `el` is (partly) in `area` (canvas pixels, x1 and y1 just
@@ -3162,10 +3585,10 @@ function DrawScreen:inkRefresh(d)
     return DrawScreen.inkRefreshFor(self.sketch.locked, self.sketch, area)
 end
 
-function DrawScreen:tapAt(x, y)
+function DrawScreen:tapAt(x, y, held)
     -- (the voice note's bubble is over the page: a tap on it is its own; this screen reads the touches itself)
     local VB = package.loaded["gzreader_voicebubble"]
-    if VB and VB.shown and VB.inside(VB.shown.dimen, x, y) then return VB.shown:tapped() end
+    if VB and VB.shown and VB.inside(VB.shown.dimen, x, y) then return VB.shown:tapped(held) end
     for i = #self.buttons, 1, -1 do -- (an open panel's buttons are last: first asked)
         local b = self.buttons[i]
         local r = b.rect
@@ -3246,6 +3669,57 @@ function DrawScreen:showLinks()
     UIManager:show(dialog)
     self.links_dialog = dialog
     return dialog
+end
+
+-- Only these tools share the same layout and heading. Opening or closing
+-- a panel, changing the hint or clearing a selection needs a normal repaint.
+local plain_tools = { pen = true, eraser = true, highlighter = true, shape = true }
+
+--- Keep an active Scribe Colorsoft pen session going. A normal UI refresh
+--- would wait out the ink's 300 ms, then the next stroke would wait for UI.
+--- Paint only the changed buttons and, for Undo/Redo, the small patch of
+--- paper the eraser can already show in full colour. No change to the waits
+--- when we actually have to switch modes.
+function DrawScreen:liveToolbar(previous, area)
+    local live = self:liveInk()
+    if not live or self._closed or self.pane or self.sticky or self.flyout or not self._shown
+        or not self.frames or not self.frames.toolbar or self.frames.selmenu or self.frames.paste
+        or self._ink_due or self._stroke_area or (self._settle and self._settle.x0)
+        or not plain_tools[self.tool] or (previous and not plain_tools[previous]) then return false end
+    local pm = require("gzreader_penmode")
+    local bubble = package.loaded["gzreader_voicebubble"]
+    if not pm.on or pm.queued or pm.recovering or pm.failed or (bubble and bubble.shown)
+        or next(self.sketch.contacts) or UIManager:getTopmostVisibleWidget() ~= self then return false end
+
+    local undo, redo = self.sketch:canUndo(), self.sketch:canRedo()
+    local changed = { undo = self._shown.undo ~= undo, redo = self._shown.redo ~= redo }
+    if previous then changed[previous], changed[self.tool] = true, true end
+    if area and not self:eraseShown(area, Screen, true) then return false end
+    local rects = {}
+    for _i, b in ipairs(self.buttons) do
+        if b.group == "toolbar" and changed[b.tool.id] then
+            -- paintButton inverts the selected icon on a white background.
+            -- Leave the rounded frame alone, including at the top corner.
+            local r, m = b.rect, S(2)
+            local x, y = self.ox + r.x + m, self.oy + r.y + m
+            local w, h = r.w - 2 * m, r.h - 2 * m
+            Screen.bb:paintRect(x, y, w, h, Blitbuffer.COLOR_WHITE)
+            self:paintButton(Screen.bb, self.ox, self.oy, b)
+            rects[#rects + 1] = { x = x, y = y, w = w, h = h }
+        end
+    end
+    if #rects > 0 then
+        local _, sent = pm.ink(Screen, rects, live)
+        if not sent then return false end
+    end
+    self._shown = { undo = undo, redo = redo }
+    -- A first stroke may already have scheduled the very same buttons.
+    if self._settle_timer then UIManager:unschedule(self._settle_timer); self._settle_timer = nil end
+    self._settle = nil
+    if previous then self._live_switches = (self._live_switches or 0) + 1
+    elseif area then self._live_edits = (self._live_edits or 0) + 1
+    else self._live_bars = (self._live_bars or 0) + 1 end
+    return true
 end
 
 --- The toolbar (and the other controls) drawn again.
@@ -3392,10 +3866,14 @@ function DrawScreen:nextShortcut()
 end
 
 function DrawScreen:use(t)
+    if self:lookOnly(t) then return end
     local sk = self.sketch
     -- a tool: taken in hand; again: its choices
     local function tool(id)
-        if self.tool == id then self:setFlyout(self.flyout ~= id and id or nil) else self:setTool(id); self:setFlyout(nil) end
+        if self.tool == id then return self:setFlyout(self.flyout ~= id and id or nil) end
+        local previous = self.tool
+        self:setTool(id)
+        if not self:liveToolbar(previous) then self:setFlyout(nil) end
     end
     -- (Paste was on offer and something else was tapped: put away)
     if self.paste_at and t.id ~= "paste" then
@@ -3414,6 +3892,10 @@ function DrawScreen:use(t)
         keep("gzreader_drawing_shape", t.shape)
         self:setTool("shape"); self:setFlyout(nil)
         Log.info("drawing: shape", t.shape)
+    elseif t.id == "erase-parts" then
+        self.erase_parts = not self.erase_parts
+        keep("gzreader_drawing_erase_parts", self.erase_parts)
+        self:setTool("eraser"); self:setFlyout(nil)
     elseif t.eraser_width then
         self.eraser_width = t.eraser_width
         keep("gzreader_drawing_eraser_width", t.eraser_width)
@@ -3428,12 +3910,21 @@ function DrawScreen:use(t)
         else self:setTool("sticker"); self:setFlyout(nil) end
     elseif t.id == "tag" then self:setFlyout(self.flyout ~= "tags" and "tags" or nil)
     elseif t.id == "title" then self:setFlyout(nil); self:rename()
+    elseif t.id == "smooth-pen" then
+        self.smooth_pen = not self.smooth_pen
+        keep("gzreader_smooth_pen", self.smooth_pen)
+        self:syncTool()
+        self:setFlyout("pen")
     elseif t.id == "snap" then
         self.snap_shapes = not self.snap_shapes
         keep("gzreader_drawing_snap", self.snap_shapes)
         self:syncTool()
         Log.info("drawing: draw and hold for clean shapes", self.snap_shapes and "on" or "off")
         self:setFlyout("shape")
+    elseif t.id == "live-colour" then
+        self.live_enabled = not self.live_enabled
+        keep("gzreader_drawing_live_colour", self.live_enabled)
+        self:setFlyout("pen")
     elseif t.id == "pressure" then
         self.pressure_on = not self.pressure_on
         keep("gzreader_drawing_pressure", self.pressure_on)
@@ -3525,6 +4016,7 @@ function DrawScreen:use(t)
         if changed then
             self:touched()
             -- (a stroke taken back or put back: only where it is; and the tools, for Undo and Redo themselves)
+            if area and self:liveToolbar(nil, area) then return end
             if self:repaintArea(area) then self:refreshBar() else self:redrawAll() end
         end
     elseif t.id == "clear" then
@@ -3615,10 +4107,13 @@ end
 
 --- A copy of page `i`, after it.
 function DrawScreen:duplicatePage(i)
+    -- (a drawing that couldn't be read is here as its picture only: a copy of that would be a new drawing of a picture)
+    if self.pages[i].broken then return false end
     local sk = self:sketchOf(self.pages[i])
     if not sk then return false end
-    local copy = Drawing.decode(Drawing.encode(sk:scene()))
-    if not copy then return false end
+    -- (Drawing.encode raises on a page it won't put into text: then there's no copy, as when it can't be read back)
+    local ok, copy = pcall(function() return Drawing.decode(Drawing.encode(sk:scene())) end)
+    if not ok or not copy then return false end
     table.insert(self.pages, i + 1, { new = true, modified = true, sketch = self:newSketch(copy) })
     self.changed, self.reordered = true, true
     Log.info("drawing: page", i, "duplicated")
@@ -3899,6 +4394,12 @@ function DrawScreen:onCloseWidget()
     -- (written at once: if KOReader stops while the page's pictures and the PDF are let go, the log says so)
     Log.infoNow(false, "drawing: closing,", #(self.pages or {}), "pages")
     if self._hw_task then UIManager:unschedule(self._hw_task) end
+    -- Navigation or a restart can close the widget before the next pause,
+    -- even while an older copy is being written in the background. Write
+    -- before releasing any page. Draft.write invalidates that older copy.
+    if self.changed and not self._leaving and not self._closed then
+        self:keepNow("drawing interrupted")
+    end
     self._closed = true
     if self._keep_task then UIManager:unschedule(self._keep_task) end
     -- (nothing left waiting that would draw on the page once it's gone)
@@ -3942,6 +4443,8 @@ function DrawScreen:onCloseWidget()
 end
 
 function DrawScreen:close()
+    -- Done, Discard, an unchanged page or a confirmed note deletion.
+    self._leaving = true
     UIManager:close(self, "full")
 end
 
@@ -4081,6 +4584,9 @@ end
 function DrawScreen:done()
     local results = {}
     self._saving = true -- (pages shown here only to be saved: not written down on the way too)
+    -- A drawing that couldn't be read is never made into a picture and handed on in its place,
+    -- whatever happened on its page: it goes back as it came (below: "left as it was").
+    for _i, p in ipairs(self.pages) do if p.broken then p.modified = nil end end
     -- "Saving…" at once when pages are to be made into pictures (a second or more on a big screen)
     local box
     for _i, p in ipairs(self.pages) do
@@ -4122,17 +4628,14 @@ function DrawScreen:done()
         elseif p.path then os.remove(p.path) end
     end
     results.reordered = self.reordered or nil
-    -- the copy kept as it's drawn: a journal entry's goes on until the entry's saved
-    -- (the entry keeps the drawing until then); a note's drawing is saved now
-    if self.journal then
-        if self._keep_planned or self.changed then self:keepNow("back to the entry") end
-    else
-        require("gzreader_drawdraft").clear(self.draft_id, "saved")
-    end
+    -- A journal entry keeps its copy until the entry itself is saved.
+    if self.journal and (self._keep_planned or self.changed) then self:keepNow("back to the entry") end
     if self._keep_task then UIManager:unschedule(self._keep_task) end
     self:close()
     Log.infoNow(false, "drawing: Done: closed,", #results, "pages handed on")
     if self.on_done then self.on_done(results) end
+    -- Leave recovery intact if closing or handing pages to the editor fails.
+    if not self.journal then require("gzreader_drawdraft").clear(self.draft_id, "saved") end
     Log.infoNow(false, "drawing: Done: handed on")
     -- (the note's own Saving… follows when it's saved from here: this one goes once that's up)
     if box then UIManager:scheduleIn(0.2, closeBox) end
@@ -4198,7 +4701,7 @@ function DrawScreen.show(opts)
     for _i, p in ipairs(opts.pages or {}) do if p.removed then gone[#gone + 1] = p end end
     local on_done = opts.on_done
     local w
-    w = DrawScreen:new{ pages = pages, start = opts.start, on_cancel = opts.on_cancel, title = opts.title, meta = opts.meta,
+    w = DrawScreen:new{ pages = pages, draft_id = opts.draft_id, start = opts.start, on_cancel = opts.on_cancel, title = opts.title, meta = opts.meta,
         plugin = opts.plugin, -- (the quick panel, pulled down)
         pane = opts.pane,
         sticky = opts.sticky, -- the quick note's drawing: `pane` is a sticky note's window (gzreader_noteeditor)

@@ -65,6 +65,9 @@ preload("device", { isKindle = function() return false end, hasKeys = function()
     hasKeyboard = function() return true end, model = "Kindle3",
     isTouchDevice = function() return false end, home_dir = WORK .. "/home",
     input = { group = { Back = {} } }, screen = magic() })
+-- (the bar across the top, gzreader_printbanner.lua, is a real widget: there's none here unless a test puts a stand-in
+-- in package.loaded, so what would be said on the bar, gzreader_noticebar.lua, is the message it was)
+preload("gzreader_printbanner", false)
 
 local captured = { progress = {} }
 preload("ui/widget/notification", { new = function(_, o) captured.notification = o.text; return o end })
@@ -226,6 +229,9 @@ require("gzreader_phone").PORT80 = false -- (the PIN part turns it on, on anothe
 require("gzreader_log").buffered = false
 
 local plugin = Grimmory:new{ ui = { menu = { registerToMainMenu = function() end } } }
+
+check(not package.loaded.gzreader_emojikeyboard and not package.loaded.gzreader_hwkeyboard and not package.loaded.gzreader_peninput,
+    "Kindle 3 startup skips the on-screen keyboard extensions and stylus input")
 
 print("Pairing via QR (the phone page)")
 check(not plugin.api:isPaired(), "starts unpaired")
@@ -949,7 +955,7 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
 
         local sizes, all_ok = { { 600, 574 }, { 1072, 1078 }, { 758, 760 }, { 1860, 2200 }, { 600, 330 } }, true
         for _i, size in ipairs(sizes) do
-            local L = View.bentoLayout(model, size[1], size[2], one)
+            local L = View.bentoLayout(model, size[1], size[2], one, true)
             local fine = L.fits and #L.pages >= 1
             for _p, pg in ipairs(L.pages) do
                 for _k, c in ipairs(pg.cards) do
@@ -960,6 +966,55 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
         end
         check(all_ok and View.bentoLayout(model, 200, 100, one).fits == false,
             "tactile bento: every card fits inside every screen size (and rejects too-small screens)")
+
+        -- The Scribe uses a continuous surface, including with enough
+        -- rooms for two columns, Scents and a connection note.
+        ;(function()
+            local crowded = View.bentoModel(witems, house, { act = act, edit_entry = edit_entry })
+            crowded.scents = { entry = { text = "Scents" } }
+            crowded.other_rooms = {}
+            local function addRooms(first, last)
+                for n = first, last do
+                    crowded.other_rooms[n] = { room_entry = { text = "Room " .. n }, all_entry = { text = "Switch " .. n } }
+                end
+            end
+            addRooms(1, 16)
+            local scale = function(px) return math.floor(px * 2.85 + 0.5) end
+            local L = View.bentoLayout(crowded, 1860, 2080, scale)
+            local cells, inside = 0, true
+            local zs = View.zones(L.pages[1].cards, nil, house, scale)
+            for _, c in ipairs(L.pages[1].cards) do
+                if c.kind == "rooms_card" then
+                    for i, rm in ipairs(c.rooms) do
+                        local name = zs.by_card[c]["room" .. i]
+                        local toggle = zs.by_card[c]["toggle" .. i]
+                        inside = inside and name and toggle and name.entry == rm.room_entry and toggle.entry == rm.all_entry
+                            and name.x + name.w <= toggle.x and toggle.x + toggle.w <= c.x + c.w
+                            and name.y + name.h <= c.y + c.h and name.h >= scale(28)
+                        cells = cells + 1
+                    end
+                end
+            end
+            check(#L.pages == 1 and L.h == 2080 and cells == 16 and inside,
+                "Scribe House: 16 rooms, every name and switch fits separately with Scents and a status note")
+            addRooms(17, 70)
+            local long = View.bentoLayout(crowded, 1860, 2080, scale)
+            local last = long.pages[1].cards
+            local zones = View.zones(last, nil, house, scale)
+            local found
+            for _, z in ipairs(zones.zones) do
+                if z.entry == crowded.other_rooms[70].room_entry and z.y + z.h <= long.h then found = true end
+            end
+            check(#long.pages == 1 and long.h > 2080 and found and last[#last].kind == "note",
+                "House: a very large home keeps the last room and note on the same scrollable board")
+            local keys = View.bentoLayout(crowded, 600, 574, one, true)
+            check(#keys.pages > 1, "House: hardware keys still reach extra rooms on non-touch Kindles")
+            local room = View.bentoModel(witems, house, { room = "living", act = act })
+            for i = 6, 35 do room.cards[i] = room.cards[1] end
+            local many = View.bentoLayout(room, 1860, 2080, scale)
+            check(#many.pages == 1 and many.h > 2080 and #many.pages[1].cards >= 36,
+                "House: all device controls in a large room stay together")
+        end)()
 
         -- a tall screen is filled: the bands share what's free, nothing much left empty under them
         local filled = true
@@ -1197,6 +1252,57 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
             and (eitems[3].text or eitems[3].text_func()) == "Living room",
             "House.editItems offers Board cards, Featured room, then Rooms and devices")
 
+        ;(function()
+            local editor = Hs.new(p2)
+            editor.house, editor.menu = house, { updateItems = function() end }
+            editor:editSection("board")
+            local e = editor:editorModel()
+            local L = View.bentoLayout(e, 650, 730, one)
+            local cells = L.pages[1].cards
+            local zones = View.zones(cells, nil, house, one)
+            local living, card
+            for _, c in ipairs(cells) do
+                if c.data and c.data.title == "Living room" then living = zones.by_card[c] end
+                if c.data and c.data.title == "Garage" then card = zones.by_card[c] end
+            end
+            check(#L.pages == 1 and L.h == 730 and living and living.row.x + living.row.w <= living.toggle.x and card,
+                "House editor: inline card switches, separate room switches and names, one Scribe screen")
+            card.row.entry.callback()
+            living.toggle.entry.callback()
+            local st = p2.store.homeassistant
+            check(Hs.boardHidden(p2).garage and st.hidden_rooms.living and not st.hidden,
+                "House editor: hiding a room leaves device preferences alone")
+            living.row.entry.callback()
+            local devices = editor:editorModel()
+            devices.sections[2].rows[1].toggle.callback()
+            devices.sections[1].rows[1].toggle.callback()
+            check(editor.editing == "devices" and not st.hidden_rooms.living and st.hidden["light.ceiling"]
+                and house.rooms[1].entities[1].state == "on", "House editor: device visibility never operates a light")
+            devices.back.callback()
+            local root = editor:editorModel()
+            check(editor.editing == "board" and root.sections[2].rows[1].detail == "4 of 5 shown",
+                "House editor: Back shows updated device counts")
+            root.sections[1].rows[6].open.callback()
+            local choices = editor:editorModel()
+            choices.sections[2].rows[2].pick.callback()
+            check(st.featured.mode == "fixed" and st.featured.room == "outside", "House editor: choose a fixed featured room")
+            choices.sections[1].rows[1].pick.callback()
+            choices.done.callback()
+            check(not editor.editing and not Hs.featuredSetting(p2).mode, "House editor: Automatic and Done return to the board")
+            Hs.setFeatured(p2, { mode = "follow", sensor = "sensor.phone_room" })
+            editor:editSection("featured")
+            local follow = editor:editorModel().sections[2].rows
+            follow[3].toggle.callback()
+            follow[2].open.callback()
+            local away = editor:editorModel()
+            away.sections[2].rows[1].pick.callback()
+            away.back.callback()
+            check(editor.editing == "featured" and st.featured.mode == "follow" and st.featured.dwell == false
+                and st.featured.fallback == "living" and follow[1].detail == "sensor.phone_room",
+                "House editor: Follow me keeps its sensor while changing the wait and fallback room")
+            p2.store.homeassistant = {}
+        end)()
+
         -- the featured room: follows the room sensor, a fixed room, or the first with a light (as before)
         check(View.roomKey("Living Room") == "living_room" and View.roomKey(" living-room ") == "living_room" and View.roomKey(nil) == "",
             "featured room: a room's name is compared in lower case, anything else one _")
@@ -1269,14 +1375,24 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
             and fitems[6].checked_func() == true and fitems[1].checked_func() == false,
             "Edit → Featured room: Follow me, its sensor, the away room, the wait, Always the same room, The first room with a light or speaker")
         tab2.house.here, tab2.featuredRoom = nil, nil
-        check(View.faderKnob(100, 200, 0, 20) == 100 and View.faderKnob(100, 200, 1, 20) == 280 and View.faderKnob(100, 200, 0.5, 20) == 190
-            and View.faderKnob(100, 200, 7, 20) == 280,
-            "the control desk: a fader's knob runs the length of its slot (off at the left, full at the right)")
-        local dsrc = io.open(PLUGIN .. "/gzreader_houseview.lua", "rb"):read("*a")
-        check(dsrc:find("local function deskCard(bb, x, y, w, h, fill, r, rgb)", 1, true) and dsrc:find("local function paintRocker(", 1, true)
-            and dsrc:find("local function paintFader(", 1, true) and dsrc:find("local function paintKey(", 1, true)
-            and dsrc:find("paintRocker(bb, tx + math.floor((tw - rw) / 2)", 1, true) and dsrc:find('_("You\'re here")', 1, true),
-            "the control desk: cards with a hard shadow, rocker switches for the rooms, faders for dimmers, raised keys for scenes and + −")
+        check(View.brightnessSteps(-1) == 0 and View.brightnessSteps(0) == 0
+            and View.brightnessSteps(80) == 4 and View.brightnessSteps(120) == 5,
+            "House brightness: four of five segments at 80%, off and full at the limits")
+        local calls = {}
+        local page = View.bentoLayout(m0, 526, 540, one).pages[1]
+        local z = View.zones(page.cards, { level = function(_, _, prop, value)
+            if prop == "brightness" then calls[#calls + 1] = value end
+        end }, house, one)
+        local climate, room
+        for _, card in ipairs(page.cards) do
+            if card.kind == "featured_room" then
+                room = card
+                for n = 1, 5 do z.by_card[card]["bri" .. n].entry.callback() end
+            elseif card.kind == "climate_hero" then climate = card end
+        end
+        check(table.concat(calls, ",") == "20,40,60,80,100", "House: every brightness step sends its own percentage")
+        check(climate and room and climate.h > room.h and room.y >= climate.y + climate.h + 20
+            and z.by_card[climate].dial.w <= 96, "House: compact dial, larger climate band and space before rooms")
     end)()
     Screen.scaleBySize = was_scale
     Shop.Hot, View.Page.new, UI.setDirty = saved.Hot, saved.Page_new, saved.dirty
@@ -2764,6 +2880,34 @@ print("The AI connection (gzreader_ai.lua): one key, asked the same way by every
     q = Json.decode(rq)
     check(url == "https://llm.example.com/v1/chat/completions" and headers["Authorization"] == "Bearer sk-example" and q.model == "m"
         and q.messages[1].role == "system" and q.messages[2].content[1].text == "A story." and #q.messages[2].content == 1, "an OpenAI-style service, words only: Chat Completions, a system message first")
+    -- TLS record alerts: reconnect once only before the body leaves.
+    ;(function()
+        local saved = package.loaded["ssl.https"]
+        local calls, sent = 0, 0
+        local function post(request)
+            calls, sent = 0, 0
+            package.loaded["ssl.https"] = { request = function(req)
+                calls = calls + 1
+                return request(req)
+            end }
+            return AI.post("https://example.com/ask", {}, "question")
+        end
+        local alert = "sslv3 alert bad record mac"
+        local status, answer = post(function(req)
+            if calls == 1 then return nil, alert end
+            if req.source() == "question" then sent = sent + 1 end
+            req.sink("answer")
+            return 1, 200
+        end)
+        check(status == 200 and answer == "answer" and calls == 2 and sent == 1, "TLS alert before sending: one fresh connection, one question")
+        local _, why = post(function() error(alert) end)
+        check(calls == 2 and why:find("before sending", 1, true), "repeated handshake failure stops after one retry")
+        _, why = post(function(req) req.source(); return nil, alert end)
+        check(calls == 1 and why:find("after starting", 1, true), "possibly delivered AI request is never replayed on TLS failure")
+        _, why = post(function() return nil, "certificate verify failed" end)
+        check(calls == 1 and why == "certificate verify failed", "other TLS errors are returned immediately")
+        package.loaded["ssl.https"] = saved
+    end)()
     -- asked inside a job
     local sent
     local text, why = AI.complete(snap, { text = "A story." }, function(u, h, bd) sent = { u, h, bd }; return 200, '{"content":[{"type":"text","text":" A summary. "}]}' end)
@@ -2814,16 +2958,84 @@ print("The AI connection (gzreader_ai.lua): one key, asked the same way by every
         local asrc = io.open(PLUGIN .. "/gzreader_ai.lua", "rb"):read("*a")
         check(asrc:find("local again = tries < 2 and AI.retryBody(snap.provider, code, rbody, body)", 1, true) ~= nil, "asked from the screen (AI.ask): the same, twice at most")
     end
+    -- the hub's AI (hub/gzhub/aigateway.py): one key on the hub; the Kindle asks through it, signed, never holding the key
+    ;(function()
+        local P = { store = { hub = { server = "https://hub.example.com", id = 7, token = "device-token" } }, save = function() end }
+        check(AI.settings(P).hub.server == nil and not AI.ready(P, "hub") and AI.provider(P) == nil, "a hub with no AI: not offered")
+        local Hub = require("gzreader_hub")
+        Hub.applyAi(P, { on = true, name = "Claude", model = "claude-haiku-5-5" })
+        check(AI.ready(P, "hub") and AI.provider(P) == "hub" and P.store.ai.provider == "hub" and AI.name("hub") == "Your hub's AI",
+            "the hub's AI turned on at the hub: it's the one used")
+        local Ps = AI.settings(P)
+        Ps.claude.key = "sk-ant-example"
+        check(AI.provider(P) == "hub", "…before a key of the Kindle's own")
+        AI.setProvider(P, "claude")
+        Hub.applyAi(P, { on = true, name = "Claude", model = "claude-haiku-5-5" })
+        check(AI.provider(P) == "claude", "Claude chosen on the Kindle afterwards stays chosen while nothing changes at the hub")
+        Hub.applyAi(P, { on = false })
+        check(P.store.hub.ai == nil and AI.provider(P) == "claude", "turned off at the hub: the Kindle's own key")
+        AI.setProvider(P, "hub")
+        check(AI.provider(P) == "claude", "…and the hub can't be chosen while its AI is off")
+        Hub.applyAi(P, { on = true, name = "an online service", model = "gpt-example" })
+        check(AI.provider(P) == "hub", "turned on again: the hub's again")
+        local snap = AI.snapshot(P)
+        check(snap.provider == "hub" and snap.cfg.server == "https://hub.example.com" and snap.cfg.token == "device-token" and snap.cfg.key == nil,
+            "a job's copy: the hub's address and this device's own hub sign-in, no AI key")
+        -- the request: GZreader's own shape, to the hub, with what it's for
+        local url, headers, body = AI.request("hub", snap.cfg, { system = "Be brief.", text = "What is a sonnet?", png = "aGk=",
+            history = { { role = "user", text = "Hi" }, { role = "assistant", text = "Hello" }, { role = "tool", text = "no" } }, max_tokens = 300, what = "explain" })
+        local q = Json.decode(body)
+        check(url == "https://hub.example.com/api/v1/ai/ask" and headers._hub.token == "device-token" and headers["x-api-key"] == nil and q.text == "What is a sonnet?" and q.system == "Be brief."
+            and q.max_tokens == 300 and q.what == "explain" and q.pngs[1] == "aGk=" and #q.history == 2 and q.history[2].role == "assistant",
+            "to the hub: the question, the pictures, the conversation so far, and what it's for")
+        -- sent as the hub's own requests are: signed with the device's sign-in, the certificate checked (Hub.request)
+        local was = Hub.request
+        local asked
+        Hub.request = function(method, server, path, b, who, timeout)
+            asked = { method = method, server = server, path = path, body = b, who = who, timeout = timeout }
+            return 200, { text = "A poem of fourteen lines." }, '{"text":"A poem of fourteen lines.","model":"claude-haiku-5-5"}'
+        end
+        local text = AI.complete(snap, { text = "What is a sonnet?", what = "explain" })
+        check(text == "A poem of fourteen lines." and asked.method == "POST" and asked.path == "/api/v1/ai/ask" and asked.who.token == "device-token"
+            and asked.who.id == 7 and asked.body.text == "What is a sonnet?" and asked.body._hub == nil and asked.timeout >= AI.TIMEOUT,
+            "asked through the hub (signed: the sign-in isn't in what's sent); the answer's text")
+        Hub.request = function() return 402, { error = "limit" }, '{"error":"limit","whose":"person","limit":5}' end
+        local none, why = AI.complete(snap, { text = "More" })
+        check(none == nil and why == "your AI limit for this month is reached", "over the person's limit at the hub: said so (" .. tostring(why) .. ")")
+        Hub.request = function() return 402, { error = "limit" }, '{"error":"limit","whose":"household","limit":20}' end
+        none, why = AI.complete(snap, { text = "More" })
+        check(none == nil and why == "the household's AI limit for this month is reached", "over the household's limit: said so (" .. tostring(why) .. ")")
+        Hub.request = function() return nil, "unreachable" end
+        none, why = AI.complete(snap, { text = "More" })
+        check(none == nil and why == "no answer (the hub couldn't be reached)", "the hub out of reach: said so (" .. tostring(why) .. ")")
+        Hub.request = was
+        check(select(2, AI.answerText("hub", 409, '{"error":"no_gateway"}')) == "your hub's AI is off"
+            and select(2, AI.answerText("hub", 502, '{"error":"service","why":"invalid x-api-key (401)"}')) == "invalid x-api-key (401)"
+            and select(2, AI.answerText("hub", 200, '{"text":"  "}')) == "the answer had no text"
+            and AI.answerText("hub", 200, '{"text":"```\nfenced\n```"}') == "fenced" and AI.retryBody("hub", 200, "{}", "{}") == nil,
+            "the hub's answers in words; tidied like the others; the hub asks again itself")
+        -- handwriting through the hub
+        local hsrc = io.open(PLUGIN .. "/gzreader_handwriting.lua", "rb"):read("*a")
+        local asrc = io.open(PLUGIN .. "/gzreader_ai.lua", "rb"):read("*a")
+        check(hsrc:find('AI().request("hub", cfg, { text = Hw.PROMPT, png = Hw.base64(png), max_tokens = 1024, what = "handwriting" })', 1, true)
+            and asrc:find("if type(headers) == \"table\" and headers._hub then return AI.postHub(headers._hub, body, timeout) end", 1, true),
+            "handwriting reads through the hub too (AI.post sends a hub request to the hub)")
+        -- the menu offers it, named
+        local hrows = AI.settingsItems(P)
+        check(hrows[2].text_func() == "Your hub's AI (online service)" and hrows[2].enabled_func() == true and hrows[2].checked_func() == true,
+            "Settings → AI: Your hub's AI, ticked (" .. tostring(hrows[2].text_func()) .. ")")
+    end)()
     -- the settings page
     plugin.store.handwriting.engine = "ai"
     local rows = AI.settingsItems(plugin)
     local names = {}
     for _i, r in ipairs(rows) do names[#names + 1] = r.text or r.text_func() end
     local list = table.concat(names, "|")
-    check(list:find("Set up from your browser (QR code)|Claude|Online service (OpenAI-style)|Claude key: set|", 1, true) and list:find("|Try it|Used for: Explain and Translate (the question mark and Translate when you select text in a book), Dictionary (when you select a word in a book), Handwriting to text|Dictionary with AI|Remove the keys", 1, true),
+    check(list:find("Set up from your browser (QR code)|Your hub's AI|Claude|Online service (OpenAI-style)|Claude key: set|", 1, true) and list:find("|Try it|Used for: Explain and Translate (the question mark and Translate when you select text in a book), Dictionary (when you select a word in a book), Handwriting to text|Dictionary with AI|Remove the keys", 1, true),
         "Settings → Accounts and services → AI: " .. list)
     check(not list:find("sk-ant-example", 1, true), "the key is never shown")
-    check(rows[2].checked_func() == true and rows[3].enabled_func() == false, "Claude is ticked; the service can't be chosen until it's set up")
+    check(rows[3].checked_func() == true and rows[4].enabled_func() == false and rows[2].enabled_func() == false,
+        "Claude is ticked; the service, and the hub's AI (no hub), can't be chosen until they're set up")
     AI.clear(plugin)
     check(AI.provider(plugin) == nil and plugin.store.handwriting.claude.key == nil and require("gzreader_handwriting").engine(plugin) == "kindle" and #AI.uses(plugin) == 0,
         "keys removed: nothing uses AI; handwriting is read on the Kindle")
@@ -5761,6 +5973,54 @@ end
         "issues grouped by magazine (letter case aside), the one with the newest issue first, issues in order")
     check(Mag.get(plugin) == nil and Browser.magazineItems({ plugin = plugin, api = plugin.api })[1].select_enabled == false,
         "no magazine library: none chosen, and the page says where to choose one")
+    do
+        local orbit = require("gzreader_bookorbit"):new({})
+        check(orbit:magazineLibrary() == nil, "KOReader-only login skips magazine detection")
+        local libs = { { id = 1, name = "Magazines" }, { id = 2, name = "Weekly", regexMetadata = { preset = "magazines" } } }
+        local calls, status = 0, 200
+        function orbit:keyCall(method, path)
+            calls = calls + 1
+            if method == "GET" and path == "/api/v1/libraries" then return 200, libs end
+            if path == "/api/v1/libraries/2" then
+                return status, { id = 2, regexMetadata = { rules = { { pattern = "^(?<issue>.+)$", flags = "u" } } } }
+            end
+        end
+        local found = orbit:magazineLibrary()
+        check(found.id == 2 and found.name == "Weekly" and calls == 1 and not found.regexMetadata, "BookOrbit preset, never the name")
+        libs[2].regexMetadata, libs[2].accessLevel = nil, "viewer"
+        check(orbit:magazineLibrary().id == 2 and calls == 3, "viewer details and the equivalent issue rule")
+        status = 403
+        check(orbit:magazineLibrary() == nil, "incomplete scan cannot clear the choice")
+        status = 200
+        libs[1].regexMetadata = { preset = "magazines" }
+        check(orbit:magazineLibrary() == false, "two magazine libraries: no arbitrary choice")
+        libs = { { id = 1, name = "Magazines" } }
+        check(orbit:magazineLibrary() == false, "no preset: no match")
+        local store = plugin.store
+        local backend = store.backend
+        store.backend = "bookorbit"
+        local function refresh(result)
+            plugin.api.magazineLibrary = function() return result end
+            local done
+            Index.build(plugin, false, function(data) done = data or false end)
+            runLoop(function() return done ~= nil end, 30)
+            return done
+        end
+        local indexed = refresh(found)
+        check(indexed and indexed.total == 16 and Mag.key(store) == "2" and Mag.automatic(store),
+            "the first automatic build excludes issues and saves the choice")
+        check(refresh(nil).total == 16 and Mag.key(store) == "2", "a failed scan keeps the previous stand")
+        check(refresh(false).total == 32 and Mag.key(store) == "", "no match restores issues to Books")
+        Mag.set(plugin, nil)
+        check(not Mag.automatic(store) and refresh(found).total == 32 and Mag.key(store) == "", "explicit Off survives a refresh")
+        Mag.set(plugin, { id = 1, name = "Manual" })
+        check(not Mag.automatic(store) and refresh(found) and Mag.key(store) == "1", "manual choice wins")
+        Mag.set(plugin, Mag.get(plugin), true)
+        check(refresh(found).total == 16 and Mag.key(store) == "2", "switch back to automatic")
+        check(refresh(false).total == 32, "restore the original index without magazines")
+        plugin.api.magazineLibrary, store.backend = nil, backend
+        Mag.set(plugin, nil)
+    end
     -- (the mock's even books are in library 2)
     Mag.set(plugin, { id = 2, name = "Non-fiction" })
     check(Mag.get(plugin).name == "Non-fiction" and Mag.key(plugin.store) == "2", "a magazine library chosen")
@@ -6133,20 +6393,23 @@ ctl("/set?dl_stall=false")
     captured.info, captured.confirm = nil, nil
 end)()
 
-print("The Kindle 2/3/DX's screen: four pixels packed at a time, the same bytes")
+print("The Kindle 2/3/DX's screen: eight pixels packed at a time, the same bytes")
 ;(function()
     local ffi = require("ffi")
-    local okb, BB = pcall(require, "ffi/blitbuffer")
+    local saved = package.loaded["ffi/blitbuffer"]
+    local BB = { TYPE_BB4 = 0, TYPE_BB8 = 1 }
+    package.loaded["ffi/blitbuffer"] = BB
     local okf, ShadowFB = pcall(dofile, PLUGIN .. "/../../frontend/device/kindle/shadowfb.lua")
-    check(okb and okf, "shadowfb.lua loads " .. tostring(not okf and ShadowFB or ""))
-    if not (okb and okf) then return end
+    package.loaded["ffi/blitbuffer"] = saved
+    check(okf, "shadowfb.lua loads " .. tostring(not okf and ShadowFB or ""))
+    if not okf then return end
     local function buffers(w, h)
         local sh = { w = w, h = h, stride = w, data = ffi.new("uint8_t[?]", w * h + 16) }
         local fb = { w = w, h = h, stride = w / 2, data = ffi.new("uint8_t[?]", w * h / 2 + 16), getType = function() return BB.TYPE_BB4 end }
         return sh, fb
     end
     local seed = 12345
-    local function rnd(m) seed = (seed * 1103515245 + 12345) % 2147483648; return seed % m end
+    local function rnd(m) seed = (seed * 48271) % 2147483647; return seed % m end
     local mismatches, cases = 0, 0
     for _i, size in ipairs({ { 600, 40 }, { 824, 30 }, { 602, 20 } }) do
         local w, h = size[1], size[2]
@@ -6167,7 +6430,30 @@ print("The Kindle 2/3/DX's screen: four pixels packed at a time, the same bytes"
             cases = cases + 1
         end
     end
-    check(mismatches == 0 and cases == 180, "four at a time: byte for byte what two at a time gives (" .. cases .. " rectangles, both grey levels, " .. mismatches .. " different)")
+    check(mismatches == 0 and cases == 180, "eight at a time: byte for byte what two at a time gives (" .. cases .. " rectangles, both grey levels, " .. mismatches .. " different)")
+    -- Each possible packed byte, plus one pixel against a padded right edge.
+    local sh, fb = buffers(520, 2)
+    sh.w, fb.w = 513, 513
+    sh.setRotation, fb.getRotation = function() end, function() return 0 end
+    BB.new = function() return sh end
+    for inv = 0, 1 do
+        fb.getInverse = function() return inv end
+        for k = 0, 519 do fb.data[k] = k % 256 end
+        ffi.fill(sh.data, 1040, 0x57)
+        local original = ffi.string(fb.data, 520)
+        local scr = { bb = fb }
+        local same = ShadowFB.install(scr)
+        for y = 0, 1 do
+            for x = 0, 519 do
+                local byte = fb.data[y * 260 + math.floor(x / 2)]
+                local grey = x % 2 == 0 and math.floor(byte / 16) or byte % 16
+                local expected = x < 513 and (inv == 1 and 15 - grey or grey) * 17 or 0x57
+                same = same and sh.data[y * 520 + x] == expected
+            end
+        end
+        ShadowFB.pack(sh, fb, 0, 0, 513, 2, inv == 1)
+        check(same and original == ffi.string(fb.data, 520), "all grey pairs unpack and repack, padding untouched, inverse " .. inv)
+    end
     ShadowFB.wide = true
 end)()
 
@@ -6758,16 +7044,31 @@ print("Wi-Fi network names stay out of the log and reports")
     -- a saved or sent log: an older log line and crash.log's end too
     Log.flush()
     local f = io.open(Log.path, "ab"); f:write("11/14 08:01:02 [1] INFO wifi (quiet): Connected to network Example Net\n"); f:close()
+    f = io.open(Log.path, "ab"); f:write("INFO: Authorization: Basic sampleHidden\n"); f:close()
     local crash = WORK .. "/netname-crash.log"
     f = io.open(crash, "wb"); f:write("11/14 08:01:00 DEBUG NetworkMgr: Connected to network Example Net\n"); f:close()
+    f = io.open(crash, "ab"); f:write("Cookie: session=sampleHidden\n"); f:close()
     local text = Log.exportText(WORK, crash)
+    check(text and not text:find("sampleHidden", 1, true), "export filters old authorization headers and crash cookies")
+    check(Log.redact("JIT code: trace.lua:12") == "JIT code: trace.lua:12", "keep profiler locations in diagnostic prose")
+    local filtered = Log.redact([[https://reader:sampleHidden@example.com/?api_key=sampleHidden&ok=1
+{"password":"first\"sampleHidden","clientSecret":"sampleHidden","active":true}
+Proxy-Authorization: Basic sampleHidden
+x-API-key: sampleHidden
+GZH1 sampleHidden
+BEARER sampleHidden
+Set-Cookie: session=sampleHidden
+next line]])
+    check(not filtered:find("sampleHidden", 1, true) and filtered:find("&ok=1", 1, true)
+        and filtered:find('"active":true', 1, true) and filtered:find("next line", 1, true),
+        "credentials in URLs, JSON and headers hidden without dropping adjacent fields or lines")
     check(text and text:find("Connected to network <network>", 1, true) and not text:find("Example Net", 1, true),
         "a saved or sent log: names from older lines and crash.log hidden too")
     os.remove(crash)
     -- the watchdog (its own process) loads the same thing next to it, for crash.log's end
     local wsrc = io.open(PLUGIN .. "/gzreader_watchdog.lua"):read("*a")
     local loaded = dofile(PLUGIN .. "/gzreader_netname.lua")
-    check(wsrc:find('"/gzreader_netname.lua"', 1, true) and wsrc:find("return hideNetworks(out)", 1, true)
+    check(wsrc:find('"/gzreader_netname.lua"', 1, true) and wsrc:find("redact(hideNetworks(table.concat(lines,", 1, true)
         and type(loaded) == "function" and loaded("to network Example Net") == "to network <network>",
         "the watchdog's crash report hides names too (the module needs nothing else)")
     local rsrc = io.open(PLUGIN .. "/gzreader_remote.lua"):read("*a")
@@ -7235,11 +7536,11 @@ do
     -- in reader controls: Fit pictures in Layout; the keys on a Kindle with a keyboard
     local rcsrc = io.open(PLUGIN .. "/../zenos.koplugin/modules/menu/patches/reader_controls.lua"):read("*a")
     check(rcsrc:find('rows[#rows + 1] = { text = _("Fit pictures"), name = "gz_fit_pictures",', 1, true)
-        and rcsrc:find('presets = { values = { 1, 2, 3 }, toggle = { _("Off"), _("On"), _("Fill") } },', 1, true)
+        and rcsrc:find('presets = { values = { 1, 2, 3, 4 }, toggle = { _("Off"), _("On"), _("Fill"), _("Crop & Fill") } },', 1, true)
         and rcsrc:find('selected = PB.choice(ui),', 1, true) and rcsrc:find('PB.choose(ui, choice)', 1, true)
         and rcsrc:find('hold = function() if PB.isOn(ui) then PB.showOptions(ui) end end }', 1, true)
         and rcsrc:find('option("embedded_fonts")', 1, true) < rcsrc:find('_("Fit pictures")', 1, true),
-        "reader controls → Layout: Fit pictures, Off, On or Fill (its options on a hold)")
+        "reader controls → Layout: Fit pictures, Off, On, Fill or Crop & Fill (its options on a hold)")
     check(rcsrc:find("if Device:hasKeyboard() and not Device:isTouchDevice() then", 1, true)
         and rcsrc:find("local t = key and refs.gz_tab_keys and refs.gz_tab_keys[tonumber(key.key) or 0]", 1, true)
         and rcsrc:find("if key and key.key == sec.letter and refs.select_section then refs.select_section(sec.section); return true end", 1, true),
@@ -7357,7 +7658,8 @@ do
         hplug.store.memos = nil
         check(#Custom.tiles() == 1, "…always, Memos connected or not (it offers to connect Memos)")
         local qsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
-        check(qsrc:find("function Notes.quickNote(plugin)\n    if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end", 1, true) ~= nil,
+        local body = qsrc:match("function Notes%.quickNote%(plugin%)(.-)\nend") or ""
+        check(body:find("lock%.guard.-if not Notes%.client%(plugin%):isConnected%(%) then return Notes%.showConnect%(plugin%) end") ~= nil,
             "…a quick note without Memos: the way to connect it")
         package.loaded["apps/filemanager/filemanager"], package.loaded["apps/reader/readerui"] = fm_mod, rd_mod
         local pnsrc = io.open(PLUGIN .. "/gzreader_panel.lua"):read("*a")
@@ -7984,6 +8286,18 @@ print("Install updates automatically: only on Home or the Downloads tab, with no
     check(Update.autoBusy() == "battery" and Update.autoInstall() == "wait", "battery under " .. Update.AUTO_BATTERY .. "%: it waits")
     charging = true
     check(Update.autoBusy() == nil, "…unless it's charging")
+    charge = nil
+    check(Update.autoBusy() == "battery", "no battery percentage yet, even with a charger")
+    charge = 101
+    check(Update.autoBusy() == "battery", "invalid percentage cannot start an update")
+    local working_power = Dev.getPowerDevice
+    Dev.getPowerDevice = function() return { getCapacity = function() return 80 end, batt_capacity_unavailable = true } end
+    check(Update.autoBusy() == "battery", "a stale percentage is only for display")
+    Dev.getPowerDevice = function() return { getCapacity = function() error("no reading") end } end
+    check(Update.autoInstall() == "wait" and #started == 0, "battery service error postpones installation")
+    Dev.getPowerDevice = working_power
+    charge, charging = Update.AUTO_BATTERY, false
+    check(Update.autoBusy() == nil, "a fresh reading at the threshold allows a retry")
     charge, charging = 80, false
     online = false
     check(Update.autoInstall() == "wait" and #started == 0, "Wi-Fi off: it waits (and doesn't turn it on)")
@@ -10052,6 +10366,8 @@ do
     reader_opened = was_opened
 end
 rplugin:onReaderReady()
+check(not package.loaded.gzreader_peneraser and rplugin.tts and type(readerui.menu.onKeyPressShowMenu) == "function",
+    "Kindle 3 book opens with read aloud and Menu, without loading the stylus eraser")
 check(rplugin.sync ~= nil, "sync attached to Grimmory book")
 check(rplugin.store.downloads["3"].file_id == 1003, "file id looked up for a download that lacked it")
 for f in pairs(UI.scheduled) do f() end; UI.scheduled = {}   -- initial pull (nothing on server)
@@ -10213,6 +10529,7 @@ NET.connected = false
 reader.pos = 5900
 rplugin.sync.session.start = os.time() - 300
 rplugin:onCloseDocument()
+check(not package.loaded.gzreader_peneraser, "closing the book also leaves the stylus eraser unloaded")
 check(rplugin.store.pending.progress["3"] ~= nil and #rplugin.store.pending.sessions == 1, "offline: progress and session queued")
 local before = json.decode(ctl("/state")).progress["3"].progressPercent
 NET.connected = true
@@ -13306,6 +13623,52 @@ print("Remote debugging (debug reports on)")
     check(prevb and prevb:match("late%.epub p%.9") and not io.open(prev_live, "rb"), "the previous run's live beat is used and removed")
     kept = io.open(prev_live, "wb"); kept:write("50 run older"); kept:close()
     check(not R.previousBeat(dir):match("older"), "…unless the kept one is newer")
+    -- closing normally leaves a mark for this process's watchdog alone (an update's restart isn't a crash)
+    ;(function()
+        local me = io.open("/proc/self/stat"):read("*l"):match("^(%d+)")
+        local mark = R.exitPath(me)
+        os.remove(mark)
+        R.beat("run")
+        check(not io.open(mark, "rb"), "running: no \"closed normally\" mark")
+        R.beat("exit")
+        local m = rd(mark) or ""
+        check(m:match("^%d+ exit"), "closed: the mark, exit.<pid>, for this process (" .. m:sub(1, 20) .. ")")
+        R.beat("run") -- (the next run's beat doesn't touch it)
+        check(rd(mark) == m and R.exitPath(12) == R.dir() .. "/exit.12", "…and the next run's beat leaves it")
+        local old = R.dir() .. "/exit.77"
+        local w = io.open(old, "wb"); w:write((os.time() - 7200) .. " exit long ago"); w:close()
+        R.forgetExits(R.dir())
+        check(not io.open(old, "rb") and rd(mark) == m, "marks older than an hour are tidied at the next start; a recent one stays")
+        os.remove(mark)
+        -- the previous run's watchdog still running at start: this run's starts when it has gone
+        -- (a fresh copy of the module: this block put a stand-in in R.startWatchdog)
+        local F = dofile(PLUGIN .. "/gzreader_remote.lua")
+        check(F.watches("./luajit\0plugins/gzreader.koplugin/gzreader_watchdog.lua\0/x\0" .. me .. "\0/tmp\0", me)
+            and not F.watches("./luajit\0w.lua\0/x\0" .. me .. "1\0", me) and not F.watches(nil, me), "which process a watchdog watches")
+        local UIManager = require("ui/uimanager")
+        local was_sched, started_cmd = UIManager.scheduleIn, nil
+        local queued = {}
+        F.watchdogRunning = function() return "./luajit\0w\0/x\0" .. "4242\0" end
+        UIManager.scheduleIn = function(_s, secs, fn) queued[#queued + 1] = { secs, fn } end
+        local was_exec = os.execute
+        os.execute = function(cmd) started_cmd = cmd return 0 end
+        F.startWatchdog("plugins/gzreader.koplugin")
+        check(#queued == 1 and queued[1][1] == R.WATCHDOG_RETRY and started_cmd == nil, "the previous run's watchdog still there: tried again in " .. R.WATCHDOG_RETRY .. " s")
+        F.watchdogRunning = function() return nil end
+        queued[1][2]()
+        check(started_cmd and started_cmd:find("gzreader_watchdog.lua", 1, true) ~= nil, "…and started once it has gone")
+        F.watchdogRunning = function() return "x\0" .. me .. "\0" end
+        queued, started_cmd = {}, nil
+        F.startWatchdog("plugins/gzreader.koplugin")
+        check(#queued == 0 and started_cmd == nil, "this run's own watchdog running: nothing to do")
+        F.watchdogRunning = function() return "x\0" .. "4242\0" end
+        F.startWatchdog("plugins/gzreader.koplugin", R.WATCHDOG_TRIES)
+        check(#queued == 0, "…and it gives up after " .. R.WATCHDOG_TRIES .. " tries")
+        UIManager.scheduleIn, os.execute = was_sched, was_exec
+        local wsrc0 = rd(PLUGIN .. "/gzreader_watchdog.lua") or ""
+        check(wsrc0:find("not exitedCleanly() and status ~= \"exit\"", 1, true) and wsrc0:find('~= "Z"', 1, true)
+            and wsrc0:find("W.crashText(readFile(W.CRASH), crash_seen)", 1, true), "the watchdog reads the mark, counts a zombie as gone, cuts crash.log at the next start")
+    end)()
     -- the watchdog reads the newer of the two
     local wsrc = rd(PLUGIN .. "/gzreader_watchdog.lua") or ""
     check(wsrc:find('live_dir .. "/gzreader-heartbeat." .. ppid', 1, true) and (rd(PLUGIN .. "/gzreader_remote.lua") or ""):find("q(R.LIVE_DIR)", 1, true),
@@ -13350,8 +13713,8 @@ print("Remote debugging (debug reports on)")
     for k = 1, 3000 do big[#big + 1] = string.format("line %05d é a GZreader log line\n", k) end
     fh = io.open(logf, "wb"); fh:write(table.concat(big)); fh:close()
     local posts = {}
-    local was_part, was_max = R.PART, R.MAX_PARTS
-    R.PART, R.MAX_PARTS = 20000, 3
+    local was_part, was_max, was_wait = R.PART, R.MAX_PARTS, R.RETRY_WAIT
+    R.PART, R.MAX_PARTS, R.RETRY_WAIT = 20000, 3, 0
     local typed = "  The book froze when I turned the page, then the Kindle restarted. My token is Bearer abc123def  "
     local n = R.sendLogs(logf, typed, function(url, body) posts[#posts + 1] = { url = url, body = json.decode(body) }; return 201 end)
     local whole = ""
@@ -13374,9 +13737,30 @@ print("Remote debugging (debug reports on)")
         "a long log: its newest part (says so), never cut inside a character")
     local failed = { R.sendLogs(logf, nil, function() return 500 end) }
     local offline = { R.sendLogs(logf, nil, function() return nil end) }
-    check(failed[1] == nil and failed[2] == "http_500" and offline[2] == "unreachable" and R.sendLogs(WORK .. "/none.txt") == nil,
+    check(failed[1] == nil and failed[2] == "http_500" and failed[3] == 3 and offline[2] == "unreachable" and R.sendLogs(WORK .. "/none.txt") == nil,
         "not sent: says why")
-    R.PART, R.MAX_PARTS = was_part, was_max
+    -- a part refused: once more, then left out, and the parts after it still sent (on 2026-12-20 the firewall in
+    -- front of the feed refused one part in six sends of seven; the parts after it were never sent)
+    local function partOf(sent_body) return json.decode(sent_body).eventName:match("%((%d)/3%)") end
+    local tried = {}
+    local got = { R.sendLogs(logf, nil, function(_u, sent_body) local k = partOf(sent_body); tried[#tried + 1] = k; return k == "2" and 403 or 201 end) }
+    check(got[1] == 2 and got[2] == "http_403" and got[3] == 3 and table.concat(tried, " ") == "1 2 2 3",
+        "a refused part: sent once more, then left out; the parts after it still sent (" .. table.concat(tried, " ") .. ")")
+    tried = {}
+    local refused_once = false
+    got = { R.sendLogs(logf, nil, function(_u, sent_body)
+        local k = partOf(sent_body)
+        tried[#tried + 1] = k
+        if k == "2" and not refused_once then refused_once = true; return 403 end
+        return 201
+    end) }
+    check(got[1] == 3 and got[2] == nil and got[3] == 3 and table.concat(tried, " ") == "1 2 2 3",
+        "…refused once and taken the second time: all of it sent")
+    tried = {}
+    got = { R.sendLogs(logf, nil, function(_u, sent_body) local k = partOf(sent_body); tried[#tried + 1] = k; if k == "1" then return 201 end end) }
+    check(got[1] == 1 and got[2] == "unreachable" and got[3] == 3 and table.concat(tried, " ") == "1 2 2",
+        "the network gone after the first part: tried once more, then stops, and says how many got there")
+    R.PART, R.MAX_PARTS, R.RETRY_WAIT = was_part, was_max, was_wait
     os.remove(logf)
     R.on = false
     require("gzreader_log").on_line = nil
@@ -13439,6 +13823,40 @@ print("Remote debugging (debug reports on)")
     Async.local_jobs = 0
     check(texts[1] == "Sending the diagnostic log to the developer…" and texts[2] == "Diagnostic log sent to the developer. Thank you!"
         and not NetS.holders["debug log"], "another background job running: sent while the message shows, as before")
+    -- the Kindle's random ID: made and kept here, before the background process. With automatic reports off nothing
+    -- had made it, so each report made one in the background process that was never kept: a "new" Kindle each time.
+    local keep_id, keep_device = gsettings.gzreader_usage_id, R.device
+    gsettings.gzreader_usage_id, R.device = nil, nil
+    local names_file = WORK .. "/sent-as.txt"
+    os.remove(names_file)
+    R.sendLogs = function()
+        local nf = io.open(names_file, "ab")
+        nf:write(R.device or R.deviceName(), "\n")
+        nf:close()
+        return 1, nil, 1
+    end
+    for _i, note in ipairs({ "first", "second" }) do
+        texts = {}
+        plugin:sendLogToDeveloper(note)
+        runLoop(function() return #texts >= 2 end, 15)
+    end
+    local nf = io.open(names_file, "rb")
+    local as = nf and nf:read("*a") or ""
+    if nf then nf:close() end
+    local name1, name2 = as:match("^(%S+)\n(%S+)\n$")
+    check(name1 and name1 == name2 and name1 == R.deviceName() and type(gsettings.gzreader_usage_id) == "string",
+        "the Kindle's random ID made and kept before the background process: one name on every report (" .. as:gsub("\n", " ") .. ")")
+    gsettings.gzreader_usage_id, R.device = keep_id, keep_device
+    os.remove(names_file)
+    -- what it says: how much got there; Wi-Fi blamed only when the feed couldn't be reached
+    texts = {}
+    plugin:reportSent(6, "http_403", 8)
+    plugin:reportSent(nil, "http_403", 8)
+    plugin:reportSent(2, "unreachable", 8)
+    check(tostring(texts[1]):match("^Sent 6 of the 8 parts of the diagnostic log to the developer; the report server refused the others %(http_403%)%. Thank you!$")
+        and tostring(texts[2]):match("^The report server refused the diagnostic log %(http_403%)%. Wi%-Fi is working")
+        and tostring(texts[3]):match("^Sent 2 of the 8 parts of the diagnostic log to the developer, then the connection was lost%. Check Wi%-Fi"),
+        "most of it sent: says how much; a refusal isn't blamed on Wi-Fi (" .. tostring(texts[1]) .. ")")
     texts = {}
     R.sendLogs = function() return nil, "unreachable" end
     Async.sync = true
@@ -14100,6 +14518,81 @@ print("Notes (Memos v0.31)")
             check(same_size and worst <= 2, "tilt: the same size and picture as before (" .. cases .. " cases, at most " .. worst .. " levels apart)")
         end)()
 
+        -- …and where the four pixels around a point are the same (a note's paper, its margin and shadow: most of it)
+        -- that one is copied: exactly the picture the blend gives, grey and in colour. (The owner's Scribe Colorsoft:
+        -- the tilt was most of drawing a note in colour.)
+        ;(function()
+            local ffi = require("ffi")
+            local bit = require("bit")
+            local BB = package.loaded["ffi/blitbuffer"]
+            local RGB = 77
+            local function bb(bw, bh, bpp)
+                bpp = bpp or 1
+                local t = { w = bw, h = bh, bpp = bpp, stride = bw * bpp, data = ffi.new("uint8_t[?]", bw * bh * bpp) }
+                t.getWidth = function(x) return x.w end
+                t.getHeight = function(x) return x.h end
+                t.getType = function(x) return x.bpp == 4 and RGB or 1 end
+                return t
+            end
+            rawset(BB, "new", function(bw, bh, ty) return bb(bw, bh, ty == RGB and 4 or 1) end)
+            rawset(BB, "TYPE_BB8", 1)
+            rawset(BB, "TYPE_BBRGB32", RGB)
+            local function plain(src, deg) -- (the whole-number blend of every pixel, nothing copied)
+                local rad = math.rad(deg)
+                local ca, sa = math.cos(rad), math.sin(rad)
+                local sw, sh, bpp = src.w, src.h, src.bpp
+                local dw = math.ceil(math.abs(sw * ca) + math.abs(sh * sa))
+                local dh = math.ceil(math.abs(sw * sa) + math.abs(sh * ca))
+                local dst, sbytes, ss = bb(dw, dh, bpp), src.data, src.stride
+                local ONE = 65536
+                local dfx, dfy = math.floor(ca * ONE + 0.5), math.floor(-sa * ONE + 0.5)
+                for y = 0, dh - 1 do
+                    local ry = y - dh / 2
+                    local fx = math.floor((sa * ry - ca * dw / 2 + sw / 2) * ONE + 0.5)
+                    local fy = math.floor((ca * ry + sa * dw / 2 + sh / 2) * ONE + 0.5)
+                    for x = 0, dw - 1 do
+                        for c = 0, bpp - 1 do
+                            local level = 255
+                            if fx >= 0 and fy >= 0 and fx <= (sw - 1) * ONE - 1 and fy <= (sh - 1) * ONE - 1 then
+                                local i = bit.rshift(fy, 16) * ss + bit.rshift(fx, 16) * bpp + c
+                                local tx, ty = bit.rshift(bit.band(fx, 0xffff), 8), bit.rshift(bit.band(fy, 0xffff), 8)
+                                local top = sbytes[i] * 256 + (sbytes[i + bpp] - sbytes[i]) * tx
+                                local bot = sbytes[i + ss] * 256 + (sbytes[i + ss + bpp] - sbytes[i + ss]) * tx
+                                level = bit.rshift(top * 256 + (bot - top) * ty + 32768, 16)
+                            end
+                            dst.data[y * dst.stride + x * bpp + c] = level
+                        end
+                        fx, fy = fx + dfx, fy + dfy
+                    end
+                end
+                return dst
+            end
+            local worst, cases, same_size = 0, 0, true
+            for _i, bpp in ipairs({ 1, 4 }) do
+                for _j, size in ipairs({ { 37, 23 }, { 64, 50 }, { 5, 5 } }) do
+                    for _k, deg in ipairs({ -2.4, -1.1, 0, 0.7, 2.6 }) do
+                        local src = bb(size[1], size[2], bpp)
+                        for k = 0, size[1] * size[2] * bpp - 1 do
+                            local px = math.floor(k / bpp)
+                            local x, y = px % size[1], math.floor(px / size[1])
+                            local edge = x < 2 or y < 2 or x >= size[1] - 2 or y >= size[2] - 2
+                            local patch = x >= 6 and y >= 6 and x < 26 and y < 18 -- (one colour, as a note's paper)
+                            src.data[k] = edge and 255 or patch and ((k % bpp) * 40 + 60) or (k * 37 + y * 11) % 256
+                        end
+                        local rot, ref = Sticky.rotate(src, deg), plain(src, deg)
+                        same_size = same_size and rot.w == ref.w and rot.h == ref.h and rot.bpp == bpp
+                        for k = 0, ref.w * ref.h * bpp - 1 do worst = math.max(worst, math.abs(rot.data[k] - ref.data[k])) end
+                        cases = cases + 1
+                    end
+                end
+            end
+            rawset(BB, "new", nil)
+            rawset(BB, "TYPE_BB8", nil)
+            rawset(BB, "TYPE_BBRGB32", nil)
+            check(same_size and worst == 0, "tilt: where the four pixels are the same that one is copied: exactly the blend's picture, grey and in colour ("
+                .. cases .. " cases, at most " .. worst .. " apart)")
+        end)()
+
         -- a big picture (a phone's photo) is shrunk once for a sticky note: its small copy is kept and read after that
         ;(function()
             local lfs = require("libs/libkoreader-lfs")
@@ -14577,6 +15070,162 @@ print("Notes (Memos v0.31)")
     put("a.png", 600, 1); put("b.png", 600, 1)
     check(Notes.pruneFiles(plugin) == 0, "no limit: nothing removed")
     Notes.prefs(plugin).files_mb = 25
+    -- What the Notes tab is showing is never removed for the limit, and a picture that arrives draws the tab
+    -- once. (The owner's Scribe Colorsoft, 2026-12-21: the pictures of the notes on the page came to more
+    -- than the limit had room for, so each that arrived pushed out another the page showed; the tab was drawn
+    -- again, as many times as it had been drawn while the picture was coming, and asked for the one pushed out.)
+    ;(function()
+        local lfs_ = require("libs/libkoreader-lfs")
+        local UIMa = require("ui/uimanager")
+        local Lay = require("gzreader_layout")
+        local NetF, AsyncF = require("gzreader_net"), require("gzreader_async")
+        local saved = { board = Notes.board, specs = Notes.aheadSpecs, mem = Lay.memTotalKB, sched = UIMa.scheduleIn, ahead = Notes.drawAhead,
+            fetching = Notes.fetching, connected = NetF.connected, run = AsyncF.run }
+        local function att(uid, file, typ) return { name = "attachments/" .. uid, filename = file, type = typ or "image/png" } end
+        local function memo(uid, ...)
+            local list = {}
+            for i, file in ipairs({ ... }) do list[i] = att(uid .. i, file) end
+            return { name = "memos/" .. uid, content = "note " .. uid, attachments = list }
+        end
+        local function at(m, i) return Memos.filePath(m.attachments[i or 1]) end
+        local function there(file) return lfs_.attributes(file, "mode") == "file" end
+        local function keep(m, kb, age) put(at(m):match("([^/]+)$"), kb, age) end
+        local pa, pb, pc, pd = memo("pa", "one.png", "extra.png"), memo("pb", "two.png"), memo("pc", "three.png"), memo("pd", "four.png")
+
+        -- which files a note shows
+        local first, all = Notes.noteFiles(pa, false, {}), Notes.noteFiles(pa, true, {})
+        check(first[at(pa)] and not first[at(pa, 2)] and all[at(pa)] and all[at(pa, 2)] and next(Notes.noteFiles({ content = "words only" }, true, {})) == nil,
+            "a note's files on the board: its first picture; in the full view every one; none for a note without")
+        local planner = { name = "memos/plan", content = "# Planner", attachments = { att("plan", "Plan.pdf", "application/pdf") } }
+        local shows = Notes.noteFiles(planner, false, {})
+        check(shows[Memos.filePath(Notes.pictureAttachments(planner)[1])] and not shows[Memos.filePath(planner.attachments[1])],
+            "…a planner's: the picture made of its PDF's first page, not the PDF")
+
+        -- what the board needs as it stands: its page's notes, and the notes it draws ahead
+        Lay.memTotalKB = function() return 512 * 1024 end
+        Notes.board = nil
+        check(next(Notes.boardFiles()) == nil, "no Notes tab: nothing of it to keep")
+        local board = { item_table = {}, _gz_files = Notes.noteFiles(pa, false, Notes.noteFiles(pb, false, {})) }
+        Notes.board = board
+        Notes.aheadSpecs = function(m) return m == board and { { entry = { memo = pc } }, { entry = { memo = pa }, part = { note = 1 } }, { entry = {} } } or {} end
+        local used = Notes.boardFiles()
+        check(used[at(pa)] and used[at(pb)] and used[at(pc)] and used[at(pa, 2)] and not used[at(pd)],
+            "the tab's own files: the pictures of the notes on its page and of those it draws ahead (all of a note's in the full view)")
+        Lay.memTotalKB = function() return 125 * 1024 end
+        used = Notes.boardFiles()
+        check(used[at(pa)] and used[at(pb)] and not used[at(pc)], "…on a Kindle that draws nothing ahead: the page's only")
+        Lay.memTotalKB = function() return 512 * 1024 end
+        Notes.aheadSpecs = function() error("no layout yet") end
+        used = Notes.boardFiles()
+        check(used[at(pa)] and used[at(pb)] and not used[at(pc)], "…the page's still, when what's ahead can't be told")
+        board._gz_closed = true
+        check(next(Notes.boardFiles()) == nil, "…none once the tab is closed")
+        board._gz_closed = nil
+
+        -- the limit leaves them alone, and doesn't count them
+        Notes.aheadSpecs = function() return { { entry = { memo = pc } } } end -- (the page: a and b; ahead: c)
+        os.execute("rm -f '" .. dir .. "'/*")
+        Notes.prefs(plugin).files_mb = 1
+        Notes.held_mb = nil
+        keep(pa, 600, 5000); keep(pb, 600, 4000); keep(pc, 600, 3000) -- (the oldest files of all)
+        put("other-old.png", 600, 2000); put("other-new.png", 600, 10)
+        local cut = Notes.pruneFiles(plugin)
+        check(cut == 1 and there(at(pa)) and there(at(pb)) and there(at(pc)) and not there(dir .. "/other-old.png") and there(dir .. "/other-new.png"),
+            "over the limit: what the tab shows stays, though it's the oldest; of the rest the oldest goes, down to the limit (" .. cut .. " removed)")
+        check(Notes.held_mb == 2, "…and the log says how much of the tab's is kept over the limit (" .. tostring(Notes.held_mb) .. " MB)")
+        -- the page's own pictures are more than the limit: none pushes another out as they arrive
+        os.execute("rm -f '" .. dir .. "'/*")
+        board._gz_files = {}
+        for _i, m in ipairs({ pa, pb, pc, pd }) do Notes.noteFiles(m, false, board._gz_files) end
+        Notes.aheadSpecs = function() return {} end
+        local gone = 0
+        for i, m in ipairs({ pa, pb, pc, pd }) do
+            keep(m, 600, 50 - 10 * i)
+            gone = gone + Notes.pruneFiles(plugin, at(m))
+        end
+        local bytes = select(2, Notes.storage())
+        check(gone == 0 and there(at(pa)) and there(at(pb)) and there(at(pc)) and there(at(pd)) and bytes == 4 * 600 * 1024,
+            "a page whose pictures are more than the limit (2.3 MB of 1 MB): each stays as the others arrive (" .. gone .. " removed)")
+        -- the page turned: what it no longer shows counts again at the next download
+        board._gz_files = Notes.noteFiles(pd, false, {})
+        put("next.png", 100, 0)
+        local n2 = Notes.pruneFiles(plugin, dir .. "/next.png")
+        check(n2 == 2 and not there(at(pa)) and not there(at(pb)) and there(at(pc)) and there(at(pd)) and there(dir .. "/next.png"),
+            "the page turned: the pictures it no longer shows count again, and the oldest of them go (" .. n2 .. " removed)")
+        Notes.board = nil
+        check(Notes.pruneFiles(plugin) == 1 and Notes.held_mb == 0, "the tab closed: all of it counts, as before")
+
+        -- a picture that's coming: asked for at each draw of the board, told of once
+        local finish
+        NetF.connected = function() return true end
+        AsyncF.run = function(_c, _job, finished) finish = function() finished(true) end end
+        local coming = att("once1", "once.png")
+        local told, told_of, told_other = 0, nil, 0
+        local function boardAsks(file) told = told + 1; told_of = file end
+        for _i = 1, 5 do Notes.fetchFile(plugin, coming, boardAsks) end -- (the board drawn five times while it's on its way)
+        Notes.fetchFile(plugin, coming, function() told_other = told_other + 1 end)
+        if finish then finish() end
+        check(told == 1 and told_other == 1 and told_of == Memos.filePath(coming),
+            "a picture asked for by every draw while it's coming: the board is told once that it's here, and which file (" .. told .. " times)")
+        local waiting = {}
+        check(Notes.alsoTell(waiting, boardAsks) == true and Notes.alsoTell(waiting, boardAsks) == false and Notes.alsoTell(waiting, nil) == false
+            and #waiting == 1, "…the same asker is listed once")
+
+        -- a picture arrived: one draw for those that come together; none for a note that isn't on the page
+        local timers = {}
+        UIMa.scheduleIn = function(_u, sec, fn) timers[#timers + 1] = { s = sec, fn = fn } end
+        local function fire() local t = table.remove(timers, 1); if t then t.fn() end; return t end
+        local draws, aheads = 0, 0
+        board = { item_table = {}, _gz_files = Notes.noteFiles(pa, false, Notes.noteFiles(pb, false, {})), updateItems = function() draws = draws + 1 end }
+        Notes.board, Notes.fetching, Notes.arriving = board, {}, nil
+        Notes.drawAhead = function(m) if m == board then aheads = aheads + 1 end end
+        check(Notes.arrived(at(pc)) == false and Notes.redrawBoard(at(pd)) == false and draws == 0 and #timers == 0 and aheads == 2,
+            "a picture for a note that isn't on the page: the page isn't drawn again, only the notes drawn ahead are gone over")
+        check(Notes.arrived(at(pa)) == true and Notes.arrived(at(pb)) == true and Notes.redrawBoard(at(pa)) == true and draws == 0 and #timers == 1
+            and timers[1].s == Notes.ARRIVE_GAP, "pictures of the page arriving together: one draw on its way for them all")
+        fire()
+        check(draws == 1 and #timers == 0 and Notes.arriving == nil, "…the board drawn once")
+        Notes.fetching[at(pb)] = {}
+        Notes.arrived(at(pa))
+        fire()
+        check(draws == 1 and #timers == 1, "another of the page's still on its way: the draw waits for it")
+        Notes.fetching[at(pb)] = nil
+        fire()
+        check(draws == 2 and #timers == 0, "…and comes when it's here")
+        Notes.fetching[at(pb)] = {}
+        Notes.fetching[at(pc)] = {} -- (one for a note that isn't on the page: not waited for)
+        Notes.arrived(at(pa))
+        local waits = 0
+        while #timers > 0 and waits < 50 do fire(); waits = waits + 1 end
+        check(draws == 3 and waits == math.ceil(Notes.ARRIVE_MAX / Notes.ARRIVE_GAP),
+            "one that doesn't come: the board is drawn with what it has after " .. Notes.ARRIVE_MAX .. " s (" .. waits .. " waits)")
+        Notes.fetching = { [at(pc)] = {} }
+        Notes.arrived(at(pa)); fire()
+        check(draws == 4 and #timers == 0, "…and at once when only pictures for other notes are coming")
+        Notes.arrived(nil); fire()
+        check(draws == 5, "a picture arrived and it isn't known which: drawn again, as before")
+        Notes.arrived(at(pa)); board._gz_closed = true; fire()
+        check(draws == 5 and Notes.arriving == nil and #timers == 0, "the tab closed before the draw: nothing drawn")
+        board._gz_closed = nil
+        Notes.board = nil
+        check(Notes.arrived(at(pa)) == false and #timers == 0, "no Notes tab: nothing to draw")
+
+        local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+        check(nsrc:find("    Notes.filling = {} -- (the pictures of the notes on this page", 1, true)
+            and nsrc:find("    m._gz_files, Notes.filling = Notes.filling, nil\n", 1, true)
+            and nsrc:find("    if Notes.filling then Notes.noteFiles(m, self.part ~= nil, Notes.filling) end\n    local key = Notes.imageKey(self, m)", 1, true),
+            "the board's draw: each note it makes adds its pictures to the page's own")
+        check(nsrc:find("local function redrawBoard(path) return Notes.arrived(path) end", 1, true)
+            and nsrc:find("function Notes.redrawBoard(path) return Notes.arrived(path) end", 1, true)
+            and nsrc:find("if got then for _i, fn in ipairs(waiting) do fn(path) end end", 1, true)
+            and nsrc:find("for _i, fn in ipairs(waiting) do if fn then fn(path) end end", 1, true),
+            "a picture downloaded, or a PDF's first page made: the board is told which file it is")
+
+        os.execute("rm -f '" .. dir .. "'/*")
+        Notes.prefs(plugin).files_mb = 25
+        Notes.board, Notes.aheadSpecs, Lay.memTotalKB, UIMa.scheduleIn, Notes.drawAhead = saved.board, saved.specs, saved.mem, saved.sched, saved.ahead
+        Notes.fetching, NetF.connected, AsyncF.run, Notes.arriving, Notes.held_mb = saved.fetching, saved.connected, saved.run, nil, nil
+    end)()
     local items = NS.items(plugin)
     check(#items == 6 and items[1].text_func():match("Will") and items[6].text_func():match("^Storage used: ")
         and items[3].text == "Full screen: no tab bar" and items[3].sub_item_table == nil and items[3].checked_func() == false
@@ -16279,6 +16928,75 @@ print("Notes (Memos v0.31)")
                 SI.compactNote = real_compact
                 check(h1 == 123 and h2 == 123 and h3 == 123 and h4 == 123 and made == 3,
                     "columns: a note is measured once for a width and kept; again when its words change (" .. made .. ")")
+                -- measured without its picture decoded or fetched, a long one from its start: on the owner's Scribe
+                -- Colorsoft a tap on the scroll bar took 3.7 s, nearly all of it the notes above measured one by one
+                -- (the emulator's notes_measure_profile.lua: each note as tall as drawn, and the same pixels)
+                check(csrc:find("dimen = { w = w, h = full_h }, measure = true }", 1, true)
+                    and csrc:find('pic = path and lfs.attributes(path, "mode") == "file" and Notes.pictureRoom(path, inner_w, math.floor(body_h * 0.55)) or nil', 1, true)
+                    and csrc:find("pic = pic or not self.measure and Notes.drawingWidget(", 1, true)
+                    and csrc:find("words, preview = start, start_text", 1, true)
+                    and csrc:find("if sh - (tonumber(start.line_height_px) or sh) > text_h then", 1, true),
+                    "columns: a note measured without its picture decoded or fetched; a long one from its start, measured and drawn")
+                check(Notes.textStart("abcdef", 4) == "abcd" and Notes.textStart("ab", 4) == "ab" and Notes.textStart("abc\195\169", 4) == "abc"
+                    and Notes.textStart("\195\169\195\169\195\169", 3) == "\195\169",
+                    "a long note's start: cut between characters, never inside one")
+                -- (the frame needs the real ui/size, which isn't loaded here: the emulator measured pictures and drawings
+                -- as tall as drawn; here, no file: no room, and how the room is made)
+                check(Notes.pictureRoom(WORK .. "/no-such.png", 200, 600) == nil
+                    and csrc:find("local w, h = Sticky.fitSize(pw, ph, max_w, max_h, grow)", 1, true)
+                    and csrc:find("return { getSize = function() return Geom:new{ w = w + 2 * b, h = h + 2 * b } end, free = function() end }", 1, true)
+                    and csrc:find("Notes.pictureRoom(path, inner_w - 2 * Size.border.thin,", 1, true),
+                    "measuring: a picture's room from its file's size (read from its first bytes), shrunk or grown as it's drawn, in its frame")
+                -- measured ahead: after the drawing ahead, the notes not measured yet, a few a turn while the board is still
+                local UIMb, LayB = require("ui/uimanager"), require("gzreader_layout")
+                local kept = { UIMb.scheduleIn, Notes.onTop, Notes.board, Notes.paperHeight, Notes.MEASURE_TURN, Notes.aheadSpecs, LayB.memTotalKB, Notes.heights }
+                local timers = {}
+                UIMb.scheduleIn = function(_u, sec, fn) timers[#timers + 1] = { s = sec, fn = fn } end
+                local function turnOne() local t = table.remove(timers, 1); if t then t.fn() end; return t end
+                Notes.onTop = function() return true end
+                LayB.memTotalKB = function() return 512 * 1024 end
+                Notes.aheadSpecs = function() return {} end -- (nothing to draw ahead: straight to measuring)
+                Notes.heights = {}
+                local measured = {}
+                Notes.paperHeight = function(_b, note, w, fh)
+                    measured[#measured + 1] = note.name
+                    Notes.heights[Notes.heightKey(note, w, fh)] = 100
+                    return 100
+                end
+                local ahead_items = {}
+                for k = 1, 6 do ahead_items[k] = { memo = { name = "memos/m" .. k, content = "ahead " .. k, tags = {} } } end
+                ahead_items[4] = { text = "Loading…" } -- (not a note)
+                Notes.heights[Notes.heightKey(ahead_items[2].memo, 300, 400)] = 90 -- (measured already)
+                local mb = { item_table = ahead_items, _gz_ahead = { kind = "columns", cell_w = 300, full = 400 } }
+                Notes.board = mb
+                Notes.MEASURE_TURN = 0 -- (a note a turn)
+                Notes.drawAhead(mb)
+                turnOne() -- (drawing ahead: nothing to draw)
+                check(#measured == 0 and #timers == 1 and timers[1].s == Notes.AHEAD_GAP, "measured ahead: once the drawing ahead is done, after a pause")
+                turnOne()
+                local first = table.concat(measured, " ")
+                turnOne()
+                check(first == "memos/m1" and table.concat(measured, " ") == "memos/m1 memos/m3" and #timers == 1,
+                    "…a note a turn (a turn's time up), not one measured already (" .. table.concat(measured, " ") .. ")")
+                Notes.drawAhead(mb) -- (the board drawn again: a scroll)
+                local measured_before = #measured
+                turnOne() -- (the older run's turn)
+                check(#measured == measured_before and #timers == 1, "…a newer draw of the board ends the older one's")
+                turnOne() -- (the newer run: nothing to draw, then measuring)
+                Notes.onTop = function() return false end
+                turnOne()
+                check(#measured == measured_before and #timers == 0, "…nothing while a window is over the board")
+                Notes.onTop = function() return true end
+                Notes.drawAhead(mb)
+                turnOne()
+                Notes.MEASURE_TURN = 60 -- (time for all of them)
+                turnOne()
+                check(table.concat(measured, " ") == "memos/m1 memos/m3 memos/m5 memos/m6" and #timers == 0,
+                    "…the rest in one turn when there's time (not a line that isn't a note), then it's done")
+                mb._gz_ahead = { kind = "compact", per = 6, cell_w = 300, cell_h = 200 }
+                check(Notes.measureAhead(mb, Notes.ahead_run) == false and #timers == 0, "measured ahead: only the columns (touch Kindles)")
+                UIMb.scheduleIn, Notes.onTop, Notes.board, Notes.paperHeight, Notes.MEASURE_TURN = kept[1], kept[2], kept[3], kept[4], kept[5]
+                Notes.aheadSpecs, LayB.memTotalKB, Notes.heights = kept[6], kept[7], kept[8]
             end
             local drawn = 0
             local b = setmetatable({ _gz_y = 0, _gz_scroll = { rows = 3, cols = 2, cell_h = 300, view_h = 900, max_y = 2100 },
@@ -16716,7 +17434,7 @@ print("Notes (Memos v0.31)")
         check(#after.attachments == 1 and after.attachments[1].filename == d4.filename, "…and on the note in Memos")
         local esrc2 = io.open(PLUGIN .. "/gzreader_noteeditor.lua"):read("*a")
         local nsrc3 = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
-        check(nsrc3:find("open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and opts.draw))", 1, true)
+        check(nsrc3:find("open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and (opts.draw or opts.markup_pages)))", 1, true)
             and esrc2:find("e.drawing_first = opts.open_drawing and e:canDraw() or nil", 1, true)
             and esrc2:find("if e.drawing_first then e:openDrawing() end", 1, true)
             and esrc2:find("if not self.drawing_first and not self.draw_first and not offered then self:keyboardSoon() end", 1, true),
@@ -16823,6 +17541,27 @@ print("Notes (Memos v0.31)")
                 and ND.parse("# Garden plan\n\nSome words") == nil and ND.parse("Just words") == nil
                 and ND.parse("# One\n\n# Two") == nil and ND.content(ND.parse("# Garden plan\n\n#garden #ideas")) == "# Garden plan\n\n#garden #ideas",
                 "a drawing note: only a name and tags (parsed back as written); a note with words of its own isn't one")
+            -- what Memos read in the drawing (a folded "Text from <file>" section) isn't the note's own words
+            local read_block = "<details>\n<summary>Text from drawing-20261126-103502.canvas.png</summary>\n\n```text\nLists\n- one\n- two\n```\n\n</details>"
+            local with_read = "#lists\n\n" .. read_block
+            local t5, g5, r5 = ND.parse(with_read)
+            check(t5 == "" and g5 and g5[1] == "lists" and #g5 == 1 and r5 and #r5 == 1 and r5[1] == read_block,
+                "a drawing note with only what Memos read in the drawing under its tags: still only a drawing (it opens on the drawing)")
+            local body6, read6 = ND.split("# Plan\n\n#a #b\n\n" .. read_block .. "\n\n" .. read_block:gsub("103502", "103503"))
+            check(body6 == "# Plan\n\n#a #b\n\n" and #read6 == 2 and read6[2]:find("103503", 1, true) ~= nil, "…one section for each drawing read: all of them set aside")
+            check(ND.parse("#lists\n\nMy own words\n\n" .. read_block) == nil, "…with words of its own as well: a note, as before")
+            check(ND.parse("#lists\n\n<details>\n<summary>What is a lay?</summary>\n\nA song.\n\n</details>") == nil
+                and ND.readFrom("Text from drawing-1.canvas.png") == true and ND.readFrom("What is a lay?") == false and ND.readFrom("Texture") == false,
+                "…another folded section (a flashcard) is the note's own words")
+            check(ND.parse("#lists\n\n<details>\n<summary>Text from drawing-1.canvas.png</summary>\n\nnever closed") == nil,
+                "…a section that never closes isn't set aside")
+            check(ND.contentWith("", { "lists", "gifts" }, r5) == "#lists #gifts\n\n" .. read_block and ND.contentWith("T", {}, {}) == "# T"
+                and ND.contentWith("", {}, r5) == read_block,
+                "…saved with a new name or tags: what Memos read stays under them")
+            check(esrc2:find("e.draw_title, e.draw_tags, e.draw_read = require(\"gzreader_newdrawing\").parse(opts.memo.content)", 1, true) ~= nil
+                and esrc2:find("local text = same and self.memo.content or NewDrawing.contentWith(title, tags, read or self.draw_read)", 1, true) ~= nil
+                and esrc2:find("if same and #changes == 0 and not changes.order then", 1, true) ~= nil,
+                "…Done with nothing changed saves nothing; with the name and tags as they were, the note's text is kept exactly")
             local nsrc4 = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
             check(nsrc4:find('return Notes.edit(plugin, memo, { drawing_note = true })', 1, true) ~= nil
                 and esrc2:find('e.popup_only, e.covers_fullscreen, e.drawing_note = true, false, true', 1, true) ~= nil
@@ -17107,7 +17846,7 @@ print("Notes (Memos v0.31)")
                 "drawing: draw and hold for clean shapes, on unless turned off in the Shapes panel")
             -- the Scribe's pen mode and the partial repaint (penmode_test.lua and emulator/pen_mode.lua, partial_repaint.lua check them working)
             check(dsrcs:find('self.pen_fast = self.has_pen and require("gzreader_penmode").supported(Device)', 1, true) ~= nil
-                and dsrcs:find('fast = PenMode.ink(Screen, rects)', 1, true) ~= nil
+                and dsrcs:find('fast, live = PenMode.ink(Screen, rects, self._live_preview)', 1, true) ~= nil
                 and dsrcs:find('if self.pen_fast and require("gzreader_penmode").on then', 1, true) ~= nil
                 and dsrcs:find('self:settleSoon(DrawScreen.SETTLE)', 1, true) ~= nil
                 and dsrcs:find('local again = self:settleWait()', 1, true) ~= nil
@@ -17276,6 +18015,49 @@ print("Notes (Memos v0.31)")
                 "drawing: 240 pen points a second are shown " .. keeping_up .. " times (not 240), " .. behind
                     .. " while 200 ms behind (so it catches up); what's due is shown when the stroke ends")
         end)()
+        -- A long stroke crosses the repair exactly between points 1024 and 1025.
+        -- Compare with the full segment list, including pressure, colour and grain.
+        ;(function()
+            local DS = require("gzreader_drawscreen")
+            local Sk = require("gzreader_sketch")
+            local c = { x = 17, y = 41, w = 1000, h = 1300 }
+            local sk = Sk.new{ canvas = c, per_unit = 2 }
+            local page = { paintRect = function() end }
+            local d = setmetatable({ sketch = sk, canvas = c, canvas_bb = page, ink_bb = page },
+                { __index = function(_t, k) return rawget(DS, k) end })
+            local area = { x0 = 498, y0 = 499, x1 = 502, y1 = 501 }
+            local function compare(kind, y)
+                local st = { kind = kind, width = 2, color = "#124578", points = {} }
+                for i = 1, 2048 do
+                    st.points[i] = { i <= 1024 and 300 or 700, y, (i % 5) / 4, (i % 7) / 6 }
+                end
+                sk.strokes = { st }
+                local expected = {}
+                for _, s in ipairs(DS.strokeSegments(sk, st)) do
+                    local r = s[5] + 2
+                    if math.max(s[1], s[3]) + r > area.x0 + c.x and math.min(s[1], s[3]) - r < area.x1 + c.x
+                        and math.max(s[2], s[4]) + r > area.y0 + c.y and math.min(s[2], s[4]) - r < area.y1 + c.y then
+                        expected[#expected + 1] = s
+                    end
+                end
+                local drawn, made, same = 0, 0, true
+                function d:ink(seg, _, clip)
+                    drawn = drawn + 1
+                    same = same and clip.x0 == area.x0 and clip.y1 == area.y1 and expected[drawn] ~= nil
+                    for i = 1, 9 do same = same and expected[drawn][i] == seg[i] end
+                end
+                local density = Sk.grainDensity
+                Sk.grainDensity = function(...) made = made + 1; return density(...) end
+                local ok = d:repaintArea(area, true)
+                Sk.grainDensity = density
+                check(ok and same and drawn == 1 and #expected == drawn and made == Sk.HIT_CHUNK,
+                    "small repair over " .. kind .. ": same crossing ink, " .. made .. " of 2048 segments prepared")
+            end
+            compare("pen", 500)
+            compare("pencil", 500)
+            compare("shader", 506) -- only the edge of the broad tool reaches the repair
+            compare("highlighter", 500)
+        end)()
         -- the eraser: only a rubbed-out stroke's place is drawn again (with the strokes crossing it) and, on the
         -- Scribe in pen mode, shown as ink is (small updates in pen mode), not an ordinary update each time
         ;(function()
@@ -17308,7 +18090,7 @@ print("Notes (Memos v0.31)")
             local function page() return { paintRect = function(_b, x, y, w, h) painted[#painted + 1] = { x, y, w, h } end } end
             local screen = { bb = { blitFrom = function(_b, _src, x, y, sx, sy, w, h) blits[#blits + 1] = { x, y, sx, sy, w, h } end } }
             local d = setmetatable({ sketch = sk, canvas = canvas, canvas_bb = page(), ink_bb = page(), ox = 0, oy = 0, holes = {},
-                pen_fast = true, ink = function(_d, seg) inks[#inks + 1] = seg end, touched = function() touched = touched + 1 end },
+                pen_fast = true, ink = function(_d, seg) inks[#inks + 1] = { seg[1], seg[2], seg[3], seg[4] } end, touched = function() touched = touched + 1 end },
                 { __index = function(_t, k) return rawget(DS, k) end })
             local function drew(st)
                 local n = 0
@@ -17369,7 +18151,85 @@ print("Notes (Memos v0.31)")
             local n_dirty = #dirty
             local refused = d:eraseShown(area, screen)
             check(refused == true and #dirty == n_dirty + 1 and d._settle == nil, "…pen mode refused just then: shown the ordinary way")
+            d.pen_fast, d._settle, PM.queued = true, nil, false
+            PM.ink = function() return true, true end
+            check(d:eraseShown(area, screen) and d._settle == nil, "live colour erasing needs no second region refresh")
+            PM.on = true
+            d._shown = { undo = sk:canUndo(), redo = sk:canRedo() }
+            d.colourCleanup = function() return true end
+            local function finish(live)
+                d._stroke_area = { x0 = 100, y0 = 120, x1 = 180, y1 = 190, colour = true }
+                d._stroke_grey, d._stroke_live = true, live
+                d:apply({ stroke_done = true, segments = {}, taps = {} })
+            end
+            local prior = planned
+            finish(true)
+            check(planned == prior and not d._settle.x0 and not d._stroke_live, "live colour ink skips the second pass at pen lift")
+            finish(false)
+            check(planned == prior + 1 and d._settle.x0 == 100 and d._settle.colour, "a fallback during the stroke keeps the colour cleanup")
             DS.eraseShown = real_shown
+            -- In a live pen session the tool strip and small history edits
+            -- can use the exact same submission path as the previous stroke.
+            ;(function()
+                local fb = require("device").screen
+                local was_bb, top, scale = fb.bb, UIMe.getTopmostVisibleWidget, fb.scaleBySize
+                local old_live, chosen, calls, bad = {}, {}, {}, false
+                local timer, cancelled = function() end, false
+                local n = #dirty
+                fb.bb = screen.bb
+                fb.scaleBySize = function(_s, px) return px end
+                fb.bb.paintRect = function() end
+                UIMe.getTopmostVisibleWidget = function() return d end
+                UIMe.unschedule = function(_u, fn) cancelled = fn == timer end
+                d.liveInk = function() return old_live end
+                d.paintButton = function(_d, _bb, _x, _y, btn) chosen[#chosen + 1] = btn.tool.id end
+                d.syncTool = function() sk.tool = d.tool end
+                d.layoutBar = function() end
+                d.tool, d.frames, d.buttons = "pen", { toolbar = {} }, {}
+                for j, id in ipairs({ "pen", "highlighter", "eraser", "undo", "redo" }) do
+                    d.buttons[j] = { group = "toolbar", tool = { id = id }, rect = { x = 20, y = j * 60, w = 48, h = 48 } }
+                end
+                PM.ink = function(dev, rects, live)
+                    calls[#calls + 1] = rects
+                    return true, not bad and dev == fb and live == old_live
+                end
+                d._settle, d._settle_timer = { bar = true }, timer
+                d:use{ id = "eraser" }
+                check(d.tool == "eraser" and sk.tool == "eraser" and #dirty == n and #calls == 1
+                    and table.concat(chosen, ",") == "pen,eraser" and #calls[1] == 2
+                    and calls[1][1].x > 20 and calls[1][1].w < 48 and cancelled and not d._settle,
+                    "a live tool change touches just the two icons and cancels a redundant pause refresh")
+                d:use{ id = "redo" }
+                check(a.gone and #dirty == n and #calls == 3 and calls[2][1].x == area.x0
+                    and #calls[3] == 2 and d._shown.undo and not d._shown.redo,
+                    "live Redo shows only the erased area and the changed history buttons")
+                d:use{ id = "undo" }
+                check(not a.gone and #dirty == n and #calls == 5 and d._live_edits == 2 and d._shown.redo,
+                    "live Undo restores the area without leaving pen mode")
+                d._shown.redo, d._settle = false, { bar = true }
+                d:settle()
+                check(#dirty == n and #calls == 6 and #calls[6] == 1 and d._shown.redo and not d._settle,
+                    "waking just Redo at a pause keeps the next stroke in pen mode")
+                PM.queued = true
+                d:use{ id = "pen" }
+                PM.queued = false
+                d:use{ id = "pen" }
+                d:use{ id = "eraser" }
+                check(#calls == 6 and #dirty == n + 3 and not d.flyout,
+                    "queued UI, opening a panel and closing a panel use the normal redraw")
+                d._settle = { x0 = 1 }
+                local blocked = not d:liveToolbar("pen")
+                d._settle, PM.on = nil, false
+                local idle = not d:liveToolbar("pen")
+                PM.on, bad = true, true
+                d:use{ id = "pen" }
+                check(blocked and idle and #calls == 7 and #dirty == n + 4,
+                    "pending ink cleanup and inactive pen mode stay ordinary, a refused button update repaints")
+                d:use{ id = "redo" }
+                check(a.gone and #dirty == n + 6 and #calls == 8 and not d._settle,
+                    "a refused edit repaints the page region and toolbar without waiting for a lift")
+                fb.bb, UIMe.getTopmostVisibleWidget, fb.scaleBySize = was_bb, top, scale
+            end)()
             UIMe.setDirty, UIMe.scheduleIn, UIMe.unschedule = real.dirty, real.sched, real.unsched
             PM.ink, PM.queued, PM.on = real.ink, real.queued, real.on
         end)()
@@ -17527,6 +18387,26 @@ print("Notes (Memos v0.31)")
                 and #Drawing.liveElements(again.pages[1]) == 4 and again.journal.state.body == "x",
                 "…the drawing screen keeps every page, a journal entry's under the entry's id (the entry crosses it off)")
             check(DS.keepNow({ changed = false, pages = {} }) == false, "…nothing changed: nothing written")
+            -- A restart can close the widget without calling its own close().
+            do
+                local function interrupted()
+                    return { changed = true, pages = { { scene = sceneWith(2) }, { scene = sceneWith(1) } },
+                        meta = { title = "Two pages" }, keepNow = DS.keepNow, keptPages = DS.keptPages,
+                        keptRecord = DS.keptRecord, unhook = DS.unhook, freePictures = DS.freePictures }
+                end
+                local d = interrupted()
+                DS.onCloseWidget(d)
+                local copy = d.draft_id and Draft.read(d.draft_id)
+                check(copy and copy.kind == "note" and copy.title == "Two pages" and #copy.pages == 2
+                    and #Drawing.liveElements(copy.pages[2]) == 1, "unexpected close keeps even the last stroke before the pause")
+                Draft.clear(d.draft_id, "test")
+                local leave = interrupted()
+                local close = UIMk.close
+                UIMk.close = function(_, w) DS.onCloseWidget(w) end
+                DS.close(leave)
+                UIMk.close = close
+                check(leave._closed and not leave.draft_id, "a deliberate close after save or discard never makes a fresh copy")
+            end
             -- kept between strokes only, and in a background process: written on the screen's
             -- thread a page of handwriting took a second or more, and the pen froze (2026-11-18)
             local tm = require("ui/time")
@@ -17751,6 +18631,26 @@ print("Notes (Memos v0.31)")
             asked = {}
             ds:cleanStroke(in_box, false, true)
             check(#asked == 1 and asked[1].mode == "ui", "…a page whose pixels can't be read: the ordinary update, no fault")
+            ds.canvas_bb = bbOf(paperPx)
+            ds.colourCleanup = function() return true end
+            local geom = require("ui/geometry")
+            local old_new = rawget(geom, "new")
+            geom.new = function(_, rect) return rect end
+            local mode, area, hint
+            UIMt.setDirty = function(_u, widget, how)
+                if type(how) == "function" then mode, area, hint = how() else mode, area, hint = how, nil, nil end
+            end
+            on_white.colour = true
+            ds:cleanStroke(on_white, false, true)
+            check(mode == "[partial]" and hint == true and area.x == 20 and area.y == 30 and area.w == 80 and area.h == 670,
+                "colour pen on white paper asks for a bounded colour update at the pause")
+            in_box.erased = true
+            ds:cleanStroke(in_box, false, true)
+            check(mode == "[partial]" and hint == true, "erasing over a tint restores its colour")
+            ds.colourCleanup = function() return false end
+            ds:cleanStroke(in_box, false, true)
+            check(mode == "flashpartial" and not hint, "ordinary tint cleanup when colour refresh is off")
+            geom.new = old_new
             UIMt.setDirty = dirty_was
             check(dsrc:find('if w.x0 then self:cleanStroke(w, w.grey, true) end', 1, true) ~= nil and dsrc:find('if clean then self:cleanStroke(d, self._stroke_grey) end', 1, true) ~= nil
                 and dsrc:find('Log.info("drawing: pauses where a tint under the ink was shown again in full:", self._tint_redrawn)', 1, true) ~= nil,
@@ -17871,6 +18771,16 @@ print("Notes (Memos v0.31)")
                     { 10, 6, 34, 22, 5, "#1971c2", SH.gray, nil, s1 },
                     { 30, 24, 46, 34, 5, "#1971c2", SH.gray, nil, s1 }, -- (partly off the page)
                 }
+                do
+                    local usual, direct_live = drawing(false), drawing(true)
+                    usual._live_preview, direct_live._live_preview = true, true
+                    for _, seg in ipairs(segs) do draw(usual, seg); draw(direct_live, seg) end
+                    local same = snapshot(usual) == snapshot(direct_live)
+                    for y = 0, H - 1 do for x = 0, W - 1 do
+                        if pixel(direct_live.screen, x, y) ~= pixel(direct_live.canvas_bb, x, y) then same = false end
+                    end end
+                    check(same, "live highlighter, pencil and shader show the composited page pixels during drawing")
+                end
                 local a, b = drawing(false), drawing(true)
                 local before = snapshot(b)
                 local all_same = true
@@ -17934,6 +18844,64 @@ print("Notes (Memos v0.31)")
                 check(type(mask) == "cdata" and once == again and deeper ~= again and rawequal(b._shade_mask, mask) and b._shade_gen == 2
                     and not dsrc:find("_shade_seen", 1, true),
                     "drawing: the shader deepens a pixel once in a stroke (the same piece drawn again: nothing), again in the next; one byte mask kept from stroke to stroke, no table of pixels")
+                -- Rebuild just the middle of a line. Include pixels outside
+                -- the cleared area in the comparison (including PNG colours).
+                do
+                    local canvas = { x = 4, y = 7, w = W, h = H }
+                    local area = { x0 = 12, y0 = 12, x1 = 20, y1 = 18 }
+                    local function page(kind)
+                        local d = drawing(true)
+                        d.canvas = canvas
+                        d.sketch = SketchC.new{ canvas = canvas, per_unit = 1 }
+                        local st = { kind = kind, width = 1, color = "#1971c2", points = { { 5, 15 }, { 35, 15 } } }
+                        d.sketch.strokes = {st}
+                        local function fill(bb, x, y, w, h, colour)
+                            for yy = y, y + h - 1 do for xx = x, x + w - 1 do
+                                if xx >= 0 and xx < W and yy >= 0 and yy < H then
+                                    local i = yy * bb.stride
+                                    if bb.n then
+                                        i = i + xx * bb.n
+                                        bb.data[i + bb.o.r] = colour and colour.r or 255
+                                        bb.data[i + bb.o.g] = colour and colour.g or 255
+                                        bb.data[i + bb.o.b] = colour and colour.b or 255
+                                    else
+                                        bb.data[i + xx] = colour == BBs.COLOR_BLACK and 0 or 255
+                                    end
+                                end
+                            end end
+                        end
+                        d.ink_bb.paintRect = fill
+                        d.canvas_bb.paintRect, d.canvas_bb.paintRectRGB32 = function(bb, x, y, w, h) fill(bb, x, y, w, h) end, fill
+                        d.tint_bb.paintRectRGB32 = fill
+                        fill(d.ink_bb, 0, 0, W, H)
+                        fill(d.canvas_bb, 0, 0, W, H)
+                        fill(d.tint_bb, 0, 0, W, H, DS.rgb32(require("gzreader_drawing").INK))
+                        for _, seg in ipairs(DS.strokeSegments(d.sketch, st)) do d:ink(seg) end
+                        return d
+                    end
+                    local sh = page("shader")
+                    local before = snapshot(sh)
+                    local visited = sh._gray_visited
+                    local ok = sh:repaintArea(area, true)
+                    check(ok and snapshot(sh) == before and sh._gray_visited - visited <= 48,
+                        "a shader returns after a partial repaint, with no extra shade outside it")
+                    local function fractional(d)
+                        local box = d.sketch:selectionArea({ pictures = { { x = 12.5, y = 15.25, width = 7, height = 2.5 } } })
+                        local original = snapshot(d)
+                        local painted, x, y, w, h = d:repaintArea(box, true)
+                        return painted and x == 12 and y == 15 and w == 8 and h == 3 and snapshot(d) == original
+                    end
+                    local solid = page(nil)
+                    check(fractional(sh) and fractional(solid),
+                        "a fractional picture selection crossing shader and solid ink restores whole pixels in every buffer")
+                    -- A later red mark outside the area must stay over the crossing blue line.
+                    local red = DS.rgb32("#e03131")
+                    solid.canvas_bb:paintRectRGB32(30, 15, 1, 1, red)
+                    solid.tint_bb:paintRectRGB32(30, 15, 1, 1, red)
+                    before = snapshot(solid)
+                    check(solid:repaintArea(area, true) and snapshot(solid) == before,
+                        "repainting a crossing line leaves later ink outside the area alone, also in the PNG")
+                end
                 -- (after 255 strokes the mask is cleared and counts from 1 again)
                 b._shade_gen = 255
                 draw(b, { 10, 6, 34, 22, 5, "#1971c2", SH.gray, nil, s3 })
@@ -18171,6 +19139,96 @@ print("Notes (Memos v0.31)")
     Notes.disconnect(plugin)
     check(next(plugin.store.memos) == nil and Memos.loadCache() == nil, "disconnect: address, token and kept notes removed")
     os.execute("kill $(cat " .. WORK .. "/memos.pid) 2>/dev/null")
+end)()
+
+print("Notes: the board's note images aren't freed while it still shows them (the planner's Done on a colour screen)")
+;(function()
+    local NotesB = require("gzreader_notes")
+    local keep = { images = NotesB.images, retired = NotesB.retired, gen = NotesB.image_gen, board = NotesB.board, reload = NotesB.reloadBoard,
+        enqueue = NotesB.enqueue, soon = NotesB.sendSoon }
+    local freed = {}
+    local function image(name) return { free = function() freed[#freed + 1] = name end } end
+    local function fill()
+        freed = {}
+        NotesB.image_gen = 7
+        NotesB.images = { on_page = { bb = image("on the page"), gen = 7 }, earlier = { bb = image("an earlier page's"), gen = 6 } }
+        NotesB.retired = {}
+    end
+    local function freedNames() table.sort(freed); return table.concat(freed, ", ") end
+    -- no board on the screen (the tab closed): freed at once, as before
+    fill()
+    NotesB.board = nil
+    NotesB.dropImages(true)
+    check(freedNames() == "an earlier page's, on the page" and next(NotesB.images) == nil and #NotesB.retired == 0,
+        "every image let go with no board on the screen: freed at once, as before")
+    fill()
+    NotesB.board = { _gz_closed = true }
+    NotesB.dropImages(true)
+    check(#freed == 2 and #NotesB.retired == 0, "…a board that's closed likewise")
+    -- the board on the screen: its notes are still made of them, so they're set aside until it's drawn again
+    fill()
+    NotesB.board = { _gz_closed = false }
+    NotesB.dropImages(true)
+    check(#freed == 0 and next(NotesB.images) == nil and #NotesB.retired == 2,
+        "every image let go while the board is on the screen (a drawing saved over it): none freed under it, none kept for the next draw")
+    NotesB.dropImages(true)
+    check(#freed == 0 and #NotesB.retired == 2, "…asked again before it's drawn: still none freed")
+    -- the board drawn again (its draw ends with Notes.dropImages()): its notes are new ones, the old images go
+    NotesB.images = { new = { bb = image("the new one"), gen = 7 } }
+    NotesB.dropImages()
+    check(freedNames() == "an earlier page's, on the page" and NotesB.images.new ~= nil and #NotesB.retired == 0,
+        "…freed once the board has been drawn again; the images it shows now stay")
+    check(NotesB.dropRetired() == 0, "…and nothing is freed twice")
+    -- after a draw as before: only what this draw doesn't show
+    fill()
+    NotesB.dropImages()
+    check(freedNames() == "an earlier page's" and NotesB.images.on_page ~= nil, "after a draw: the images it no longer shows are let go, as before")
+
+    -- Done on a planner opened from the board: the writing saved, the board drawn again before any image is freed
+    fill()
+    local did = {}
+    NotesB.images.on_page.bb = { free = function() did[#did + 1] = "an image freed" end }
+    NotesB.images.earlier.bb = { free = function() did[#did + 1] = "an image freed" end }
+    local queued = {}
+    NotesB.enqueue = function(_p, q) queued[#queued + 1] = q.op; return q end
+    NotesB.sendSoon = function() end
+    NotesB.board = { _gz_closed = false }
+    NotesB.reloadBoard = function(keep_page)
+        did[#did + 1] = "the board drawn again" .. (keep_page and " (same page)" or "")
+        NotesB.dropImages() -- (as the board's draw ends)
+    end
+    local plan_pdf = { name = "attachments/p", filename = "plan.pdf", type = "application/pdf" }
+    local w1 = { name = "attachments/w1", filename = "plan.pdf.p1.canvas.png", type = "image/png" }
+    local planner = { name = "memos/901", content = "# Planner\n\n#planner", attachments = { plan_pdf, w1 } }
+    NotesB.saveWriting(plugin, planner, plan_pdf, { { att = w1, path = WORK .. "/no-such-page.png", filename = w1.filename, changed = true } })
+    check(table.concat(did, "; ") == "the board drawn again (same page); an image freed; an image freed"
+        and table.concat(queued, ",") == "redraw,pdforder" and #NotesB.retired == 0,
+        "Done on a planner opened from the board: the board is drawn again first, then its old images are freed (" .. table.concat(did, "; ") .. ")")
+    -- nothing written: nothing let go, nothing drawn
+    fill()
+    did = {}
+    NotesB.saveWriting(plugin, planner, plan_pdf, { { att = w1, filename = w1.filename } })
+    check(#did == 0 and #freed == 0 and NotesB.images.on_page ~= nil, "Done with nothing written: the board and its images left as they are")
+    -- the board couldn't be drawn again: its images stay set aside (not freed under it)
+    fill()
+    NotesB.reloadBoard = function() error("the board is busy") end
+    local ok_saved = pcall(NotesB.saveWriting, plugin, planner, plan_pdf, { { att = w1, path = WORK .. "/no-such-page.png", filename = w1.filename, changed = true } })
+    check(ok_saved and #freed == 0 and #NotesB.retired == 2, "the board couldn't be drawn again: the writing is saved all the same, and nothing is freed under the board")
+    NotesB.dropRetired()
+    -- no board (the planner opened from somewhere else): nothing to draw, freed at once
+    fill()
+    did = {}
+    NotesB.board = nil
+    NotesB.reloadBoard = function() did[#did + 1] = "drawn" end
+    NotesB.saveWriting(plugin, planner, plan_pdf, { { att = w1, path = WORK .. "/no-such-page.png", filename = w1.filename, changed = true } })
+    check(#did == 0 and #freed == 2, "no board on the screen: nothing to draw again")
+    local nsrc = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
+    local closing = nsrc:find("if not Notes.keepImages() then Notes.dropImages(true) end\n        Notes.dropRetired()", 1, true)
+    local cleared, let_go = nsrc:find("    m.item_group:clear()\n", 1, true), nsrc:find("    m:mergeTitleBarIntoLayout()\n    Notes.dropImages()\n", 1, true)
+    check(closing and cleared and let_go and cleared < let_go,
+        "the board's draw makes its notes anew before it lets images go; a board that closes frees what was set aside")
+    NotesB.images, NotesB.retired, NotesB.image_gen, NotesB.board, NotesB.reloadBoard = keep.images, keep.retired, keep.gen, keep.board, keep.reload
+    NotesB.enqueue, NotesB.sendSoon = keep.enqueue, keep.soon
 end)()
 
 print("Calendar tab: Calendar settings is ZenOS's Settings page")
@@ -19463,6 +20521,17 @@ print("Calendar tab")
         check(big.book.x == 24 and big.games.y + big.games.h <= 1233 - 24 and big.greet.h == 104, "on a Paperwhite's screen: in its own measure, all on the one page")
         check(HB.greeting(3) == "Good night" and HB.greeting(8) == "Good morning" and HB.greeting(13) == "Good afternoon" and HB.greeting(21) == "Good evening"
             and HB.greeting(nil) == "Good afternoon", "the greeting over the board, by the hour")
+        do
+            local hub = { server = "https://example.com", token = "test", owner = "  Zoë Rose ", name = "Kitchen Kindle" }
+            local reader = { store = { hub = hub } }
+            check(HB.greeting(21, reader) == "Good evening, Zoë", "Home uses the first name of the reader on the hub")
+            hub.owner = "reader@example.com"
+            check(HB.greeting(8, reader) == "Good morning", "no email address in the greeting")
+            hub.owner = "  "
+            check(HB.greeting(3, reader) == "Good night", "no comma for a blank name")
+            hub.owner, hub.token = "Alex", nil
+            check(HB.greeting(13, reader) == "Good afternoon", "no name after disconnecting")
+        end
         -- what things say
         check(HB.percent(0.38) == "38%" and HB.percent(38) == "38%" and HB.percent(1) == "100%" and HB.percent(0) == "0%"
             and HB.percent(nil) == nil and HB.percent(250) == "100%", "how far through a book, from a share or a number")
@@ -19643,6 +20712,18 @@ print("Calendar tab")
             local one = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })[2]
             check(one.foot == "1 note" and #one.actions == 3 and one.actions[2].label == "Draw" and one.actions[1].id == "write" and one.actions[2].id == "draw",
                 "…one note is 1 note; a Kindle that can draw has Draw")
+            -- the passcode on Notes only (gzreader_lock.lua): the card stays, without its notes; a tap or Write asks first
+            local kept_lock = package.loaded.gzreader_lock
+            package.loaded.gzreader_lock = { private = function() return true end, granted = true }
+            local locked = HB.things({ store = {} }, { data = { getFeaturedBook = function() return nil end } })[2]
+            package.loaded.gzreader_lock = kept_lock
+            local shown_before, edits_before = shown, #edits
+            locked.open(); locked.actions[1].open()
+            local hbsrc = io.open(PLUGIN .. "/gzreader_homeboard.lua"):read("*a")
+            check(locked.id == "notes" and locked.locked == true and #locked.notes == 0 and locked.foot == nil and #locked.actions == 3
+                and shown == shown_before + 1 and #edits == edits_before + 1
+                and hbsrc:find('if t.locked then\n        words(bb, _("Locked with your passcode. Tap to open Notes."), face(13)', 1, true) ~= nil,
+                "with the passcode on Notes only: the Notes card stays (Write, Draw, Journal), its notes and their number not shown, even after unlocking once")
             NotesT.client, NotesT.notes, NotesT.show, NotesT.canDraw, NotesT.edit, NotesT.showNote, NotesT.journal = kept_client, kept_notes, kept_show, kept_draw, kept_edit, kept_note, kept_journal
         end
         -- the game board's card: what's in play
@@ -21277,6 +22358,1047 @@ print("Wi-Fi turned on by GZreader: no scan messages (touch Kindles)")
     local _unused = orig_show
 end)()
 
+print("Messages on the bar across the top (gzreader_noticebar.lua): waits, notices, how far, and questions (touch screens)")
+;(function()
+    local NB = require("gzreader_noticebar")
+    local UIM = require("ui/uimanager")
+    local Dev = require("device")
+    local kept = { show = UIM.show, close = UIM.close, stack = UIM._window_stack, touch = Dev.isTouchDevice, scheduled = UI.scheduled,
+        banner = package.loaded["gzreader_printbanner"], progress = package.loaded["gzreader_progress"] }
+    UI.scheduled = {}
+    local shown, made, windows = {}, {}, {}
+    UIM._window_stack = {}
+    UIM.show = function(_s, w) shown[#shown + 1] = w; if type(w.onShow) == "function" then w:onShow() end end
+    -- (as KOReader: a widget is told it's closing whether or not it's still on the screen; the strip notes that it's closed)
+    UIM.close = function(_s, w) if type(w.onCloseWidget) == "function" then w:onCloseWidget() end end
+    local put_away = 0
+    package.loaded["gzreader_printbanner"] = {
+        new = function(_s, o)
+            o.set = function(self, tx, fr) self.text, self.frac = tx, fr end
+            o.onCloseWidget = function(self) self.closed = true; put_away = put_away + 1 end
+            made[#made + 1] = o
+            return o
+        end,
+        fits = function(t) return #t <= 50 end,
+        fitsBeside = function(t, keys) return #t <= 60 - 10 * #keys end,
+    }
+    package.loaded["gzreader_progress"] = { size = function(bytes) return string.format("%.1f MB", bytes / 1048576) end,
+        new = function(_s, o) o.window = true; windows[#windows + 1] = o; return o end }
+    -- (the timers set, as { seconds }, and one of them run)
+    local function timers()
+        local out = {}
+        for _fn, secs in pairs(UI.scheduled) do out[#out + 1] = secs end
+        table.sort(out)
+        return table.concat(out, ",")
+    end
+    local function ring(secs)
+        for fn, s in pairs(UI.scheduled) do if s == secs then UI.scheduled[fn] = nil; fn(); return true end end
+        return false
+    end
+    local function fresh() shown, made, windows = {}, {}, {}; for fn in pairs(UI.scheduled) do UI.scheduled[fn] = nil end end
+    -- (the caller's own message: what it gets back where the bar isn't used or the words don't fit)
+    local IM = { new = function(_s, o) o.is_message = true; return o end }
+
+    check(NB.line("Downloading the dictionary (12 MB)…\nThis takes a minute or two.") == "Downloading the dictionary (12 MB)… This takes a minute or two."
+        and NB.line(" a \n\n b ") == "a b" and NB.line(nil) == "", "notice bar: a message's lines are one line on the bar")
+    -- a Kindle with keys: the window it was, from the same table
+    Dev.isTouchDevice = function() return false end
+    local w_keys = NB.message(IM, { text = "Jumped to 62% from Grimmory.", timeout = 2, held = true })
+    check(#made == 0 and w_keys.text == "Jumped to 62% from Grimmory." and w_keys.timeout == 2 and w_keys.held == nil and w_keys.is_message == true
+        and NB.ask("Restart?", { { text = "Restart" } }) == nil and NB.progress{ title = "Uploading…", progress_max = 10 }.window == true,
+        "notice bar: a Kindle with keys gets the message, the question and the progress window it had (nothing on a bar)")
+    Dev.isTouchDevice = function() return true end
+    fresh()
+    -- a notice: said for its seconds
+    local n1 = NB.message(IM, { text = "Jumped to 62% from Grimmory.", timeout = 2 })
+    check(#made == 1 and n1.name == "notice banner" and n1.done and n1.ok and n1.text == "Jumped to 62% from Grimmory." and n1.no_shift and timers() == "",
+        "notice bar: a message with a time is a notice on the bar (finished, with its OK), and moves nothing under it")
+    UIM:show(n1)
+    local t_shown = timers()
+    ring(2)
+    check(t_shown == "2" and n1.closed and timers() == "", "notice bar: …gone after its seconds, counted from when it's shown")
+    local n2 = NB.message(IM, { text = "Sleep timer: paused.", timeout = 4 })
+    UIM:show(n2)
+    UIM:close(n2)
+    check(timers() == "", "notice bar: …tapped away before that: its timer is put away with it")
+    -- a wait: until what showed it closes it, with Hide
+    fresh()
+    local hidden = 0
+    local w1 = NB.message(IM, { text = "Asking Claude to explain…", dismiss_callback = function() hidden = hidden + 1 end })
+    UIM:show(w1)
+    check(w1.name == "notice banner" and not w1.done and w1.button == "Hide" and not w1.no_key and not w1.no_shift and timers() == tostring(NB.MAX),
+        "notice bar: a message without a time is a wait on the bar, with Hide, until what showed it closes it (or, if nothing does, for " .. NB.MAX .. " s)")
+    UIM:close(w1)
+    local w2 = NB.message(IM, { text = "Looking through your notes…", dismiss_callback = function() hidden = hidden + 1 end })
+    UIM:show(w2)
+    w2.on_cancel()
+    check(w1.closed and w2.closed and hidden == 1 and timers() == "", "notice bar: …closed by what showed it, or by Hide (which tells it so); no timer left either way")
+    put_away = 0
+    UIM:close(w2)
+    UIM:close(w2)
+    check(put_away == 0, "notice bar: …hidden, then closed by what showed it: put away once (a second time would put back what other strips moved)")
+    local w3 = NB.message(IM, { text = "Saving…", dismissable = false })
+    check(w3.no_key == true and w3.button == nil, "notice bar: …a message that couldn't be tapped away has no Hide")
+    -- a wait while the Kindle is held: no key, the whole line for its words
+    fresh()
+    local long = "Downloading the dictionary (12 MB) for looking words up…"   -- (56: too long beside a key, not without one)
+    local h1 = NB.message(IM, { text = long, timeout = 0 })
+    local h2 = NB.message(IM, { text = long, held = true })
+    local not_held = NB.message(IM, { text = long })
+    UIM:show(h1)
+    check(h1.no_key and h1.no_shift and not h1.done and h1.text == long and h2.no_key and timers() == tostring(NB.HELD) and not_held.is_message == true
+        and not_held.text == long, "notice bar: a wait while the Kindle is held (a timeout of 0, or held) has no key, so more words fit, and moves nothing under it")
+    ring(NB.HELD)
+    check(h1.closed, "notice bar: …and is gone by itself once the screen is free again, if what showed it didn't close it")
+    -- too long for the bar: the message, whole; several lines: joined, or the first alone
+    fresh()
+    local two = "Mealie's AI is reading the recipe…\nThis can take a minute, sometimes two."
+    local first_only = NB.message(IM, { text = two })
+    local too_long = NB.message(IM, { text = string.rep("word ", 20) .. "\nmore", timeout = 0 })
+    local joined = NB.message(IM, { text = "Asking Claude for flashcards…\n5 of 20 so far" })
+    check(first_only.text == "Mealie's AI is reading the recipe…" and first_only.button == "Hide" and joined.text == "Asking Claude for flashcards… 5 of 20 so far"
+        and too_long.is_message == true and too_long.text:find("\nmore", 1, true) ~= nil and too_long.timeout == 0,
+        "notice bar: several lines are joined when that fits, else the first line alone; words too long for the bar stay a message in the middle, whole")
+    -- how far: a progress window's stand-in
+    fresh()
+    local dismissed = 0
+    local far1 = NB.progress{ title = "Uploading “Dune” to BookOrbit (2 of 5)…", subtitle = "Press any key to hide; it carries on.", progress_max = 2 * 1048576 }
+    far1.dismiss_callback = function() dismissed = dismissed + 1 end
+    far1:show()
+    local far_start = far1.text .. "|" .. tostring(far1.frac)
+    far1:reportProgress(1048576)
+    check(#windows == 0 and shown[1] == far1 and far1.button == "Hide" and far_start == "Uploading “Dune” to BookOrbit (2 of 5)|0"
+        and far1.text == "Uploading “Dune” to BookOrbit (2 of 5) \u{00B7} 50% of 2.0 MB" and far1.frac == 0.5,
+        "notice bar: a progress window is the bar saying what and how far, with Hide (its show and reportProgress as the window's)")
+    far1.on_cancel()
+    local far2 = NB.progress{ title = "Moving the narration of “Emma” beside the book…" }
+    far2:reportProgress(3 * 1048576)
+    check(far1.closed and dismissed == 1 and far2.frac == nil and far2.text == "Moving the narration of “Emma” beside the book \u{00B7} 3.0 MB so far",
+        "notice bar: …Hide tells what showed it, as a key press did the window; without a size it says how much so far")
+    -- a question
+    fresh()
+    local answers = {}
+    local q1 = NB.ask("GZreader needs to restart for this", { { text = "Restart", strong = true, callback = function() answers[#answers + 1] = "restart" end },
+        { text = "Later" } })
+    check(q1 and shown[1] == q1 and q1.gz_asks == true and #q1.keys == 2 and q1.keys[1].text == "Restart" and q1.keys[1].strong == true and q1.keys[2].text == "Later"
+        and not q1.closed, "notice bar: a question is on the bar with its keys (a book's download bar doesn't wait for it)")
+    q1.keys[2].callback()
+    local later_closed = q1.closed == true and #answers == 0
+    local q2 = NB.ask("GZreader needs to restart for this", { { text = "Restart", callback = function() answers[#answers + 1] = "restart" end }, { text = "Later" } })
+    q2.keys[1].callback()
+    check(later_closed and q2.closed and answers[1] == "restart", "notice bar: …a key puts the bar away, then does what it's for")
+    check(NB.ask(string.rep("a long question ", 5), { { text = "Yes" }, { text = "No" } }) == nil and NB.ask("Short?", {}) == nil,
+        "notice bar: …a question too long to fit beside its keys isn't asked on the bar (the caller asks in a window)")
+
+    -- a notice that stays, with its own words for the bar
+    fresh()
+    local long_words = string.rep("a long message ", 6)
+    local stays = NB.message(IM, { text = "Front door\n\nSomeone is at the door", notice = true, bar = "Front door \u{00B7} Someone is at the door" })
+    UIM:show(stays)
+    local stays_long = NB.message(IM, { text = "Front door\n\n" .. long_words, notice = true, bar = "Front door \u{00B7} " .. long_words })
+    check(stays.name == "notice banner" and stays.done and stays.ok and stays.text == "Front door \u{00B7} Someone is at the door" and stays.gz_asks == true
+        and not stays.no_shift and timers() == "" and stays_long.is_message == true and stays_long.text == "Front door\n\n" .. long_words
+        and stays_long.notice == nil and stays_long.bar == nil,
+        "notice bar: a notice without a time stays until it's tapped away, with its own words for the bar; one whose words don't fit is the message it was")
+    -- a notification from the device hub (Home Assistant's, gzreader_hubnotices.lua)
+    local HN = require("gzreader_hubnotices")
+    local hub_plugin = { store = { hub = { server = "https://hub.example.com", id = 1 } }, saveSoon = function() end }
+    local message_was = package.loaded["ui/widget/infomessage"]
+    package.loaded["ui/widget/infomessage"] = IM
+    fresh()
+    local took = HN.take(hub_plugin, { { id = 21, title = "Dinner", message = "Dinner's ready!", timeout = 30 }, { id = 22, message = "Bedtime" },
+        { id = 23, title = "A long one", message = string.rep("words and more words ", 5) } })
+    package.loaded["ui/widget/infomessage"] = message_was
+    check(took == 3 and #shown == 3 and shown[1].name == "notice banner" and shown[1].text == "Dinner \u{00B7} Dinner's ready!" and shown[1].done and timers() == "30"
+        and shown[2].name == "notice banner" and shown[2].text == "Bedtime" and shown[2].gz_asks == true
+        and shown[3].is_message == true and shown[3].text:find("^A long one\n\nwords and more words") ~= nil
+        and table.concat(HN.report(hub_plugin), ",") == "21,22,23",
+        "hub notifications: one that fits on a line is on the bar (its title, a dot, its words; for its seconds, or until it's tapped away); a longer one is in the middle; each is said to be shown")
+    check(HN.line({ title = "Front door", message = "Someone is\nat the door " }) == "Front door \u{00B7} Someone is at the door" and HN.line({ message = "Bedtime" }) == "Bedtime"
+        and HN.line({ title = "only a title" }) == nil, "hub notifications: on one line for the bar: the title, a dot, the words")
+
+    -- where a book is on the server (gzreader_sync.lua)
+    local Sync = require("gzreader_sync")
+    local saves, sent_on, jumped = 0, nil, nil
+    local sync_plugin = { syncEnabled = function() return true end, save = function() saves = saves + 1 end, store = { pending = { progress = {}, sessions = {} } },
+        queue = function() end, flushPending = function() end, api = { isPaired = function() return false end, books_only = true },
+        serverCan = function() return false end, serverName = function() return "Grimmory" end }
+    local entry = {}
+    local sync = Sync:new(sync_plugin, { document = { file = "x.epub", info = {} } }, entry, 7)
+    sync_plugin.sync = sync
+    sync.isRolling = function() return false end
+    sync.jumpTo = function(_s, r) jumped = r end
+    sync.push = function(_s, force) sent_on = force end
+    local there, here = { pct = 48 }, { pct = 62 }
+    sync.remotePosition = function() return there end
+    sync.localPosition = function() return here end
+    fresh()
+    sync:applyRemote({}, true)
+    local qb = sync.asked
+    check(qb and shown[1] == qb and qb.text == "Grimmory is at 48%, this Kindle at 62%" and qb.keys[1].text == "Go back" and qb.keys[2].text == "Stay here"
+        and jumped == nil and sent_on == nil, "reading position: the server's earlier one is asked about on the bar, with Go back and Stay here (no window over the book)")
+    qb.keys[1].callback()
+    check(qb.closed and jumped == there and entry.last_pushed_pct == 48 and saves == 1 and sent_on == nil, "reading position: …Go back goes there")
+    jumped = nil
+    sync:applyRemote({}, true)
+    sync.asked.keys[2].callback()
+    check(jumped == nil and entry.stayed_from == Sync.positionKey(there) and sent_on == true, "reading position: …Stay here keeps this Kindle's, sends it, and that position isn't asked about again")
+    -- asked, and asked again before it's answered: one bar; the book closed meanwhile: the keys do nothing
+    sync:applyRemote({}, true)
+    local first_q = sync.asked
+    sync:applyRemote({}, true)
+    local second_q = sync.asked
+    sync_plugin.sync = nil
+    jumped, sent_on = nil, nil
+    second_q.keys[1].callback()
+    check(first_q.closed and second_q ~= first_q and second_q.closed and jumped == nil and sent_on == nil,
+        "reading position: …asked again: the earlier bar goes; answered after the book was closed: nothing is done to another book")
+    sync_plugin.sync = sync
+    sync:applyRemote({}, true)
+    local open_q = sync.asked
+    sync:closeAsked()
+    local ssrc = io.open(PLUGIN .. "/gzreader_sync.lua"):read("*a")
+    check(open_q.closed and sync.asked == nil and ssrc:find("function Sync:onLeave(closing)\n    self:closeAsked()\n", 1, true) ~= nil,
+        "reading position: …the bar goes when the book is left")
+    local ahead = { pct = 70 }
+    there = ahead
+    jumped = nil
+    fresh()
+    sync:applyRemote({}, true)
+    there = { pct = 62 }
+    sync:applyRemote({}, true)
+    check(jumped == ahead and #made == 2 and made[1].done and made[1].ok and made[1].text == "Jumped to 70% from Grimmory." and shown[1] == made[1]
+        and made[2].done and made[2].text == "Already in sync with Grimmory." and shown[2] == made[2],
+        "reading position: Jumped to … and Already in sync are notices on the bar")
+    Dev.isTouchDevice = function() return false end
+    there = { pct = 48 }
+    fresh()
+    sync:applyRemote({}, true)
+    check(#made == 0 and sync.asked == nil and shown[1] and shown[1].ok_text == "Go back" and shown[1].cancel_text == "Stay here"
+        and tostring(shown[1].text):find("Grimmory has an earlier position (48%) than this Kindle (62%)", 1, true) == 1,
+        "reading position: a Kindle with keys is asked in a window, as before")
+    Dev.isTouchDevice = function() return true end
+
+    -- the places that use it
+    local function src(name) return io.open(PLUGIN .. "/" .. name):read("*a") end
+    local function uses(name, ...)
+        local text = src(name)
+        for _i, piece in ipairs({ ... }) do
+            if not text:find(piece, 1, true) then return false, name .. ": " .. piece end
+        end
+        return true
+    end
+    local M = 'require("gzreader_noticebar").message(InfoMessage, { text = '
+    local ok_ai, miss_ai = uses("gzreader_explain.lua", 'local waiting = ' .. M .. 'action == "explain"')
+    if ok_ai then ok_ai, miss_ai = uses("gzreader_flashcards.lua", "waiting = " .. M .. "what })") end
+    if ok_ai then ok_ai, miss_ai = uses("gzreader_gameboardscreen.lua", "local waiting = " .. M .. "wish and") end
+    if ok_ai then ok_ai, miss_ai = uses("gzreader_notes.lua", "local wait = " .. M .. '_("Looking through your notes…") })') end
+    if ok_ai then ok_ai, miss_ai = uses("gzreader_recipes.lua", M .. [[_("Mealie's AI is reading the recipe…\nThis can take a minute.") })]],
+        M .. [[_("Mealie's AI is reading the note…\nThis can take a minute.") })]], M .. '_("Mealie is reading the page…") })') end
+    check(ok_ai, "on the bar: an AI being asked (to explain, for flashcards, for a game's theme, about your notes, Mealie's to read a recipe) " .. tostring(miss_ai or ""))
+    local ok_ab, miss_ab = uses("gzreader_audiobook.lua", "UIManager:show(" .. M .. 'plex and T(_("Continuing from %1 (Plex)."), Audiobook.fmt(ms))',
+        M .. '_("Headphones unplugged: audiobook paused."), timeout = 3 })', M .. '_("The end of the audiobook."), timeout = 4 })',
+        M .. '_("Sleep timer: paused."), timeout = 4 })', M .. '_("Sleep timer: paused at the end of the chapter."), timeout = 4 })')
+    if ok_ab then ok_ab, miss_ab = uses("gzreader_tts.lua", M .. '_("Headphones unplugged: read aloud stopped."), timeout = 3 })') end
+    check(ok_ab, "on the bar: an audiobook's and read aloud's notices (where it carries on from, headphones unplugged, its end, the sleep timer) " .. tostring(miss_ab or ""))
+    local ok_work, miss_work = uses("gzreader_planner.lua", "local busy = " .. M .. '_("Making the planner…"), timeout = 0 })',
+        "local sending = " .. M .. 'T(_("Sending the planner to Memos (%1 pages)…"), pages) })')
+    if ok_work then ok_work, miss_work = uses("gzreader_noteeditor.lua", M .. 'T(_("Sending %1 photo(s)…"), #files), timeout = 0 })') end
+    if ok_work then ok_work, miss_work = uses("gzreader_notes.lua", "local busy = " .. M .. 'T(_("Downloading %1…"), att.filename or "") })') end
+    if ok_work then ok_work, miss_work = uses("gzreader_immichgrid.lua", M .. '_("Loading photos…"), timeout = 0 })', M .. 'T(_("Fetching %1 photo(s)…"), #list), timeout = 0 })') end
+    if ok_work then ok_work, miss_work = uses("gzreader_immichpick.lua", M .. '_("Opening Immich…"), timeout = 0 })') end
+    if ok_work then ok_work, miss_work = uses("gzreader_stickergrid.lua", M .. '_("Fetching the stickers…"), timeout = 0 })', M .. 'T(_("Fetching %1 stickers…"), cat.name), timeout = 0 })') end
+    check(ok_work, "on the bar: the planner being made and sent, photos sent, an attachment downloaded, Immich's photos and the stickers fetched " .. tostring(miss_work or ""))
+    local ok_dl, miss_dl = uses("gzreader_dictionary.lua", M .. [[T(_("Downloading the dictionary (%1)…\nThis takes a minute or two."), Dict.SIZE_TEXT), held = true })]])
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_assets.lua", M .. 'T(_("Downloading %1 (%2)…"), item.what, item.size_text), held = true })') end
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_calendar.lua", '_("Checking the calendar link…"), held = true })') end
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_print.lua", "local msg = " .. M .. '_("Looking for printers on this Wi-Fi…") })') end
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_house.lua", "local msg = " .. M .. '_("Looking for Home Assistant on this Wi-Fi…") })') end
+    if ok_dl then ok_dl, miss_dl = uses("main.lua", "local busy = " .. M .. '_("Saving diagnostic log…"), timeout = 0 })', "local busy = " .. M .. '_("Preparing the diagnostic log…"), timeout = 0 })') end
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_narratedopen.lua", "local wait = " .. M .. '_("Getting the narration ready…"), held = true })') end
+    check(ok_dl, "on the bar: the dictionary and the word lists downloaded, calendar links checked, printers and Home Assistant looked for, the diagnostic log saved, a narration got ready "
+        .. tostring(miss_dl or ""))
+    local ok_far, miss_far = uses("gzreader_bo_upload.lua", 'dialog = require("gzreader_noticebar").progress{\n                title = #books > 1 and T(_("Uploading “%1” to BookOrbit (%2 of %3)…")')
+    if ok_far then ok_far, miss_far = uses("gzreader_narratedopen.lua", 'dialog = require("gzreader_noticebar").progress{\n            title = T(_("Moving the narration of “%1” beside the book…")') end
+    if ok_far then ok_far, miss_far = uses("main.lua", 'if require("gzreader_noticebar").ask(_("GZreader needs to restart for this"), {',
+        '{ text = _("Restart"), strong = true, callback = function() dispatch("restart") end }, { text = _("Later") } }) then') end
+    check(ok_far, "on the bar: an upload to BookOrbit and a narration being moved (how far, with Hide); the question to restart " .. tostring(miss_far or ""))
+    -- with a timeout of 0 and their work in the background, these were put away the moment they were shown: said until it's done now
+    local psrc, hsrc, rsrc = src("gzreader_print.lua"), src("gzreader_house.lua"), src("gzreader_recipes.lua")
+    check(not psrc:find('_("Looking for printers on this Wi-Fi…"), timeout = 0', 1, true) and not hsrc:find('_("Looking for Home Assistant on this Wi-Fi…"), timeout = 0', 1, true)
+        and not rsrc:find('This can take a minute."), timeout = 0', 1, true)
+        and src("gzreader_planner.lua"):find('    require("gzreader_net").run(function()\n        -- (said until it\'s sent', 1, true) ~= nil
+        and src("gzreader_notes.lua"):find('    require("gzreader_net").run(function()\n        -- (said until it\'s here', 1, true) ~= nil,
+        "a wait for work in the background has no timeout of 0 (that put it away the moment it was shown), and is said once Wi-Fi is there")
+
+    -- the bar itself, and the other bars
+    local bnsrc = src("gzreader_printbanner.lua")
+    check(bnsrc:find("function Banner:shift()\n    -- (`no_shift`", 1, true) ~= nil and bnsrc:find("    if self.no_shift then return false end\n", 1, true) ~= nil
+        and bnsrc:find('    if self.no_shift then return UIManager:setDirty(nil, "ui", self.dimen) end', 1, true) ~= nil,
+        "the banner: one that's told to moves nothing under it, and so puts nothing back when it goes")
+    local WB = require("gzreader_wifibar")
+    local DB = require("gzreader_downloadbanner")
+    local Upd = require("gzreader_update")
+    local idle_was = Upd.idlePlace
+    UIM._window_stack = { { widget = { name = "notice banner", gz_strip = true } } }
+    local waits_notice = DB.otherStrip()
+    UIM._window_stack = { { widget = { name = "notice banner", gz_strip = true, gz_asks = true } } }
+    local waits_question = DB.otherStrip()
+    UIM._window_stack = { { widget = { name = "download banner", gz_strip = true } }, { widget = { name = "notice banner", gz_strip = true, closed = true } } }
+    local waits_itself = DB.otherStrip()
+    local fm, strip = { name = "filemanager" }, { name = "notice banner", gz_strip = true }
+    UIM._window_stack = { { widget = fm }, { widget = strip } }
+    Upd.idlePlace = function() local wins = UIM._window_stack; return wins[#wins].widget == fm and "home" or nil end
+    local under = Upd.idleUnderStrips()
+    local back = #UIM._window_stack == 2 and UIM._window_stack[2].widget == strip
+    Upd.idlePlace = idle_was
+    UIM._window_stack = {}
+    check(waits_notice and not waits_question and not waits_itself and under == "home" and back
+        and not WB.isMessage({ text = "Asking Claude to explain…", gz_strip = true }) and WB.isMessage({ text = "Scanning for networks…" }),
+        "the other bars: a notice bar counts as a strip (a download's bar waits for it, not for a question; an update installs at Home under it; Wi-Fi's bar doesn't take it for a message)")
+
+    package.loaded["gzreader_printbanner"], package.loaded["gzreader_progress"] = kept.banner, kept.progress
+    UIM.show, UIM.close, UIM._window_stack, Dev.isTouchDevice = kept.show, kept.close, kept.stack, kept.touch
+    UI.scheduled = kept.scheduled
+end)()
+
+print("Connecting to Wi-Fi and updating GZreader: on the bar across the top, as printing and downloads (touch screens)")
+;(function()
+    local WB = require("gzreader_wifibar")
+    local Net = require("gzreader_net")
+    local NM = require("ui/network/manager")
+    local UIM = require("ui/uimanager")
+    local Dev = require("device")
+    local DB = require("gzreader_downloadbanner")
+    local kept = { show = UIM.show, close = UIM.close, stack = UIM._window_stack, touch = Dev.isTouchDevice, kindle = Dev.isKindle,
+        banner = package.loaded["gzreader_printbanner"], alerts = package.loaded["modules/global/patches/connection_alerts"],
+        db_update = DB.update, scheduled = UI.scheduled, nm = {}, net = {},
+        mode = G_reader_settings:readSetting("gzreader_wifi_mode"), switch = Net._switch }
+    local NM_KEYS = { "isConnected", "isWifiOn", "isWifiChanging", "connectivityCheck", "showWifiNotice", "showWifiStarting",
+        "turnOnWifiAndWaitForConnection", "enableWifi", "disableWifi", "pending_connection", "pending_connectivity_check" }
+    for _i, k in ipairs(NM_KEYS) do kept.nm[k] = NM[k] end
+    local NET_KEYS = { "connected", "routeReady", "connecting", "ours" }
+    for _i, k in ipairs(NET_KEYS) do kept.net[k] = Net[k] end
+    UI.scheduled = {}
+    local shown, made = {}, {}
+    UIM._window_stack = {}
+    UIM.show = function(_s, w) shown[#shown + 1] = w end
+    UIM.close = function(_s, w) w.closed = true end
+    package.loaded["gzreader_printbanner"] = {
+        new = function(_s, o)
+            o.set = function(self, tx, fr) self.text, self.frac = tx, fr end
+            o.finish = function(self, tx, good, after) self.done, self.ok, self.text, self.after = true, good, tx, after end
+            made[#made + 1] = o
+            return o
+        end,
+        fits = function(t) return #t <= 60 end,
+    }
+    local updates = 0
+    DB.update = function() updates = updates + 1 end
+    Dev.isTouchDevice = function() return true end
+    Dev.isKindle = function() return true end
+    local conn, changing = false, false
+    NM.isConnected = function() return conn end
+    NM.isWifiChanging = function() return changing end
+    NM.pending_connectivity_check = false
+    -- (the messages shown in the middle of the screen: not the bars)
+    local function messages()
+        local count = 0
+        for _i, w in ipairs(shown) do if not tostring(w.name or ""):match("banner$") then count = count + 1 end end
+        return count
+    end
+    -- (what's due, round after round: a second each; not the long timers)
+    local function rounds(times)
+        for _r = 1, times or 1 do
+            local due = {}
+            for fn, secs in pairs(UI.scheduled) do due[#due + 1] = { fn, secs } end
+            for _i, entry in ipairs(due) do
+                if UI.scheduled[entry[1]] and type(entry[2]) == "number" and entry[2] < 60 then UI.scheduled[entry[1]] = nil; entry[1]() end
+            end
+        end
+    end
+    local function fresh() made, shown = {}, {}; for fn in pairs(UI.scheduled) do UI.scheduled[fn] = nil end end
+
+    check(WB.isMessage({ text = "Scanning for networks…" }) and not WB.isMessage({ text = "x", buttons = {} })
+        and not WB.isMessage({ text = "x", ok_callback = function() end }) and not WB.isMessage({ name = "print banner", text = "x" })
+        and not WB.isMessage({ network_list = {} }), "Wi-Fi bar: only messages go on it (not a question, the list of networks, or another strip)")
+
+    -- GZreader connecting for something you asked for (Net.run): KOReader's message on the bar
+    NM.connectivityCheck = function(_self, iter, _cb, widget)
+        if iter >= 180 then UIM:close(widget); UIM:show({ text = "Error connecting to the network" }) end
+    end
+    local kmsg
+    local r = WB.turnOn(function()
+        kmsg = { text = "Connecting to Wi-Fi…" }
+        UIM:show(kmsg)
+        return kmsg
+    end)
+    local bar1 = made[1]
+    check(r == kmsg and #made == 1 and bar1.name == "wifi banner" and bar1.text == "Connecting to Wi-Fi…" and bar1.button == "Hide" and messages() == 0
+        and kmsg.invisible and WB.state == "connecting" and WB.source == "gz" and WB.catching,
+        "Wi-Fi bar: connecting for something you asked for: \"Connecting to Wi-Fi…\" on the bar, not in the middle of the screen")
+    NM:connectivityCheck(180, nil, kmsg)
+    check(bar1.done and bar1.ok == false and bar1.text == "Error connecting to the network" and bar1.after == WB.PROBLEM_FOR and messages() == 0 and not WB.catching,
+        "Wi-Fi bar: …no connection in the end: said on the bar for a few seconds (the warning colour), not in a message")
+    NM:connectivityCheck(180, nil, {})
+    check(messages() == 1, "Wi-Fi bar: …the check's message when the bar isn't connecting (as before)")
+    fresh()
+    WB.turnOn(function() UIM:show({ text = "Connecting to Wi-Fi…" }) end)
+    local b2 = made[1]
+    updates = 0
+    WB.done()
+    check(b2.closed and WB.state == nil and not WB.catching and updates == 1, "Wi-Fi bar: …connected: the bar goes (a download waiting for its bar gets it)")
+    fresh()
+    WB.turnOn(function() end)
+    made[1].on_cancel()
+    check(made[1].closed and WB.state == nil, "Wi-Fi bar: Hide puts it away")
+
+    -- Net.run on a touch screen
+    Net.connected = function() return false end
+    Net.routeReady = function() return true end
+    Net.connecting = nil
+    NM.isWifiOn = function() return false end
+    NM.turnOnWifiAndWaitForConnection = function(_self, cb) UIM:show({ text = "Connecting to Wi-Fi…" }); conn = true; cb(); return true end
+    NM.disableWifi = function() conn = false end
+    fresh()
+    local asked = 0
+    conn = false
+    Net.run(function() asked = asked + 1 end, { reason = "browsing" })
+    check(asked == 1 and #made == 1 and made[1].closed and messages() == 0, "Wi-Fi bar: Net.run: the bar while it connects, gone once connected, then what you asked for")
+    fresh()
+    conn = false
+    NM.enableWifi = function(_self, cb) conn = true; if cb then cb() end end
+    Net.connecting = nil
+    Net.run(function() asked = asked + 1 end, { quiet = true, reason = "sync" })
+    check(asked == 2 and #made == 0 and messages() == 0, "Wi-Fi bar: a background sync: no bar (no message before either)")
+    fresh()
+    conn = false
+    Net.connecting = nil
+    NM.turnOnWifiAndWaitForConnection = function(_self, _cb) UIM:show({ text = "Connecting to Wi-Fi…" }); return false end
+    Net.run(function() asked = asked + 1 end, { reason = "a download" })
+    check(asked == 2 and #made == 1 and made[1].done and made[1].ok == false and made[1].text == "Error connecting to the network" and messages() == 0,
+        "Wi-Fi bar: Wi-Fi couldn't be turned on: said on the bar (nothing was said before)")
+    fresh()
+    Net.connecting = nil
+    NM.turnOnWifiAndWaitForConnection = function(_self, _cb) UIM:show({ text = "Connecting to Wi-Fi…" }); return {} end
+    Net.run(function() asked = asked + 1 end, { reason = "a download" })
+    local function runDue(secs)
+        local due = {}
+        for fn, when in pairs(UI.scheduled) do if when == secs then due[#due + 1] = fn end end
+        for _i, fn in ipairs(due) do UI.scheduled[fn] = nil; fn() end
+        return #due
+    end
+    runDue(90)
+    check(asked == 2 and made[1].done and made[1].ok == false and Net.connecting == nil, "Wi-Fi bar: no connection after 90 s: said on the bar")
+    -- connected all the same (KOReader dropped its word: a previous attempt was still going)
+    fresh()
+    Net.connecting = nil
+    Net.run(function() asked = asked + 1 end, { reason = "a download" })
+    conn = true
+    rounds(WB.ZEN_SETTLE - 1)
+    local still_up = not made[1].closed
+    rounds(2)
+    check(still_up and made[1].closed and not made[1].done, "Wi-Fi bar: connected, but GZreader's own word never came: gone after a while, no problem said")
+    fresh()
+    conn = false
+    Net.connecting = nil
+    Net.run(function() asked = asked + 1 end, { reason = "a download" })
+    conn = true
+    runDue(90)
+    check(made[1].closed and not made[1].done and asked == 2, "Wi-Fi bar: …and at the 90 s give-up, connected after all: the bar just goes")
+    conn = false
+    fresh()
+    Net.connecting = { function() end }
+    Net.run(function() asked = asked + 1 end, { reason = "browsing" })
+    check(#made == 1 and WB.state == "connecting" and WB.source == "gz" and #Net.connecting == 2,
+        "Wi-Fi bar: something you asked for waits for a background connection: the bar says it's connecting")
+    WB.done()
+    Net.connecting = nil
+
+    -- the quick panel's tile, Settings → Wi-Fi → On
+    Net._switch = function()
+        local t = { text = "Turning on Wi-Fi…" }
+        UIM:show(t)
+        UIM:show({ text = "Scanning for networks…" })
+        UIM:show({ tag = "NetworkMgr", text = "Connecting to network Example…", timeout = 3 })
+        UIM:close(t)
+    end
+    fresh()
+    conn = false
+    Net.setMode("on")
+    local tb = made[1]
+    check(#made == 1 and tb and tb.text == "Connecting to network Example…" and messages() == 0 and WB.source == "koreader" and WB.state == "connecting",
+        "Wi-Fi bar: the quick panel's tile turning Wi-Fi on: KOReader's Turning on, Scanning and Connecting to network on the bar")
+    conn = true
+    rounds(WB.SETTLE + 1)
+    check(tb.closed and WB.state == nil, "Wi-Fi bar: …gone once Wi-Fi is connected (nothing more is said then)")
+    package.loaded["modules/global/patches/connection_alerts"] = { hidden = function() return true end }
+    fresh()
+    conn = false
+    Net.setMode("on")
+    check(#made == 0 and messages() == 0 and not WB.catching, "Wi-Fi bar: ZenOS's Hide connection alerts: nothing for the everyday ones")
+    Net._switch = function() UIM:show({ text = "Connection failed", timeout = 3 }) end
+    fresh()
+    Net.setMode("on")
+    check(#made == 1 and made[1].done and made[1].ok == false and made[1].text == "Connection failed" and made[1].after == WB.PROBLEM_MIN and messages() == 0,
+        "Wi-Fi bar: …a problem still is said, on the bar")
+    local long = "A previous connection attempt is still ongoing, this one will be ignored!"
+    Net._switch = function() UIM:show({ text = long, timeout = 3 }) end
+    fresh()
+    Net.setMode("on")
+    check(#made == 0 and messages() == 1 and shown[1].text == long, "Wi-Fi bar: a message too long for the bar stays where it was (its reason isn't cut off)")
+    package.loaded["modules/global/patches/connection_alerts"] = kept.alerts
+
+    -- ZenOS's notices (its network list, a problem it finds after connecting)
+    local hidden_alerts = false
+    NM.showWifiNotice = function(_self, text, timeout, routine)
+        if routine and hidden_alerts then return end
+        UIM:show({ text = text, toast = true, timeout = timeout or 2, dismissable = true })
+    end
+    NM.showWifiStarting = function(self) self:showWifiNotice("Turning on Wi-Fi…", nil, true) end
+    WB.wrapNotices()
+    local wrapped = NM.showWifiNotice
+    WB.wrapNotices()
+    check(NM.showWifiNotice == wrapped and wrapped == WB._notice and NM.showWifiStarting == WB._starting,
+        "Wi-Fi bar: ZenOS's notices wrapped once (again only when ZenOS puts its own back)")
+    fresh()
+    conn, changing = false, true
+    NM:showWifiStarting()
+    local zb = made[1]
+    check(#made == 1 and zb.text == "Turning on Wi-Fi…" and WB.source == "zenos" and messages() == 0, "Wi-Fi bar: ZenOS turning Wi-Fi on: on the bar")
+    NM:showWifiNotice("Connected to Example", nil, true)
+    check(zb.done and zb.ok and zb.text == "Connected to Example" and zb.after == WB.SAID_FOR and messages() == 0, "Wi-Fi bar: …\"Connected to …\" said for a moment")
+    NM:showWifiNotice("No IP address was assigned.", 8)
+    local pb = made[#made]
+    check(pb ~= zb and zb.closed and pb.done and pb.ok == false and pb.after == 8 and messages() == 0,
+        "Wi-Fi bar: …a problem ZenOS finds next: a bar of its own, for its 8 seconds")
+    NM:showWifiNotice("Wi-Fi connected, but DNS lookup failed. Internet access may be unavailable. Try reconnecting.", 8)
+    check(messages() == 1 and shown[#shown].toast, "Wi-Fi bar: …one too long for the bar: ZenOS's own message, as before")
+    hidden_alerts = true
+    fresh()
+    NM:showWifiStarting()
+    NM:showWifiNotice("Connected to Example", nil, true)
+    check(#made == 0 and messages() == 0, "Wi-Fi bar: ZenOS's Hide connection alerts: no bar for them (no message before either)")
+    hidden_alerts = false
+    fresh()
+    NM:showWifiStarting()
+    conn, changing = true, false
+    rounds(WB.ZEN_SETTLE - 1)
+    local early = made[1].closed
+    rounds(2)
+    check(not early and made[1].closed, "Wi-Fi bar: ZenOS started it and it connected, but ZenOS said nothing more: gone after a while")
+    fresh()
+    NM:showWifiStarting()
+    conn, changing = false, false
+    rounds(WB.IDLE + 1)
+    check(made[1].closed, "Wi-Fi bar: neither connected nor trying any more (turned off meanwhile): gone")
+    Dev.isTouchDevice = function() return false end
+    fresh()
+    NM:showWifiStarting()
+    check(#made == 0 and messages() == 1, "Wi-Fi bar: not on a Kindle with keys (ZenOS's messages as before)")
+    Dev.isTouchDevice = function() return true end
+    -- one strip at a time
+    UIM._window_stack = { { widget = { name = "wifi banner" } } }
+    local w1 = DB.otherStrip()
+    UIM._window_stack = { { widget = { name = "update banner" } } }
+    local w2 = DB.otherStrip()
+    UIM._window_stack = { { widget = { name = "wifi banner", closed = true } } }
+    local w3 = DB.otherStrip()
+    UIM._window_stack = {}
+    check(w1 and w2 and not w3, "download bar: it waits while Wi-Fi's or an update's bar is up too (one strip at a time)")
+    local bnsrc = io.open(PLUGIN .. "/gzreader_printbanner.lua"):read("*a")
+    check(bnsrc:find("local on_key = not self.no_key and", 1, true) and bnsrc:find("local keyed = not keys and not (self.no_key and not self.done)", 1, true)
+        and bnsrc:find("if ok or after then", 1, true) and bnsrc:find("function Banner.fits(text)", 1, true),
+        "the banner: no key while installing, a problem given a time goes by itself, and whether a text fits on it")
+    local nsrc = io.open(PLUGIN .. "/gzreader_net.lua"):read("*a")
+    check(nsrc:find("WB.wrapNotices()", 1, true) and nsrc:find("if require(\"device\"):isTouchDevice() then", 1, true),
+        "Wi-Fi bar: ZenOS's notices go to it once its functions are wrapped again (at start, on waking, when the mode changes)")
+
+    -- updating GZreader
+    local Upd = require("gzreader_update")
+    local Awake = require("gzreader_awake")
+    local fu = require("ffi/util")
+    local lfs = require("libs/libkoreader-lfs")
+    local uk = { run = fu.runInSubProcess, done = fu.isSubProcessDone, read = fu.readAllFromFD, term = fu.terminateSubProcess,
+        work = Upd.workDir, apply = Upd.apply, net = package.loaded["gzreader_net"], prog = package.loaded["gzreader_progress"],
+        exec = Awake.exec, idle = Upd.idlePlace, closeBook = Upd.closeBook, state = Upd.state, check = Upd.check,
+        newer = Upd.isNewer, installing = Upd.installing }
+    local windows = 0
+    package.loaded["gzreader_progress"] = { new = function(_c, o) windows = windows + 1; o.show = function() end; o.reportProgress = function() end; return o end,
+        size = function(bytes) return bytes .. " B" end }
+    local w_a, f_a = Upd.barWords({ version = "9.9.9", size = 4096 }, 1024)
+    local w_b, f_b = Upd.barWords({ version = "9.9.9" }, 3000)
+    check(w_a == "Updating to GZreader 9.9.9 \u{00B7} 25% of 4096 B" and f_a == 0.25 and w_b == "Updating to GZreader 9.9.9 \u{00B7} 3000 B so far" and f_b == nil
+        and Upd.barWords({ version = "9.9.9" }, 0) == "Updating to GZreader 9.9.9", "update bar: the version coming, how far, and the size")
+    Awake.exec = function() end
+    local runs = 0
+    package.loaded["gzreader_net"] = { hold = function() end, release = function() end, run = function(fn) runs = runs + 1; fn() end }
+    local sub_done, answer, killed = false, "ok", nil
+    fu.runInSubProcess = function() return 4242, 7 end
+    fu.isSubProcessDone = function() return sub_done end
+    fu.readAllFromFD = function() return answer end
+    fu.terminateSubProcess = function(pid) killed = pid; sub_done = true end
+    Upd.workDir = function() return WORK, false end
+    local applied = 0
+    Upd.apply = function() applied = applied + 1; return true end
+    Upd.closeBook = function() return false end
+    local zip = require("datastorage"):getDataDir() .. "/cache/gzreader-update.zip"
+    local function write(bytes) local fh = io.open(zip, "wb"); fh:write(string.rep("x", bytes)); fh:close() end
+    local function poll() return runDue(1) end
+    local function start(idle)
+        fresh()
+        sub_done, answer, killed, applied = false, "ok", nil, 0
+        Upd.installing = nil
+        Upd.idlePlace = function() return idle end
+        Upd.download({ version = "9.9.9", url = "https://example.com/u.zip", size = 4096 })
+        return made[1]
+    end
+    local ub = start("home")
+    check(windows == 0 and ub and ub.name == "update banner" and ub.button == "Stop" and ub.frac == 0 and ub.text == "Updating to GZreader 9.9.9 \u{00B7} 0% of 4096 B"
+        and Upd.installing == true and Awake.held("update"),
+        "update bar: downloading on a touch screen: the bar with Stop, no window to wait out (the Kindle stays usable), kept awake")
+    write(1024)
+    poll()
+    check(ub.frac == 0.25 and ub.text:find("25% of 4096 B", 1, true), "update bar: …it moves along as it comes")
+    write(4096)
+    sub_done = true
+    poll()
+    local ib, fb = made[2], made[3]
+    check(applied == 1 and ib and ib.text == "Installing GZreader 9.9.9…" and ib.no_key and fb and fb.done and fb.ok
+        and fb.text == "GZreader 9.9.9 installed. Restarting…" and fb.after == 30 and Awake.held("update"),
+        "update bar: downloaded with nothing open: installed at once (no key while installing), said on the bar, kept awake till the restart")
+    Awake.release("update")
+    start(nil)
+    write(4096)
+    sub_done = true
+    poll()
+    local rb = made[#made]
+    check(applied == 0 and rb.text == "GZreader 9.9.9 is ready \u{00B7} it installs at Home" and rb.button == "Install" and not Awake.held("update")
+        and Upd.installing == true, "update bar: downloaded with a book open: not installed under it; ready, with Install; the Kindle may sleep meanwhile")
+    rb.on_tap()
+    runs = 0
+    Upd.run()
+    local rb2 = made[#made]
+    check(rb.closed and runs == 0 and rb2 ~= rb and rb2.button == "Install" and not rb2.closed,
+        "update bar: …put away by a tap, it's back when Updates is tapped; no second update starts")
+    Upd.idlePlace = function() return "home" end
+    runDue(Upd.READY_LOOK)
+    check(applied == 1 and made[#made].text == "GZreader 9.9.9 installed. Restarting…", "update bar: …installed once Home is on screen again")
+    Awake.release("update")
+    start(nil)
+    write(4096)
+    sub_done = true
+    poll()
+    made[#made].on_cancel()
+    check(applied == 1, "update bar: Install on the bar installs at once")
+    Awake.release("update")
+    local sb = start("home")
+    sb.on_cancel()
+    poll()
+    check(killed == 4242 and sb.closed and not Awake.held("update") and Upd.installing == nil and #made == 1 and lfs.attributes(zip, "mode") == nil and applied == 0,
+        "update bar: Stop stops the download (nothing said after it, nothing left behind)")
+    start("home")
+    answer = "err 404"
+    sub_done = true
+    poll()
+    check(made[#made].done and made[#made].ok == false and made[#made].text == "Download failed: err 404" and Upd.installing == nil and not Awake.held("update"),
+        "update bar: a download that failed says so on the bar, and lets go")
+    -- checking
+    Upd.installing = nil
+    Upd.check = function() return nil, "timeout" end
+    fresh()
+    Upd.run()
+    check(made[1] and made[1].text == "Checking for GZreader updates…" and made[1].no_key and made[2] and made[2].done and made[2].ok == false
+        and made[2].text == "Couldn't check for updates: timeout" and messages() == 0, "update bar: checking says so on the bar; a check that failed says why there")
+    Upd.check = function() return { version = "1.0", notes = "" } end
+    Upd.isNewer = function() return false end
+    fresh()
+    Upd.run()
+    check(made[2] and made[2].ok and made[2].after == 4 and made[2].text:match("is up to date%.$") ~= nil, "update bar: up to date, said for a few seconds")
+    -- one's there: asked on the bar, with Changelog, Update and Cancel (the owner, 2026-12-21)
+    local Scr = Dev.screen
+    local screen_was = { scale = Scr.scaleBySize, h = Scr.getHeight }
+    Scr.scaleBySize, Scr.getHeight = function(_s, px) return px end, function() return 800 end
+    local fake_bar = package.loaded["gzreader_printbanner"]
+    local ask_room = 40
+    fake_bar.HEIGHT = 38
+    fake_bar.fitsBeside = function(t, keys) return #keys == 3 and #t <= ask_room end
+    local viewers = {}
+    local viewer_was, download_was = package.loaded["ui/widget/textviewer"], Upd.download
+    package.loaded["ui/widget/textviewer"] = { new = function(_c, o) o.kind = "viewer"; viewers[#viewers + 1] = o; return o end }
+    local long_notes = string.rep("- A change in this version.\n", 40)
+    local offered = { version = "9.9.9", notes = "\n" .. long_notes .. "\n", page = "https://example.com/releases/9.9.9",
+        url = "https://example.com/u.zip", size = 4096 }
+    Upd.check = function() return offered end
+    Upd.isNewer = function() return true end
+    local function ask()
+        fresh()
+        viewers = {}
+        Upd.run()
+        runs = 0
+        return made[2]
+    end
+    local qb = ask()
+    local key_names = {}
+    for i, key in ipairs(qb and qb.keys or {}) do key_names[i] = key.text .. (key.strong and "*" or "") end
+    check(made[1].closed and #made == 2 and qb.name == "update banner" and qb.text == "GZreader 9.9.9 is available"
+        and table.concat(key_names, "|") == "Changelog|Update*|Cancel" and qb.gz_asks == true and not qb.closed and messages() == 0,
+        "update bar: one's there: asked on the bar, with Changelog, Update and Cancel (no window in the middle of the screen)")
+    qb.keys[1].callback(qb)
+    local notes_win = viewers[1]
+    check(#viewers == 1 and notes_win.title == "GZreader 9.9.9" and notes_win.text:find("Installed now: " .. Upd.currentVersion() .. "\n\n- A change", 1, true) == 1
+        and notes_win.text:find(long_notes:gsub("%s+$", ""), 1, true) ~= nil and #notes_win.text > 1100
+        and notes_win.text:find("\n\nYour settings, books and reading progress are kept.\n\nFull release notes: https://example.com/releases/9.9.9", 1, true) ~= nil
+        and not qb.closed, "update bar: Changelog: the version installed now and the new one's notes, whole (the window had their first 600 characters); the bar stays")
+    check(notes_win.height == 800 - 2 * (38 + 6),
+        "update bar: …in a window that starts under the bar (its top row isn't under it; the bar's keys stay in reach)")
+    qb.keys[1].callback(qb)
+    local one_window = #viewers
+    notes_win:onCloseWidget()
+    qb.keys[1].callback(qb)
+    check(one_window == 1 and #viewers == 2 and Upd.notes_win == viewers[2], "update bar: …one Changelog window at a time; closed by its own key, Changelog opens it again")
+    local started
+    Upd.download = function(what) started = what end
+    qb.keys[2].callback(qb)
+    check(qb.closed and viewers[2].closed and Upd.notes_win == nil and runs == 1 and started == offered,
+        "update bar: Update: the bar and the Changelog window go, Wi-Fi is turned on if it has to be, and it downloads")
+    qb = ask()
+    started = nil
+    Upd.installing = true
+    qb.keys[2].callback(qb)
+    Upd.installing = nil
+    check(qb.closed and started == nil and runs == 0, "update bar: …not a second time when one started by itself meanwhile")
+    qb = ask()
+    qb.keys[1].callback(qb)
+    qb.keys[3].callback(qb)
+    check(qb.closed and viewers[1].closed and Upd.bar == nil and Upd.notes_win == nil and started == nil and runs == 0,
+        "update bar: Cancel puts the bar and the Changelog window away; nothing's downloaded")
+    qb = ask()
+    qb.keys[1].callback(qb)
+    local old_win = viewers[1]
+    Upd.run()
+    check(qb.closed and old_win.closed and made[#made] ~= qb and made[#made].keys ~= nil and not made[#made].closed and Upd.notes_win == nil,
+        "update bar: Updates tapped again: asked anew (an open Changelog window goes)")
+    local test_build = { version = "2026.12.16-beta.ad2214c", beta = true, notes = "\u{2022} One\n\u{2022} Two", page = "https://example.com/commit/abc" }
+    check(Upd.askWords(test_build, function(t) return #t <= 60 end) == "Test build 2026.12.16-beta.ad2214c is available"
+        and Upd.askWords(test_build, function(t) return #t <= 40 end) == "Test build ad2214c is available"
+        and Upd.askWords(test_build, function(t) return #t <= 25 end) == "An update is available"
+        and Upd.askWords({ version = "2026.12.21" }, function(t) return #t <= 25 end) == "An update is available"
+        and Upd.askWords({ version = "2026.12.21" }, function() return true end) == "GZreader 2026.12.21 is available",
+        "update bar: what it asks: the version whole when it fits beside the keys, a test build by its build when it doesn't, else that there's one")
+    ask_room = 31
+    Upd.check = function() return test_build end
+    qb = ask()
+    qb.keys[1].callback(qb)
+    local build_notes = viewers[1].text
+    check(qb.text == "Test build ad2214c is available" and viewers[1].title == "Test build 2026.12.16-beta.ad2214c"
+        and build_notes:find("\n\n\u{2022} One\n\u{2022} Two\n\nYour settings", 1, true) ~= nil and not build_notes:find("Full release notes", 1, true)
+        and select(2, Upd.notesText({ version = "1", notes = " \n" }):gsub("\n\n", "")) == 1,
+        "update bar: a test build: its build on the bar when the whole name doesn't fit, its newest changes in Changelog (no release page); nothing for notes that are empty")
+    qb.keys[3].callback(qb)
+    ask_room = 40
+    Upd.check = function() return offered end
+    Dev.isTouchDevice = function() return false end
+    fresh()
+    Upd.run()
+    check(#made == 0 and shown[#shown].ok_text == "Update" and tostring(shown[#shown].text):find("GZreader 9.9.9 is available (installed: ", 1, true) == 1,
+        "update bar: a Kindle with keys: the question in a window, as before")
+    Dev.isTouchDevice = function() return true end
+    UIM._window_stack = { { widget = { name = "update banner", gz_asks = true } } }
+    local waits_for_question = DB.otherStrip()
+    UIM._window_stack = { { widget = { name = "update banner" } } }
+    local waits_for_update = DB.otherStrip()
+    UIM._window_stack = {}
+    check(not waits_for_question and waits_for_update, "download bar: it doesn't wait for a bar that only asks (it comes over it); it still waits while an update downloads")
+    package.loaded["ui/widget/textviewer"], Upd.download, Upd.notes_win = viewer_was, download_was, nil
+    Scr.scaleBySize, Scr.getHeight = screen_was.scale, screen_was.h
+    -- the banner's keys (its pure parts, cut from the source: the widget itself needs a screen)
+    local Keys = load("local S = function(n) return n end\nlocal UIManager = { close = function(_s, w) w.closed = true end }\nlocal _ = function(t) return t end\n"
+        .. "local Banner = { KEY_GAP = 6 }\n" .. bnsrc:match("\n(function Banner%.layKeys.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.keyAt.-\nend)\n") .. "\n"
+        .. bnsrc:match("\n(function Banner:tapped.-\nend)\n") .. "\nBanner.STAYS = { ReaderUI = true, gz_drawscreen = true }\nBanner.SMALL = 0.7\n"
+        .. bnsrc:match("\n(function Banner%.heightOf.-\nend)\n") .. "\n" .. bnsrc:match("\n(function Banner%.toShift.-\nend)\n") .. "\nreturn Banner")()
+    local key_boxes, first_key = Keys.layKeys({ 60, 30, 40 }, 600, { pad = 10, gap = 6, min = 58, edge = 10 })
+    check(first_key == 380 and key_boxes[1].x == 380 and key_boxes[1].w == 80 and key_boxes[2].x == 466 and key_boxes[2].w == 58 and key_boxes[3].x == 530
+        and key_boxes[3].w == 60 and key_boxes[3].x + key_boxes[3].w == 590,
+        "the banner's keys: each as wide as its label needs (never less than is easy to tap), side by side, ending where the one key does")
+    check(Keys.keyAt(key_boxes, 380, 6, 10) == 1 and Keys.keyAt(key_boxes, 370, 6, 10) == 1 and Keys.keyAt(key_boxes, 369, 6, 10) == nil
+        and Keys.keyAt(key_boxes, 462, 6, 10) == 1 and Keys.keyAt(key_boxes, 463, 6, 10) == 2 and Keys.keyAt(key_boxes, 527, 6, 10) == 3
+        and Keys.keyAt(key_boxes, 599, 6, 10) == 3 and Keys.keyAt(key_boxes, 600, 6, 10) == nil and Keys.keyAt(key_boxes, 100, 6, 10) == nil,
+        "the banner's keys: a tap between two is on the nearer one, a tap just beside the outer ones still counts, and one on the words is on none")
+    Keys.keyBoxes = function() return key_boxes end
+    local tapped_keys = {}
+    local key_bar = { dimen = { w = 600, h = 38 }, on_tap = function() tapped_keys[#tapped_keys + 1] = "beside" end,
+        cancelBox = function() return 498, 5, 92, 25 end, set = function() end,
+        keys = { { text = "One", callback = function(bar) tapped_keys[#tapped_keys + 1] = "one:" .. tostring(bar and bar.dimen and bar.dimen.w) end },
+            { text = "Two", callback = function() tapped_keys[#tapped_keys + 1] = "two" end }, { text = "Three" } } }
+    for _i, tap_x in ipairs({ 400, 480, 560, 100 }) do Keys.tapped(key_bar, { ges = "tap", pos = { x = tap_x, y = 10 } }) end
+    Keys.tapped(key_bar, { ges = "hold", pos = { x = 400, y = 10 } })
+    check(table.concat(tapped_keys, ",") == "one:600,two,beside" and not key_bar.closed,
+        "the banner's keys: a tap on one does what it's for (the bar stays up unless that closes it), a tap beside them is the bar's own, a hold does nothing")
+    key_bar.done = true
+    Keys.tapped(key_bar, { ges = "tap", pos = { x = 400, y = 10 } })
+    check(key_bar.closed == true and #tapped_keys == 3, "the banner's keys: a bar that's finished closes at a tap, as the others (its one OK again)")
+    check(bnsrc:find("local keys = not self.done and type(self.keys) == \"table\" and #self.keys > 0 and self.keys or nil", 1, true) ~= nil
+        and bnsrc:find("bb:paintRoundedRect(kx, y + by, box.w, bh, white, math.floor(bh / 2))", 1, true) ~= nil
+        and bnsrc:find("max_width = math.max(S(40), (first or (d.w - (keyed and bw + S(10) or 0))) - S(14) - S(14)) }", 1, true) ~= nil
+        and bnsrc:find("return w <= first - S(14) - S(14)", 1, true) ~= nil,
+        "the banner's keys: drawn in place of the one key (the one most tap filled in), the words in the room left of them, and the same room when asked whether words fit")
+    -- one strip over another (a book's "Downloaded" over the question): the older one stays where it is
+    local newer_strip = { name = "download banner", gz_strip = true }
+    local two_strips = { { widget = { name = "a menu", dimen = { h = 300 } }, x = 0, y = 0 },
+        { widget = { name = "update banner", gz_strip = true, dimen = { h = 38 } }, x = 0, y = 0 }, { widget = newer_strip, x = 0, y = 0 } }
+    local lowered = Keys.toShift(two_strips, newer_strip, 1000, 38)
+    check(#lowered == 1 and lowered[1] == two_strips[1] and bnsrc:find("\nBanner.gz_strip = true\n", 1, true) ~= nil,
+        "the banner: a strip under a newer one isn't drawn lower (there its keys didn't answer where they were seen); a menu under them still is")
+    -- what's on the screen under the strips
+    local fm = { name = "filemanager" }
+    local st1, st2 = { name = "update banner" }, { name = "download banner" }
+    UIM._window_stack = { { widget = fm }, { widget = st2 }, { widget = { name = "x", toast = true } }, { widget = st1 } }
+    Upd.idlePlace = function()
+        local s = UIM._window_stack
+        for i = #s, 1, -1 do if not s[i].widget.toast then return s[i].widget == fm and "home" or nil end end
+    end
+    local place = Upd.idleUnderStrips()
+    local stk = UIM._window_stack
+    check(place == "home" and #stk == 4 and stk[1].widget == fm and stk[2].widget == st2 and stk[3].widget.toast and stk[4].widget == st1 and Upd.idlePlace() == nil,
+        "update bar: Home under the strips across the top counts as nothing open (and the screen's windows stay as they were)")
+    os.remove(zip)
+    fu.runInSubProcess, fu.isSubProcessDone, fu.readAllFromFD, fu.terminateSubProcess = uk.run, uk.done, uk.read, uk.term
+    Upd.workDir, Upd.apply, Awake.exec, Upd.idlePlace, Upd.closeBook = uk.work, uk.apply, uk.exec, uk.idle, uk.closeBook
+    Upd.state, Upd.check, Upd.isNewer, Upd.installing = uk.state, uk.check, uk.newer, uk.installing
+    Upd._ready, Upd.readyBar, Upd.bar = nil, nil, nil
+    package.loaded["gzreader_net"], package.loaded["gzreader_progress"] = uk.net, uk.prog
+
+    for _i, k in ipairs(NM_KEYS) do NM[k] = kept.nm[k] end
+    for _i, k in ipairs(NET_KEYS) do Net[k] = kept.net[k] end
+    WB.banner, WB.state, WB.source, WB.catching = nil, nil, nil, false
+    UIM.show, UIM.close, UIM._window_stack = kept.show, kept.close, kept.stack
+    Dev.isTouchDevice, Dev.isKindle = kept.touch, kept.kindle
+    package.loaded["gzreader_printbanner"], DB.update, Net._switch = kept.banner, kept.db_update, kept.switch
+    if kept.mode == nil then G_reader_settings:delSetting("gzreader_wifi_mode") else G_reader_settings:saveSetting("gzreader_wifi_mode", kept.mode) end
+    UI.scheduled = kept.scheduled
+end)()
+
+print("Sending the diagnostic log to the developer: on the bar across the top, with the part it's at (touch screens)")
+;(function()
+    local RB = require("gzreader_reportbar")
+    local Remote = require("gzreader_remote")
+    local UIM = require("ui/uimanager")
+    local Dev = require("device")
+    local DB = require("gzreader_downloadbanner")
+    local Async = require("gzreader_async")
+    local NetS, LogS = require("gzreader_net"), require("gzreader_log")
+    local kept = { show = UIM.show, close = UIM.close, repaint = UIM.forceRePaint, stack = UIM._window_stack, touch = Dev.isTouchDevice,
+        banner = package.loaded["gzreader_printbanner"], db_update = DB.update, scheduled = UI.scheduled, path = RB.path, max = RB.MAX,
+        sync = Async.sync, usb = NetS.usb, connected = NetS.connected, send = Remote.sendLogs, export = LogS.exportTo,
+        part = Remote.PART, max_parts = Remote.MAX_PARTS, wait = Remote.RETRY_WAIT }
+    UI.scheduled = {}
+    local shown, made, said, repaints = {}, {}, {}, 0
+    UIM._window_stack = {}
+    UIM.show = function(_s, w) shown[#shown + 1] = w end
+    UIM.close = function(_s, w)
+        if w.closed then return end
+        w.closed = true
+        if w.onCloseWidget then w:onCloseWidget() end
+    end
+    UIM.forceRePaint = function() repaints = repaints + 1 end
+    local fits_up_to = 60
+    package.loaded["gzreader_printbanner"] = {
+        GONE_AFTER = 5,
+        new = function(_s, o)
+            o.set = function(self, tx, fr) self.text, self.frac = tx, fr; said[#said + 1] = tx end
+            o.finish = function(self, tx, good, after) self.done, self.ok, self.text, self.after = true, good, tx, after end
+            made[#made + 1] = o
+            return o
+        end,
+        fits = function(t) return #t <= fits_up_to end,
+    }
+    local updates = 0
+    DB.update = function() updates = updates + 1 end
+    Dev.isTouchDevice = function() return true end
+    RB.path = function() return WORK .. "/report-part" end
+    -- (the messages shown in the middle of the screen: not the bars)
+    local function messages()
+        local list = {}
+        for _i, w in ipairs(shown) do if not tostring(w.name or ""):match("banner$") and w.text then list[#list + 1] = w.text end end
+        return list
+    end
+    local function runDue()
+        local due = {}
+        for fn in pairs(UI.scheduled) do due[#due + 1] = fn end
+        for _i, fn in ipairs(due) do UI.scheduled[fn] = nil; fn() end
+        return #due
+    end
+    local function fresh()
+        shown, made, said, updates, repaints = {}, {}, {}, 0, 0
+        for fn in pairs(UI.scheduled) do UI.scheduled[fn] = nil end
+        RB.banner, RB.state = nil, nil
+        os.remove(RB.path())
+    end
+
+    -- what it says, and the part the background process notes
+    local w0, f0 = RB.words()
+    local w3, f3 = RB.words(3, 8)
+    local w1, f1 = RB.words(1, 1)
+    check(w0 == "Sending the diagnostic log to the developer…" and f0 == nil and w3 == "Sending the diagnostic log \u{00B7} part 3 of 8" and f3 == 0.25
+        and w1:find("part 1 of 1", 1, true) and f1 == 0, "report bar: what it says: being sent, then the part it's at and how far")
+    fresh()
+    local nothing_yet = RB.read()
+    RB.note(3, 8)
+    local rk, rn = RB.read()
+    RB.note("x", 8)
+    local sk = RB.read()
+    local pf = io.open(RB.path(), "w"); pf:write("9 8\n"); pf:close()
+    local over = RB.read()
+    pf = io.open(RB.path(), "w"); pf:write("3"); pf:close()
+    local half = RB.read()
+    check(nothing_yet == nil and rk == 3 and rn == 8 and sk == 3 and over == nil and half == nil,
+        "report bar: the background process notes the part it's sending (two numbers); nothing sensible noted: no part")
+
+    -- the sender says which part is going
+    local barlog = WORK .. "/barlog.txt"
+    local lines = {}
+    for k = 1, 3000 do lines[#lines + 1] = string.format("line %05d of a GZreader log\n", k) end
+    local lf = io.open(barlog, "wb"); lf:write(table.concat(lines)); lf:close()
+    Remote.PART, Remote.MAX_PARTS, Remote.RETRY_WAIT = 20000, 3, 0
+    local order = {}
+    local got = { Remote.sendLogs(barlog, "a note", function() order[#order + 1] = "post"; return 201 end,
+        function(k, of) order[#order + 1] = k .. "/" .. of end) }
+    check(got[1] == 3 and got[2] == nil and table.concat(order, " ") == "1/3 post 2/3 post 3/3 post",
+        "the sender says which part is about to go, before each (" .. table.concat(order, " ") .. ")")
+    order = {}
+    local tries = 0
+    got = { Remote.sendLogs(barlog, nil, function() tries = tries + 1; return tries == 2 and 403 or 201 end,
+        function(k) order[#order + 1] = k; error("the bar's gone") end) }
+    check(got[1] == 3 and table.concat(order, " ") == "1 2 3" and tries == 4,
+        "…once for a part sent twice, and a failure in the saying doesn't stop the sending")
+    Remote.PART, Remote.MAX_PARTS, Remote.RETRY_WAIT = kept.part, kept.max_parts, kept.wait
+    os.remove(barlog)
+
+    -- the bar
+    fresh()
+    RB.note(7, 8) -- (the last send's)
+    local started = RB.start()
+    local bar1 = made[1]
+    check(started == true and #made == 1 and bar1.name == "report banner" and bar1.text == "Sending the diagnostic log to the developer…" and bar1.frac == nil
+        and bar1.button == "Hide" and RB.state == "sending" and RB.read() == nil and #messages() == 0,
+        "report bar: sending starts: the bar says so, with Hide (the last send's part forgotten)")
+    runDue()
+    local text_at_start = bar1.text
+    RB.note(2, 8)
+    runDue()
+    check(text_at_start == "Sending the diagnostic log to the developer…" and bar1.text == "Sending the diagnostic log \u{00B7} part 2 of 8" and bar1.frac == 0.125,
+        "report bar: …then the part it's at, as the background process notes it")
+    local ok_said = RB.finish("Diagnostic log sent to the developer. Thank you!", true)
+    local fb = made[2]
+    check(ok_said == true and bar1.closed and fb and fb.name == "report banner" and fb.done and fb.ok == true and fb.after == nil
+        and fb.text == "Diagnostic log sent to the developer. Thank you!" and RB.state == nil and RB.read() == nil and #messages() == 0,
+        "report bar: sent: said on the bar for a few seconds, not in the middle of the screen")
+    runDue() -- (the look that was waiting: it finds the send over)
+    check(runDue() == 0, "report bar: …and nothing is looked at any more")
+    UIM:close(fb)
+    check(RB.banner == nil and updates >= 2, "report bar: gone: a download waiting for its bar is told (one strip at a time)")
+    -- Hide: the sending goes on, and what came of it is still said
+    fresh()
+    RB.start()
+    made[1].on_cancel()
+    local hidden_state = RB.state
+    RB.note(3, 8)
+    runDue()
+    RB.finish("Diagnostic log sent to the developer. Thank you!", true)
+    check(made[1].closed and hidden_state == "sending" and #said == 0 and #made == 2 and made[2].done and made[2].ok == true,
+        "report bar: Hide puts it away; sent is still said on the bar")
+    -- a problem: until it's tapped; one too long for the bar: in the middle, as before
+    fresh()
+    RB.start()
+    local short_problem = RB.finish("Couldn't send the log (timeout).", false)
+    check(short_problem == true and made[2].done and made[2].ok == false, "report bar: a problem that fits is said on the bar until it's tapped")
+    fresh()
+    RB.start()
+    local long = "Sent 6 of the 8 parts of the diagnostic log to the developer; the report server refused the others (http_403). Thank you!"
+    local long_said = RB.finish(long, false)
+    check(long_said == false and #made == 1 and made[1].closed and RB.banner == nil,
+        "report bar: one too long for the bar isn't cut short on it (the bar goes; said in a message)")
+    -- a send that never says how it ended doesn't leave the bar up
+    fresh()
+    RB.MAX = 3
+    RB.start()
+    runDue(); runDue()
+    local still = not made[1].closed
+    runDue()
+    check(still and made[1].closed and RB.state == nil and runDue() == 0, "report bar: no word of how it ended: the bar goes by itself")
+    RB.MAX = kept.max
+    -- Kindles with keys: no bar
+    Dev.isTouchDevice = function() return false end
+    fresh()
+    check(RB.start() == false and RB.finish("Diagnostic log sent to the developer. Thank you!", true) == false and #made == 0,
+        "report bar: not on a Kindle with keys (the messages, as before)")
+    Dev.isTouchDevice = function() return true end
+
+    -- Send to the developer, on a touch screen
+    Async.sync, NetS.usb, NetS.connected = false, false, function() return true end
+    LogS.exportTo = function(dir)
+        local p = dir .. "/fake-report.txt"
+        local fh = io.open(p, "wb"); fh:write("the log"); fh:close()
+        return p
+    end
+    Remote.sendLogs = function(_path, note, _post, progress)
+        if note ~= "it froze" then return nil, "wrong note" end
+        progress(1, 2); socket.sleep(0.6)
+        progress(2, 2); socket.sleep(0.6)
+        return 2, nil, 2
+    end
+    fresh()
+    local began = socket.gettime()
+    plugin:sendLogToDeveloper("it froze")
+    local took = socket.gettime() - began
+    check(took < 1 and #made == 1 and made[1].text == "Sending the diagnostic log to the developer…" and #messages() == 0
+        and NetS.holders["debug log"] and Async.local_jobs == 1,
+        string.format("Send to the developer on a touch screen: back at once (%.1f s), the bar says it's being sent (no message in the middle)", took))
+    runLoop(function() return #made >= 2 end, 15)
+    local parts_said = table.concat(said, " | ")
+    check(made[2] and made[2].done and made[2].ok == true and made[2].text == "Diagnostic log sent to the developer. Thank you!" and #messages() == 0
+        and parts_said:find("part 1 of 2", 1, true) and parts_said:find("part 2 of 2", 1, true) and not NetS.holders["debug log"] and Async.local_jobs == 0,
+        "…the bar follows the parts the background process sends, then says it's sent (" .. parts_said .. ")")
+    -- another background job running: sent here, each part on the bar as it goes
+    fresh()
+    Async.local_jobs = 1
+    Remote.sendLogs = function(_path, _note, _post, progress) progress(1, 1); return 1, nil, 1 end
+    plugin:sendLogToDeveloper("again")
+    Async.local_jobs = 0
+    check(#made == 2 and said[1] == "Sending the diagnostic log \u{00B7} part 1 of 1" and repaints >= 2 and made[2].ok == true and #messages() == 0,
+        "another background job running: sent here, with the bar drawn before and at each part")
+    -- most of it sent: too long for this bar, so in the middle as before; on a wider one, on the bar until tapped
+    fresh()
+    plugin:reportSent(6, "http_403", 8)
+    local mid = messages()
+    fits_up_to = 400
+    plugin:reportSent(6, "http_403", 8)
+    check(#mid == 1 and mid[1]:match("^Sent 6 of the 8 parts") and #made == 1 and made[1].done and made[1].ok == false
+        and made[1].text:match("^Sent 6 of the 8 parts of the diagnostic log to the developer; the report server refused the others %(http_403%)%. Thank you!$"),
+        "most of it sent: said whole in the middle where the bar is too narrow, on the bar (until tapped) where it fits")
+    fits_up_to = 60
+    -- one strip at a time
+    UIM._window_stack = { { widget = { name = "report banner" } } }
+    local waits = DB.otherStrip()
+    UIM._window_stack = {}
+    local Upd, WB = require("gzreader_update"), require("gzreader_wifibar")
+    check(waits and Upd.STRIPS["report banner"] and not WB.isMessage({ name = "report banner", text = "Sending…" }),
+        "the download bar waits while the report's bar is up; an update waiting for Home and the Wi-Fi bar's messages leave it out too")
+    local msrc = io.open(PLUGIN .. "/main.lua"):read("*a")
+    check(msrc:find("local bar = Bar.start()", 1, true) and msrc:find("build(bar and Bar.note or nil)", 1, true) and msrc:find("build(bar and Bar.now or nil)", 1, true)
+        and msrc:find('if require("gzreader_reportbar").finish(text, sent) then return end', 1, true),
+        "Send to the developer: the bar first, the parts noted for it, and what came of it on it")
+
+    os.remove(RB.path())
+    RB.banner, RB.state, RB.path, RB.MAX = nil, nil, kept.path, kept.max
+    Async.sync, NetS.usb, NetS.connected, Remote.sendLogs, LogS.exportTo = kept.sync, kept.usb, kept.connected, kept.send, kept.export
+    UIM.show, UIM.close, UIM.forceRePaint, UIM._window_stack = kept.show, kept.close, kept.repaint, kept.stack
+    Dev.isTouchDevice = kept.touch
+    package.loaded["gzreader_printbanner"], DB.update = kept.banner, kept.db_update
+    UI.scheduled = kept.scheduled
+end)()
+
 print("A pen pal on a drawing's page (gzreader_drawask.lua): ✦ and the AI writes back under each question")
 ;(function()
     local Ask = require("gzreader_drawask")
@@ -21413,6 +23535,7 @@ print("A pen pal on a drawing's page (gzreader_drawask.lua): ✦ and the AI writ
     package.loaded["ui/widget/infomessage"] = { new = function(_, o) said = o.text; return o end }
     local real_ask, real_png = AI.ask, Hw.png
     local asked, pending = {}, {}
+    local ssrc_ask = io.open(PLUGIN .. "/gzreader_sketch.lua"):read("*a")
     Hw.png = function(flat) return flat and #flat > 0 and ("PNG" .. #flat) or nil, "nothing written" end
     AI.ask = function(_p, q, done) asked[#asked + 1] = q; pending[#pending + 1] = done end
     local n0 = Ask.tap(screen)
@@ -21472,6 +23595,124 @@ print("A pen pal on a drawing's page (gzreader_drawask.lua): ✦ and the AI writ
     check(r0 == 0 and rr == 1 and w2.text == "About 1,939." and Ask.info(w2).state == "answer",
         "pen pal: a page opened with Wi-Fi on asks what's waiting (never turning Wi-Fi on for it)")
     check(Ask.busy[w2] == nil and Ask.info(w2).asking == nil, "pen pal: that it's asking isn't kept in the drawing")
+    -- what's been asked is known by the strokes themselves (each carries its answer's id), not by where it was
+    ;(function()
+        function sk:removeText(el) self.text_gone[el] = true end
+        local id1, id3 = Ask.info(a1).id, Ask.info(a3).id
+        check(type(id1) == "string" and id1 ~= id3 and id3 ~= Ask.info(a2).id and all[1].ask == id1 and Ask.info(w2).id == q2[1].ask,
+            "pen pal: every answer has an id, and its question's strokes carry it")
+        local n_before = #asked
+        Ask.tap(screen)
+        check(#asked == n_before, "pen pal: ✦ with everything on the page asked about asks nothing")
+        -- the question erased, its answer left; a new question written in the same place
+        local old = Ask.marked(sk.strokes, id3)
+        for _i, st in ipairs(old) do st.gone = true end
+        local q3 = { stroke(100, 180, 300, 220), stroke(310, 180, 420, 220) }
+        for _i, st in ipairs(q3) do sk.strokes[#sk.strokes + 1] = st end
+        local keep_live = sk.live
+        function sk:live() local o = {}; for _i, st in ipairs(self.strokes) do if not st.gone then o[#o + 1] = st end end; return o end
+        Ask.tap(screen)
+        local w3 = sk.texts[#sk.texts]
+        check(#old > 0 and #asked == n_before + 1 and asked[#asked].text:find("numbered 1 to 1", 1, true) and Ask.info(w3).state == "waiting"
+            and q3[1].ask == Ask.info(w3).id and q3[1].ask ~= id3,
+            "pen pal: a question erased and a new one written where it was: the new one is asked (it said \"Write a question\" before)")
+        -- what was asked is erased before the answer comes: the box goes, nothing is put on the page
+        for _i, st in ipairs(q3) do st.gone = true end
+        local texts_before = #sk:liveTexts()
+        pending[#pending]('{"replies":[{"boxes":[1],"reply":"Too late"}]}')
+        check(sk.text_gone[w3] == true and #sk:liveTexts() == texts_before - 1 and Ask.busy[w3] == nil,
+            "pen pal: the question erased while the answer was on its way: the answer is dropped and its box taken off")
+        -- a box left waiting whose question is gone: taken off at ✦ instead of sitting there for good
+        local q4 = { stroke(100, 900, 300, 940) }
+        sk.strokes[#sk.strokes + 1] = q4[1]
+        Ask.tap(screen)
+        local w4 = sk.texts[#sk.texts]
+        pending[#pending](nil, "no Wi-Fi")
+        check(Ask.info(w4).state == "waiting" and w4.text:find("No answer yet (no Wi-Fi)", 1, true) ~= nil, "pen pal: no Wi-Fi: the box says so and waits")
+        q4[1].gone = true
+        local n4 = #asked
+        said = nil
+        package.loaded["ui/widget/infomessage"] = { new = function(_, o) said = o.text; return o end }
+        Ask.tap(screen)
+        package.loaded["ui/widget/infomessage"] = real_info
+        check(sk.text_gone[w4] == true and #asked == n4 and tostring(said):find("then tap ✦", 1, true) ~= nil,
+            "pen pal: a waiting box whose question was erased is taken off at ✦")
+        -- an ask that never comes back isn't \"asking\" for ever
+        local q5 = { stroke(100, 1000, 300, 1040) }
+        sk.strokes[#sk.strokes + 1] = q5[1]
+        Ask.tap(screen)
+        local w5 = sk.texts[#sk.texts]
+        local n5 = #asked
+        Ask.tap(screen)
+        check(#asked == n5 and Ask.asking(w5) == true and Ask.asking(w5, os.time() + Ask.BUSY_SECONDS - 1) == true, "pen pal: asking: ✦ again waits")
+        check(Ask.asking(w5, os.time() + Ask.BUSY_SECONDS) == false and Ask.busy[w5] == nil, "…but not for ever: after " .. Ask.BUSY_SECONDS .. " s it can be asked again")
+        Ask.tap(screen)
+        check(#asked == n5 + 1, "…and ✦ then asks it again")
+        pending[#pending]('{"replies":[{"boxes":[1],"reply":"Five"}]}')
+        -- an answer from before the ids still counts by its question's area; what's written elsewhere is new
+        local legacy = { text = "old", x = 0, y = 0, width = 10, height = 10, customData = { gzAsk = { state = "answer", q = { 0, 0, 50, 50 } } } }
+        local inside_old, outside = stroke(10, 10, 30, 30), stroke(600, 600, 700, 640)
+        local un = Ask.unasked({ inside_old, outside, all[1] }, { { 0, 0, 100, 100 } }, function(st) return st.box end, { [id1] = true })
+        check(#un == 1 and un[1] == outside and Ask.info(legacy).id == nil, "pen pal: an answer made before the ids covers its area, as it did")
+        local un2 = Ask.unasked({ all[1] }, {}, function(st) return st.box end, {})
+        check(#un2 == 1, "pen pal: an answer erased: its question can be asked again")
+        -- a stroke from the drawing keeps the id in the drawing (customData.gzAsked), and gets it back when opened
+        local from_file = { box = { x0 = 0, y0 = 0, x1 = 1, y1 = 1 }, el = { type = "freedraw" } }
+        Ask.mark({ from_file }, "abc")
+        check(from_file.ask == "abc" and from_file.el.customData.gzAsked == "abc" and Ask.left({ from_file, { gone = true } }) == 1,
+            "pen pal: the id is kept with the stroke in the drawing")
+        check(ssrc_ask:find('local ask = type(el.customData) == "table" and el.customData.gzAsked or nil', 1, true) ~= nil
+            and ssrc_ask:find("el.customData.gzAsked = st.ask", 1, true) ~= nil,
+            "…read when a drawing is opened, written when it's saved")
+        sk.live = keep_live
+    end)()
+    -- AI.ask always answers once: it waits its turn behind other background work, and says when Wi-Fi never came
+    ;(function()
+        local UIMq = require("ui/uimanager")
+        local Netq, Asyncq = require("gzreader_net"), require("gzreader_async")
+        local keep_run, keep_bg, keep_in, keep_post, keep_usb = Netq.run, Asyncq.background, UIMq.scheduleIn, AI.post, Netq.usb
+        local later, bg = {}, {}
+        UIMq.scheduleIn = function(_s, secs, fn) later[#later + 1] = { secs = secs, fn = fn } end
+        Asyncq.background = function(_fn, done) bg[#bg + 1] = done end
+        Netq.usb = nil
+        Netq.run = function(fn) fn() end
+        local got = {}
+        real_ask(plugin, { text = "q", what = "test" }, function(text, why) got[#got + 1] = { text, why } end)
+        bg[1](nil, "busy")
+        check(#got == 0 and #later == 1 and later[1].secs == AI.BUSY_WAIT, "AI.ask: other background work running (a drawing being saved): it waits, it doesn't give up")
+        later[1].fn()
+        check(#bg == 2, "…and asks again a moment later")
+        bg[2](200, '{"content":[{"type":"text","text":"Hello"}]}')
+        check(#got == 1 and got[1][1] == "Hello", "…and the answer comes (" .. tostring(got[1] and got[1][2]) .. ")")
+        later, bg, got = {}, {}, {}
+        real_ask(plugin, { text = "q", what = "test" }, function(text, why) got[#got + 1] = { text, why } end)
+        for _i = 1, AI.BUSY_TRIES do bg[#bg](nil, "busy"); later[#later].fn() end
+        bg[#bg](nil, "busy")
+        check(#got == 1 and got[1][1] == nil and got[1][2] == "no answer (busy)" and #bg == AI.BUSY_TRIES + 1, "…busy for too long: told so, once")
+        -- Wi-Fi never comes: gzreader_net drops the request silently; the one who asked is told
+        later, bg, got = {}, {}, {}
+        local held
+        Netq.run = function(fn) held = fn end
+        real_ask(plugin, { text = "q", what = "test" }, function(text, why) got[#got + 1] = { text, why } end)
+        check(#got == 0 and #later == 1 and later[1].secs == AI.WIFI_WAIT and AI.WIFI_WAIT > 90, "AI.ask: no Wi-Fi yet: it waits for it")
+        later[1].fn()
+        check(#got == 1 and got[1][2] == "no Wi-Fi", "…Wi-Fi never came: told \"no Wi-Fi\" (it waited for ever before)")
+        held()
+        check(#bg == 0 and #got == 1, "…and Wi-Fi coming after that asks nothing")
+        -- Wi-Fi comes in time: the wait does nothing
+        later, bg, got = {}, {}, {}
+        real_ask(plugin, { text = "q", what = "test" }, function(text, why) got[#got + 1] = { text, why } end)
+        held()
+        later[1].fn()
+        check(#got == 0 and #bg == 1, "…Wi-Fi came in time: asked, and no \"no Wi-Fi\"")
+        -- a Kindle that syncs through a computer: told at once
+        later, bg, got = {}, {}, {}
+        Netq.usb = true
+        Netq.run = function() end
+        real_ask(plugin, { text = "q", what = "test" }, function(text, why) got[#got + 1] = { text, why } end)
+        check(#later == 1 and later[1].secs == 0, "…no Wi-Fi on this Kindle: told at once")
+        Netq.run, Asyncq.background, UIMq.scheduleIn, AI.post, Netq.usb = keep_run, keep_bg, keep_in, keep_post, keep_usb
+    end)()
     -- the fonts: Caveat for answers, Patrick Hand for boxes in it from memos, else the usual
     check(Ask.face({ fontFamily = "system-ui, sans-serif" }, 20) == nil and Ask.face(a1, 20) ~= nil and Ask.face({ fontFamily = "'Caveat', cursive" }, 20) ~= nil
         and Ask.face({ fontFamily = "'Patrick Hand', cursive" }, 20) ~= nil and io.open(PLUGIN .. "/fonts/Caveat-Regular.ttf") ~= nil
@@ -21897,6 +24138,23 @@ print("Fit pictures: Fill (pages stretched to the whole screen), per book, with 
     kept.gzreader_pb_fill_screen = true
     PB.onOpen(ui)
     check(PB.isFilled(ui) and T.reopened == T.before + 3, "…a book that chose Fill for itself has it whatever the default")
+    check(PB.choose(ui, 4) and PB.choice(ui) == 4 and PB.isFilled(ui) and kept.gzreader_pb_crop,
+        "Crop & Fill keeps Fill and the crop choice with the book")
+    PB.onOpen(ui)
+    check(type(ui.document._gz_crop_page) == "function" and not PB.choose(ui, 4), "crop restored when the reader opens")
+    PB.choose(ui, 3)
+    PB.onOpen(ui)
+    check(PB.choice(ui) == 3 and not kept.gzreader_pb_crop and not ui.document._gz_crop_page, "Fill restores the original paper")
+    ;(function()
+        local crop = require("gzreader_pagecrop")
+        local x, y, w, h = crop.bounds(100, 150, function(a, b)
+            return a >= 5 and a < 92 and b >= 8 and b < 140 or a == 0 and b == 100
+        end)
+        check(x == 0 and y == 6 and w == 94 and h == 136, "trim paper with padding and keep an isolated mark on the left edge")
+        check(not crop.bounds(100, 150, function() return false end), "no boundary on a blank page")
+        check(not crop.bounds(100, 150, function() return true end), "edge-to-edge artwork left alone")
+        check(not crop.bounds(100, 150, function(a, b) return a == 50 and b == 75 end), "no aggressive zoom on sparse pages")
+    end)()
     -- a book whose pages are all far from the screen's shape: Fill chosen, nothing stretched, and no fitting at every opening
     kept.gzreader_pb_shape, kept.gzreader_pb_shapes = 1.5, PB.SHAPES
     PB.set(ui, true)
@@ -22129,6 +24387,8 @@ print("Fit pictures: bigger when the bars are hidden, and its options")
         return t
     end
     local top = src("modules/reader/patches/reader_top_status_bar.lua")
+    check(top:find("local function footer_toggled_off(footer)", 1, true) and top:find("local top_hidden = view ~= nil and (footer_toggled_off(footer)", 1, true),
+        "the margin calculation passes the footer to the same hidden-bar check as the painter")
     check(top:find('require("common/gz_header_reserve").margins(view, reserve, top_hidden, bottom_hidden)', 1, true)
         and top:find("bottom - (tonumber(self._gz_bottom_cut) or 0)", 1, true),
         "ZenOS's margins ask it, and take the status bar's room off the bottom margin")
@@ -23312,7 +25572,7 @@ print("Kindles without REAGL: flash when the screen changes")
     if src then src:close() end
     local ed = { covers_fullscreen = true, gz_no_flash = true }
     local estack = { { widget = { name = "home" } }, { widget = ed } }
-    check(text:match("local Editor = InputContainer:extend{ covers_fullscreen = true,%s*gz_no_flash = true }")
+    check(text:match("local Editor = InputContainer:extend{ covers_fullscreen = true, _gz_private_note = true,%s*gz_no_flash = true }")
         and Eink.inPlayer(estack) and Eink.flashesFor(ed, { { widget = {} } }) and not Eink.flashesFor({ covers_fullscreen = true }, estack),
         "the note editor: typing doesn't flash the screen at every key (only its opening and closing do)")
 end)()
@@ -24994,6 +27254,26 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         backend = function() return "bookorbit" end, api = fake.api }
     local saved_qc = N.quickCheck
     N.quickCheck = function() return false end
+    do
+        Touch.player = function() return false end
+        local original = { id = 104, fileSizeKb = 5120 }
+        local got
+        shown_d = nil
+        Open.chooseDownload(fake, original, function(b) got = b end)
+        check(not shown_d and got and got.gz_variant == "audioless_epub" and not got.fileSizeKb and not original.gz_variant,
+            "no sound: download Book only without asking or keeping the narrated size")
+        local plain = { id = 101 }
+        Open.chooseDownload(fake, plain, function(b) got = b end)
+        check(got == plain and not shown_d, "no sound: plain books download unchanged")
+        local rows, choice = BP.choices(narr5, nil)
+        check(#rows == 0 and choice == "audioless_epub", "no sound: the book page chooses the text EPUB silently")
+        rows, choice = BP.choices(narr5, { id = "a104" }, nil, true, "audio")
+        check(#rows == 0 and choice == "audioless_epub", "no sound: no audiobook or narration choice for a paired book")
+        rows, choice = BP.choices(nil, { id = "a104" }, nil, nil)
+        check(#rows == 0 and choice == nil, "no sound: Home stays on the ebook while its details load")
+        check(not Open.canAddNarration(fp, nb), "no sound: no Download with narration in the hold menu")
+        Touch.player = function() return true end
+    end
     local can1 = Open.canAddNarration(fp, nb)
     N.quickCheck = function() return true end
     local can2 = Open.canAddNarration(fp, nb)
@@ -26127,8 +28407,16 @@ print("Mark up a book's page: the page as a drawing's background, the note in Me
     local was_enqueue, was_soon, was_reload = Notes.enqueue, Notes.sendSoon, Notes.reloadBoard
     Notes.enqueue = function(_p, q) queued = q; q.id = "q1"; return q end
     Notes.sendSoon, Notes.reloadBoard = function() end, function() end
-    Notes.edit(plugin, nil, { markup_pages = {}, markup_title = "T — Ch 1" })
-    check(got and got.markup_title == "T — Ch 1", "…the editor is given the drawing's name")
+    local can_draw = Notes.canDraw
+    Notes.canDraw = function() return true end
+    local recovered = require("gzreader_drawing").newScene()
+    require("gzreader_drawdraft").open(plugin, "recovered", { kind = "note", title = "Recovered", pages = { recovered, recovered } })
+    check(got and got.open_drawing and got.new_drawing and got.draft_id == "recovered" and got.draft_title == "Recovered"
+        and #got.markup_pages == 2 and got.markup_pages[2].scene == recovered, "recovery hands every page and its own id to the editor")
+    Notes.edit(plugin, nil, { markup_pages = {pg}, markup_title = "T — Ch 1" })
+    Notes.canDraw = can_draw
+    check(got and got.open_drawing and got.markup_title == "T — Ch 1" and got.markup_pages[1] == pg and not got.draft_id,
+        "the editor gets the captured book page and its name without inheriting another drawing's recovery id")
     got.on_save("# T — Ch 1\n\n#reading", "PRIVATE", false, nil, false, nil, nil, nil)
     check(queued and queued.op == "create" and queued.content == "# T — Ch 1\n\n#reading", "saved: the note is the drawing's name and the tags chosen")
     NE.show = was_show_ne
@@ -26894,6 +29182,114 @@ print("Memos: single sign-on from the setup page; the Kindle makes an access tok
     if saved_cache then local o = io.open(cache, "wb"); if o then o:write(saved_cache); o:close() end else os.remove(cache) end
 end)()
 
+print("Bingo's Ready and call time: everyone's Ready starts the calling; whoever made the room sets how often (gzreader_bingoroom.lua)")
+;(function()
+    local BR = require("gzreader_bingoroom")
+    local HG = require("gzreader_hubgames")
+    local real_name = HG.name
+    HG.name = function(id) return "P" .. tostring(id) end
+    local ok, err = pcall(function()
+        local setup = BR.setup()
+        check(setup.ready == true and setup.every == 8, "a new room has Ready, with a ball every 8 seconds once it starts")
+        local r = BR.new({ id = 1, by = 1, players = { 1, 2 }, invited = { 3 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        local open, label = BR.callButton(r)
+        local lines = BR.lines(r)
+        check(open == true and label == "Ready" and lines.count == "Press Ready when you're set" and lines.earlier == "Not yet: you, P2, P3 (asked)"
+            and lines.hint == "Once everyone's ready: a ball every 8 seconds.",
+            "not begun: Ready in place of Start calling; who isn't ready yet, those asked too (" .. tostring(lines.earlier) .. ")")
+        local news = BR.apply(r, { events = { { seq = 1, by = 2, kind = "ready", body = { ready = true } } }, invited = {} })
+        check(news[1] and news[1].text == "P2 is ready." and BR.lines(r).earlier == "Ready: P2 · Not yet: you",
+            "another's Ready: said, and the line follows (the one asked said no: gone from it)")
+        -- Start anyway (the owner, 2026-12-21: "Yes start anyway for bingo"): whoever made the room, once they're ready
+        -- themselves, with two or more in it and someone still to press Ready or to answer
+        local sa1 = BR.new({ id = 12, by = 1, players = { 1, 2 }, invited = { 3 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        local sa2 = BR.new({ id = 12, by = 1, players = { 1, 2 }, invited = { 3 }, state = "playing", hub_seed = 42, setup = setup }, 2)
+        local before_ready = BR.mayStart(sa1)
+        BR.apply(sa1, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } } } })
+        BR.apply(sa2, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } }, { seq = 2, by = 2, kind = "ready", body = { ready = true } } } })
+        local sa_open, sa_label = BR.callButton(sa1)
+        check(before_ready == false and BR.mayStart(sa1) and sa_open == true and sa_label == "Start anyway" and BR.notYet(sa1) == "P2, P3 (asked)"
+            and BR.lines(sa1).hint == "Or press Start anyway: a ball every 8 seconds.",
+            "whoever made the room, ready, with someone to wait for: the button turns to Start anyway, and says who it won't wait for")
+        check(not BR.mayStart(sa2) and select(2, BR.callButton(sa2)) == "You're ready" and BR.lines(sa2).hint == "Once everyone's ready: a ball every 8 seconds.",
+            "nobody else in the room is offered it")
+        local alone = BR.new({ id = 13, by = 1, players = { 1 }, invited = { 2 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        BR.apply(alone, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } } } })
+        local settled = BR.new({ id = 14, by = 1, players = { 1, 2 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        BR.apply(settled, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } }, { seq = 2, by = 2, kind = "ready", body = { ready = true } } } })
+        check(not BR.mayStart(alone) and select(2, BR.callButton(alone)) == "You're ready" and not BR.mayStart(settled) and select(2, BR.callButton(settled)) == "You're ready",
+            "not alone in the room, and not when everyone's ready and nobody's asked (the hub starts that by itself)")
+        -- the hub says who started it, then the first ball: told to the others, and the button is the hub's pace again
+        local start_news = { events = { { seq = 3, by = 1, kind = "start", body = { anyway = true } }, { seq = 4, by = 1, kind = "draw", body = { items = { 9 }, left = 74 } } } }
+        local told2 = BR.apply(sa2, start_news)
+        start_news.events[1].seq, start_news.events[2].seq = 2, 3
+        local told1 = BR.apply(sa1, start_news)
+        check(told2[1] and told2[1].text == "P1 started the calling." and #sa2.calls == 1 and #told1 == 0 and #sa1.calls == 1 and not BR.mayStart(sa1)
+            and select(2, BR.callButton(sa1)) == "A ball every 8 seconds", "started anyway: the others are told who started it; the first ball is called and the hub calls on")
+        -- Leave game (the hub's `left`): someone's out of the room, and it goes on. When whoever made it leaves, the hub
+        -- says whose it is now, and its call time and Start anyway are theirs
+        local lv_events = { { seq = 1, by = 2, kind = "ready", body = { ready = true } }, { seq = 2, by = 3, kind = "ready", body = { ready = true } },
+            { seq = 3, by = 1, kind = "left", body = { who = 1, by = 2 } } }
+        local lv2 = BR.new({ id = 15, by = 1, players = { 1, 2, 3 }, invited = {}, state = "playing", hub_seed = 42, setup = setup }, 2)
+        local lv3 = BR.new({ id = 15, by = 1, players = { 1, 2, 3 }, invited = {}, state = "playing", hub_seed = 42, setup = setup }, 3)
+        local lv_before = BR.mayPace(lv2)
+        local lv_news2 = BR.apply(lv2, { events = lv_events, players = { 2, 3 } })
+        local lv_news3 = BR.apply(lv3, { events = lv_events, players = { 2, 3 } })
+        check(lv_before == false and #lv2.players == 2 and lv2.players[1] == 2 and lv2.players[2] == 3 and lv2.by == 2 and BR.mayPace(lv2) and not BR.mayPace(lv3) and lv3.by == 2
+            and lv_news2[#lv_news2 - 1].text == "P1 left the room." and lv_news2[#lv_news2].text == "The room is yours now." and lv_news3[#lv_news3].text == "The room is P2's now."
+            and BR.lines(lv2).earlier == "Ready: you, P3" and BR.lines(lv2).banner == "with P3",
+            "whoever made the room leaves: out of it on every Kindle, and the room (its call time) is the next player's: " .. tostring(lv_news3[#lv_news3] and lv_news3[#lv_news3].text))
+        -- (a Kindle that opens the room after they left has the hub's players without them: the same room from the first event)
+        local lv_late = BR.new({ id = 15, by = 2, players = { 2, 3 }, invited = {}, state = "playing", hub_seed = 42, setup = setup }, 3)
+        BR.apply(lv_late, { events = lv_events, players = { 2, 3 } })
+        check(#lv_late.players == 2 and lv_late.by == 2 and BR.lines(lv_late).earlier == "Ready: P2, you", "…and the same for a Kindle that opens the room afterwards")
+        -- (someone who left and came back needn't say Ready again: the hub still counts it)
+        local lv_back = BR.new({ id = 16, by = 1, players = { 1, 2 }, invited = {}, state = "playing", hub_seed = 42, setup = setup }, 1)
+        local back_news = BR.apply(lv_back, { events = { { seq = 1, by = 2, kind = "ready", body = { ready = true } }, { seq = 2, by = 2, kind = "left", body = { who = 2 } } }, players = { 1 } })
+        local back_alone = #lv_back.players
+        BR.apply(lv_back, { events = { { seq = 3, by = 2, kind = "join", body = {} } }, players = { 1, 2 } })
+        check(back_alone == 1 and back_news[#back_news].text == "P2 left the room." and lv_back.by == 1 and #lv_back.players == 2 and BR.lines(lv_back).earlier == "Ready: P2 · Not yet: you",
+            "someone else leaves: just out of the room; back again, they're still ready")
+        -- a big room (Bingo takes twelve: eleven friends and you): the ready are counted, and of those it waits on
+        -- the first three are named, you first
+        local big = BR.new({ id = 9, by = 1, players = { 1, 2, 3, 4, 5, 6, 7 }, invited = { 8, 9, 10, 11, 12 }, state = "playing", hub_seed = 42, setup = setup }, 3)
+        BR.apply(big, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } }, { seq = 2, by = 5, kind = "ready", body = { ready = true } } } })
+        local big_line = BR.lines(big).earlier
+        local five = BR.new({ id = 10, by = 1, players = { 1, 2, 3, 4, 5 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        for seq, by in ipairs({ 1, 2, 3, 4, 5 }) do BR.apply(five, { events = { { seq = seq, by = by, kind = "ready", body = { ready = true } } } }) end
+        local four = BR.new({ id = 11, by = 1, players = { 1, 2, 3, 4 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        check(big_line == "Ready: 2 of 12 · Not yet: you, P2, P4 and 7 more" and BR.readyLine(five) == "Ready: 5 of 5"
+            and BR.readyLine(four) == "Not yet: you, P2, P3, P4" and require("gzreader_gamefriends").MAX.bingo == 11,
+            "a big room: Ready counted and the first three it waits on named, you first; up to eleven friends asked (" .. tostring(big_line) .. ")")
+        BR.apply(r, { events = { { seq = 2, by = 1, kind = "ready", body = { ready = true } }, { seq = 3, by = 2, kind = "ready", body = { ready = true } } } })
+        open, label = BR.callButton(r)
+        check(open == false and label == "You're ready" and BR.lines(r).count == "You're ready" and r.ready[2] == true,
+            "your own Ready: the button can't be pressed again and says so (a second Ready from P2 changes nothing)")
+        BR.apply(r, { events = { { seq = 4, by = 1, kind = "draw", body = { items = { 7 }, left = 74 } } } })
+        open, label = BR.callButton(r)
+        lines = BR.lines(r)
+        check(open == false and label == "A ball every 8 seconds" and lines.count == "Ball 1 of 75" and lines.earlier == "" and lines.hint == nil,
+            "the hub's first ball: calling, a ball every 8 seconds; the Ready line goes")
+        -- the call time: whoever made the room, till it's over
+        local theirs = BR.new({ id = 2, by = 2, players = { 1, 2 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        check(BR.mayPace(r) and not BR.mayPace(theirs), "the call time is for whoever made the room")
+        BR.apply(r, { events = { { seq = 5, by = 1, kind = "settings", body = { every = 15 } } } })
+        check(r.every == 15 and select(2, BR.callButton(r)) == "A ball every 15 seconds", "a new call time, followed at once")
+        r.winner = 2
+        check(not BR.mayPace(r), "…and none once the room is won")
+        -- a room an older GZreader made: Start calling, as before; with no pace, no Ready
+        local old = BR.new({ id = 3, by = 2, players = { 1, 2 }, state = "playing", hub_seed = 42, setup = { rules = BR.RULES, every = 8 } }, 1)
+        check(select(2, BR.callButton(old)) == "Start calling" and BR.lines(old).hint == nil, "a room from before Ready: Start calling")
+        local kept = BR.EVERY
+        BR.EVERY = nil
+        local unpaced = BR.setup()
+        BR.EVERY = kept
+        check(unpaced.ready == nil and unpaced.every == nil, "a room without the hub's pace has no Ready (the hub wouldn't take it)")
+    end)
+    HG.name = real_name
+    check(ok, "Bingo's Ready and call time: no Lua error " .. tostring(err))
+end)()
+
 print("Games changed on the hub's page: a closed game is over on the Kindles, Bingo follows a new pace")
 ;(function()
     local BR, MR, WR = require("gzreader_bingoroom"), require("gzreader_mancalaroom"), require("gzreader_wordtilesroom")
@@ -26925,6 +29321,31 @@ print("Games changed on the hub's page: a closed game is over on the Kindles, Bi
     end)
     check(ok, "games changed on the hub: " .. tostring(err))
     HG.name = real_name
+end)()
+
+print("Notifications from the device hub (Home Assistant's): shown once, at once, and said to be shown")
+;(function()
+    local HN = require("gzreader_hubnotices")
+    local UIM = require("ui/uimanager")
+    local fake = { store = { hub = { server = "https://hub.example.com", id = 1 } }, saveSoon = function() end }
+    local shown, real_show, real_info = {}, UIM.show, package.loaded["ui/widget/infomessage"]
+    UIM.show = function(_s, w) shown[#shown + 1] = w end
+    package.loaded["ui/widget/infomessage"] = { new = function(_c, o) return o end }
+    local ok, err = pcall(function()
+        local n = HN.take(fake, { { id = 10, title = "Dinner", message = "Dinner's ready!\1", timeout = 30 }, { id = 11, message = "Bedtime" },
+                                  { id = 12, title = "only a title" }, { id = 13, message = "x", timeout = 99999 } })
+        check(n == 3 and #shown == 3 and shown[1].text == "Dinner\n\nDinner's ready! " and shown[1].timeout == 30 and shown[2].text == "Bedtime"
+            and shown[2].timeout == nil and shown[3].timeout == nil,
+            "shown at once: title, then its words; tapped away, or gone after its seconds (none past an hour); one with no words isn't")
+        local rep = HN.report(fake)
+        check(rep and table.concat(rep, ",") == "10,11,13", "the next check-in says which were shown")
+        check(HN.take(fake, { { id = 10, message = "again" } }) == 0, "one handed over again: shown once")
+        HN.sent(fake, rep)
+        check(HN.report(fake) == nil, "…and once said, it's off the list")
+        check(HN.text({ message = ("w"):rep(900) }):len() == 500, "at most 500 characters")
+    end)
+    UIM.show, package.loaded["ui/widget/infomessage"] = real_show, real_info
+    check(ok, "notifications from the hub: " .. tostring(err))
 end)()
 
 print("Actions from the device hub: done once, an update or restart only on Home, how it went sent back")
@@ -26985,6 +29406,80 @@ print("Actions from the device hub: done once, an update or restart only on Home
     UIM.scheduleIn, UIM.restartKOReader = real_in, real_restart
     Update.fetchInBackground, Update.idlePlace, Update.autoInstallSoon, Hub.fetchVault, Hub.checkin = real_fetch, real_idle, real_soon, real_vault, real_checkin
     Update.install_once = nil
+end)()
+
+print("A sign-in typed on the person's own page at the hub: opened with this Kindle's key, connected, kept at the hub")
+;(function()
+    local HA = require("gzreader_hubactions")
+    local Hub = require("gzreader_hub")
+    local Vault = require("gzreader_hubvault")
+    local Async = require("gzreader_async")
+    local Update = require("gzreader_update")
+    local UIM = require("ui/uimanager")
+    local real = { signIn = Hub.signIn, vaultKey = Hub.vaultKey, request = Hub.request, run = Async.run, idle = Update.idlePlace, checkin = Hub.checkin,
+        announce = Hub.announce, sched = UIM.scheduleIn }
+    local ok, err = pcall(function()
+        local priv, pub = Vault.keypair()
+        local fake = { store = { hub = { server = "https://hub.example.com", token = "gzh_x", id = 4, priv = priv, pub = pub } }, saveSoon = function() end, save = function() end }
+        local signed, posted = {}, {}
+        Update.idlePlace = function() return "home" end
+        UIM.scheduleIn = function() end
+        Hub.checkin = function() end
+        Hub.announce = function() end
+        Hub.signIn = function(_p, d) signed[#signed + 1] = d; return d.token ~= "BAD", "refused" end
+        Hub.vaultKey = function() return nil end
+        local offer = Vault.sealOffer(pub, 4, { v = 1, service = "memos", server = "https://notes.example.com", token = "MEMOS-TOKEN" })
+        HA.take(fake, { { id = 21, action = "connect", service = offer.service, epk = offer.epk, sealed = offer.sealed } })
+        local d = fake.store.hub.actions_done
+        check(#signed == 1 and signed[1].server == "https://notes.example.com" and signed[1].token == "MEMOS-TOKEN" and d[#d].id == 21 and d[#d].ok == true
+            and d[#d].note == "connected", "opened with this Kindle's own key and connected with, as typed (no vault key here: not kept at the hub)")
+        -- with the person's vault key: also kept at the hub, sealed under it, replacing what was there
+        local vault_key = string.rep("k", 32)
+        Hub.vaultKey = function() return vault_key, 7 end
+        Async.run = function(_o, work, done) done(work()) end
+        Hub.request = function(method, server, path, body) posted[#posted + 1] = { method = method, path = path, body = body }; return 200, {} end
+        offer = Vault.sealOffer(pub, 4, { v = 1, service = "memos", server = "https://notes.example.com", token = "MEMOS-TOKEN-2" })
+        HA.take(fake, { { id = 22, action = "connect", service = "memos", epk = offer.epk, sealed = offer.sealed } })
+        local item = posted[1] and posted[1].body
+        local opened = item and Vault.openItem(vault_key, 7, { service = item.service, sealed = item.sealed })
+        check(posted[1] and posted[1].path == "/api/v1/vault/item" and item.replace == true and item.label == "notes.example.com" and opened and opened.token == "MEMOS-TOKEN-2",
+            "…and with the person's key here, kept at the hub sealed under it (replacing), for their other Kindles")
+        check(d[#d].id == 22 and d[#d].note == "connected, and kept at the hub for your other Kindles", "its card says so")
+        -- not for this Kindle, or refused by the service: said so, nothing connected
+        local other = Vault.sealOffer(pub, 5, { v = 1, service = "memos", server = "https://notes.example.com", token = "X" })
+        HA.take(fake, { { id = 23, action = "connect", service = "memos", epk = other.epk, sealed = other.sealed } })
+        check(d[#d].id == 23 and d[#d].ok == false and d[#d].note:find("wasn't locked for this Kindle", 1, true) and #signed == 2, "sealed for another Kindle: not opened, said so")
+        local bad = Vault.sealOffer(pub, 4, { v = 1, service = "memos", server = "https://notes.example.com", token = "BAD" })
+        HA.take(fake, { { id = 24, action = "connect", service = "memos", epk = bad.epk, sealed = bad.sealed } })
+        check(d[#d].id == 24 and d[#d].ok == false and d[#d].note == "refused" and #posted == 1, "refused by the service: said so, and nothing kept at the hub")
+        local swapped = Vault.sealOffer(pub, 4, { v = 1, service = "immich", server = "https://x.example.com", key = "K" })
+        HA.take(fake, { { id = 25, action = "connect", service = "memos", epk = swapped.epk, sealed = swapped.sealed } })
+        check(d[#d].id == 25 and d[#d].ok == false, "a sign-in for another service than the action says: not taken")
+        -- a feed for the person's own daily paper, added on their page at the hub: one of this Kindle's own feeds, nothing signed in
+        local Daily = require("gzreader_daily")
+        local FEED = "https://news.example.com/feed.xml?key=FEED-KEY-9"
+        local feed = Vault.sealOffer(pub, 4, { v = 1, service = "paper_feed", url = FEED, name = "Town Crier", topic = "Around here" })
+        HA.take(fake, { { id = 26, action = "connect", service = "paper_feed", epk = feed.epk, sealed = feed.sealed } })
+        local own = Daily.store(fake).feeds
+        check(d[#d].id == 26 and d[#d].ok == true and d[#d].note == "added to the paper" and #own == 1 and own[1].url == FEED
+            and own[1].name == "Town Crier" and own[1].topic == "Around here" and #signed == 3,
+            "a feed for the daily paper from the person's own page: one of this Kindle's own feeds, under its section; nothing signed in")
+        HA.take(fake, { { id = 27, action = "connect", service = "paper_feed", epk = feed.epk, sealed = feed.sealed } })
+        check(d[#d].id == 27 and d[#d].ok == true and d[#d].note == "already in the paper" and #Daily.store(fake).feeds == 1, "…the same again: already there, said so")
+        local junk = Vault.sealOffer(pub, 4, { v = 1, service = "paper_feed", url = "not an address" })
+        HA.take(fake, { { id = 28, action = "connect", service = "paper_feed", epk = junk.epk, sealed = junk.sealed } })
+        check(d[#d].id == 28 and d[#d].ok == false and d[#d].note == "not a feed's address", "…not an address: said so")
+        require("gzreader_log").flush()
+        local lf = io.open(WORK .. "/gzreader.log", "rb")
+        local lt = lf and lf:read("*a") or ""
+        if lf then lf:close() end
+        check(lt:find("a feed added to the daily paper from the person's own page; 1 feeds now", 1, true) and not lt:find("FEED-KEY-9", 1, true)
+            and not lt:find("news.example.com", 1, true),
+            "…the log says a feed was added, and has neither its address (it can carry a key) nor its site")
+    end)
+    check(ok, "a sign-in from the person's own page: " .. tostring(err))
+    Hub.signIn, Hub.vaultKey, Hub.request, Async.run, Update.idlePlace, Hub.checkin, Hub.announce, UIM.scheduleIn =
+        real.signIn, real.vaultKey, real.request, real.run, real.idle, real.checkin, real.announce, real.sched
 end)()
 
 print("The device hub: joining with a code, checking in, the name and the update switch both ways")
@@ -27132,6 +29627,54 @@ print("The device hub: joining with a code, checking in, the name and the update
     hs.at = os.time()
     Hub.checkin(plugin, nil, function(o, w) done, why = o, w end)
     check(done == false and why == "recent", "checked in a moment ago: not again for " .. (Hub.CHECK_EVERY / 60) .. " minutes")
+    -- on waking and at start (owner, 2026-12-18: a Paperwhite "Last seen 7 days ago": only Wi-Fi coming up checked in)
+    ;(function()
+        local Net = require("gzreader_net")
+        local UIM = require("ui/uimanager")
+        local real = { connected = Net.connected, run = Net.run, checkin = Hub.checkin, sched = UIM.scheduleIn, usb = Net.usb, tick = Hub.tick, at = hs.at }
+        local calls, ran, scheduled = {}, {}, {}
+        Hub.checkin = function(_p, opts) calls[#calls + 1] = opts or {} end
+        Net.run = function(fn, opts) ran[#ran + 1] = opts; fn() end
+        UIM.scheduleIn = function(_self, secs, f) scheduled[#scheduled + 1] = { secs, f } end
+        Hub.tick, Net.usb = nil, nil
+        local ok, err = pcall(function()
+            Net.connected = function() return true end
+            Hub.onWake(plugin)
+            check(#calls == 1 and #ran == 0 and #scheduled == 1 and scheduled[1][1] == Hub.CHECK_EVERY,
+                "started or woken with Wi-Fi on: a check-in (when 30 minutes have passed), and one every 30 minutes while awake")
+            Hub.onWake(plugin)
+            check(#scheduled == 1, "…one timer for the run")
+            Net.connected = function() return false end
+            calls, ran = {}, {}
+            hs.at = os.time() - 3600
+            Hub.onWake(plugin)
+            check(#calls == 0 and #ran == 0, "Wi-Fi off and the last check-in an hour ago: Wi-Fi left off")
+            hs.at = os.time() - Hub.STALE_AFTER - 60
+            Hub.onWake(plugin)
+            check(#calls == 1 and #ran == 1 and ran[1].quiet == true, "…over 6 hours ago: Wi-Fi turned on for one, quietly (so not when Wi-Fi is set to Off)")
+            calls, ran = {}, {}
+            hs.at = os.time() + 86400
+            Hub.onWake(plugin)
+            check(#ran == 1, "a clock set back since the last check-in: as good as old")
+            calls = {}
+            scheduled[1][2]()
+            check(#calls == 0 and scheduled[2] and scheduled[2][1] == Hub.CHECK_EVERY, "the 30-minute tick with Wi-Fi off: no check-in, Wi-Fi left off, the next tick kept")
+            Net.connected = function() return true end
+            scheduled[2][2]()
+            check(#calls == 1, "…with Wi-Fi on: a check-in")
+            Net.usb = true
+            calls, ran = {}, {}
+            Hub.onWake(plugin)
+            check(#calls == 0 and #ran == 0, "syncing through a computer: nothing")
+            local f = io.open(PLUGIN .. "/main.lua")
+            local main = f and f:read("*a") or ""
+            if f then f:close() end
+            local _a, n = main:gsub('require%("gzreader_hub"%)%.onWake, self', "")
+            check(n == 2, "main.lua asks at start and on every wake")
+        end)
+        check(ok, "check-ins at start and on waking: " .. tostring(err))
+        Hub.checkin, Net.run, Net.connected, UIM.scheduleIn, Net.usb, Hub.tick, hs.at = real.checkin, real.run, real.connected, real.sched, real.usb, real.tick, real.at
+    end)()
     Hub.checkin(plugin, { force = true }, function(o, w) done, why = o, w end)
     pg = portal(SERVER .. "/")
     check(done == true and pg:find("Notes: Memos · Will · memos.example.com", 1, true) and pg:find("Photos: Immich · Will · photos.example.com", 1, true)
@@ -27198,9 +29741,36 @@ print("The device hub: joining with a code, checking in, the name and the update
             and rep.paper.state.defaults.ars == false and rep.paper.state.defaults["bbc-world"] == true and rep.paper.state.defaults.hn == false
             and rep.paper.state.feeds == nil and rep.paper.feeds == nil and rep.paper.key == false,
             "the paper changed here: the next check-in carries on/off and the ticks, marked as changed")
-        check(not wire:find("FEED-KEY-1", 1, true) and not wire:find("news.example.com", 1, true) and not wire:find("Town Crier", 1, true),
-            "…and nothing of the person's own feeds: not an address, a site or a name (this device hasn't been handed their key)")
+        check(rep.paper.list == nil and wire:find(FEED, 1, true) == nil,
+            "check-in leaves readable personal feed addresses on the device")
         checkIn()
+        ;(function()
+            local calls = {}
+            local ask = Daily.hubAsk(Daily.feeds(plugin), os.time(), {})
+            local function request(method, path, body)
+                calls[#calls + 1] = {method, path, body}
+                if method == "GET" then return 200, {on = false} end
+                error("must not send personal feeds if the hub is off")
+            end
+            check(Daily.fromHub(ask, request, function() end) == nil and #calls == 1
+                and calls[1][2] == Daily.HUB_STATUS_PATH and calls[1][3] == nil,
+                "hub paper off: check live without a feed URL, then fall back to the Kindle")
+            calls = {}
+            check(Daily.fromHub(ask, function(method, path, body)
+                calls[#calls + 1] = {method, path, body}
+                return 404, {}
+            end, function() end) == nil and #calls == 1 and calls[1][1] == "GET",
+                "old hub: fall back instead of sharing personal feed URLs")
+            calls = {}
+            check(Daily.fromHub(ask, function(method, path, body)
+                calls[#calls + 1] = {method, path, body}
+                if #calls == 1 then return 200, {on = true} end
+                if #calls == 2 then return 202, {wait = 2} end
+                return 200, {on = false}
+            end, function() end) == nil and #calls == 3 and calls[2][1] == "POST" and calls[2][3] == ask
+                and calls[3][1] == "GET" and calls[3][3] == nil,
+                "hub paper switched off while waiting: recheck before retrying the feed upload")
+        end)()
         pp = paperPage()
         check(hs.paper_rev == 2 and hs.feeds_rev == nil and pp:find('name="enabled" value="1" checked', 1, true) and pp:find('name="d_ars" value="1">', 1, true)
             and pp:find('name="d_bbc-world" value="1" checked', 1, true) and pp:find("None of their own feeds here.", 1, true)
@@ -27225,6 +29795,8 @@ print("The device hub: joining with a code, checking in, the name and the update
             and not pp:find('name="enabled" value="1" checked', 1, true), "changed on both sides: the device's paper stands, and the hub shows it")
 
         -- changed here while a check-in is on its way: the hub's isn't put over it
+        Hub.apply(plugin, { device = {}, owner = "Alex Rose" }, {})
+        check(hs.owner == "Alex Rose", "check-in refreshes the name for Home")
         local sent2 = Hub.report(plugin)
         Daily.setDefaultOn(plugin, Daily.DEFAULT_FEEDS[2], true)
         Hub.apply(plugin, { device = {}, paper = { rev = 6, state = { enabled = true, defaults = {} } } }, sent2)
@@ -27232,6 +29804,46 @@ print("The device hub: joining with a code, checking in, the name and the update
             "the paper changed here while a check-in was on its way: the hub's isn't put over it, and the change goes with the next one")
         checkIn()
         check(paperPage():find('name="d_' .. Daily.DEFAULT_FEEDS[2].id .. '" value="1" checked', 1, true) and hs.paper_rev == 6, "…and does")
+        Hub.apply(plugin, { paper = { edition = true, controls = { order = "sections", full = false } } }, {})
+        check(hs.paper_maker and hs.paper_maker.order == "sections" and hs.paper_maker.full == false,
+            "paper controls follow check-in even when personal settings are unchanged")
+        Hub.apply(plugin, { paper = { edition = false } }, {})
+        check(not hs.paper_maker, "turning hub editions off releases local controls")
+        -- a section turned off on the hub (the person's page there): the device takes it, never sends it back, and leaves it out of its own paper
+        ;(function()
+            -- (Literary Hub ticked here first, so leaving it out is the section's doing)
+            for _i, f in ipairs(Daily.DEFAULT_FEEDS) do if f.id == "lithub" then Daily.setDefaultOn(plugin, f, true) end end
+            checkIn()
+            local page, fields, books = paperPage(), "--data-urlencode 'sections_form=1' --data-urlencode 'enabled=1'", nil
+            for id in page:gmatch('name="d_([%w%-]+)" value="1" checked') do fields = fields .. " --data-urlencode 'd_" .. id .. "=1'" end
+            for i, n in page:gmatch('name="sec_name_(%d+)" value="([^"]+)"') do
+                fields = fields .. " --data-urlencode 'sec_name_" .. i .. "=" .. n .. "'" .. (n == "Books" and "" or (" --data-urlencode 'sec_on_" .. i .. "=1'"))
+                if n == "Books" then books = i end
+            end
+            atHub(fields)
+            checkIn()
+            local urls = {}
+            for _i, f in ipairs(Daily.feeds(plugin)) do urls[f.url] = true end
+            check(books and Daily.sectionOff(plugin, "Books") and not Daily.sectionOff(plugin, "World") and hs.paper_sections_off.Books == true
+                and not urls["https://lithub.com/feed/"] and urls[Daily.DEFAULT_FEEDS[1].url] and Daily.enabled(plugin) == true,
+                "Books turned off on the hub: the device takes it, and its own paper has no Literary Hub")
+            check(not has(Hub.report(plugin).changed, "paper") and Hub.report(plugin).paper.state == nil
+                and not json.encode(Hub.report(plugin)):find("Books", 1, true), "…which doesn't count as a change made here, and isn't sent back")
+            local lit
+            for _i, item in ipairs(require("gzreader_dailyscreen").feedItems(plugin)[1].sub_item_table) do
+                if type(item.text) == "string" and item.text:find("Literary Hub", 1, true) then lit = item.text end
+            end
+            check(lit and lit:find("section off on the hub", 1, true), "…and Settings → Daily paper → Feeds says so beside Literary Hub")
+            -- changed here: the hub keeps Books off, and the device still has it
+            Daily.setDefaultOn(plugin, Daily.DEFAULT_FEEDS[4], false)
+            checkIn()
+            check(Daily.sectionOff(plugin, "Books") and paperPage():find('name="sec_on_' .. books .. '" value="1"> Books', 1, true),
+                "a change made on the device: Books stays off at the hub and here")
+            -- on again at the hub: on here
+            atHub(fields .. " --data-urlencode 'sec_on_" .. books .. "=1'")
+            checkIn()
+            check(not Daily.sectionOff(plugin, "Books") and hs.paper_sections_off == nil, "turned on again at the hub: on here")
+        end)()
         -- the games waiting on this person and invites to them: kept for the game board's Friends card
         Hub.apply(plugin, { device = {}, games = { unread = 0, your_turn = 2, invites = "x" } }, {})
         check(hs.games and hs.games.your_turn == 2 and hs.games.invites == 0 and require("gzreader_gamefriends").counts(plugin).waiting == 2,
@@ -27581,7 +30193,8 @@ print("The device hub: joining with a code, checking in, the name and the update
             local wire = json.encode(rep)
             check(type(rep.paper.feeds) == "string" and rep.paper.feeds:match("^%x+$") and rep.paper.count == 1 and rep.paper.key == true
                 and has(rep.changed, "paper_feeds") and not wire:find("FEED-KEY-2", 1, true) and not wire:find("news.example.com", 1, true)
-                and not wire:find("Town Crier", 1, true), "its own feeds go in the check-in sealed: no address, site or name can be read in what's sent")
+                and not wire:find("Town Crier", 1, true) and rep.paper.list == nil,
+                "its own feeds go in the check-in sealed: no address, site or name can be read in what's sent")
             checkIn()
             local blob, list = keptAtHub()
             check(hs.feeds_rev == f0 + 1 and blob and not blob:find("FEED", 1, true) and list and #list == 1 and list[1].url == FEED and list[1].name == "Town Crier"
@@ -27739,6 +30352,53 @@ print("The device hub: joining with a code, checking in, the name and the update
         Hub.sendSignIns(plugin, { "ai_claude" }, { replace = { ai_claude = true } }, function(o, _w, r) got, sres = o, r end)
         opened = Vault.openItem(vault_key, me.id, atHubNow().ai_claude)
         check(got == true and sres.sent[1] == "AI (Claude)" and opened and opened.key == "CLAUDE-OWN-KEY", "…sent: the hub keeps this device's Claude key, sealed")
+        -- the hub changed from one AI service to another: the device uses the new one (it went on asking Claude)
+        ;(function()
+            check(Hub.aiInUse({ { service = "ai_claude", rev = 3 }, { service = "ai_openai", rev = 7 }, { service = "memos", rev = 9 } }, { ai_claude = 3, ai_openai = 7 }) == "openai"
+                and Hub.aiInUse({ { service = "ai_claude", rev = 8 }, { service = "ai_openai", rev = 7 } }, { ai_claude = 8, ai_openai = 7 }) == "claude"
+                and Hub.aiInUse({ { service = "ai_claude", rev = 3 }, { service = "ai_openai", rev = 7 } }, { ai_claude = 3, ai_openai = 6 }) == "claude"
+                and Hub.aiInUse({ { service = "memos", rev = 1 } }, {}) == nil and Hub.aiInUse(nil, nil) == nil,
+                "AI from the hub: the one in use is the AI sign-in changed there most recently, of those this device took")
+            local keep_provider = plugin.store.ai and plugin.store.ai.provider
+            manager("/credentials/item/remove", { person = me.id, service = "ai_openai" })
+            manager("/credentials/item", { person = me.id, service = "ai_claude", label = "Claude",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_claude", key = "CLAUDE-HUB-KEY-2", model = "" }) })
+            checkIn()
+            check(ai.claude.key == "CLAUDE-HUB-KEY-2" and AI.provider(plugin) == "claude", "a Claude key from the hub: Claude in use")
+            -- changed at the hub to an OpenAI-style service; the Claude key is still on the device (and still at the hub)
+            manager("/credentials/item", { person = me.id, service = "ai_openai", label = "ai.example.com",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_openai", server = "https://ai.example.com/v1", key = "OPENAI-HUB-KEY-2", model = "small" }) })
+            checkIn()
+            check(ai.openai.key == "OPENAI-HUB-KEY-2" and ai.claude.key == "CLAUDE-HUB-KEY-2" and AI.provider(plugin) == "openai" and AI.snapshot(plugin).provider == "openai",
+                "…the hub changed to an OpenAI-style service: the device asks it from the next check-in (it went on asking Claude until the keys were cleared by hand)")
+            checkIn()
+            check(AI.provider(plugin) == "openai", "…and a check-in with nothing new leaves it so")
+            -- chosen by hand on the device afterwards: a check-in with nothing changed at the hub doesn't undo it
+            AI.setProvider(plugin, "claude")
+            checkIn()
+            check(AI.provider(plugin) == "claude", "…Claude chosen again on the device: kept, while nothing changes at the hub")
+            -- the OpenAI-style key removed at the hub: Claude (still kept there) is in use
+            AI.setProvider(plugin, "openai")
+            manager("/credentials/item/remove", { person = me.id, service = "ai_openai" })
+            checkIn()
+            check(AI.provider(plugin) == "claude", "…the OpenAI-style key removed at the hub: back to Claude, the one the hub still keeps")
+            -- Claude's key changed at the hub: Claude (it was already)
+            manager("/credentials/item", { person = me.id, service = "ai_openai", label = "ai.example.com",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_openai", server = "https://ai.example.com/v1", key = "OPENAI-HUB-KEY-2", model = "small" }) })
+            checkIn()
+            manager("/credentials/item", { person = me.id, service = "ai_claude", label = "Claude",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_claude", key = "CLAUDE-HUB-KEY-3", model = "" }) })
+            checkIn()
+            check(AI.provider(plugin) == "claude" and ai.claude.key == "CLAUDE-HUB-KEY-3", "…back to Claude at the hub: Claude in use again")
+            -- (as it was for the checks after: the hub keeps this device's Claude key, and its OpenAI-style one)
+            manager("/credentials/item", { person = me.id, service = "ai_claude", label = "Claude",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_claude", key = "CLAUDE-OWN-KEY", model = "" }) })
+            manager("/credentials/item", { person = me.id, service = "ai_openai", label = "ai.example.com",
+                sealed = Vault.sealItem(vault_key, me.id, { v = 1, service = "ai_openai", server = "https://ai.example.com/v1", key = "OPENAI-HUB-KEY", model = "small" }) })
+            checkIn()
+            AI.settings(plugin)
+            plugin.store.ai.provider = keep_provider
+        end)()
         ai.claude.key, ai.claude.model, ai.openai.url, ai.openai.key, ai.openai.model = keep_ai.ck, keep_ai.cm, keep_ai.ou, keep_ai.ok, keep_ai.om
 
         -- calendar links (a calendar's secret address): sent from a device, taken by the person's others
@@ -28210,30 +30870,77 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     local maya = device(maya_id)
     check(HG.available(will) and HG.available(maya) and me and maya_id and names[me] == "will", "two devices on one hub, Will's and Maya's; the hub names its people")
 
-    -- a room with a pace: Start calling begins it, then the hub calls by itself and nobody calls faster
-    check(Room.setup().every == Room.EVERY and Room.EVERY == 8, "a new room asks the hub for a ball every 8 seconds")
+    -- a room with Ready: everyone presses Ready, and the hub starts calling once all are; then it calls by itself
+    check(Room.setup().every == Room.EVERY and Room.EVERY == 8 and Room.setup().ready == true, "a new room asks the hub for Ready, and a ball every 8 seconds")
     Room.EVERY = 3 -- (the hub's shortest: the test waits for one ball)
     local paced
     Room.start(will, function(r) paced = r end)
-    local p_open, p_label = Room.callButton(paced)
-    check(paced and paced.every == 3 and p_open and p_label == "Start calling"
-        and Room.lines({ calls = {}, players = { 1, 2 }, every = 3, state = "playing" }).count == "Start calling when everyone's here: then a ball every 3 seconds.",
-        "a room with a pace, not begun: Start calling, and the hall says a ball will come every 3 seconds")
-    local first_note, again_note
-    Room.callNext(will, paced, function(n) first_note = n end)
-    local _cp, after_first = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0")
-    Room.apply(paced, after_first)
-    Room.callNext(will, paced, function(n) again_note = n end)
-    local _cq, now_seen = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0")
-    local o2, l2 = Room.callButton(paced)
-    check(first_note == "" and again_note == "" and #paced.calls == 1 and #(now_seen.events or {}) == 1 and not o2 and l2 == "A ball every 3 seconds",
-        "Start calling: the first ball; pressing again draws nothing (the hub's pace), the button says so and can't be pressed")
+    do -- (its own locals: this function is near Lua's 200)
+        local p_open, p_label = Room.callButton(paced)
+        check(paced and paced.every == 3 and paced.readying and p_open and p_label == "Ready" and Room.lines(paced).count == "Waiting for others to join…",
+            "a room with Ready, not begun: Ready, and the hall waits for others to join")
+        local ready_note
+        Room.readyUp(will, paced, function(note) ready_note = note end)
+        local seen_r = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0"))
+        local o1, l1 = Room.callButton(paced)
+        check(ready_note == "" and #(seen_r.events or {}) == 1 and seen_r.events[1].kind == "ready" and not o1 and l1 == "You're ready",
+            "Will's Ready: on the hub's list; alone in the room, no ball; his button says he's ready")
+        local paced_m
+        Room.open(maya, paced.id, true, function(r) paced_m = r end)
+        local seen_m = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0"))
+        Room.apply(paced_m, seen_m)
+        local m_lines = Room.lines(paced_m)
+        check(paced_m and select(2, Room.callButton(paced_m)) == "Ready" and m_lines.count == "Press Ready when you're set"
+            and m_lines.earlier == "Ready: will · Not yet: you", "Maya joins: her hall has Ready, and says Will is ready and she isn't (" .. tostring(m_lines.earlier) .. ")")
+        -- the call time: Will's, not Maya's
+        local m_note, w_note
+        Room.setEvery(maya, paced_m, 10, function(note) m_note = note end)
+        Room.setEvery(will, paced, 5, function(note) w_note = note end)
+        local got_g = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. paced.id))
+        check(Room.mayPace(paced) and not Room.mayPace(paced_m) and m_note == "Only whoever made the game can change that."
+            and w_note == "A ball every 5 seconds now." and got_g.game.setup.every == 5,
+            "the call time: Will's to set (a ball every 5 seconds now), not Maya's")
+        Room.setEvery(will, paced, 3, function() end)
+        local first_note, again_note
+        Room.readyUp(maya, paced_m, function(note) first_note = note end)
+        local after_first = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=0"))
+        Room.apply(paced, after_first)
+        Room.callNext(will, paced, function(note) again_note = note end)
+        local now_seen = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=" .. paced.seq))
+        local o2, l2 = Room.callButton(paced)
+        check(first_note == "" and again_note == "" and #paced.calls == 1 and #(now_seen.events or {}) == 0 and not o2 and l2 == "A ball every 3 seconds",
+            "Maya's Ready too: the hub calls the first ball; asking for another draws nothing (the hub's pace), the button says so and can't be pressed")
+    end
     local t0 = socket.gettime()
     local _cw, held = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. paced.id .. "/events?after=" .. paced.seq .. "&wait=8", nil, 23)
     Room.apply(paced, held or {})
     check(#paced.calls == 2 and socket.gettime() - t0 < 6, "…and the next ball comes from the hub by itself, to a device waiting for news")
     local end_code, end_data = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. paced.id .. "/events", { kind = "end", body = { winner = me }, over = { winner = me } })
     check(end_code == 200, "(that room ended, out of the way: " .. tostring(end_code) .. " " .. require("gzreader_json").encode(end_data or {}) .. ")")
+    -- Start anyway on the hub: Will's room, Will ready, Maya in it but not ready. Only Will can; the hub calls the first ball
+    do
+        local sa, sa_m
+        Room.start(will, function(r) sa = r end)
+        Room.readyUp(will, sa, function() end)
+        Room.open(maya, sa and sa.id or 0, true, function(r) sa_m = r end)
+        Room.apply(sa, select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. sa.id .. "/events?after=0")))
+        Room.apply(sa_m, select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. sa.id .. "/events?after=0")))
+        local sa_open, sa_label = Room.callButton(sa)
+        check(Room.mayStart(sa) and sa_open and sa_label == "Start anyway" and Room.notYet(sa) == "Maya" and not Room.mayStart(sa_m)
+            and select(2, Room.callButton(sa_m)) == "Ready", "Will ready, Maya in the room and not: his button is Start anyway, hers Ready")
+        local hers_note, his_note = "unasked", nil
+        Room.startAnyway(maya, sa_m, function(note) hers_note = note end)
+        local refused = select(2, HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. sa.id .. "/start", { anyway = true }))
+        Room.startAnyway(will, sa, function(note) his_note = note end)
+        local told = Room.apply(sa_m, select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. sa.id .. "/events?after=" .. sa_m.seq)))
+        Room.apply(sa, select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. sa.id .. "/events?after=" .. sa.seq)))
+        check(hers_note == nil and refused.error == "not_maker" and his_note == "" and #sa.calls == 1 and #sa_m.calls == 1 and told[1] and told[1].text == "will started the calling."
+            and not Room.mayStart(sa) and tostring(select(2, Room.callButton(sa))):find("A ball every", 1, true) ~= nil,
+            "only Will starts it: the hub calls the first ball for both, and Maya's hall says who started the calling")
+        -- (closed, out of the way of the rooms below; the body as Your online games sends it: an empty table isn't one)
+        local shut = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. sa.id .. "/close", { close = true })
+        check(shut == 200, "(that room closed, out of the way: " .. tostring(shut) .. ")")
+    end
     Room.EVERY = nil -- (the rest: a room as an older GZreader makes it, called by hand, ball by ball)
 
     -- Will starts a room; the hub's seed and deck
@@ -28531,7 +31238,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             end
             check(by["Your online games"] and by["Your online games"].group == "hub" and by["Leaderboard"].group == "hub"
                 and by["New game with friends…"].group == "new" and by["New game with friends…"].label == "With friends"
-                and by["Open game (anyone on your hub can join)"].label == "Open game" and by["New game vs computer"].id == "alone"
+                and by["Open game (anyone on your hub can join)"].label == "Open game" and by["New game vs computer"].id == "computer"
                 and by["New game vs computer"].label == "Vs computer" and extras == 1 and by["Cancel"].group == "cancel",
                 "the game's menu: each row says where it goes on the sheet, and its short name there")
             local gsrc = io.open(PLUGIN .. "/gzreader_gamemenu.lua"):read("*a")
@@ -28540,12 +31247,12 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             pure = pure:gsub("local function S%(n%).-\n", ""):gsub("local black, white = [^\n]*\n", "")
             local GM = load(pure .. "\nreturn GameMenu", "gamemenu", "t", env)()
             local g = GM.groups(menu.buttons)
-            check(g.main and g.main.id == "alone" and #g.new == 2 and g.new[1].id == "friends" and g.new[2].id == "open" and #g.hub == 2 and #g.extra == 1,
-                "the sheet: with nothing to continue the game on your own is the main key; the others are tiles, the hub's rows a list, the rest small keys")
+            check(not g.main and #g.new == 3 and g.new[1].id == "computer" and g.new[2].id == "friends" and g.new[3].id == "open" and #g.hub == 2 and #g.extra == 1,
+                "a computer game always gets its own tile, followed by friends and open games")
             local with = { { { text = "Continue", group = "main" } } }
             for _i, r in ipairs(menu.buttons) do with[#with + 1] = r end
             local g2 = GM.groups(with)
-            check(g2.main.text == "Continue" and #g2.new == 3 and g2.new[3].id == "alone", "…a game going: Continue is the main key, and the game on your own is a tile")
+            check(g2.main.text == "Continue" and #g2.new == 3 and g2.new[1].id == "computer", "…a game going: Continue is the main key, and the game on your own is a tile")
             check(GM.across(1) == 1 and GM.across(3) == 3 and GM.across(4) == 2 and GM.across(5) == 3, "tiles: three across at most; four are two and two")
             local wr = GM.wrap({ 200, 260, 120 }, 480, 10)
             check(#wr == 2 and #wr[1] == 2 and wr[2][1] == 3 and #GM.wrap({ 600 }, 480, 10) == 1, "the small keys wrap to the sheet's width")
@@ -28730,6 +31437,18 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     local three = WR.new({ id = 97, by = me, players = { me, maya_id, 555 }, setup = { rules = WR.RULES, seats = 3 }, state = "playing" }, me)
     WR.apply(three, { events = { { seq = 1, kind = "move", by = me, body = { type = "resign" } } } })
     check(three.resigned[me] and three.turn == maya_id and not three.over, "three playing, one gives up on their turn: the next plays on")
+    -- (out already: no Give up for them, and pressing it again asks the hub for nothing. It used to count the two
+    -- still playing as all that were left, and end their game)
+    ;(function()
+        local asked_again, sent_again = "unasked", 0
+        local saved_request = HG.request
+        HG.request = function() sent_again = sent_again + 1 end
+        WR.resign(will, three, function(note) asked_again = note end)
+        HG.request = saved_request
+        local still_in = WR.new({ id = 96, by = me, players = { me, maya_id, 555 }, setup = { rules = WR.RULES, seats = 3 }, state = "playing" }, maya_id)
+        check(WR.mayResign(three) == false and asked_again == nil and sent_again == 0 and not three.over and WR.mayResign(still_in) == true,
+            "someone who gave up can't give up again (it ended the game for the two still playing); the others still can")
+    end)()
     WR.apply(three, { events = { { seq = 2, kind = "resign", by = 555 } } })
     check(three.over and three.final and three.winner == maya_id, "…and when one is left, they win")
     -- Battleship with someone on the hub: the hub keeps each fleet and says what a shot found (gzhub/games.py's keeps)
@@ -28839,6 +31558,234 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             "over: the hub shows each the other's fleet; in Will's history (" .. tostring(wh and wh.s) .. "); neither Kindle keeps the game")
         local older, why_old = BR.new({ id = 9, by = me, players = { me }, setup = BR.setup(), state = "playing" }, me)
         check(older == nil and why_old == "hub_older" and HG.whyText(why_old):find("hub needs updating", 1, true), "a hub from before keeps: the game isn't opened, and it says to update the hub")
+        -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
+        ;(function()
+            local Again = require("gzreader_gameagain")
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("checkers", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("propertylane", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly" and table.concat(Again.choices("propertylane", 5), ",") == "bingo,fivedice,categoryrush,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("bingo", 6), ",") == "categoryrush"
+                and table.concat(Again.choices("categoryrush", 7), ",") == "bingo" and table.concat(Again.choices("bingo", 8), ",") == ""
+                and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
+                "Play again: the other games that take that many (with one other: all twenty-four; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes, Property Lane, Crazy Eights, Go Fish, Rummy, Hive Together, Word Search Race, Crossword Together, Mahjong Turns, Last Card, Property Sets; up to five: Bingo, Five Dice, Category Rush, Property Lane, Crazy Eights, Go Fish, Rummy, Hive Together, Word Search Race, Crossword Together, Mahjong Turns, Last Card, Property Sets; up to seven: Bingo, Category Rush; more: Bingo)")
+            check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
+                and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
+            local saved = {}
+            for _i, m in ipairs({ "ui/widget/buttondialog", "ui/widget/infomessage", "gzreader_battleshipscreen", "gzreader_mancalascreen" }) do saved[m] = package.loaded[m] end
+            local scheduled = {}
+            for f in pairs(UI.scheduled) do scheduled[f] = true end
+            local asked, said, opened = nil, nil, {}
+            package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) asked = o; return o end }
+            package.loaded["ui/widget/infomessage"] = { new = function(_s, o) said = o.text; return o end }
+            package.loaded["gzreader_battleshipscreen"] = { show = function(_p, o) opened[#opened + 1] = o.room end }
+            package.loaded["gzreader_mancalascreen"] = { show = function(_p, o) opened[#opened + 1] = o.room end }
+            local function rows(o) local t = {}; for _i, r in ipairs(o and o.buttons or {}) do t[#t + 1] = r[1].text end; return table.concat(t, "|") end
+            local function press(o, text) for _i, r in ipairs(o and o.buttons or {}) do if r[1].text == text then return r[1].callback() end end end
+            local function news(dev, room) return select(2, HG.raw(SERVER, dev.store.hub.token, "GET", "/api/v1/games/" .. room.id .. "/events?after=" .. room.seq)) end
+            local pages = {}
+            local function page(dev, room) local pg = { plugin = dev, room = room, on_close = function() end }; pages[#pages + 1] = pg; return pg end
+            local ok_again, err_again = pcall(function()
+                local pw, pm = page(will, bw), page(maya, bm)
+                Again.ended(pw, "battleship", BR.view(bw).over, news(will, bw))
+                local timer = pw.again and pw.again.timer
+                check(timer and UI.scheduled[timer] == Again.DELAY and Again.seen(will, bw.id) and pw.watcher and pw.watcher.follow == true,
+                    "the Battleship game over: its table will ask in a moment (once a game: remembered), and listens for a game made after it")
+                UI.scheduled[timer] = nil
+                timer()
+                check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
+                    and rows(asked) == "Play again with Maya|Words|Puzzles|✓ Tables|Cards|Mancala with Maya|Bingo with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Checkers with Maya|Property Lane with Maya|Not now",
+                    "Play again starts on the current category and leaves the rematch first")
+                press(asked, "Cards")
+                check(rows(asked) == "Play again with Maya|Words|Puzzles|Tables|✓ Cards|Crazy Eights with Maya|Go Fish with Maya|Rummy with Maya|Last Card with Maya|Property Sets with Maya|Tripoly with Maya|Not now",
+                    "Cards shows six alternatives and keeps the same players")
+                press(asked, "Tables")
+                local by = {}
+                for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
+                check(by["Play again with Maya"].group == "main" and by["Play again with Maya"].label == "Play again" and by["Mancala with Maya"].group == "new"
+                    and by["Mancala with Maya"].id == "game:mancala" and by["Mancala with Maya"].label == "Mancala" and by["Mancala with Maya"].note == "Sow the stones"
+                    and by["Not now"].group == "extra", "…on a touch screen the game menu's sheet: Play again the main key, the other games tiles with their pictures")
+                Again.ended(pm, "battleship", BR.view(bm).over, news(maya, bm))
+                UI.scheduled[pm.again.timer] = nil
+                -- Will plays again: Maya's table, listening, hears of it at once and asks her
+                local paths, raw = {}, HG.raw
+                HG.raw = function(...) local a = { ... }; paths[#paths + 1] = a[4]; return raw(...) end
+                press(asked, "Play again with Maya")
+                local g2w = opened[1]
+                asked = nil
+                local ok_tick, err_tick = pcall(function() pm.watcher:tick(0) end)
+                HG.raw = raw
+                local followed = false
+                for _i, pth in ipairs(paths) do if pth:find("/events?after=", 1, true) and pth:find("&follow=1", 1, true) then followed = true end end
+                check(ok_tick and g2w and g2w.id ~= bw.id and g2w.players[1] == me and #g2w.players == 1 and UI.closed == pw and followed
+                    and asked and asked.title == "will wants to play again\nBattleship with will" and rows(asked) == "Play|No thanks|Not now",
+                    "Play again: a new game with Maya asked opens in its place; her table, following the old one, asks her (" .. tostring(err_tick or (asked and asked.title)) .. ")")
+                press(asked, "Play")
+                local g2m = opened[2]
+                local _c2, g2 = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. g2w.id)
+                check(g2m and g2m.id == g2w.id and #g2.game.players == 2 and #g2.game.invited == 0, "Play: Maya joins it, and its table opens on her Kindle")
+                -- the next one over: Maya asks for Mancala; Will presses Play again at the same moment: it's hers, and he's asked
+                BR.take(will, g2w, news(will, g2w))
+                BR.resign(will, g2w, function() end)
+                BR.take(will, g2w, news(will, g2w))
+                BR.take(maya, g2m, news(maya, g2m))
+                local pw2, pm2 = page(will, g2w), page(maya, g2m)
+                Again.ended(pw2, "battleship", BR.view(g2w).over, news(will, g2w))
+                Again.ended(pm2, "battleship", BR.view(g2m).over, news(maya, g2m))
+                UI.scheduled[pw2.again.timer] = nil
+                UI.scheduled[pm2.again.timer] = nil
+                Again.ask(pm2)
+                check(asked and asked.title:find("^You won!\nBattleship with will") ~= nil and Again.title(Again.winner(BR, g2w, nil), me) == "Maya won",
+                    "Will gave up: Maya won, both tables say (" .. tostring(asked and asked.title) .. ")")
+                press(asked, "Mancala with will")
+                local g3 = opened[3]
+                Again.ask(pw2)
+                press(asked, "Play again with Maya")
+                check(g3 and g3.id and #opened == 3 and asked and asked.title == "Maya asks you to play Mancala\nMancala with Maya" and rows(asked) == "Play|No thanks|Not now",
+                    "Maya asks for Mancala; Will's Play again at the same time makes nothing: he's asked to hers (" .. tostring(asked and asked.title) .. ")")
+                press(asked, "No thanks")
+                local _c3, g3h = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. g3.id)
+                check(said == "You said no to Maya's game." and #g3h.game.invited == 0 and g3h.game.players[1] == maya_id, "No thanks: he says no, and is told so")
+                -- once a game: the finished game opened again doesn't ask by itself; New game asks
+                asked = nil
+                local pw3 = page(will, bw)
+                Again.ended(pw3, "battleship", true, news(will, bw))
+                check(pw3.again and pw3.again.timer == nil and asked == nil, "the finished game opened again: it doesn't ask by itself")
+                Again.ask(pw3)
+                check(asked and rows(asked):find("^Play again with Maya|") ~= nil, "…New game there asks")
+                -- not asked: a game closed on the hub, one nobody joined, one going on; a hub from before isn't followed
+                local pc = page(will, { id = 9991, me = me, players = { me, maya_id }, seq = 3 })
+                Again.ended(pc, "mancala", true, { state = "over", result = { closed = true } })
+                local p1 = page(will, { id = 9992, me = me, players = { me }, seq = 1 })
+                Again.ended(p1, "mancala", true, { state = "over" })
+                local pg = page(will, { id = 9993, me = me, players = { me, maya_id }, seq = 5 })
+                Again.ended(pg, "mancala", false, { state = "playing" })
+                local po = page(will, { id = 9994, me = me, players = { me, maya_id }, seq = 5 })
+                po.again = { kind = "mancala", following = true }
+                Again.heard(po, { state = "over", events = {} })
+                check(pc.again == nil and p1.again == nil and pg.again == nil and po.again.following == false,
+                    "not asked: a game closed on the hub's Games page, one nobody joined, one still going; a hub from before isn't listened to")
+            end)
+            check(ok_again, "Play again ran: " .. tostring(err_again))
+            for _i, pg in ipairs(pages) do if pg.watcher then pg.watcher:stop() end end
+            for f in pairs(UI.scheduled) do if not scheduled[f] then UI.scheduled[f] = nil end end
+            for m, v in pairs(saved) do package.loaded[m] = v end
+            local src = {}
+            for _i, k in ipairs({ "battleship", "bingo", "hangman", "mancala", "mosaic", "wordtiles" }) do
+                local f = io.open(PLUGIN .. "/gzreader_" .. k .. "screen.lua"):read("*a")
+                if f:find('require("gzreader_gameagain").ended(self, "' .. k .. '", ', 1, true) and f:find('return require("gzreader_gameagain").ask(self) end', 1, true) then src[#src + 1] = k end
+            end
+            local gm = io.open(PLUGIN .. "/gzreader_gamemenu.lua"):read("*a")
+            check(#src == 6 and gm:find("self.new_label or ", 1, true) and gm:find("function GameMenu.gamePicture(", 1, true),
+                "each of the six games asks at its end and at New game on a finished game; the sheet has a heading of its own and each game's picture (" .. table.concat(src, ",") .. ")")
+            -- (every game the sheet can offer has a picture for its tile: Five Letters had none; a table the hub referees
+            -- has its card's own, drawn by its screen)
+            local missing5, ts5 = {}, io.open(PLUGIN .. "/gzreader_tablescreen.lua"):read("*a")
+            for _i, k in ipairs(require("gzreader_gameagain").KINDS) do
+                local drawn5
+                if require("gzreader_tablegames").is(k) then drawn5 = ts5:match("function Screen_%.picture.-kind == \"" .. k .. "\"") ~= nil
+                else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
+                if not drawn5 then missing5[#missing5 + 1] = k end
+            end
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 24 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+                "every game Play again can offer has a picture on its tile, Five Letters and the table games too (none for: " .. table.concat(missing5, ",") .. ")")
+        end)()
+        -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
+        -- /join page (or scan), each then a guest of yours; codes and links shown, never logged
+        ;(function()
+            local GF = require("gzreader_gamefriends")
+            local saved = {}
+            for _i, m in ipairs({ "ui/widget/buttondialog", "gzreader_pairscreen", "gzreader_mancalascreen" }) do saved[m] = package.loaded[m] end
+            local asked, shown = nil, {}
+            package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) asked = o; return o end }
+            package.loaded["gzreader_pairscreen"] = { new = function(_s, o) shown[#shown + 1] = o; return o end }
+            local ok_guest, err_guest = pcall(function()
+                local function rows(o) local t = {}; for _i, r in ipairs(o and o.buttons or {}) do for _j, b in ipairs(r) do t[#t + 1] = b.text end end; return table.concat(t, "|") end
+                local function press(o, text) for _i, r in ipairs(o and o.buttons or {}) do for _j, b in ipairs(r) do if b.text == text then return b.callback() end end end end
+                local function curl(args)
+                    local pp = io.popen("curl -s " .. args); local out = pp:read("*a"); pp:close()
+                    return require("gzreader_json").decode(out) or {}
+                end
+                local room
+                GF.newGame(will, "mancala", nil, function(r) room = r end)
+                local first = rows(asked)
+                press(asked, "People without a Kindle: none")
+                local one = rows(asked)
+                press(asked, "People without a Kindle: 1")
+                local back_none = rows(asked)
+                press(asked, "People without a Kindle: none")
+                check(first:find("People without a Kindle: none", 1, true) and one:find("People without a Kindle: 1", 1, true) and one:find("Invite someone without a Kindle", 1, true)
+                    and back_none:find("People without a Kindle: none", 1, true) and rows(asked):find("Invite someone without a Kindle", 1, true),
+                    "New game with friends: People without a Kindle, a tap for one more (Mancala: one) and back to none; Invite says so (" .. one .. ")")
+                press(asked, "Invite someone without a Kindle")
+                local code_screen = shown[1]
+                local first_code = code_screen and code_screen.pin
+                check(room and first_code and first_code:match("^%d%d%d%d%d%d$") and code_screen.url == SERVER .. "/join#" .. first_code and code_screen.address == SERVER .. "/join"
+                    and code_screen.pin_label == "Code %1" and code_screen.address_intro == "Or in a browser, go to" and code_screen.title == "Mancala with people without a Kindle"
+                    and code_screen.instructions:find("^1 seat is free%.") and #room.players == 1,
+                    "Invite: a game of Mancala with a seat free, and its code: the address, the six digits, a QR code of both (" .. tostring(code_screen and code_screen.title) .. ")")
+                -- Your games: the game, while its code works and its seat is free (Show code: another code; the first still works)
+                local list = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games"))
+                local sorted = GF.sort(list and list.games, list and tonumber(list.me))
+                local has_code = false
+                for _i, g in ipairs(sorted.sent) do if g.id == room.id and g.code then has_code = true end end
+                GF.makeCode(will, { id = room.id, kind = "mancala" })
+                local code2 = shown[2] and shown[2].pin
+                check(has_code and code2 and code2 ~= first_code, "Your games: the game with a code that works (Show code makes another)")
+                -- a phone: the code, then a name; she's in, with her own link (the hub's /join page asks the same)
+                local need = curl("-H 'Content-Type: application/json' -d '{\"code\":\"" .. first_code .. "\"}' '" .. SERVER .. "/join/api'")
+                local joined = curl("-H 'Content-Type: application/json' -d '{\"code\":\"" .. first_code .. "\",\"name\":\"Grandma\"}' '" .. SERVER .. "/join/api'")
+                local token = joined.token
+                local hers = token and curl("-H 'X-GZ-Guest-Link: " .. token .. "' '" .. SERVER .. "/play/guest/api/games'") or {}
+                local got = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. room.id))
+                local guest = got and got.game and got.game.players and got.game.players[2]
+                check(need.need_name == true and need.title == "Mancala" and joined.joined == true and joined.game == room.id and hers.current == room.id and hers.name == "Grandma" and guest,
+                    "her phone: the code (a name's asked), her name: she's in Will's Mancala, on her own link")
+                -- her link's QR code from a Kindle (a phone she hasn't used): a new link; hers still works
+                GF.guestLink(will, { id = room.id, kind = "mancala" }, guest)
+                local her_qr = shown[3]
+                local token2 = her_qr and her_qr.url and her_qr.url:match("/play/guest#([%w_%-]+)$")
+                check(token2 and token2 ~= token and her_qr.title == "Grandma (will's guest) can play on a phone"
+                    and curl("-H 'X-GZ-Guest-Link: " .. token2 .. "' '" .. SERVER .. "/play/guest/api/games'").current == room.id,
+                    "her own link as a QR code again: a new one that opens her game (" .. tostring(her_qr and her_qr.title) .. ")")
+                require("gzreader_log").flush()
+                local lf = io.open(WORK .. "/gzreader.log", "rb")
+                local lt = lf and lf:read("*a") or ""
+                if lf then lf:close() end
+                check(not lt:find(first_code, 1, true) and not lt:find(code2, 1, true) and not lt:find(token2, 1, true)
+                    and lt:find("friends: a game made, 0 asked, 1 seats for people without a Kindle", 1, true) and lt:find("friends: a code made, 1 seats free", 1, true),
+                    "the codes and links aren't in the log: how many seats, not the code")
+                GF.newGame(will, "mancala", nil, function() end)
+                local manage
+                for _i, row in ipairs(asked.buttons) do
+                    if row[1].text:find("Grandma", 1, true) then manage = row[2] end
+                end
+                check(manage and manage.text == "Manage guest", "a host can manage a guest from the game picker")
+                manage.callback()
+                check(rows(asked):find("Remove guest", 1, true), "guest options include removal")
+                press(asked, "New private QR code")
+                check(shown[4] and shown[4].url:find("/play/guest#", 1, true) and shown[4].url ~= her_qr.url,
+                    "a private return QR code without inviting the guest to another game")
+                -- a Kindle handed to a guest asks none of its own
+                HG.setGuest(will, "Zoë")
+                asked = nil
+                GF.newGame(will, "mancala", nil, function() end)
+                local as_zoe = rows(asked)
+                HG.setGuest(will, nil)
+                check(asked and not as_zoe:find("without a Kindle", 1, true), "a Kindle handed to a guest: no People without a Kindle")
+                local fsrc = io.open(PLUGIN .. "/gzreader_gamefriendsscreen.lua"):read("*a")
+                check(fsrc:find('if g.code then keys[#keys + 1] = { id = "code", text = _("Show code")', 1, true) and fsrc:find('if what == "code" then GF().makeCode(self.plugin, g); return true end', 1, true)
+                    and fsrc:find('if guest then keys[#keys + 1] = { id = "qr", text = _("QR code")', 1, true),
+                    "Your games: Show code on a game with a working code, QR code on an invite to a guest")
+            end)
+            check(ok_guest, "people without a Kindle ran: " .. tostring(err_guest))
+            for m, v in pairs(saved) do package.loaded[m] = v end
+        end)()
     end
     -- Hangman with people on the hub: one chooses the word (the hub keeps it), the others guess in turns
     do
@@ -28905,6 +31852,14 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         check(#HR.guessers(three) == 3 and HR.next(three) == 3 and HR.after(three, 3) == 4 and HR.after(three, 4) == 2 and HR.next(first) == 2
             and HR.setup(3).seats == 3 and HR.setup().seats == 4 and HR.setup(9).seats == 4,
             "several guessers take turns in the order they sat down, whoever chose the word left out; the first guess is the first guesser's")
+        -- Leave game: one guesser of several leaves (the hub's `left`): out of the game, and the others guess on in turn
+        local gone = HR.new({ id = 8, by = 1, players = { 1, 2, 3, 4 }, setup = HR.setup(4), keeps = true, state = "playing", turn = 3 }, 2)
+        local gone_lines = HR.apply(gone, { events = { { seq = 1, by = 3, kind = "left", body = { who = 3 } } }, players = { 1, 2, 4 }, turn = 4, state = "playing" })
+        local late_room = HR.new({ id = 8, by = 1, players = { 1, 2, 4 }, setup = HR.setup(4), keeps = true, state = "playing", turn = 4 }, 4)
+        HR.apply(late_room, { events = { { seq = 1, by = 3, kind = "join", body = {} }, { seq = 2, by = 3, kind = "left", body = { who = 3 } } }, players = { 1, 2, 4 }, turn = 4, state = "playing" })
+        check(#HR.guessers(gone) == 2 and HR.next(gone) == 4 and HR.after(gone, 4) == 2 and HR.after(gone, 2) == 4 and #gone_lines == 1
+            and gone_lines[1] == HG.name(3) .. " left the game." and #HR.guessers(late_room) == 2 and HR.next(late_room) == 4 and not HR.over(gone),
+            "one guesser of several leaves: the rest take turns without them, on a Kindle in the room and one that opens it afterwards (" .. tostring(gone_lines[1]) .. ")")
         for l in ("ICRA"):gmatch(".") do gm:guess(l) end
         gw:fetch()
         check(hm.g.show == "ICE CREA_" and not HR.over(hm) and HR.mayResign(hm) and HR.mayResign(hw) and not HR.mayResign(three), "…letter by letter (a lone guesser, or the chooser, may give up; one of several just leaves)")
@@ -28928,6 +31883,1271 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         local older, why_old = HR.new({ id = 9, by = me, players = { me }, setup = HR.setup(), state = "playing" }, me)
         check(older == nil and why_old == "hub_older", "a hub from before keeps: the game isn't opened")
     end
+    -- Five Letters with two on the hub: each chooses a word for the other; the hub keeps the words and marks the guesses
+    do
+        local FL = require("gzreader_wordguessroom")
+        local fw
+        FL.start(will, function(r) fw = r end)
+        local function desk(dev, room)
+            local t = { room = room, lines = {}, note = "" }
+            function t:fetch()
+                FL.fetch(dev, room, function(got)
+                    if got then for _i, l in ipairs((FL.take(dev, room, got))) do self.lines[#self.lines + 1] = l end end
+                end)
+            end
+            function t:word(text) FL.setWord(dev, room, text, function(note) if note then self.note = note end; self:fetch() end) end
+            function t:guess(text) FL.guess(dev, room, text, function(note) if note then self.note = note end; self:fetch() end) end
+            FL.reset(room)
+            t:fetch()
+            return t
+        end
+        local dw = desk(will, fw)
+        local g1 = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. (fw and fw.id or 0)))
+        check(fw and g1.game.kind == "wordguess" and g1.game.seats == 2 and g1.game.matches == true and tonumber(g1.game.turn) == nil
+            and FL.labels(fw).status == "Choose a five-letter word for whoever joins to guess.",
+            "Five Letters with two: Will starts a game for two, without turns; he's to choose a word")
+        dw:word("cran")
+        local short5 = dw.note
+        dw:word("zzzzz")
+        check(short5 == "Five letters make a word." and (dw.note == "That isn't in the word list." or dw.note:find("everyday word", 1, true)) and #fw.chosen == 0,
+            "a word of four letters, or one that isn't a word: not taken")
+        dw:word("crane")
+        check(dw.note == "" and #fw.chosen == 1 and FL.wordOf(fw, me) == "CRANE" and FL.labels(fw).status == "Waiting for someone to join.",
+            "CRANE: the hub keeps it; Will's own Kindle still knows his word")
+        dw:word("robot")
+        check(dw.note == "Your word is chosen already.", "a word is chosen once")
+        local l2 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games"))
+        local fc = FL.choices(l2.games, maya_id)
+        local fm
+        FL.open(maya, fc[1] and fc[1].id or 0, true, function(r) fm = r end)
+        local dm = desk(maya, fm)
+        dw:fetch()
+        dm:guess("crane")
+        check(dm.note == "Choose your own word first." and FL.view(fm).typing == "choose" and FL.labels(fw).status == "Maya is choosing a word for you.",
+            "Maya joins: she chooses her word before she guesses; Will waits for it")
+        dm:word("robot")
+        dw:fetch()
+        local g3 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. fw.id))
+        local e4 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. fw.id .. "/events?after=0"))
+        -- (anywhere in what the hub answered: a text holding the word)
+        local function holds(t, word, depth)
+            if type(t) == "string" then return t:find(word, 1, true) ~= nil end
+            if type(t) ~= "table" or (depth or 0) > 12 then return false end
+            for k, v in pairs(t) do if holds(k, word, (depth or 0) + 1) or holds(v, word, (depth or 0) + 1) then return true end end
+            return false
+        end
+        check(FL.mayGuess(fw) and FL.mayGuess(fm) and not holds(g3, "CRANE") and not holds(e4, "CRANE") and holds(g3, "ROBOT") and type(g3.game.kept) ~= "table" and type(e4.kept) ~= "table"
+            and g3.game.my_keep.w.match == "ROBOT" and FL.wordOf(fm, me) == nil and FL.labels(fm).status == "Guess will's word: 6 guesses left.",
+            "both words chosen: nothing the hub gives Maya's Kindle has Will's word; both may guess (" .. FL.labels(fm).status .. ")")
+        dw:guess("booth")
+        dm:fetch()
+        check(dw.note == "" and fw.rows[me][1].word == "BOOTH" and fw.rows[me][1].marks == "ygyy." and fm.rows[me][1].marks == "ygyy."
+            and dm.lines[#dm.lines] == "will guessed BOOTH: 1 in place, 3 elsewhere." and FL.view(fm).their_rows[1].word == "BOOTH",
+            "Will guesses BOOTH: the hub marks it (O in its place; B, O and T elsewhere), on both Kindles")
+        dw:guess("booth")
+        dw:guess("qqqq")
+        local note5 = dw.note
+        check(#fw.rows[me] == 1 and note5 == "Five letters make a guess.", "a guess made already, or not five letters: not sent")
+        -- (no turns: Maya guesses twice running, and both at the same moment go one after the other)
+        dm:guess("react")
+        dm:guess("crate")
+        dw:fetch()
+        check(#fm.rows[maya_id] == 2 and fm.rows[maya_id][1].marks == "yygy." and fm.rows[maya_id][2].marks == "ggg.g" and #FL.view(fw).their_rows == 2,
+            "Maya guesses twice running: there are no turns")
+        local l5 = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games"))
+        local glance5
+        for _i, g in ipairs(l5.games) do if g.id == fw.id then glance5 = g.glance end end
+        local in6 = select(2, HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/checkin", { model = "test" }))
+        check(type(glance5) == "table" and #glance5.wait == 2 and glance5.tries[1] == 1 and glance5.tries[2] == 2 and type(in6) == "table" and type(in6.games) == "table" and in6.games.your_turn >= 1,
+            "the hub's lists know who the game waits on (both), and each one's guesses so far: it counts among Will's turns")
+        -- (Maya's guess sent before her Kindle has heard of Will's: the hub refuses it as stale, and it's sent again
+        -- by itself on top of his)
+        dw:guess("robot")
+        local behind = fm.seq < fw.seq
+        dm:guess("crown")
+        dm:fetch()
+        check(behind and FL.score(fw, me) == 2 and fw.done[me] == "won" and #fm.rows[maya_id] == 3 and fm.rows[maya_id][3].marks == "gg..y" and dm.note == ""
+            and FL.labels(fw).status == "You got it in 2 guesses. Maya is still guessing your word.",
+            "Will gets ROBOT in two; a guess of Maya's that crossed with it is sent again and counts")
+        local l7 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games"))
+        local glance7
+        for _i, g in ipairs(l7.games) do if g.id == fw.id then glance7 = g.glance end end
+        check(type(glance7) == "table" and #glance7.wait == 1 and glance7.wait[1] == maya_id, "now it waits on Maya alone")
+        dm:guess("crane")
+        dw:fetch(); dm:fetch(); dw:fetch()
+        local g8 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. fw.id))
+        check(FL.over(fw) and FL.over(fm) and FL.winner(fw) == me and FL.winner(fm) == me and g8.game.state == "over" and g8.game.result.winner == me
+            and g8.game.result.tries[1] == 2 and g8.game.result.tries[2] == 4 and FL.wordOf(fm, me) == "CRANE" and FL.wordOf(fw, maya_id) == "ROBOT"
+            and FL.overText(fw) == "You win! You: 2 guesses. Maya: 4 guesses. Maya's word was ROBOT." and FL.overText(fm) == "will wins. You: 4 guesses. will: 2 guesses. will's word was CRANE.",
+            "Maya gets CRANE in four: Will took fewer guesses and wins, on both Kindles and at the hub, which shows both words now (" .. FL.overText(fm) .. ")")
+        local won5 = will.store.games.history[1]
+        check(won5 and won5.k == "wordguess" and won5.s == "ROBOT, in 2, against Maya" and will.store.games.stats.wordguess_hub_wins == 1 and (maya.store.games.stats or {}).wordguess_hub_wins == nil
+            and will.store.games.wordguess_room == nil and maya.store.games.wordguess_room == nil and g8.game.glance.winner == me and #g8.game.glance.wait == 0,
+            "in Will's history (" .. tostring(won5 and won5.s) .. "); neither Kindle keeps the game; the lists say who won")
+        -- giving up: the other's game
+        local rw
+        FL.start(will, function(r) rw = r end)
+        local d2 = desk(will, rw)
+        d2:word("crane")
+        local l9 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games"))
+        local rc = FL.choices(l9.games, maya_id)
+        local rm
+        FL.open(maya, rc[1] and rc[1].id or 0, true, function(r) rm = r end)
+        local d3 = desk(maya, rm)
+        d3:word("robot")
+        d2:fetch()
+        local gave_up
+        FL.resign(maya, rm, function(note) gave_up = note end)
+        d2:fetch(); d3:fetch()
+        local g10 = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. rw.id))
+        check(rw and rm and gave_up == "" and FL.over(rw) and FL.over(rm) and g10.game.state == "over" and g10.game.result.winner == me and FL.overText(rw) == "Maya gave up. Maya's word was ROBOT."
+            and FL.overText(rm):find("^You gave up%.") and will.store.games.stats.wordguess_hub_wins == 1,
+            "Maya gives up: over, Will's at the hub (" .. tostring(rw and FL.overText(rw)) .. "); not a win for his history")
+        require("gzreader_log").flush()
+        local flog = io.open(WORK .. "/gzreader.log", "rb"); local wlog = flog and flog:read("*a") or ""; if flog then flog:close() end
+        check(wlog:find("five letters with people: a word chosen in game " .. fw.id, 1, true) and wlog:find("five letters with people: a guess in game " .. fw.id, 1, true)
+            and not wlog:find("CRANE", 1, true) and not wlog:find("ROBOT", 1, true) and not wlog:find("BOOTH", 1, true),
+            "the log has the game's number: never a word chosen or guessed")
+    end
+    -- a table the hub referees (gzreader_tablegames.lua; the hub's gzhub/tables.py): Five Dice between two Kindles.
+    -- The rules and the dice are the hub's: each Kindle gets the table as its player sees it and says what was pressed
+    do
+        local Tables, GF5 = require("gzreader_tablegames"), require("gzreader_gamefriends")
+        local Room5 = Tables.room("fivedice")
+        check(require("gzreader_table_fivedice") == Room5 and Room5.KIND == "fivedice" and Room5.TABLE == true and Room5.setup().table == nil
+            and Room5.setup().seats == 2 and Room5.setup(3).seats == 3 and Room5.setup(9).seats == 6 and Tables.title("fivedice") == "Five Dice"
+            and GF5.MAX.fivedice == 5 and GF5.MAX.mancala == 1 and GF5.MAX.chess == nil,
+            "Five Dice is a table game: its room by name, a table for two to six (the rules' number is the hub's to say), five friends asked at most")
+        -- (the rules are the hub's: a game with rules newer than any this Kindle heard of opens all the same; a hub from
+        -- before these games, which made the game without a table, is said to need updating)
+        local newer5, why_newer5 = Room5.new({ id = 3, by = 1, players = { 1, 2 }, setup = { table = 7, seats = 2 }, tables = true, state = "playing" }, 1)
+        local old5, why_old5 = Room5.new({ id = 3, by = 1, players = { 1 }, setup = { seats = 2 }, keeps = true, state = "playing" }, 1)
+        check(newer5 and newer5.id == 3 and why_newer5 == nil and old5 == nil and why_old5 == "hub_no_tables"
+            and require("gzreader_hubgames").whyText("hub_no_tables"):find("Your hub needs updating", 1, true) == 1,
+            "a table with newer rules opens; a hub that doesn't referee tables is said to need updating")
+        local GS5 = require("gzreader_gameboardscreen")
+        check(GS5.HUB_GAMES.fivedice.screen == "gzreader_tablescreen" and GS5.tabOf("fivedice") == 3 and GS5.gameName("fivedice") == "Five Dice"
+            and GS5.standing(will, "fivedice") == "none" and require("gzreader_gameboard").kindName("fivedice") == "Five Dice"
+            and require("gzreader_gameagain").note("fivedice") == "Roll for the best boxes",
+            "it has a card on the board's Tables tab, and nothing of it is kept on the Kindle")
+        local rw, rm
+        -- (what the Kindle logs of a table, kept to look at afterwards)
+        local Log5, logged5 = require("gzreader_log"), {}
+        local info5 = Log5.info
+        Log5.info = function(...)
+            local parts5 = {}
+            for i5 = 1, select("#", ...) do parts5[#parts5 + 1] = tostring((select(i5, ...))) end
+            logged5[#logged5 + 1] = table.concat(parts5, " ")
+        end
+        Room5.start(will, function(r) rw = r end, 2)
+        local lobby5
+        Tables.fetch(will, rw, function(v) lobby5 = v end)
+        check(rw and lobby5 and lobby5.state == "lobby" and lobby5.rev == 0 and lobby5.status:find("Waiting for 1 more to join", 1, true) and #lobby5.buttons == 0
+            and Room5.kept(will).id == rw.id, "Will starts a table for two: its lobby waits for one more (" .. tostring(lobby5 and lobby5.status) .. ")")
+        local early
+        Tables.act(will, rw, "roll", nil, function(said5) early = said5 end)
+        check(early == "The game hasn't started yet.", "nothing rolls before it's begun")
+        Room5.open(maya, rw.id, true, function(r) rm = r end)
+        Tables.fetch(will, rw, function() end)
+        Tables.fetch(maya, rm, function() end)
+        local vw, vm = rw.view, rm.view
+        check(vw.state == "playing" and vw.my_turn == true and vw.status == "Your turn: roll the dice." and vw.buttons[1].id == "roll" and vw.buttons[1].pick == "dice"
+            and vm.my_turn == false and vm.status == "will's turn." and #vm.buttons == 0 and vm.seats[2].me == true and vm.seats[1].turn == true,
+            "Maya joins and the table begins: Will to roll, nothing for Maya to press")
+        local n1, n2
+        Tables.act(maya, rm, "roll", nil, function(said5) n1 = said5 end)
+        Tables.act(will, rw, "roll", nil, function(said5) n2 = said5 end)
+        local dice, rolled = {}, true
+        for i, die5 in ipairs(rw.view.areas[1].dice) do dice[i] = die5.v; if die5.v < 1 or die5.v > 6 then rolled = false end end
+        check(n1 == "It isn't your turn." and n2 == "" and #dice == 5 and rolled and rw.view.areas[1].pick == true and rw.view.note == "You rolled " .. table.concat(dice, " ") .. ".",
+            "only Will rolls: five of the hub's dice, his to keep or roll again (" .. tostring(rw.view.note) .. ")")
+        -- (a second press on the table as it was: nothing rolls twice)
+        local rev = rw.view.rev
+        rw.view.rev = rev - 1
+        local stale5
+        Tables.act(will, rw, "roll", { 0 }, function(said5) stale5 = said5 end)
+        rw.view.rev = rev
+        Tables.fetch(will, rw, function() end)
+        check(stale5 == "The table moved on. Have another look." and rw.view.rev == rev, "a press on the table as it was is refused, and nothing changed")
+        -- he keeps the first and third and rolls the rest
+        Tables.act(will, rw, "roll", { 0, 2 }, function(said5) n2 = said5 end)
+        local again5 = rw.view.areas[1].dice
+        check(n2 == "" and again5[1].v == dice[1] and again5[3].v == dice[3] and again5[1].held == true and again5[2].held == false and again5[3].held == true
+            and rw.view.buttons[1].label == "Roll again (1 left)", "the dice he kept stay, and the others are rolled again")
+        -- Chance takes the lot: the turn is Maya's, and her Kindle sees what he did
+        local sum = 0
+        for _i, die5 in ipairs(again5) do sum = sum + die5.v end
+        Tables.act(will, rw, "score:chance", nil, function(said5) n2 = said5 end)
+        Tables.fetch(maya, rm, function() end)
+        check(n2 == "" and rw.view.my_turn == false and rw.view.seats[1].text == tostring(sum) and rm.view.my_turn == true
+            and rm.view.note == "will scored " .. sum .. " in Chance." and rm.view.status == "Your turn: roll the dice.",
+            "Chance scores the dice's total; it's Maya's turn, and her table says what he did")
+        local listed5 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games"))
+        local line
+        for _i, g in ipairs(listed5.games or {}) do if g.id == rw.id then line = GF5.scoresText(g, maya_id) end end
+        check(line == "will " .. sum .. " · Maya 0", "Your games says how it stands in the hub's own words (" .. tostring(line) .. ")")
+        -- the rest of the game: a roll and the first box each turn
+        local function first_box(view)
+            for _i, a in ipairs(view.areas) do
+                if a.type == "sheet" then
+                    for _j, row in ipairs(a.rows) do for _k, c in ipairs(row.cells) do if type(c.act) == "string" then return c.act end end end
+                end
+            end
+        end
+        local turns = 0
+        while turns < 30 and rw.view.state ~= "over" do
+            turns = turns + 1
+            local dev, room = will, rw
+            if not rw.view.my_turn then dev, room = maya, rm end
+            Tables.fetch(dev, room, function() end)
+            Tables.act(dev, room, "roll", nil, function() end)
+            Tables.act(dev, room, first_box(room.view), nil, function() end)
+            Tables.fetch(will, rw, function() end)
+        end
+        Tables.fetch(maya, rm, function() end)
+        local over5 = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. rw.id))
+        local winner5 = tonumber(over5.game.result.winner)
+        check(turns == 25 and rw.view.state == "over" and over5.game.state == "over" and #rw.view.buttons == 0 and first_box(rw.view) == nil
+            and ((winner5 == me and rw.view.winner == 0 and rm.view.winner == 0) or (winner5 == maya_id and rw.view.winner == 1 and rm.view.winner == 1) or winner5 == 0),
+            "thirteen boxes each and it's over at the hub, with nothing left to press (" .. tostring(rw.view.status) .. ")")
+        -- whoever won has it in their board's history, once
+        local wdev5, wroom5 = will, rw
+        if winner5 == maya_id then wdev5, wroom5 = maya, rm end
+        if winner5 ~= 0 then
+            local before5 = #wdev5.store.games.history
+            Tables.record(wdev5, wroom5)
+            Tables.record(wdev5, wroom5)
+            local line5 = wdev5.store.games.history[1]
+            check(#wdev5.store.games.history == before5 + 1 and line5.k == "fivedice" and line5.s == "against " .. (wdev5 == will and "Maya" or "will")
+                and wdev5.store.games.stats.fivedice_hub_wins == 1, "the winner's history has the game, once: Five Dice against the other")
+        end
+        Room5.keep(will, rw)
+        check(Room5.kept(will) == nil, "a finished table isn't kept for coming back to")
+        -- the log: the table by its game's number, when it began and ended, what was pressed and what was refused;
+        -- nobody's name, and nothing of the dice
+        Log5.info = info5
+        local all5 = "\n" .. table.concat(logged5, "\n") .. "\n"
+        local game5 = "\ntables: game " .. rw.id .. " "
+        check(all5:find(game5 .. "(fivedice) is lobby at 0 layout 1\n", 1, true) and all5:find(game5 .. "(fivedice) is playing at ", 1, true)
+            and all5:find(game5 .. "(fivedice) is over at ", 1, true) and all5:find(game5 .. "did roll now at 2\n", 1, true)
+            and all5:find(game5 .. "couldn't roll at 0 : 409 not_started\n", 1, true) and all5:find(game5 .. "did score:", 1, true)
+            and not all5:find("Maya", 1, true) and not all5:find("will", 1, true) and not all5:find("rolled", 1, true),
+            "the log says when a table began and ended and what was pressed, by the game's number: no names, no dice")
+        -- what the screen makes of a table, without drawing it
+        local TS = require("gzreader_tablescreen")
+        local parts, whose = TS.seatsText({ seats = { { name = "will", me = true, text = "63" }, { name = "Maya", turn = true, text = "48", out = true } } })
+        check(parts[1] == "You 63" and parts[2] == "Maya 48 (gave up)" and whose == 2, "the seats in a line: you, the others, whose turn")
+        check(#TS.lines({ status = "A", note = "B", state = "playing" }) == 2 and #TS.lines({ status = "A", note = "B", state = "lobby" }) == 1, "the status, and what just happened once it's begun")
+        local targets = { { x = 0, y = 0, w = 10, h = 10 }, { x = 20, y = 0, w = 10, h = 10 }, { x = 0, y = 30, w = 10, h = 10 }, { x = 22, y = 60, w = 10, h = 10 } }
+        check(TS.nearest(targets, 1, "e") == 2 and TS.nearest(targets, 1, "s") == 3 and TS.nearest(targets, 1, "w") == nil and TS.nearest(targets, 2, "s") == 4
+            and TS.nearest(targets, 4, "n") == 2 and TS.nearest(targets, nil, "e") == 1, "the 5-way goes to the nearest thing that way, or stays")
+        local fit = TS.share({ { want = 100, min = 60 }, { want = 400, min = 200 } }, 510, 10)
+        local tight = TS.share({ { want = 100, min = 60 }, { want = 400, min = 200 } }, 390, 10)
+        local none5 = TS.share({ { want = 100, min = 60 }, { want = 400, min = 200 } }, 200, 10)
+        check(fit[1] == 100 and fit[2] == 400 and tight[1] == 80 and tight[2] == 300 and none5[1] == 60 and none5[2] == 200,
+            "the areas share the room: what each wants when it fits, shrunk in proportion when it doesn't, never under its least")
+    end
+    -- Four in a Row (the hub's gzhub/tables_fourinarow.py): a table with a board. The hub says who goes first; each
+    -- Kindle gets the frame, where a disc would land in each column when it's its turn, and at the end the line that won
+    do
+        local Tables4, GS4, GF4 = require("gzreader_tablegames"), require("gzreader_gameboardscreen"), require("gzreader_gamefriends")
+        local Room4 = Tables4.room("fourinarow")
+        check(Room4.KIND == "fourinarow" and Room4.SEAT_CHOICES == nil and Room4.setup().seats == 2 and Room4.setup(4).seats == 2 and Tables4.VIEW >= 2
+            and GF4.MAX.fourinarow == 1 and GS4.gameName("fourinarow") == "Four in a Row" and GS4.tabOf("fourinarow") == 3
+            and require("gzreader_gameagain").note("fourinarow") == "Four in a line wins" and Tables4.room("fivedice").SEAT_CHOICES[3] == 4,
+            "Four in a Row is a table for two: one friend asked, and no asking how many play")
+        local w4, m4
+        Room4.start(will, function(r) w4 = r end)
+        Room4.open(maya, w4 and w4.id or 0, true, function(r) m4 = r end)
+        Tables4.fetch(will, w4, function() end)
+        Tables4.fetch(maya, m4, function() end)
+        local first4, other4, fdev4, odev4 = w4, m4, will, maya
+        if not w4.view.my_turn then first4, other4, fdev4, odev4 = m4, w4, maya, will end
+        local g4, o4 = first4.view.areas[1], other4.view.areas[1]
+        check(first4.view.v == 2 and g4.type == "grid" and g4.look == "holes" and g4.cols == 7 and g4.rows == 6 and #g4.cells == 6 and #g4.cells[1] == 7
+            and g4.col_acts[4] == "drop:3" and g4.cells[6][4].m == "drop" and g4.cells[6][4].act == "drop:3" and g4.cells[5][4].m == nil and g4.mine == 0
+            and first4.view.my_turn == true and first4.view.status == "Your turn: choose a column for your disc." and #first4.view.buttons == 0,
+            "the hub chose who goes first: their frame, with the place a disc would land in each column")
+        check(other4.view.my_turn == false and o4.mine == 1 and (type(o4.col_acts) ~= "table" or o4.col_acts[1] == nil) and o4.cells[6][4].act == nil
+            and other4.view.seats[first4.view.me + 1].tone == 0 and other4.view.seats[other4.view.me + 1].tone == 1 and other4.view.seats[first4.view.me + 1].turn == true,
+            "the other's frame has nothing to press; the seats say who has the dark discs and who the light")
+        -- a disc in column 4 (the hub counts columns from 0): it comes to rest at the bottom, marked as the last played
+        local early4, said4
+        Tables4.act(odev4, other4, "drop:3", nil, function(s4) early4 = s4 end)
+        Tables4.act(fdev4, first4, "drop:3", nil, function(s4) said4 = s4 end)
+        Tables4.fetch(odev4, other4, function() end)
+        local a4, b4 = first4.view.areas[1], other4.view.areas[1]
+        check(early4 == "It isn't your turn." and said4 == "" and a4.cells[6][4].p == 0 and a4.cells[6][4].m == "last" and first4.view.my_turn == false
+            and other4.view.my_turn == true and b4.cells[6][4].p == 0 and b4.cells[5][4].m == "drop" and b4.cells[5][4].act == "drop:3"
+            and tostring(other4.view.note):find("dropped a disc in column 4.", 1, true) ~= nil and first4.view.note == "You dropped a disc in column 4.",
+            "only whoever's turn it is drops: the disc is at the bottom of column 4 on both Kindles, and the next would land on it")
+        -- three more each, the first's on column 4 and the other's beside it: four up and down
+        for _n4 = 1, 3 do
+            Tables4.act(odev4, other4, "drop:4", nil, function() end)
+            Tables4.fetch(fdev4, first4, function() end)
+            Tables4.act(fdev4, first4, "drop:3", nil, function() end)
+            Tables4.fetch(odev4, other4, function() end)
+        end
+        local won4, lost4, line4 = first4.view, other4.view, 0
+        for row4 = 3, 6 do if won4.areas[1].cells[row4][4].m == "win" and lost4.areas[1].cells[row4][4].p == 0 then line4 = line4 + 1 end end
+        check(won4.state == "over" and won4.status == "You won!" and line4 == 4 and lost4.state == "over" and tostring(lost4.status):find(" won.", 1, true) ~= nil
+            and won4.winner == won4.me and lost4.winner == won4.me and (type(won4.areas[1].col_acts) ~= "table" or won4.areas[1].col_acts[1] == nil),
+            "four up and down: both Kindles say who won and have the line marked (" .. tostring(lost4.status) .. ")")
+        local before4 = #fdev4.store.games.history
+        Tables4.record(fdev4, first4)
+        local listed4 = select(2, HG.raw(SERVER, fdev4.store.hub.token, "GET", "/api/v1/games"))
+        local glance4
+        for _i, g in ipairs(listed4.games or {}) do if g.id == w4.id then glance4 = GF4.scoresText(g, 0) end end
+        check(#fdev4.store.games.history == before4 + 1 and fdev4.store.games.history[1].k == "fourinarow" and fdev4.store.games.stats.fourinarow_hub_wins == 1
+            and glance4 == "Four in a line in 7 moves", "the winner's history has the game, and Your games says how it ended (" .. tostring(glance4) .. ")")
+    end
+    -- Category Rush (the hub's gzhub/tables_categoryrush.py): a letter, a list of categories and a clock, everyone
+    -- writing at once and unseen. A Kindle gets the form, sends each line as it's written (quietly: the others see
+    -- nothing, and the log has no word of it), keeps what's being typed when the time is nearly up, then the answers
+    ;(function()
+        local TablesR, GSR, GFR, TSR = require("gzreader_tablegames"), require("gzreader_gameboardscreen"), require("gzreader_gamefriends"), require("gzreader_tablescreen")
+        local RoomR = TablesR.room("categoryrush")
+        check(RoomR.KIND == "categoryrush" and RoomR.SEAT_CHOICES[5] == 6 and RoomR.setup().seats == 2 and RoomR.setup(9).seats == 8 and TablesR.VIEW >= 3
+            and GFR.MAX.categoryrush == 7 and GSR.gameName("categoryrush") == "Category Rush" and GSR.tabOf("categoryrush") == 3
+            and require("gzreader_gameagain").note("categoryrush") == "A letter, a list and a clock" and TablesR.ORDER[3] == "categoryrush",
+            "Category Rush is a table for two to eight: seven friends asked at most, a card on the Tables tab")
+        -- what the screen says of a round's time and its answers, without drawing them
+        check(TSR.leftText(300) == "5 minutes left" and TSR.leftText(241) == "5 minutes left" and TSR.leftText(240) == "4 minutes left" and TSR.leftText(61) == "2 minutes left"
+            and TSR.leftText(60) == "1 minute left" and TSR.leftText(45) == "Less than a minute left" and TSR.leftText(30) == "The last 30 seconds"
+            and TSR.leftText(1) == "The last 30 seconds" and TSR.leftText(0) == "Time's up" and TSR.leftText(-5) == "Time's up",
+            "the time left is said in whole minutes, then less than a minute, the last 30 seconds, Time's up")
+        check(TSR.nextMark(300) == 240 and TSR.nextMark(299) == 240 and TSR.nextMark(240) == 180 and TSR.nextMark(61) == 60 and TSR.nextMark(60) == 30
+            and TSR.nextMark(31) == 30 and TSR.nextMark(30) == 4 and TSR.nextMark(5) == 4 and TSR.nextMark(4) == -1 and TSR.nextMark(0) == -1,
+            "the clock is looked at again at each minute, at 30 seconds, 4 seconds before the end and just after it")
+        check(TSR.clean("  a   b \n c  ", 40) == "a b c" and TSR.clean("h\195\169llo w\195\182rld", 4) == "h\195\169ll" and TSR.clean(nil) == "" and TSR.clean("abc def", 4) == "abc"
+            and TSR.clean(string.rep("x", 60), 40) == string.rep("x", 40), "what's typed is kept as one line, its spaces single, cut at whole characters")
+        check(TSR.whyNot("same") == "same as another" and TSR.whyNot("letter") == "not the letter" and TSR.whyNot("struck") == "struck out" and TSR.whyNot(nil) == nil
+            and TSR.objects({}) == nil and TSR.objects({ n = 1 }) == "1 objection" and TSR.objects({ n = 3 }) == "3 objections"
+            and TSR.objects({ n = 1, on = true }) == "you object" and TSR.objects({ n = 3, on = true }) == "you and 2 more object",
+            "why an answer scores nothing, and who objects, in words")
+        local per_all, pages_all = TSR.answerPages(6, 2, 600, 30, 8, 44)
+        local per_few, pages_few = TSR.answerPages(12, 8, 600, 26, 8, 44)
+        local per_one, pages_one = TSR.answerPages(12, 8, 100, 26, 8, 44)
+        check(per_all == 6 and pages_all == 1 and per_few == 2 and pages_few == 6 and per_one == 1 and pages_one == 12,
+            "a round's answers are in pages when they don't all fit: whole categories, one at least a page")
+        local parts_r, whose_r, waits_r = TSR.seatsText({ seats = { { name = "will", me = true, text = "2" }, { name = "Maya", turn = true, text = "1" }, { name = "Sam", turn = true, text = "0" } } })
+        check(#parts_r == 3 and whose_r == 2 and waits_r[1] == nil and waits_r[2] == true and waits_r[3] == true, "everyone the table waits for is marked, not only the first")
+        -- (what the Kindle logs, kept to look at afterwards: no answer is ever in it)
+        local LogR, logged_r = require("gzreader_log"), {}
+        local info_r = LogR.info
+        LogR.info = function(...)
+            local parts = {}
+            for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
+            logged_r[#logged_r + 1] = table.concat(parts, " ")
+        end
+        local saved_r = { input = package.loaded["ui/widget/inputdialog"], confirm = package.loaded["ui/widget/confirmbox"], ges = package.loaded["ui/gesturerange"],
+            text = package.loaded["ui/widget/textwidget"], box = package.loaded["ui/widget/container/inputcontainer"] }
+        local wr
+        local ok_r, err_r = pcall(function()
+            local function areaOf(view, kind)
+                for _i, a in ipairs(type(view) == "table" and type(view.areas) == "table" and view.areas or {}) do if a.type == kind then return a end end
+            end
+            local mr
+            RoomR.start(will, function(r) wr = r end, 2)
+            RoomR.open(maya, wr and wr.id or 0, true, function(r) mr = r end)
+            TablesR.fetch(maya, mr, function() end)
+            -- Will's table on its screen (nothing is drawn here: the stand-ins have no size), with what it asks kept
+            -- (the screen's class is made once, from the container there is then: one that can be made, here)
+            package.loaded["ui/widget/container/inputcontainer"] = widgetClass()
+            local asked_in, asked_sure
+            package.loaded["ui/widget/inputdialog"] = { new = function(_s, o)
+                asked_in = o
+                o.getInputText = function() return o.typed end
+                o.onShowKeyboard = function() end
+                return o
+            end }
+            package.loaded["ui/widget/confirmbox"] = { new = function(_s, o) asked_sure = o; return o end }
+            if type(saved_r.ges) ~= "table" then package.loaded["ui/gesturerange"] = magic() end
+            if type(saved_r.text) ~= "table" then package.loaded["ui/widget/textwidget"] = magic() end
+            local page_r = TSR.show(will, { room = wr, on_close = function() end })
+            package.loaded["ui/widget/container/inputcontainer"] = saved_r.box
+            local function button_r(dialog, text)
+                for _i, row in ipairs(dialog and dialog.buttons or {}) do for _j, key_r in ipairs(row) do if key_r.text == text then return key_r end end end
+            end
+            local sw, sm = areaOf(wr.view, "form"), areaOf(mr.view, "form")
+            check(page_r and page_r.room == wr and wr.view.v == 3 and sw and #sw.rows == 3 and sw.rows[1].act == "opt:minutes" and sw.rows[1].press == true and sw.rows[1].v == "5 minutes"
+                and sm and sm.rows[1].act == nil and mr.view.status == "will sets the game up. Press Ready when you are." and wr.view.buttons[1].id == "ready"
+                and wr.view.buttons[2].id == "go" and #mr.view.buttons == 1 and type(wr.view_at) == "number" and page_r:form() == nil and page_r:left() == nil and page_r.tick == nil,
+                "dealt: Will, who made it, has the setup to press; Maya has Ready only. No clock runs yet")
+            -- one round only (three presses: 3, 4, 5, 1), then Ready from both: the round begins, with its clock
+            for _n = 1, 3 do page_r:act("opt:rounds") end
+            local early_r
+            TablesR.act(maya, mr, "opt:rounds", nil, function(said_r) early_r = said_r end)
+            page_r:act("ready")
+            TablesR.act(maya, mr, "ready", nil, function() end)
+            page_r.watcher:tick(0)
+            local form_r = page_r:form()
+            local letter_r = form_r and tostring(form_r.head) or "?"
+            local left_r = page_r:left()
+            check(early_r == "That can't be done now." and form_r ~= nil and #form_r.rows == 6 and form_r.rows[1].act == "answer:0" and form_r.rows[1].max == 40 and form_r.key == "r1"
+                and #letter_r == 1 and wr.view.status == "Round 1 of 1. Write something beginning with " .. letter_r .. " for each of the 6." and wr.view.buttons[1].pick == "answers"
+                and left_r and left_r > 290 and left_r <= 300 and page_r.tick ~= nil and UI.scheduled[page_r.tick] ~= nil and UI.scheduled[page_r.tick] <= 60,
+                "only Will sets it up; both Ready and round 1 is on this Kindle by itself: a letter, six lines to write, five minutes on its clock (" .. letter_r .. ")")
+            -- a line pressed: the keyboard for it. Next keeps it and opens the line after; Keep keeps it
+            page_r:write(form_r, 1)
+            local first_r, second_r = letter_r .. "pple pie", letter_r .. "ntelope"
+            local dialog1 = asked_in
+            check(dialog1 and dialog1.title == form_r.rows[1].t and dialog1.description == "Something beginning with " .. letter_r .. "." and dialog1.input == ""
+                and button_r(dialog1, "Cancel") and button_r(dialog1, "Keep") and button_r(dialog1, "Next") and button_r(dialog1, "Next").is_enter_default == true
+                and page_r.input ~= nil, "the keyboard is named for its category and says the letter; Cancel, Keep and Next")
+            dialog1.typed = "  " .. letter_r .. "pple   pie \n"
+            button_r(dialog1, "Next").callback()
+            local dialog2 = asked_in
+            check(dialog2 ~= dialog1 and dialog2.title == form_r.rows[2].t and page_r:typed(page_r:form(), 1) == first_r and page_r.draft.sent[1] == first_r
+                and areaOf(wr.view, "form").rows[1].v == first_r, "Next: the line is kept as one line and is with the hub already; the keyboard is on the line after")
+            dialog2.typed = second_r
+            button_r(dialog2, "Keep").callback()
+            TablesR.fetch(maya, mr, function() end)
+            local JSONR = require("gzreader_json")
+            local hers_r = JSONR.encode(mr.view) .. JSONR.encode(select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. wr.id .. "/events?after=0")))
+            check(page_r.input == nil and page_r.draft.sent[2] == second_r and areaOf(wr.view, "form").rows[2].v == second_r
+                and not hers_r:find("pple pie", 1, true) and not hers_r:find("ntelope", 1, true) and areaOf(mr.view, "form").rows[1].v == "",
+                "Keep: with the hub too, and Maya's Kindle is given nothing of either: not in her table, not in the game's list")
+            -- (a line written while another is on its way waits its turn; a button pressed then goes after it, not nowhere)
+            wr.sending = true
+            page_r:put(page_r:form(), 3, "x")
+            local waited_r = page_r.draft.sent[3] == nil and page_r:typed(page_r:form(), 3) == "x"
+            page_r.quiet = true
+            page_r:act("done", { "a" })
+            local queued_r = type(page_r.pending) == "table" and page_r.pending[1] == "done"
+            page_r.pending, page_r.quiet, wr.sending = nil, false, false
+            page_r:flush()
+            check(waited_r and queued_r and page_r.draft.sent[3] == "x" and areaOf(wr.view, "form").rows[3].v == "x",
+                "a line written while another is on its way is sent after it; a button pressed meanwhile waits too")
+            -- the time nearly up with the keyboard open: what's typed is kept, a few seconds before the end
+            page_r:write(page_r:form(), 4)
+            local typing_r = letter_r .. "rchway"
+            asked_in.typed = typing_r
+            wr.view_at = os.time() - (areaOf(wr.view, "form").left - 10)
+            page_r:clock()
+            local due_r = UI.scheduled[page_r.tick]
+            page_r.tick()
+            check(due_r and due_r >= 5 and due_r <= 7 and page_r.input == nil and page_r.draft.sent[4] == typing_r and areaOf(wr.view, "form").rows[4].v == typing_r
+                and page_r.note == "Time's nearly up: what you were typing is kept.", "four seconds before the end the keyboard closes and what was typed is kept and sent")
+            -- at the end of its own clock the Kindle asks the hub, and goes by what the hub says (here: time still)
+            wr.view_at = os.time() - (areaOf(wr.view, "form").left + 2)
+            local view_before_r = wr.view
+            page_r:clock()
+            local again_r = page_r:left()
+            check(wr.view ~= view_before_r and again_r and again_r > 280 and page_r.tick ~= nil and page_r:form() ~= nil,
+                "when its own clock says the round is over the Kindle asks the hub, and the hub's time is the one that counts")
+            -- Done with lines still empty asks first; then everything on the form goes with it
+            page_r:press({ id = "done", label = "Done", pick = "answers" })
+            check(asked_sure and asked_sure.text == "2 of 6 are still empty.\n\nDone anyway?" and asked_sure.ok_text == "Done" and asked_sure.cancel_text == "Keep writing"
+                and page_r:form() ~= nil, "Done with two lines empty asks first, and nothing is sent yet")
+            asked_sure.ok_callback()
+            check(wr.view.status == "You're done. Waiting for Maya." and page_r:form() == nil and areaOf(wr.view, "form").rows[4].v == typing_r and #wr.view.buttons == 0
+                and page_r.note == "", "Done: nothing more to write, and the table waits for Maya (" .. tostring(wr.view.status) .. ")")
+            -- Maya writes the same thing another way, and one of her own, all sent with her Done; the round ends
+            local said_done
+            TablesR.act(maya, mr, "done", { "the " .. letter_r:lower() .. "PPLE PIE!", "", letter_r .. "rmchair", "", "", "" }, function(said_r) said_done = said_r end)
+            page_r.watcher:tick(0)
+            local ans_r = areaOf(wr.view, "answers")
+            check(said_done == "" and ans_r ~= nil and areaOf(wr.view, "form") == nil and page_r.tick == nil and page_r:left() == nil
+                and ans_r.rows[1].cells[1].why == "same" and ans_r.rows[1].cells[2].why == "same" and ans_r.rows[1].cells[2].act == nil
+                and ans_r.rows[2].cells[1].pts == 1 and ans_r.rows[3].cells[1].why == "letter" and ans_r.rows[3].cells[2].pts == 1 and ans_r.rows[3].cells[2].act == "object:2:1"
+                and ans_r.rows[4].cells[1].t == typing_r and wr.view.seats[1].text == "2" and wr.view.seats[2].text == "1" and page_r.nearly == nil,
+                "everyone done: the answers are here by themselves. The same thing twice scores for neither, the wrong letter nothing, and the clock has stopped")
+            -- an objection (with two at the table one is most of the others), and taken back
+            page_r:act("object:2:1")
+            local struck_r = areaOf(wr.view, "answers").rows[3].cells[2]
+            local struck_ok = struck_r.why == "struck" and struck_r.on == true and struck_r.n == 1 and wr.view.seats[2].text == "0" and wr.view.note == "You objected to an answer."
+            page_r:act("object:2:1")
+            local back_r = areaOf(wr.view, "answers").rows[3].cells[2]
+            -- (why: the hub's null, which isn't nil with every JSON reader: it's asked by its words)
+            check(struck_ok and TSR.whyNot(back_r.why) == nil and back_r.pts == 1 and back_r.on == false and wr.view.seats[2].text == "1",
+                "Will objects and Maya's answer is struck; pressed again, it stands")
+            check(TSR.formKey({ key = "r2", id = "answers" }) == "r2" and TSR.formKey({ id = "setup" }) == "setup" and TSR.formKey({ key = function() end }) == "",
+                "a form is known by its name, and a hub's null isn't one")
+            -- Ready from both after the last round: the game is over, and Will's win is in his history
+            local before_r = #will.store.games.history
+            page_r:act("ready")
+            TablesR.act(maya, mr, "ready", nil, function() end)
+            page_r.watcher:tick(0)
+            check(wr.view.state == "over" and tostring(wr.view.status):find("You won!", 1, true) == 1 and mr.view.state == "over" and wr.view.winner == wr.view.me
+                and areaOf(wr.view, "answers") ~= nil and areaOf(wr.view, "answers").rows[3].cells[2].act == nil
+                and #will.store.games.history == before_r + 1 and will.store.games.history[1].k == "categoryrush" and will.store.games.stats.categoryrush_hub_wins == 1,
+                "after the last round's Ready the table says who won, with its answers still to read (" .. tostring(wr.view.status) .. ")")
+            page_r:onCloseWidget()
+            check(page_r.closed == true and page_r.tick == nil and TSR.instance == nil and RoomR.kept(will) == nil, "closing the table stops its clock; a finished table isn't kept")
+        end)
+        -- (everything put back, whatever happened above)
+        LogR.info = info_r
+        package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/confirmbox"] = saved_r.input, saved_r.confirm
+        package.loaded["ui/gesturerange"], package.loaded["ui/widget/textwidget"] = saved_r.ges, saved_r.text
+        package.loaded["ui/widget/container/inputcontainer"] = saved_r.box
+        check(ok_r, "Category Rush's table on its screen ran to its end " .. tostring(err_r))
+        wr = wr or { id = 0 }
+        -- the log: lines written by their numbers, and no word of any answer
+        local all_r = "\n" .. table.concat(logged_r, "\n") .. "\n"
+        local game_r = "\ntables: game " .. wr.id .. " "
+        check(all_r:find(game_r .. "did answer:0 now at ", 1, true) and all_r:find(game_r .. "did answer:3 now at ", 1, true) and all_r:find(game_r .. "did done now at ", 1, true)
+            and all_r:find(game_r .. "did object:2:1 now at ", 1, true) and all_r:find(game_r .. "(categoryrush) is over at ", 1, true)
+            and not all_r:find("pple", 1, true) and not all_r:find("ntelope", 1, true) and not all_r:find("rchway", 1, true) and not all_r:find("rmchair", 1, true)
+            and not all_r:find("Maya", 1, true), "the log says which lines were written and what was pressed: no answer, and nobody's name")
+    end)()
+    -- Dots and Boxes (the hub's gzhub/tables_dotsandboxes.py): a square of dots, a line a turn, a box to whoever draws
+    -- its fourth side. Each Kindle gets the board with the lines it may draw; the hub says whose turn it is
+    ;(function()
+        local TablesD, GSD, GFD, TSD = require("gzreader_tablegames"), require("gzreader_gameboardscreen"), require("gzreader_gamefriends"), require("gzreader_tablescreen")
+        local RoomD = TablesD.room("dotsandboxes")
+        check(RoomD.KIND == "dotsandboxes" and RoomD.SEAT_CHOICES[3] == 4 and RoomD.setup().seats == 2 and RoomD.setup(9).seats == 4 and TablesD.VIEW >= 4
+            and GFD.MAX.dotsandboxes == 3 and GSD.gameName("dotsandboxes") == "Dots and Boxes" and GSD.tabOf("dotsandboxes") == 3
+            and require("gzreader_gameagain").note("dotsandboxes") == "Take the most boxes" and TablesD.ORDER[4] == "dotsandboxes",
+            "Dots and Boxes is a table for two to four: three friends asked at most, a card on the Tables tab")
+        -- the 5-way on its board, without drawing it: along a row of lines, and down from a line across to a line down
+        local drawn_d = {}
+        local function free_d(k) return not drawn_d[k] end
+        local function go_d(key, ...)
+            for _i, side in ipairs({ ... }) do key = TSD.dotsMove(free_d, 5, 5, key, side) end
+            return key
+        end
+        check(go_d("h:2:2", "e") == "h:2:3" and go_d("h:2:2", "w") == "h:2:1" and go_d("h:2:2", "s") == "v:2:2" and go_d("h:2:2", "s", "s") == "h:3:2"
+            and go_d("h:2:2", "n") == "v:1:2" and go_d("h:2:2", "n", "n") == "h:1:2" and go_d("v:2:5", "s") == "h:3:4" and go_d("v:0:0", "n") == "h:0:0",
+            "the 5-way on the dots: left and right along a row of lines; up and down from a line across to a line down and back, in the same column")
+        check(go_d("h:0:0", "n") == nil and go_d("h:5:2", "s") == nil and go_d("h:2:4", "e") == nil and go_d("v:2:0", "w") == nil and TSD.dotsMove(free_d, 5, 5, "rules", "s") == nil,
+            "off the board there's no line that way (the nearest button is gone to instead)")
+        drawn_d["h:2:3"], drawn_d["v:2:2"] = true, true
+        local skip_e, skip_s = go_d("h:2:2", "e"), go_d("h:2:2", "s")
+        drawn_d["v:2:3"], drawn_d["h:3:2"] = true, true
+        check(skip_e == "h:2:4" and skip_s == "v:2:3" and go_d("h:2:2", "s") == "h:3:1", "a line that's drawn is passed over")
+        drawn_d = {}
+        local reached_d, queue_d, count_d = { ["h:2:2"] = true }, { "h:2:2" }, 0
+        while #queue_d > 0 do
+            local from_d = table.remove(queue_d)
+            for _i, side in ipairs({ "n", "s", "w", "e" }) do
+                local to_d = TSD.dotsMove(free_d, 5, 5, from_d, side)
+                if to_d and not reached_d[to_d] then reached_d[to_d] = true; queue_d[#queue_d + 1] = to_d end
+            end
+        end
+        for _k in pairs(reached_d) do count_d = count_d + 1 end
+        check(count_d == 60, "every one of the sixty lines can be reached with the 5-way (" .. count_d .. ")")
+        -- two Kindles on the hub
+        local wd, md
+        RoomD.start(will, function(r) wd = r end, 2)
+        RoomD.open(maya, wd and wd.id or 0, true, function(r) md = r end)
+        TablesD.fetch(will, wd, function() end)
+        TablesD.fetch(maya, md, function() end)
+        local function boardOf(view)
+            for _i, a in ipairs(type(view) == "table" and type(view.areas) == "table" and view.areas or {}) do if a.type == "dots" then return a end end
+        end
+        local function acts_d(view)
+            local out, a = {}, boardOf(view)
+            for _i, way in ipairs({ "h", "v" }) do
+                for _r, row in ipairs(a and a[way] or {}) do for _k, cell in ipairs(row) do if type(cell.act) == "string" then out[#out + 1] = cell.act end end end
+            end
+            return out
+        end
+        local first_d, other_d, fdev_d, odev_d = wd, md, will, maya
+        if not wd.view.my_turn then first_d, other_d, fdev_d, odev_d = md, wd, maya, will end
+        local bd = boardOf(first_d.view)
+        check(first_d.view.v == 4 and bd and bd.cols == 5 and bd.rows == 5 and #bd.h == 6 and #bd.h[1] == 5 and #bd.v == 5 and #bd.v[1] == 6 and #acts_d(first_d.view) == 60
+            and bd.marks[1] == "W" and bd.marks[2] == "M" and first_d.view.status == "Your turn: draw a line between two dots." and #acts_d(other_d.view) == 0
+            and other_d.view.my_turn == false and wd.view.seats[1].text == "0",
+            "the hub chose who goes first: their board has every line to draw, the other's has none")
+        -- three sides of the top left box, a line each in turn; then the fourth: the box, and another go
+        local early_d, said_d = nil, {}
+        TablesD.act(odev_d, other_d, "h:0:0", nil, function(sd) early_d = sd end)
+        TablesD.act(fdev_d, first_d, "h:0:0", nil, function(sd) said_d[1] = sd end)
+        TablesD.fetch(odev_d, other_d, function() end)
+        local after_d = boardOf(other_d.view)
+        check(early_d == "It isn't your turn." and said_d[1] == "" and first_d.view.my_turn == false and other_d.view.my_turn == true and after_d.h[1][1].on == true
+            and after_d.h[1][1].m == "last" and #acts_d(other_d.view) == 59 and tostring(other_d.view.note):find("drew a line.", 1, true) ~= nil,
+            "only whoever's turn it is draws: the line is on both Kindles, marked as the last, and the turn has changed")
+        TablesD.act(odev_d, other_d, "v:0:0", nil, function() end)
+        TablesD.fetch(fdev_d, first_d, function() end)
+        local again_d
+        TablesD.act(fdev_d, first_d, "h:0:0", nil, function(sd) again_d = sd end)
+        TablesD.act(fdev_d, first_d, "h:1:0", nil, function() end)
+        TablesD.fetch(odev_d, other_d, function() end)
+        TablesD.act(odev_d, other_d, "v:0:1", nil, function(sd) said_d[2] = sd end)
+        local took_d = boardOf(other_d.view)
+        local seat_d = other_d.view.me
+        check(again_d == "That can't be done now." and said_d[2] == "" and other_d.view.my_turn == true and other_d.view.status == "Your turn again: you took a box. Draw another line."
+            and took_d.boxes[1][1].s == seat_d and took_d.boxes[1][1].m == "new" and other_d.view.seats[seat_d + 1].text == "1" and other_d.view.note == "You drew a line and took a box.",
+            "a line drawn twice is refused; the fourth side takes the box, and whoever took it goes again (" .. tostring(other_d.view.status) .. ")")
+        -- the rest: whoever's turn it is draws the first line offered, to the end
+        local moves_d = 4
+        while moves_d < 70 do
+            TablesD.fetch(will, wd, function() end)
+            TablesD.fetch(maya, md, function() end)
+            if wd.view.state == "over" then break end
+            local dev_d, room_d = will, wd
+            if md.view.my_turn then dev_d, room_d = maya, md end
+            TablesD.act(dev_d, room_d, acts_d(room_d.view)[1], nil, function() end)
+            moves_d = moves_d + 1
+        end
+        local total_d = (tonumber(wd.view.seats[1].text) or 0) + (tonumber(wd.view.seats[2].text) or 0)
+        local over_d = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. wd.id))
+        local won_d = tonumber(over_d.game.result.winner)
+        check(moves_d == 60 and total_d == 25 and wd.view.state == "over" and md.view.state == "over" and #acts_d(wd.view) == 0 and over_d.game.state == "over"
+            and ((won_d == me and wd.view.winner == 0 and tostring(wd.view.status):find("You won!", 1, true) == 1)
+                or (won_d == maya_id and wd.view.winner == 1 and tostring(md.view.status):find("You won!", 1, true) == 1)),
+            "sixty lines and it's over at the hub: twenty-five boxes between them, and whoever has more won (" .. tostring(wd.view.status) .. ")")
+        local wdev_d, wroom_d = will, wd
+        if won_d == maya_id then wdev_d, wroom_d = maya, md end
+        local before_d = #wdev_d.store.games.history
+        TablesD.record(wdev_d, wroom_d)
+        check(#wdev_d.store.games.history == before_d + 1 and wdev_d.store.games.history[1].k == "dotsandboxes" and wdev_d.store.games.stats.dotsandboxes_hub_wins == 1,
+            "the winner's history has the game")
+    end)()
+    -- Checkers (the hub's gzhub/tables_checkers.py): a board of eight by eight; a piece is pressed, then the square it
+    -- goes to. Each Kindle gets the board from its own side, with the moves its pieces may make
+    ;(function()
+        local TablesK, GSK, GFK, TSK = require("gzreader_tablegames"), require("gzreader_gameboardscreen"), require("gzreader_gamefriends"), require("gzreader_tablescreen")
+        local RoomK = TablesK.room("checkers")
+        check(RoomK.KIND == "checkers" and RoomK.SEAT_CHOICES == nil and RoomK.setup().seats == 2 and RoomK.setup(9).seats == 2 and TablesK.VIEW >= 5
+            and GFK.MAX.checkers == 1 and GSK.gameName("checkers") == "Checkers" and GSK.tabOf("checkers") == 3
+            and require("gzreader_gameagain").note("checkers") == "Jump to take, reach the far row for a king" and TablesK.ORDER[5] == "checkers",
+            "Checkers is a table for two: one friend asked, a card on the Tables tab")
+        -- the 5-way on its board, without drawing it: through what can be pressed as the board is read
+        local front_k = { "pc:6:1", "pc:6:3", "pc:6:5", "pc:6:7" }
+        local with_k = { "to:5:6", "to:5:8", "pc:6:1", "pc:6:3", "pc:6:5", "pc:6:7" }
+        check(TSK.boardMove(front_k, "pc:6:5", "e") == "pc:6:7" and TSK.boardMove(front_k, "pc:6:5", "w") == "pc:6:3" and TSK.boardMove(front_k, "pc:6:7", "e") == nil
+            and TSK.boardMove(front_k, "pc:6:1", "w") == nil and TSK.boardMove(front_k, "pc:6:3", "n") == nil and TSK.boardMove(front_k, "pc:6:3", "s") == nil
+            and TSK.boardMove(front_k, "rules", "n") == nil,
+            "the 5-way on the board: left and right along the pieces that can move; off the board there's nothing that way (the nearest button is gone to instead)")
+        check(TSK.boardMove(with_k, "to:5:6", "e") == "to:5:8" and TSK.boardMove(with_k, "to:5:8", "e") == "pc:6:1" and TSK.boardMove(with_k, "pc:6:1", "w") == "to:5:8"
+            and TSK.boardMove(with_k, "to:5:6", "s") == "pc:6:5" and TSK.boardMove(with_k, "pc:6:7", "n") == "to:5:6" and TSK.boardMove(with_k, "pc:6:1", "n") == "to:5:6"
+            and TSK.boardMove(with_k, "to:5:8", "s") == "pc:6:7",
+            "…on from the end of a row to the row after; up and down to the nearest row with something to press, and in it to the nearest column")
+        -- (a hundred boards made by chance, with up to a dozen things to press on each)
+        local seed_k, all_k = 7, true
+        local function rnd_k(count_of) seed_k = (seed_k * 16807) % 2147483647; return seed_k % count_of end
+        for _n = 1, 100 do
+            local keys_k, has_k = {}, {}
+            for _i = 1, 1 + rnd_k(12) do
+                local sq_k = (1 + rnd_k(8)) .. ":" .. (1 + rnd_k(8))
+                if not has_k[sq_k] then has_k[sq_k] = true; keys_k[#keys_k + 1] = (rnd_k(2) == 0 and "pc:" or "to:") .. sq_k end
+            end
+            local reached_k, queue_k, count_k = { [keys_k[1]] = true }, { keys_k[1] }, 0
+            while #queue_k > 0 do
+                local from_k = table.remove(queue_k)
+                for _i, side_k in ipairs({ "n", "s", "w", "e" }) do
+                    local to_k = TSK.boardMove(keys_k, from_k, side_k)
+                    if to_k and not reached_k[to_k] then reached_k[to_k] = true; queue_k[#queue_k + 1] = to_k end
+                end
+            end
+            for _k in pairs(reached_k) do count_k = count_k + 1 end
+            if count_k ~= #keys_k then all_k = false end
+        end
+        check(all_k, "every piece and square that can be pressed is reached with the 5-way, whatever is on the board")
+        -- two Kindles on the hub
+        local wk, mk
+        RoomK.start(will, function(r) wk = r end, 2)
+        RoomK.open(maya, wk and wk.id or 0, true, function(r) mk = r end)
+        TablesK.fetch(will, wk, function() end)
+        TablesK.fetch(maya, mk, function() end)
+        local function boardK(view)
+            for _i, area_k in ipairs(type(view) == "table" and type(view.areas) == "table" and view.areas or {}) do if area_k.type == "board" then return area_k end end
+        end
+        -- (a move by the squares a Kindle shows it on, "<row>:<col>" from 1, as its screen reads them from the hub's table)
+        local function moveK(dev_k, room_k, from_k, to_k, done_k)
+            local go_k = TSK.boardGoes(boardK(room_k.view), from_k)[to_k]
+            if not go_k then return false end
+            TablesK.act(dev_k, room_k, go_k.act, nil, done_k or function() end)
+            return true
+        end
+        local function onBoard(view, tone_k)
+            local pieces_k, kings_k = 0, 0
+            for _i, row_k in ipairs(boardK(view).cells) do
+                for _j, cell_k in ipairs(row_k) do
+                    if cell_k.p == tone_k then pieces_k = pieces_k + 1; if cell_k.k == true then kings_k = kings_k + 1 end end
+                end
+            end
+            return pieces_k, kings_k
+        end
+        local first_k, other_k, fdev_k, odev_k = wk, mk, will, maya
+        if not wk.view.my_turn then first_k, other_k, fdev_k, odev_k = mk, wk, maya, will end
+        local bk, bo_k = boardK(first_k.view), boardK(other_k.view)
+        local fm_k, fcount_k = TSK.boardMovers(bk)
+        local ocount_k = select(2, TSK.boardMovers(bo_k))
+        check(first_k.view.v == 5 and bk and bk.cols == 8 and bk.rows == 8 and bk.mine == 0 and bo_k.mine == 1 and fcount_k == 4 and fm_k["6:1"] and fm_k["6:3"] and fm_k["6:5"]
+            and fm_k["6:7"] and ocount_k == 0 and first_k.view.status == "Your turn: choose a piece, then the square it goes to." and other_k.view.my_turn == false
+            and bk.cells[8][1].p == 0 and bk.cells[1][2].p == 1 and bo_k.cells[8][1].p == 1 and bo_k.cells[1][2].p == 0 and wk.view.seats[1].text == "12" and onBoard(first_k.view, 0) == 12,
+            "the hub chose who goes first, with the dark pieces: each Kindle has its own pieces at the foot of its board, and only the first has pieces to move")
+        local goes_k, first_to_k = TSK.boardGoes(bk, "6:3")
+        check(first_to_k == "5:2" and goes_k["5:2"] and goes_k["5:2"].takes == false and goes_k["5:2"].act == "m:52:41" and goes_k["5:4"] and goes_k["5:4"].act == "m:52:43"
+            and next((TSK.boardGoes(bk, "7:2"))) == nil and next((TSK.boardGoes(bk, "nowhere"))) == nil and select(2, TSK.boardMovers(nil)) == 0,
+            "a piece's squares are read from the hub's table (its rows and columns are from 0, the Kindle's from 1)")
+        -- the first moves a piece; the other answers with the same move from their side, which leaves a piece to be taken
+        local early_k
+        TablesK.act(odev_k, other_k, goes_k["5:4"].act, nil, function(sd) early_k = sd end)
+        moveK(fdev_k, first_k, "6:3", "5:4")
+        TablesK.fetch(odev_k, other_k, function() end)
+        local seen_k = boardK(other_k.view)
+        check(early_k == "It isn't your turn." and first_k.view.my_turn == false and first_k.view.note == "You moved a piece." and boardK(first_k.view).cells[5][4].m == "last"
+            and boardK(first_k.view).cells[6][3].m == "from" and other_k.view.my_turn == true and seen_k.cells[4][5].p == 0 and seen_k.cells[4][5].m == "last"
+            and seen_k.cells[3][6].m == "from" and tostring(other_k.view.note):find(" moved a piece.", 1, true) ~= nil,
+            "only whoever's turn it is moves: the piece has moved on both Kindles, each seeing it from its own side, with where it came from marked")
+        moveK(odev_k, other_k, "6:3", "5:4")
+        TablesK.fetch(fdev_k, first_k, function() end)
+        local jcount_k, jonly_k = select(2, TSK.boardMovers(boardK(first_k.view)))
+        local jgo_k, jfirst_k = TSK.boardGoes(boardK(first_k.view), "5:4")
+        check(first_k.view.status == "Your turn: you must jump. Choose the piece, then where it lands." and jcount_k == 1 and jonly_k == "5:4" and jfirst_k == "3:6"
+            and jgo_k["3:6"] and jgo_k["3:6"].takes == true and jgo_k["3:6"].act == "m:43:25",
+            "a jump must be made: the hub offers only the piece that can jump, and where it lands")
+        local plain_k
+        TablesK.act(fdev_k, first_k, "m:50:41", nil, function(sd) plain_k = sd end)
+        moveK(fdev_k, first_k, "5:4", "3:6")
+        TablesK.fetch(odev_k, other_k, function() end)
+        local om2_k, ocount2_k = TSK.boardMovers(boardK(other_k.view))
+        local back_k = TSK.boardGoes(boardK(other_k.view), "7:2")["5:4"]
+        check(plain_k == "That can't be done now." and first_k.view.note == "You took a piece." and boardK(first_k.view).cells[4][5].m == "gone" and boardK(first_k.view).cells[4][5].p == nil
+            and first_k.view.seats[other_k.view.me + 1].text == "11" and onBoard(first_k.view, 1) == 11 and ocount2_k == 2 and om2_k["7:2"] and om2_k["7:4"]
+            and boardK(other_k.view).cells[5][4].m == "gone" and back_k and back_k.takes == true
+            and other_k.view.status == "Your turn: you must jump. Choose the piece, then where it lands.",
+            "a plain move is refused while there's a jump to make; the piece jumped is off both boards, and the other must take it back, with either of two pieces")
+        -- Will's table on its screen (nothing is drawn here): which piece is picked up
+        local saved_k = { ges = package.loaded["ui/gesturerange"], text = package.loaded["ui/widget/textwidget"], box = package.loaded["ui/widget/container/inputcontainer"] }
+        local ok_k, err_k = pcall(function()
+            package.loaded["ui/widget/container/inputcontainer"] = widgetClass()
+            if type(saved_k.ges) ~= "table" then package.loaded["ui/gesturerange"] = magic() end
+            if type(saved_k.text) ~= "table" then package.loaded["ui/widget/textwidget"] = magic() end
+            local page_k = TSK.show(will, { room = wk, on_close = function() end })
+            package.loaded["ui/widget/container/inputcontainer"] = saved_k.box
+            local made_k = { id = "board", type = "board" }
+            local four_k = { ["6:1"] = true, ["6:3"] = true, ["6:5"] = true, ["6:7"] = true }
+            local p1_k = page_k:boardPick(made_k, four_k, 4, "6:7")
+            local none_k = p1_k.at == nil
+            page_k:boardPress(p1_k, "6:3", 4)
+            local picked_k = p1_k.at == "6:3" and p1_k.was == "6:3" and page_k:boardPick(made_k, four_k, 4, "6:7") == p1_k and p1_k.at == "6:3"
+            page_k:boardPress(p1_k, "6:5", 4)
+            local other_piece_k = p1_k.at == "6:5"
+            page_k:boardPress(p1_k, "6:5", 4)
+            check(page_k.room == wk and none_k and picked_k and other_piece_k and p1_k.at == nil and p1_k.was == "6:5",
+                "with several pieces to choose from none is picked up at first; a piece pressed is picked up, and stays so from one drawing to the next; another pressed is picked up instead; pressed again, it's put down")
+            -- (a jump to go on with: one piece, picked up from the start, and it can't be put down)
+            local p2_k = page_k:boardPick(made_k, { ["4:3"] = true }, 1, "4:3")
+            local from_start_k = p2_k.at == "4:3"
+            page_k:boardPress(p2_k, "4:3", 1)
+            check(from_start_k and p2_k.at == "4:3", "the only piece that can move is picked up from the start, and stays picked up")
+            -- (a pick doesn't outlast its piece's moves, or the table)
+            local p3_k = page_k:boardPick(made_k, four_k, 4, "6:7")
+            local dropped_k = p3_k.at == nil
+            page_k:boardPress(p3_k, "6:1", 4)
+            local real_k = wk.view
+            wk.view = setmetatable({ rev = real_k.rev + 1 }, { __index = real_k })
+            local p4_k = page_k:boardPick(made_k, four_k, 4, "6:7")
+            wk.view = real_k
+            check(dropped_k and p3_k.at == "6:1" and p4_k ~= p3_k and p4_k.at == nil and p4_k.was == nil,
+                "a piece that can't move any more isn't picked up, and nothing is once the table has moved on")
+            page_k:onCloseWidget()
+        end)
+        package.loaded["ui/gesturerange"], package.loaded["ui/widget/textwidget"] = saved_k.ges, saved_k.text
+        package.loaded["ui/widget/container/inputcontainer"] = saved_k.box
+        check(ok_k, "Checkers' table on its screen ran to its end " .. tostring(err_k))
+        -- the other takes the piece back; then the rest by chance, each move one of those the hub offers, to the end
+        moveK(odev_k, other_k, "7:2", "5:4")
+        local seed2_k = 5
+        local function rnd2_k(count_of) seed2_k = (seed2_k * 16807) % 2147483647; return seed2_k % count_of end
+        local moves_k, mixed_k, again_k, crowned_k = 4, false, 0, 0
+        while moves_k < 700 do
+            TablesK.fetch(will, wk, function() end)
+            TablesK.fetch(maya, mk, function() end)
+            if wk.view.state == "over" then break end
+            local dev_k, room_k = will, wk
+            if mk.view.my_turn then dev_k, room_k = maya, mk end
+            local now_k = boardK(room_k.view)
+            local acts_k, takes_k, plain_n_k = {}, 0, 0
+            local movers_k, count_now_k = TSK.boardMovers(now_k)
+            for at_k in pairs(movers_k) do
+                for _to, go_k in pairs((TSK.boardGoes(now_k, at_k))) do
+                    acts_k[#acts_k + 1] = go_k.act
+                    if go_k.takes then takes_k = takes_k + 1 else plain_n_k = plain_n_k + 1 end
+                end
+            end
+            if takes_k > 0 and plain_n_k > 0 then mixed_k = true end
+            if tostring(room_k.view.status):find("jump again", 1, true) then again_k = again_k + (count_now_k == 1 and 1 or -1000) end
+            if tostring(room_k.view.note):find("crowned a king", 1, true) then crowned_k = crowned_k + 1 end
+            if #acts_k == 0 then break end
+            table.sort(acts_k)
+            TablesK.act(dev_k, room_k, acts_k[1 + rnd2_k(#acts_k)], nil, function() end)
+            moves_k = moves_k + 1
+        end
+        local over_k = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. wk.id))
+        local won_k = tonumber(over_k.game.result.winner)
+        local dark_k, dark_kings_k = onBoard(wk.view, 0)
+        local light_k, light_kings_k = onBoard(wk.view, 1)
+        local tone_w_k = boardK(wk.view).mine
+        check(wk.view.state == "over" and mk.view.state == "over" and over_k.game.state == "over" and moves_k < 700 and not mixed_k and select(2, TSK.boardMovers(boardK(wk.view))) == 0
+            and tonumber(wk.view.seats[1].text) == (tone_w_k == 0 and dark_k or light_k) and tonumber(wk.view.seats[2].text) == (tone_w_k == 0 and light_k or dark_k)
+            and ((won_k == me and wk.view.winner == wk.view.me and tostring(wk.view.status):find("You won!", 1, true) == 1)
+                or (won_k == maya_id and mk.view.winner == mk.view.me and tostring(mk.view.status):find("You won!", 1, true) == 1)
+                or (won_k == 0 and tostring(wk.view.status):find("A draw", 1, true) == 1)),
+            "played out by chance (" .. moves_k .. " moves), with a jump always made when there was one, and it's over at the hub: " .. tostring(wk.view.status) .. " dark " .. dark_k
+            .. " (" .. dark_kings_k .. " kings), light " .. light_k .. " (" .. light_kings_k .. " kings)")
+        check(again_k >= 1 and crowned_k >= 1, "on the way a piece jumped again in the same turn, alone picked for it, and a piece was crowned (" .. again_k .. ", " .. crowned_k .. ")")
+        if won_k == me or won_k == maya_id then
+            local wdev_k, wroom_k = will, wk
+            if won_k == maya_id then wdev_k, wroom_k = maya, mk end
+            local before_k = #wdev_k.store.games.history
+            TablesK.record(wdev_k, wroom_k)
+            check(#wdev_k.store.games.history == before_k + 1 and wdev_k.store.games.history[1].k == "checkers" and wdev_k.store.games.stats.checkers_hub_wins == 1,
+                "the winner's history has the game")
+        end
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("crazyeights")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2 and Tables.VIEW >= 7
+            and require("gzreader_gameboardscreen").tabOf("crazyeights") == 4
+            and require("gzreader_gamefriends").MAX.crazyeights == 5, "Crazy Eights on Cards for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("gofish")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("gofish") == 4
+            and require("gzreader_gamefriends").MAX.gofish == 5, "Go Fish on Cards for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("rummy")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("rummy") == 4
+            and require("gzreader_gamefriends").MAX.rummy == 5, "Rummy on Cards for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("sharedhive")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("sharedhive") == 1
+            and require("gzreader_gamefriends").MAX.sharedhive == 5, "Hive Together on Words for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local coop = Tables.room("wordcoop")
+        check(coop.setup(9).seats == 6 and coop.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("wordcoop") == 1
+            and require("gzreader_gamefriends").MAX.wordcoop == 5, "Co-op Word Search takes two to six")
+        local room = Tables.room("wordrace")
+        local Race = require("gzreader_wordrace")
+        local r = {board={x=10,y=10,n=4,cell=10},grid="FISHMOONXXXYXYXX",words={{word="FISH"},{word="MOON"}}}
+        check(table.concat(Race.stroke(r,{{45,15},{11,20}}),",")=="3,0", "race straightens a reverse pen stroke")
+        check(table.concat(Race.stroke(r,{{15,15},{54,52}}),",")=="0,15", "race clips a diagonal stroke at the board")
+        check(not Race.stroke(r,{{8,15},{45,15}}), "a stroke from outside the grid is ignored")
+        local ring={{10,20},{30,20},{50,20},{50,30},{30,30},{10,30},{10,20}}
+        check(table.concat(Race.stroke(r,ring),",")=="4,7", "a loop round the whole word claims it")
+        ring[1][2],ring[2][2],ring[3][2],ring[7][2]=10,10,10,10
+        check(#Race.stroke(r,ring)==0, "a loop round two equal words claims neither")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("wordrace") == 1
+            and require("gzreader_gamefriends").MAX.wordrace == 5, "Word Search Race on Words for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("sharedcross")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("sharedcross") == 1
+            and require("gzreader_gamefriends").MAX.sharedcross == 5, "Crossword Together on Words for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("mahjongturns")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("mahjongturns") == 2
+            and require("gzreader_gamefriends").MAX.mahjongturns == 5, "Mahjong Turns on Puzzles for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("lastcard")
+        local layout = require("gzreader_tablelayout")
+        check(table.concat(layout.counts("HHSPP"))=="212" and table.concat(layout.counts("2 / 1 / 2"))=="212"
+            and table.concat(layout.counts("–"))=="000", "district symbols count buildings on the hub and offline")
+        local track = {mine=1,players={{cash=0},{at=0,cash=320}},spaces={{p=80,k="place"}},money="$"}
+        local sale = layout.offer(track,{{id="buy"},{id="pass"}})
+        check(sale.price=="$80" and sale.rent=="$40" and sale.after=="$240", "quick game shows the buyer's balance after purchase")
+        track.spaces[1].base_rent="$6"
+        check(layout.offer(track,{{id="buy"}}).rent=="$6" and not layout.offer(track,{{id="pass"}}),
+            "the hub supplies base rent and must offer the purchase")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("lastcard") == 4
+            and require("gzreader_gamefriends").MAX.lastcard == 5, "Last Card on Cards for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("propertysets")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("propertysets") == 4
+            and require("gzreader_gamefriends").MAX.propertysets == 5, "Property Sets on Cards for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("tripoly")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("tripoly") == 4
+            and require("gzreader_gamefriends").MAX.tripoly == 5, "Tripoly on Cards for two to six")
+    end)()
+    -- Property Lane (the hub's gzhub/tables_propertylane.py): forty spaces round a board; a space is pressed to see its
+    -- card and what may be done with it. The hub rolls the dice, so the game here goes by what the hub offers
+    ;(function()
+        local TablesL, GSL, GFL, TSL = require("gzreader_tablegames"), require("gzreader_gameboardscreen"), require("gzreader_gamefriends"), require("gzreader_tablescreen")
+        local RoomL = TablesL.room("propertylane")
+        check(RoomL.KIND == "propertylane" and RoomL.SEAT_CHOICES[5] == 6 and RoomL.setup().seats == 2 and RoomL.setup(4).seats == 4 and RoomL.setup(9).seats == 6 and TablesL.VIEW >= 6
+            and GFL.MAX.propertylane == 5 and GSL.gameName("propertylane") == "Property Lane" and GSL.tabOf("propertylane") == 3
+            and require("gzreader_gameagain").note("propertylane") == "Buy places, charge rent, build houses" and TablesL.ORDER[6] == "propertylane",
+            "Property Lane is a table for two to six: five friends asked at most, a card on the Tables tab")
+        -- where its spaces are drawn, without drawing them: round a square from the corner at the foot on the right,
+        -- the corners bigger, no space over another and none in the middle
+        local cells_l, area_l, ring_l, apart_l = {}, 0, true, true
+        for i_l = 0, 39 do
+            local x_l, y_l, w_l, h_l, side_l = TSL.trackCell(i_l, 5, 7, 16, 10)
+            cells_l[i_l] = { x_l, y_l, w_l, h_l, side_l }
+            area_l = area_l + w_l * h_l
+            if x_l < 5 or y_l < 7 or x_l + w_l > 5 + 122 or y_l + h_l > 7 + 122 then ring_l = false end
+            if x_l >= 5 + 16 and x_l + w_l <= 5 + 106 and y_l >= 7 + 16 and y_l + h_l <= 7 + 106 then ring_l = false end
+        end
+        for i_l = 0, 39 do
+            for j_l = i_l + 1, 39 do
+                local one_l, two_l = cells_l[i_l], cells_l[j_l]
+                if one_l[1] < two_l[1] + two_l[3] and two_l[1] < one_l[1] + one_l[3] and one_l[2] < two_l[2] + two_l[4] and two_l[2] < one_l[2] + one_l[4] then apart_l = false end
+            end
+        end
+        local function cellL(at_l) return table.concat(cells_l[at_l], ",", 1, 4) .. "," .. tostring(cells_l[at_l][5]) end
+        check(area_l == 122 * 122 - 90 * 90 and ring_l and apart_l and cellL(0) == "111,113,16,16,nil" and cellL(1) == "101,113,10,16,0" and cellL(9) == "21,113,10,16,0"
+            and cellL(10) == "5,113,16,16,nil" and cellL(11) == "5,103,16,10,1" and cellL(19) == "5,23,16,10,1" and cellL(20) == "5,7,16,16,nil" and cellL(21) == "21,7,10,16,2"
+            and cellL(29) == "101,7,10,16,2" and cellL(30) == "111,7,16,16,nil" and cellL(31) == "111,23,16,10,3" and cellL(39) == "111,103,16,10,3",
+            "its forty spaces go round a square, clockwise from the corner at the foot on the right: the corners bigger, none over another, none in the middle")
+        -- the 5-way on its board, without drawing it: along the sides and round the corners, into the middle's buttons
+        local acts_l = { "act:build:13", "act:sell:13" }
+        local function goL(key_l, side_l) return TSL.trackMove(key_l, side_l, acts_l) end
+        local round_l, back_l, on_l = true, true, "sp:0"
+        for n_l = 0, 39 do
+            local next_l = goL(on_l, ({ "w", "n", "e", "s" })[math.floor(n_l / 10) + 1])
+            if next_l ~= "sp:" .. ((n_l + 1) % 40) then round_l = false end
+            on_l = next_l or on_l
+        end
+        for n_l = 40, 1, -1 do
+            local next_l = goL(on_l, ({ "e", "s", "w", "n" })[math.ceil(n_l / 10)])
+            if next_l ~= "sp:" .. (n_l - 1) then back_l = false end
+            on_l = next_l or on_l
+        end
+        check(round_l and back_l and on_l == "sp:0", "the 5-way goes right round the board space by space, and back the other way")
+        check(goL("sp:0", "e") == nil and goL("sp:0", "s") == nil and goL("sp:10", "w") == nil and goL("sp:10", "s") == nil and goL("sp:20", "n") == nil and goL("sp:20", "w") == nil
+            and goL("sp:30", "e") == nil and goL("sp:30", "n") == nil and goL("sp:5", "s") == nil and goL("sp:15", "w") == nil and goL("sp:25", "n") == nil and goL("sp:35", "e") == nil
+            and goL("rules", "n") == nil and goL("sp:40", "n") == nil and goL("sp:x", "n") == nil,
+            "off the board's edge there's nothing that way (the nearest button is gone to instead)")
+        check(goL("sp:5", "n") == "act:build:13" and goL("sp:15", "e") == "act:build:13" and goL("sp:25", "s") == "act:build:13" and goL("sp:35", "w") == "act:build:13"
+            and TSL.trackMove("sp:5", "n", {}) == nil and TSL.trackMove("sp:15", "e") == nil and goL("act:build:13", "s") == "act:sell:13" and goL("act:sell:13", "n") == "act:build:13"
+            and goL("act:build:13", "n") == nil and goL("act:sell:13", "s") == nil and goL("act:build:13", "w") == nil and goL("act:nothing", "s") == nil,
+            "from a side towards the middle: the first of the buttons there, when there are any; up and down through them, and out of them to whatever is nearest")
+        -- two Kindles on the hub
+        local wl, ml
+        RoomL.start(will, function(r) wl = r end, 2)
+        RoomL.open(maya, wl and wl.id or 0, true, function(r) ml = r end)
+        TablesL.fetch(will, wl, function() end)
+        TablesL.fetch(maya, ml, function() end)
+        local function areaL(view, kind_l)
+            for _i, each_l in ipairs(type(view) == "table" and type(view.areas) == "table" and view.areas or {}) do if each_l.type == kind_l then return each_l end end
+        end
+        local function offersL(view)
+            local ids_l = {}
+            for _i, button_l in ipairs(type(view.buttons) == "table" and view.buttons or {}) do ids_l[button_l.id] = true end
+            return ids_l
+        end
+        -- (what a view lets its player do with their places: { at (the space, from 0), id, label } each)
+        local function ownActs(view)
+            local out_l = {}
+            for place_l, space_l in ipairs((areaL(view, "track") or { spaces = {} }).spaces) do
+                for _k, act_l in ipairs(type(space_l.acts) == "table" and space_l.acts or {}) do out_l[#out_l + 1] = { at = place_l - 1, id = act_l.id, label = act_l.label } end
+            end
+            return out_l
+        end
+        local form_w, form_m = areaL(wl.view, "form") or { rows = { {}, {} } }, areaL(ml.view, "form") or { rows = { {}, {} } }
+        local not_hers
+        TablesL.act(maya, ml, "go", nil, function(sd) not_hers = sd end)
+        check(wl.view.state == "playing" and wl.view.my_turn == true and ml.view.my_turn == false and wl.view.status == "Yours to set up: press a line to change it. Then press Start."
+            and ml.view.status == "will sets the game up." and form_w.rows[1].v == "Harbour Town" and form_w.rows[1].act == "opt:theme" and form_w.rows[1].press == true
+            and form_w.rows[2].act == "opt:length" and form_w.rows[2].v == "Until one player is left" and form_m.rows[1].act == nil and form_m.rows[1].v == "Harbour Town"
+            and #wl.view.buttons == 2 and wl.view.buttons[1].id == "go" and wl.view.buttons[2].id == "custom" and wl.view.buttons[2].generate and #ml.view.buttons == 0 and not_hers == "Whoever made the game starts it.",
+            "whoever made the game sets it up: the theme and how it ends are lines to press, with Start; the other is only shown them")
+        TablesL.act(will, wl, "opt:theme", nil, function() end)
+        TablesL.fetch(maya, ml, function() end)
+        check((areaL(wl.view, "form") or { rows = { {} } }).rows[1].v == "Outer Space" and wl.view.note == "You chose the theme Outer Space."
+            and (areaL(ml.view, "form") or { rows = { {} } }).rows[1].v == "Outer Space" and ml.view.note == "will chose the theme Outer Space."
+            and (areaL(ml.view, "text") or {}).t == "Outer Space: from Dust Crater to Milky Way.", "a press on the Theme line goes to the next theme, on both Kindles")
+        TablesL.act(will, wl, "go", nil, function() end)
+        TablesL.fetch(maya, ml, function() end)
+        local bw_l, bm_l = areaL(wl.view, "track") or { spaces = {}, players = { {}, {} }, marks = {} }, areaL(ml.view, "track") or {}
+        check(wl.view.v == 6 and #bw_l.spaces == 40 and bw_l.mine == 0 and bm_l.mine == 1 and bw_l.players[1].cash == 1500 and bw_l.players[2].cash == 1500
+            and bw_l.spaces[1].t == "Launch Pad" and #bw_l.spaces[1].w == 2 and wl.view.seats[1].text == "$1500" and wl.view.my_turn ~= ml.view.my_turn
+            and bw_l.marks[1] == "W" and bw_l.marks[2] == "M" and bw_l.spaces[4].p == 60 and bw_l.spaces[4].g == 0 and bw_l.spaces[6].k == "station" and bw_l.money == "$",
+            "started: forty spaces, both on the first corner with 1500, and the hub chose who goes first")
+        -- the game by what the hub offers: whoever's turn it is rolls, buys what they land on, ends the turn; until a
+        -- place is bought
+        local moves_l, agree_l, alone_l, bought_l = 0, true, true, nil
+        while moves_l < 200 and not bought_l do
+            TablesL.fetch(will, wl, function() end)
+            TablesL.fetch(maya, ml, function() end)
+            if wl.view.state ~= "playing" then break end
+            local dev_l, room_l, idle_dev_l, idle_l = will, wl, maya, ml
+            if ml.view.my_turn then dev_l, room_l, idle_dev_l, idle_l = maya, ml, will, wl end
+            local can_l = offersL(room_l.view)
+            local pw_l, pm_l = areaL(wl.view, "track").players, areaL(ml.view, "track").players
+            for seat_l = 1, 2 do if pw_l[seat_l].cash ~= pm_l[seat_l].cash or pw_l[seat_l].at ~= pm_l[seat_l].at then agree_l = false end end
+            if next(offersL(idle_l.view)) ~= nil or #ownActs(idle_l.view) > 0 then alone_l = false end
+            local do_l = can_l.buy and "buy" or can_l.roll and "roll" or can_l.pass and "pass" or can_l["end"] and "end" or nil
+            if not do_l then
+                -- (owing more than there is, which a few turns hardly ever bring: whatever raises money)
+                local raise_l = ownActs(room_l.view)[1]
+                do_l = raise_l and raise_l.id or "bust"
+            end
+            TablesL.act(dev_l, room_l, do_l, nil, function() end)
+            moves_l = moves_l + 1
+            if do_l == "buy" then bought_l = { dev = dev_l, room = room_l, idle_dev = idle_dev_l, idle = idle_l } end
+        end
+        check(bought_l ~= nil and agree_l and alone_l,
+            "played by what the hub offers until a place is bought (" .. moves_l .. " moves): both Kindles agree on the money and where everyone is, and whoever waits is offered nothing")
+        if bought_l then
+            local view_l = bought_l.room.view
+            local seat_l = view_l.me
+            local track_l = areaL(view_l, "track")
+            local where_l = track_l.players[seat_l + 1].at
+            local deed_l = track_l.spaces[where_l + 1]
+            local mine_l = ownActs(view_l)
+            local had_l = track_l.players[seat_l + 1].cash
+            local half_l = math.floor(deed_l.p / 2)
+            check(deed_l.o == seat_l and deed_l.st == "Yours." and track_l.focus == where_l and #mine_l == 1 and mine_l[1].id == "mortgage:" .. where_l and mine_l[1].at == where_l
+                and mine_l[1].label == "Mortgage (+$" .. half_l .. ")" and tostring(view_l.note):find("You bought " .. deed_l.t .. " for $" .. deed_l.p .. ".", 1, true) == 1,
+                "bought: the place is its buyer's, the board points at it, and it comes with what its owner may do with it (" .. tostring(view_l.note) .. ")")
+            local not_theirs
+            -- (the other looks at the table as it is now, then tries the same: it isn't theirs to do)
+            TablesL.fetch(bought_l.idle_dev, bought_l.idle, function() end)
+            TablesL.act(bought_l.idle_dev, bought_l.idle, "mortgage:" .. where_l, nil, function(sd) not_theirs = sd end)
+            TablesL.act(bought_l.dev, bought_l.room, "mortgage:" .. where_l, nil, function() end)
+            TablesL.fetch(bought_l.idle_dev, bought_l.idle, function() end)
+            local now_l, seen_l = areaL(bought_l.room.view, "track"), areaL(bought_l.idle.view, "track")
+            check(not_theirs == "It isn't your turn." and now_l.spaces[where_l + 1].m == true and now_l.spaces[where_l + 1].st == "Yours, mortgaged."
+                and now_l.players[seat_l + 1].cash == had_l + half_l and (ownActs(bought_l.room.view)[1] or {}).id == "redeem:" .. where_l and seen_l.spaces[where_l + 1].m == true
+                and tostring(seen_l.spaces[where_l + 1].st):find("'s, mortgaged.", 1, true) ~= nil and #ownActs(bought_l.idle.view) == 0,
+                "mortgaged by its owner, and by nobody else: half its price back, the button is now to pay it off, and the other Kindle shows it mortgaged ("
+                .. tostring(not_theirs) .. "; " .. tostring(now_l.spaces[where_l + 1].st) .. "; " .. tostring(seen_l.spaces[where_l + 1].st) .. ")")
+        end
+        -- what happened, as a list to read: only at a table that says so (`log`), and with more than a line of it
+        check(TSL.said({ log = true, said = { "will rolled 1 and 2.", "will bought Mill Lane for $60.", "will ended the turn." } })
+                == "will ended the turn.\nwill bought Mill Lane for $60.\nwill rolled 1 and 2."
+            and TSL.said({ said = { "one", "two" } }) == nil and TSL.said({ log = true, said = { "one" } }) == nil and TSL.said({ log = true }) == nil and TSL.said(nil) == nil
+            and wl.view.log == true and type(wl.view.said) == "table" and #wl.view.said >= 4,
+            "what happened is offered as a list, newest first, by a table that says so and has more than a line of it")
+        -- Will's table on its screen (nothing is drawn here): which space is shown, a button that asks first, the list
+        local saved_l = { ges = package.loaded["ui/gesturerange"], text = package.loaded["ui/widget/textwidget"], box = package.loaded["ui/widget/container/inputcontainer"],
+            confirm = package.loaded["ui/widget/confirmbox"], viewer = package.loaded["ui/widget/textviewer"] }
+        local ok_l, err_l = pcall(function()
+            package.loaded["ui/widget/container/inputcontainer"] = widgetClass()
+            if type(saved_l.ges) ~= "table" then package.loaded["ui/gesturerange"] = magic() end
+            if type(saved_l.text) ~= "table" then package.loaded["ui/widget/textwidget"] = magic() end
+            local page_l = TSL.show(will, { room = wl, on_close = function() end })
+            package.loaded["ui/widget/container/inputcontainer"] = saved_l.box
+            local made_l = { id = "board", type = "track", focus = 3 }
+            local p1_l = page_l:trackPick(made_l)
+            local none_l = p1_l.at == nil and p1_l.focus == 3
+            page_l:trackPress(p1_l, 7)
+            local shown_l = p1_l.at == 7 and page_l:trackPick(made_l) == p1_l
+            page_l:trackPress(p1_l, 9)
+            local other_l = p1_l.at == 9
+            page_l:trackPress(p1_l, 9)
+            local let_go_l = p1_l.at == nil
+            page_l:trackPress(p1_l, 11)
+            local p2_l = page_l:trackPick({ id = "board", type = "track", focus = 12 })
+            check(page_l.room == wl and none_l and shown_l and other_l and let_go_l and p2_l ~= p1_l and p2_l.at == nil and p2_l.focus == 12,
+                "the space shown is the one the hub points at until another is pressed; that one is kept from one drawing to the next, let go when pressed again, and dropped when the hub points somewhere new")
+            local asked_l, sent_l = nil, {}
+            package.loaded["ui/widget/confirmbox"] = { new = function(_s, o) asked_l = o; return o end }
+            page_l.act = function(_self, id_l) sent_l[#sent_l + 1] = id_l; return true end
+            page_l:press({ id = "bust", label = "Go bankrupt", ask = "Go bankrupt? Everything you own goes to Maya, and you are out of the game." })
+            local held_l = #sent_l == 0 and asked_l ~= nil and asked_l.text == "Go bankrupt? Everything you own goes to Maya, and you are out of the game." and asked_l.ok_text == "Go bankrupt"
+            if asked_l then asked_l.ok_callback() end
+            page_l:press({ id = "end", label = "End turn" })
+            check(held_l and #sent_l == 2 and sent_l[1] == "bust" and sent_l[2] == "end",
+                "a button the hub says to ask about first (Go bankrupt) is sent only once its player says yes; any other at once")
+            page_l.act = nil
+            local list_l
+            package.loaded["ui/widget/textviewer"] = { new = function(_s, o) list_l = o; return o end }
+            page_l:happened()
+            check(list_l ~= nil and list_l.title == "What happened" and list_l.text == TSL.said(wl.view) and list_l.text:find(wl.view.said[#wl.view.said], 1, true) == 1,
+                "the line of what just happened opens the list of it, the newest first")
+            page_l:onCloseWidget()
+        end)
+        package.loaded["ui/gesturerange"], package.loaded["ui/widget/textwidget"] = saved_l.ges, saved_l.text
+        package.loaded["ui/widget/container/inputcontainer"], package.loaded["ui/widget/confirmbox"] = saved_l.box, saved_l.confirm
+        package.loaded["ui/widget/textviewer"] = saved_l.viewer
+        check(ok_l, "Property Lane's table on its screen ran to its end " .. tostring(err_l))
+        -- Maya gives up: Will has won, and his history has the game
+        HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. wl.id .. "/table", { act = "resign" })
+        TablesL.fetch(will, wl, function() end)
+        TablesL.fetch(maya, ml, function() end)
+        local over_l = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. wl.id))
+        local before_l = #will.store.games.history
+        TablesL.record(will, wl)
+        check(wl.view.state == "over" and ml.view.state == "over" and wl.view.status == "You won!" and wl.view.note == "Maya gave up." and ml.view.status == "will won."
+            and tonumber(over_l.game.result.winner) == me and #ownActs(wl.view) == 0 and next(offersL(wl.view)) == nil and areaL(wl.view, "track").players[2].gone == "gave up"
+            and #will.store.games.history == before_l + 1 and will.store.games.history[1].k == "propertylane" and will.store.games.stats.propertylane_hub_wins == 1,
+            "Maya gives up: Will has won, nothing is left to press, and his history has the game (" .. tostring(wl.view.status) .. " " .. tostring(wl.view.note) .. ")")
+    end)()
+    -- closing a game from Your games (gzreader_gamefriends.lua): whoever started it, or a manager of the hub; the
+    -- hub says which games those are, asks nothing itself, and ends the game for everyone with nobody winning
+    do
+        local GF, Manc = require("gzreader_gamefriends"), require("gzreader_mancalaroom")
+        local saved_im, saved_cb = package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"]
+        local told, confirm
+        package.loaded["ui/widget/infomessage"] = { new = function(_s, o) told = o.text; return o end }
+        package.loaded["ui/widget/confirmbox"] = { new = function(_s, o) confirm = o; return o end }
+        -- (a game of Maya's that Will, who manages this hub, plays in; and one of Will's that Maya plays in)
+        local hers, his, hers_w, his_m
+        Manc.start(maya, function(r) hers = r end)
+        Manc.open(will, hers and hers.id or 0, true, function(r) hers_w = r end)
+        Manc.start(will, function(r) his = r end)
+        Manc.open(maya, his and his.id or 0, true, function(r) his_m = r end)
+        local function inList(dev, id)
+            local found
+            GF.fetch(dev, "mancala", function(sorted)
+                for _k, name in ipairs({ "yours", "theirs", "done" }) do
+                    for _i, g in ipairs(sorted and sorted[name] or {}) do if g.id == id then found = g; found.under = name end end
+                end
+            end)
+            return found
+        end
+        local w_hers, m_hers, w_his, m_his = inList(will, hers.id), inList(maya, hers.id), inList(will, his.id), inList(maya, his.id)
+        check(hers and his and hers_w and his_m and w_hers and m_hers and w_his and m_his and m_hers.may_close == true and w_his.may_close == true
+            and w_hers.may_close == true and m_his.may_close == false,
+            "Your games knows which are yours to close: the ones you started, and (Will manages the hub) every one in a manager's list; not one someone else started")
+        -- Maya can't close Will's: told why, and nothing changes
+        local shut
+        GF.closeGame(maya, m_his, function(closed) shut = closed end)
+        local g1 = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. his.id))
+        check(shut == false and told == "Only whoever started a game, or a manager of your hub, can close it." and g1.game.state == "playing",
+            "a game someone else started: not closed, and it says who can (" .. tostring(told) .. ")")
+        -- Will closes his own: asked first, then it's over for both, nobody's
+        local after_close = 0
+        GF.askClose(will, w_his, me, function() after_close = after_close + 1 end)
+        local g2 = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. his.id))
+        check(confirm and confirm.text == "Close Mancala with Maya?\n\nIt ends for everyone, and nobody wins. It can't be opened again." and confirm.ok_text == "Close the game"
+            and g2.game.state == "playing" and after_close == 0, "Close asks first, saying what it does (" .. tostring(confirm and confirm.text):gsub("\n", " / ") .. ")")
+        confirm.ok_callback()
+        local g3 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. his.id))
+        check(after_close == 1 and told == "Closed. It's over for everyone." and g3.game.state == "over" and g3.game.result.closed == true and tonumber(g3.game.result.by) == me
+            and tonumber(g3.game.result.winner) == nil, "Close the game: over at the hub, with nobody winning")
+        local lines
+        Manc.fetch(maya, his_m, function(got) if got then lines = Manc.take(maya, his_m, got) end end)
+        local was = inList(maya, his.id)
+        check(lines and lines[#lines] == "This game was closed on the hub." and Manc.view(his_m).over == true and was and was.under == "done" and GF.outcome(was, maya_id) == "closed"
+            and was.may_close == false, "Maya's Kindle hears it: her table says it was closed, and it's among her finished games as Closed")
+        told = nil
+        GF.closeGame(will, w_his, function(closed) shut = closed end)
+        check(shut == true and told == "That game is over already.", "closing it again: it's over already")
+        -- the manager closes one Maya started
+        GF.closeGame(will, w_hers, function(closed) shut = closed end)
+        local g4 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. hers.id))
+        check(shut == true and g4.game.state == "over" and g4.game.result.closed == true and tonumber(g4.game.result.by) == me, "a manager closes a game someone else started")
+        require("gzreader_log").flush()
+        local cf = io.open(WORK .. "/gzreader.log", "rb"); local clog = cf and cf:read("*a") or ""; if cf then cf:close() end
+        check(clog:find("friends: closing game " .. his.id .. " -> 200", 1, true) and clog:find("friends: closing game " .. his.id .. " -> 409 not_closer", 1, true),
+            "the log says which game was closed, by its number, and how the hub answered")
+        package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"] = saved_im, saved_cb
+    end
+    -- Leave game from Your online games (gzreader_gamefriends.lua; the owner, 2026-12-21: "any player should be able to
+    -- close a game their in, it should say leave game, and show a message that they are forfeiting"): the hub says
+    -- what leaving each game would be and does it by the game's own rules; it's said before it's done
+    ;(function()
+        local GF, Manc = require("gzreader_gamefriends"), require("gzreader_mancalaroom")
+        local saved_im, saved_cb, saved_bd = package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"], package.loaded["ui/widget/buttondialog"]
+        local told, confirm, dialog
+        package.loaded["ui/widget/infomessage"] = { new = function(_s, o) told = o.text; return o end }
+        package.loaded["ui/widget/confirmbox"] = { new = function(_s, o) confirm = o; return o end }
+        package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) dialog = o; return o end }
+        local function inList(dev, id, kind)
+            local found
+            GF.fetch(dev, kind, function(sorted)
+                for _k, name in ipairs({ "yours", "theirs", "done" }) do
+                    for _i, g in ipairs(sorted and sorted[name] or {}) do if g.id == id then found = g; found.under = name end end
+                end
+            end)
+            return found
+        end
+        local function hubGame(id) return select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. id)).game end
+        -- a game Will started with Maya in it, and one Maya started with Will in it
+        local his, his_m, hers, hers_w
+        Manc.start(will, function(r) his = r end)
+        Manc.open(maya, his and his.id or 0, true, function(r) his_m = r end)
+        Manc.start(maya, function(r) hers = r end)
+        Manc.open(will, hers and hers.id or 0, true, function(r) hers_w = r end)
+        local w_his, m_his, m_hers = inList(will, his.id, "mancala"), inList(maya, his.id, "mancala"), inList(maya, hers.id, "mancala")
+        check(his_m and hers_w and w_his and m_his and m_hers and m_his.leave and m_his.leave.how == "forfeit" and m_his.leave.to == me and w_his.leave.how == "forfeit"
+            and w_his.leave.to == maya_id and GF.cardKey(m_his) == "leave" and GF.cardKey(w_his) == "leave" and GF.cardKey(m_hers) == "leave" and m_his.may_close == false,
+            "Your online games knows what leaving each game would be: with two, a forfeit to the other; every card of a game with someone in it says Leave game")
+        -- Maya leaves the one Will started: asked first, told she forfeits; nothing's done till she says so
+        local left_n = 0
+        GF.askLeaveOrClose(maya, m_his, maya_id, function() left_n = left_n + 1 end)
+        check(dialog == nil and confirm and confirm.text == "Leave Mancala with will?\n\nYou forfeit the game, and will wins." and confirm.ok_text == "Leave the game"
+            and confirm.cancel_text == "Cancel" and hubGame(his.id).state == "playing" and left_n == 0,
+            "Leave game asks first, and says it's a forfeit and who wins (" .. tostring(confirm and confirm.text):gsub("\n", " / ") .. ")")
+        confirm.ok_callback()
+        local g2 = hubGame(his.id)
+        check(left_n == 1 and told == "You left the game. will wins." and g2.state == "over" and tonumber(g2.result.winner) == me and tonumber(g2.result.resigned) == maya_id,
+            "Leave the game: over at the hub, and Will's win (" .. tostring(told) .. ")")
+        local lines
+        Manc.fetch(will, his, function(got) if got then lines = Manc.take(will, his, got) end end)
+        local was = inList(maya, his.id, "mancala")
+        check(lines and Manc.view(his).over == true and Manc.overText(his) == "Maya gave up. You win!" and was and was.under == "done" and GF.outcome(was, maya_id) == "lost"
+            and was.leave == nil and GF.cardKey(was) == nil, "Will's Kindle hears it as her giving up; it's among her finished games as Lost, with nothing more to leave")
+        told = nil
+        local left_twice
+        GF.leaveGame(maya, m_his, function(left) left_twice = left end)
+        check(left_twice == true and told == "That game is over already.", "leaving it again: it's over already")
+        -- her own game: hers to close too, so Leave game asks which, under what leaving does
+        confirm = nil
+        GF.askLeaveOrClose(maya, m_hers, maya_id, function() left_n = left_n + 1 end)
+        local rows = {}
+        for _i, row in ipairs(dialog and dialog.buttons or {}) do rows[#rows + 1] = row[1].text end
+        check(m_hers.may_close == true and confirm == nil and dialog and dialog.title == "Leave Mancala with will?\n\nYou forfeit the game, and will wins."
+            and table.concat(rows, " | ") == "Leave the game | Close it for everyone… | Cancel" and hubGame(hers.id).state == "playing",
+            "a game that's yours to close: Leave game says what leaving does, and has Close under it (" .. table.concat(rows, " | ") .. ")")
+        dialog.buttons[2][1].callback()
+        check(confirm and confirm.text == "Close Mancala with will?\n\nIt ends for everyone, and nobody wins. It can't be opened again." and hubGame(hers.id).state == "playing",
+            "…Close it for everyone asks as Close game does, and closes nothing yet")
+        local kept_before = maya.store.games.mancala_room and maya.store.games.mancala_room.id
+        dialog.buttons[1][1].callback()
+        local g3 = hubGame(hers.id)
+        check(left_n == 2 and g3.state == "over" and tonumber(g3.result.winner) == me and tonumber(g3.result.resigned) == maya_id and g3.result.closed == nil,
+            "…Leave the game forfeits it: Will wins, and it isn't a closed game")
+        check(kept_before == hers.id and maya.store.games.mancala_room == nil, "…and her Kindle no longer keeps it as the Mancala game to go back to")
+        -- a Bingo room: Will made it and leaves before a ball is called. It passes to Maya, on her Kindle too
+        local saved_pace = Room.EVERY
+        Room.EVERY = 8
+        local hall_w, hall_m
+        Room.start(will, function(r) hall_w = r end)
+        Room.open(maya, hall_w and hall_w.id or 0, true, function(r) hall_m = r end)
+        Room.EVERY = saved_pace
+        local w_hall = inList(will, hall_w.id, "bingo")
+        check(w_hall and w_hall.leave and w_hall.leave.how == "room" and w_hall.leave.heir == maya_id
+            and GF.leaveText(w_hall, me) == "Leave Bingo with Maya?\n\nIt hasn't begun, so there's nothing to forfeit: you just leave it. You made it, so it passes to Maya.",
+            "a Bingo room before the first ball: nothing to forfeit, and its maker is told who it passes to")
+        local out
+        GF.leaveGame(will, w_hall, function(left) out = left end)
+        local g4 = hubGame(hall_w.id)
+        Room.fetch(maya, hall_m, function(got) if got then Room.take(maya, hall_m, got) end end)
+        check(out == true and told == "You left the game." and g4 and g4.state == "playing" and #g4.players == 1 and tonumber(g4.players[1]) == maya_id and tonumber(g4.by) == maya_id
+            and #hall_m.players == 1 and hall_m.players[1] == maya_id and hall_m.by == maya_id and Room.mayPace(hall_m) and inList(will, hall_w.id, "bingo") == nil,
+            "Will leaves the room: he's out of it at the hub and it's off his list; it goes on as Maya's, on her Kindle too, call time and all")
+        local m_hall = inList(maya, hall_w.id, "bingo")
+        check(m_hall and tonumber(m_hall.by) == maya_id and m_hall.may_close == true and m_hall.leave.how == "close" and GF.cardKey(m_hall) == "close",
+            "…alone in it now, and hers: her card has Close game")
+        told = nil
+        GF.leaveGame(will, w_hall, function(left) out = left end)
+        check(out == false and told == "That game isn't on your hub any more, or your hub needs updating to leave games from here.", "leaving a room you're not in: said plainly (" .. tostring(told) .. ")")
+        HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. hall_w.id .. "/close", { close = true })
+        require("gzreader_log").flush()
+        local lf2 = io.open(WORK .. "/gzreader.log", "rb"); local llog = lf2 and lf2:read("*a") or ""; if lf2 then lf2:close() end
+        check(llog:find("friends: leaving game " .. his.id .. " -> 200 forfeit", 1, true) and llog:find("friends: leaving game " .. hall_w.id .. " -> 200 room", 1, true)
+            and llog:find("friends: leaving game " .. his.id .. " -> 409 over", 1, true), "the log says which game was left, by its number, how, and how the hub answered")
+        package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"], package.loaded["ui/widget/buttondialog"] = saved_im, saved_cb, saved_bd
+    end)()
     -- the log: rooms by number, never a name or a ball
     require("gzreader_log").flush()
     local lf = io.open(WORK .. "/gzreader.log", "rb"); local logged = lf and lf:read("*a") or ""; if lf then lf:close() end
@@ -30593,6 +34813,9 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
         for _i, it in ipairs(plugin:menuItems()) do rows[it.text or (it.text_func and it.text_func()) or "?"] = it end
         check(rows["Magazines: Non-fiction"] ~= nil, "Settings → Books: the Magazines row names the library")
         Mag.set(plugin, nil)
+        check(rows["Magazines: Non-fiction"].text_func() == "Magazines: off", "explicit Off shown")
+        Mag.set(plugin, nil, true)
+        check(rows["Magazines: Non-fiction"].text_func() == "Magazines: Automatic", "automatic shown with API access")
         Mag.forget()
     end)()
     -- signing in again as the same user keeps the key; another user doesn't get it
@@ -31450,6 +35673,21 @@ print("Shelf ornaments as packs to download (gzreader_ornamentpacks.lua)")
         and t2.aspect > 0.5, "…on the shelves, in the packs' order: their pictures, colour ones too, and seasons " .. table.concat(labels, ","))
     local on, seasonal = Theme.standing()
     check(#on == 4 and #seasonal == 1 and seasonal[1].label == "Christmas tree", "…in December: the tree stands, the pumpkin doesn't")
+    -- a season changed on the hub's Ornaments page: the pack is changed, and once taken the tree stands from its new
+    -- date (15 December: not yet on the 10th)
+    local later = list.packs[5]
+    later.items[2].season = { 12, 15, 1, 6 }
+    later.items[2].when = "15 December to 6 January"
+    local was = store:state(later)
+    check(was == "changed" and store:install(fromDisk, later), "…a season changed on the hub: the pack is changed, and taken (" .. tostring(was) .. ")")
+    store:forget()
+    Theme.found = nil
+    local seasonal2 = select(2, Theme.standing())
+    Theme.today = { 12, 16 }
+    local seasonal3 = select(2, Theme.standing())
+    Theme.today = { 12, 10 }
+    check(#seasonal2 == 0 and #seasonal3 == 1 and Theme.list()[2].when == "15 December to 6 January",
+        "…the tree stands from its new date: not on 10 December, on the 16th")
     -- kept after a pack is taken off: only what's still downloaded
     store:remove("seasonal")
     Theme.changed()
@@ -31558,7 +35796,7 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     local again = Stickers.probe(plugin)
     check(off == false and on == true and told == false and again == false and asked == 1 and Stickers.kidpix(plugin) == false,
         "stickers: whether Memos has Kid Pix is asked in the background, with Wi-Fi up, and a no isn't asked again the same day")
-    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = false, at = os.time() - Stickers.KIDPIX_ASK_AGAIN - 5 })
+    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = false, at = os.time() - Stickers.KIDPIX_ASK_AGAIN - 5, via = Stickers.EXTENSIONS })
     answer = { true }
     local later = Stickers.probe(plugin, function(has) told = has end)
     check(later == true and told == true and Stickers.kidpix(plugin) == true and hasTab() and Stickers.probe(plugin) == false,
@@ -31568,8 +35806,10 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     Stickers.probe(plugin)
     check(Stickers.kidpix(plugin) == nil, "…no answer (unreachable): nothing remembered, asked again next time")
     plugin.store.memos.server = "http://memos.example.com"
-    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = true, at = os.time() })
+    G_reader_settings:saveSetting("gzreader_kidpix", { server = server, has = true, at = os.time(), via = Stickers.EXTENSIONS })
     check(Stickers.kidpix(plugin) == nil and not hasTab(), "…signed in to another Memos: what the old one had doesn't count")
+    G_reader_settings:saveSetting("gzreader_kidpix", { server = "http://memos.example.com", has = false, at = os.time() })
+    check(Stickers.kidpix(plugin) == nil, "…an answer from before the fork's plugins (about an address that's gone) doesn't count either: asked again")
     plugin.store.memos.server = "http://127.0.0.1:" .. SP .. "/"
     G_reader_settings:saveSetting("gzreader_kidpix", nil)
     NetK.connected, AsyncK.run = net_was, run_was
@@ -32074,6 +36314,132 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
         Wall.OWN_DIR = nil
         package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"] = kept_bg, kept_ui
     end)()
+    -- the wallpaper and the sleep screen, the same on a person's Kindles through their hub, and set on its page (gzreader_wallsync.lua)
+    ;(function()
+        local Wall = require("gzreader_wallpapers")
+        local WS = require("gzreader_wallsync")
+        local Sync = require("gzreader_hubsync")
+        local SleepMode = require("gzsleepmode")
+        local Packs = require("gzreader_packs")
+        local Async = require("gzreader_async")
+        local Update = require("gzreader_update")
+        local Bg = dofile(PLUGIN .. "/../zenos.koplugin/common/gz_immich_wallpaper.lua")
+        local kept_bg, kept_ui = package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"]
+        package.loaded["common/gz_immich_wallpaper"] = Bg
+        package.loaded["common/ui/background"] = { validateImage = function() return true end, clearCache = function() end }
+        Bg.plugin = { config = {}, saveConfig = function() end }
+        Bg.FILE = WORK .. "/immich-wallpaper-3.png"
+        local keep = { run = Async.run, idle = Update.idlePlace, fromHub = Packs.fromHub, sleep = {} }
+        for _i, k in ipairs({ "gzreader_sleep_auto", "screensaver_type", "gzreader_sleep_source", "gzreader_sleep_hub_pack" }) do keep.sleep[k] = gsettings[k]; gsettings[k] = nil end
+        local store = Wall.store
+        Wall.OWN_DIR = WORK .. "/own-wallpapers-2"
+        SleepMode.HUB_DIR = WORK .. "/hub-sleep"
+        os.execute("rm -rf '" .. store:dir() .. "' '" .. Wall.OWN_DIR .. "' '" .. SleepMode.HUB_DIR .. "'")
+        store:forget()
+        local fetched = 0
+        local function fromDisk(rel, max)
+            fetched = fetched + 1
+            local fh = io.open(REPO .. "/docs/wallpapers/" .. rel, "rb")
+            if not fh then return 404, "", false end
+            local bytes = fh:read("*a")
+            fh:close()
+            return 200, bytes, #bytes > max
+        end
+        local later = {}
+        Async.run = function(api, fn, done) done(fn(api)) end
+        Packs.fromHub = function() return true end
+        store.hubFetcher = function() return fromDisk end
+        local place = "home"
+        Update.idlePlace = function() return place end
+        local plugin = { store = { hub = { token = "t" } }, saveSoon = function() end }
+        local list = store:fetchList(fromDisk)
+        local oak, linen = list.packs[1].items[1], list.packs[2].items[2]
+
+        local now = WS.get(plugin)
+        check(now.home.pic == "none" and now.home.opacity == 100 and now.home.invert == true and now.sleep.mode == "auto" and now.sleep.source == "folder",
+            "wallpaper sync: nothing chosen: no wallpaper, opacity 100, inverted with dark mode; GZreader's own sleep screen, from the folder")
+        check(Sync.ORDER[3] == "wallpaper" and Sync.SECTIONS.wallpaper.get(plugin).home.pic == "none" and Sync.SECTIONS.wallpaper.merge(plugin, now, { x = 1 }, true).x == 1,
+            "…one of the check-in's documents, after the game board; a Kindle new to the hub takes the hub's")
+        -- the hub's: a picture of a pack this Kindle hasn't, faded, not inverted; Book cover. Taken on Home, the pack downloaded first
+        local doc = { v = 1, home = { pic = "pack", pack = "desk", id = oak.id, opacity = 70, invert = false }, sleep = { mode = "cover", source = "folder" } }
+        place = nil
+        check(WS.apply(plugin, doc) == false and Bg.picture() == nil, "the hub's isn't taken while a book (or anything over Home) is open: the next check-in brings it again")
+        place = "home"
+        check(WS.apply(plugin, doc) == true, "…taken on Home")
+        local path = select(3, WS.installed("desk", oak.id))
+        local opacity, invert = Bg.look()
+        check(path ~= nil and Bg.picture() == path and opacity == 70 and invert == false and SleepMode.current(G_reader_settings) == "cover"
+            and plugin.store.hub.wallpaper.waiting == nil and #Wall.groups() == 1,
+            "…its pack downloaded, its picture the wallpaper at 70% opacity, not inverted with dark mode; the sleep screen Book cover")
+        check(Sync.digest(WS.get(plugin)) == Sync.digest(doc), "…what this Kindle says back is the hub's own document")
+        -- Immich, with no album here: this Kindle keeps its wallpaper, and doesn't send that back as a change
+        local immich = { v = 1, home = { pic = "immich", opacity = 70, invert = false }, sleep = doc.sleep }
+        check(WS.apply(plugin, immich) == true and Bg.picture() == path and not Bg.isOn() and Sync.digest(WS.get(plugin)) == Sync.digest(immich),
+            "the hub's says Immich: a Kindle without an album keeps its wallpaper, and says the hub's back (no change sent)")
+        -- changed here by hand: what it has is what it says
+        Wall.use(Wall.NONE)
+        local mine = WS.get(plugin)
+        check(mine.home.pic == "none" and mine.home.opacity == 70 and Sync.digest(mine) ~= Sync.digest(immich), "…changed on the Kindle: it says what it has now (sent at its next check-in)")
+        -- a picture waited for: used once its pack is here and Home is idle; one changed here meanwhile stands
+        Async.run = function(api, fn, done) later[#later + 1] = function() done(fn(api)) end end
+        local wait = { v = 1, home = { pic = "pack", pack = "paper-cloth", id = linen.id, opacity = 100, invert = true }, sleep = doc.sleep }
+        check(WS.apply(plugin, wait) == true and plugin.store.hub.wallpaper.waiting.id == linen.id and Bg.picture() == nil and #later == 1,
+            "the hub's picture of a pack this Kindle hasn't: its pack is downloaded in the background")
+        place = nil
+        later[1]()
+        check(Bg.picture() == nil and plugin.store.hub.wallpaper.waiting ~= nil and select(3, WS.installed("paper-cloth", linen.id)) ~= nil,
+            "…downloaded while a book is open: used later, not drawn over the book")
+        place = "home"
+        WS.tick(plugin)
+        check(Bg.picture() == select(3, WS.installed("paper-cloth", linen.id)) and plugin.store.hub.wallpaper.waiting == nil
+            and Sync.digest(WS.get(plugin)) == Sync.digest(wait), "…the next check-in on Home: it's the wallpaper, and what the Kindle says is the hub's")
+        later = {}
+        local wait2 = { v = 1, home = { pic = "pack", pack = "nope", id = oak.id, opacity = 100, invert = true }, sleep = doc.sleep }
+        WS.apply(plugin, wait2)
+        Wall.use(Wall.NONE)
+        WS.tick(plugin)
+        check(plugin.store.hub.wallpaper.waiting == nil and Bg.picture() == nil, "…a wallpaper chosen here while one was waited for: that stands")
+        for _i, job in ipairs(later) do job() end
+        Async.run = function(api, fn, done) done(fn(api)) end
+        -- a picture of the Kindle's own, by its name; one chosen on another Kindle: kept as it is here
+        lfs.mkdir(Wall.OWN_DIR)
+        local of = io.open(Wall.OWN_DIR .. "/Lake.jpg", "wb"); of:write("x"); of:close()
+        check(WS.apply(plugin, { v = 1, home = { pic = "file", name = "Lake.jpg", opacity = 100, invert = true }, sleep = doc.sleep })
+            and Bg.picture() == Wall.OWN_DIR .. "/Lake.jpg" and WS.actual(plugin).home.name == "Lake.jpg", "a picture of the Kindle's own, by its name")
+        check(WS.apply(plugin, { v = 1, home = { pic = "other", opacity = 100, invert = true }, sleep = doc.sleep })
+            and Bg.picture() == Wall.OWN_DIR .. "/Lake.jpg", "one chosen on another Kindle: this one keeps its own")
+        -- the sleep screen's pictures from a pack of the hub's
+        local sl = { v = 1, home = { pic = "none", opacity = 100, invert = true }, sleep = { mode = "random_image", source = "hub", pack = "paper-cloth" } }
+        check(WS.apply(plugin, sl) == true and SleepMode.current(G_reader_settings) == "hub" and gsettings.gzreader_sleep_hub_pack == "paper-cloth"
+            and SleepMode.pictureDirs(G_reader_settings, "", false)[1] == SleepMode.HUB_DIR, "the sleep screen: a picture of the hub's pack each time")
+        local n = 0
+        for name in lfs.dir(SleepMode.HUB_DIR) do if name:match("%.jpg$") then n = n + 1 elseif name ~= "." and name ~= ".." then n = n + 100 end end
+        check(n == 5 and plugin.store.hub.sleep_pics == "paper-cloth", "…its five pictures kept for it, and nothing else (no tiles): " .. n)
+        local seen = fetched
+        WS.tick(plugin)
+        check(fetched == seen and WS.sleepNow().pack == "paper-cloth" and Sync.digest(WS.get(plugin)) == Sync.digest(sl),
+            "…not fetched again at each check-in; and what the Kindle says")
+        check(WS.apply(plugin, { v = 1, home = sl.home, sleep = { mode = "auto", source = "hub", pack = "paper-cloth" } }) and SleepMode.current(G_reader_settings) == "hub_auto",
+            "…GZreader's own with the hub's pictures")
+        WS.apply(plugin, { v = 1, home = sl.home, sleep = { mode = "auto", source = "folder" } })
+        local left = 0
+        for name in lfs.dir(SleepMode.HUB_DIR) do if name ~= "." and name ~= ".." then left = left + 1 end end
+        check(SleepMode.current(G_reader_settings) == "auto" and left == 0 and gsettings.gzreader_sleep_hub_pack == nil and gsettings.gzreader_sleep_source == nil,
+            "…back to the folder: the hub's pictures go")
+        check(WS.sleepId({ mode = "random_image", source = "hub" }) == "random_image" and WS.sleepId({ mode = "rm -rf", source = "x" }) == "auto",
+            "a sleep screen the hub's document can't mean: from the folder, or GZreader's own")
+        local lf = io.open(WORK .. "/gzreader.log", "rb")
+        local lt = lf and lf:read("*a") or ""
+        if lf then lf:close() end
+        check(not lt:find("Lake", 1, true), "the names of a Kindle's own pictures aren't logged")
+        os.execute("rm -rf '" .. store:dir() .. "' '" .. Wall.OWN_DIR .. "' '" .. SleepMode.HUB_DIR .. "'")
+        store:forget()
+        store.hubFetcher = nil
+        Wall.OWN_DIR, SleepMode.HUB_DIR = nil, nil
+        Async.run, Update.idlePlace, Packs.fromHub = keep.run, keep.idle, keep.fromHub
+        for k, v in pairs(keep.sleep) do gsettings[k] = v end
+        package.loaded["common/gz_immich_wallpaper"], package.loaded["common/ui/background"] = kept_bg, kept_ui
+    end)()
     local gsrc = io.open(PLUGIN .. "/gzreader_stickergrid.lua"):read("*a")
     check(gsrc:find("local win = Pages.popupRect(full_w, full_h)", 1, true) ~= nil
         and gsrc:find('function Grid:paintTo(bb, x, y) return require("gzreader_drawpages").PaperList.paintTo(self, bb, x, y) end', 1, true) ~= nil
@@ -32091,6 +36457,57 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
     local f = io.open(Stickers.path(animals.items[2]), "rb"); local svgtext = f:read("*a"); f:close()
     check(Stickers.path(animals.items[2]):match("animals/1%.svg$") and svgtext:match("^<svg ") and svgtext:find("<circle", 1, true) ~= nil,
         "…each a gzipped SVG, kept unzipped")
+    -- Kid Pix is a plugin of the Memos fork since December 2026: its files' address has the upload's revision
+    ;(function()
+        local function state() return json.decode(io.popen("curl -s http://127.0.0.1:" .. SP .. "/__state"):read("*a")) end
+        local function set(q) os.execute("curl -s -X POST 'http://127.0.0.1:" .. SP .. "/__extensions?" .. q .. "' > /dev/null") end
+        local kp = { kind = "plugin", revision = "abc-123_x.9", manifest = { id = "kidpix" } }
+        check(Stickers.revision({ extensions = { { kind = "theme", revision = "t1", manifest = { id = "sample" } }, kp } }) == "abc-123_x.9"
+            and Stickers.revision({ extensions = { { kind = "plugin", revision = "r", manifest = { id = "sample-paint" } } } }) == nil
+            and Stickers.revision({ extensions = { { kind = "theme", revision = "r", manifest = { id = "kidpix" } } } }) == nil
+            and Stickers.revision({ extensions = {} }) == nil and Stickers.revision({}) == nil and Stickers.revision(nil) == nil,
+            "Kid Pix: the plugin's revision from what Memos says is installed (a theme, or another plugin, isn't it)")
+        local function rev(r) return Stickers.revision({ extensions = { { kind = "plugin", revision = r, manifest = { id = "kidpix" } } } }) end
+        check(rev("../../etc") == nil and rev("a/b") == nil and rev("a?b=1") == nil and rev("") == nil and rev("a..b") == nil and rev(12) == nil
+            and rev(("a"):rep(129)) == nil and rev("0a1B2c") == "0a1B2c",
+            "…a revision goes into an address: nothing but letters, digits, - _ and single dots is taken")
+        local base, berr = Stickers.base(server)
+        check(base == server .. "/api/extensions/plugin/files/r1-0a1b2c/library/sticker-svg/" and berr == nil,
+            "Kid Pix: where the stickers are, asked of Memos (" .. tostring(base or berr) .. ")")
+        local st0 = state()
+        check(#(st0.stickers_old_path or {}) == 0 and (st0.extensions_asked or 0) >= 2,
+            "…the address the fork had before (/kidpix/sticker-svg/, a 404 now) is never asked")
+        -- the plugin uploaded again: a new revision; pictures already here stay, a missing one comes from the new address
+        set("revision=r2-ffee")
+        os.remove(Stickers.path(animals.items[3]))
+        local asked_before = state().extensions_asked
+        local n2, e2 = Stickers.fetchCategory(server, animals)
+        local st2 = state()
+        check(n2 == 3 and e2 == nil and st2.extensions_asked == asked_before + 1 and st2.stickers_fetched[#st2.stickers_fetched] == animals.items[3].file,
+            "Kid Pix: the plugin uploaded again (a new address): the missing picture is fetched from where it is now, the revision asked once")
+        local asked2 = state().extensions_asked
+        Stickers.fetchCategory(server, animals)
+        check(state().extensions_asked == asked2, "…a category that's all here asks Memos nothing")
+        -- another plugin in Kid Pix's place, or none: no Kid Pix (the tab goes); back again: it comes back
+        set("other=1")
+        local none3, err3 = Stickers.fetchIndex(server)
+        check(none3 == nil and err3 == "no_stickers" and Stickers.kidpix(plugin) == false and not hasTab(),
+            "Kid Pix: another plugin installed in its place: no Kid Pix stickers")
+        os.remove(Stickers.path(animals.items[3]))
+        local n3, e3 = Stickers.fetchCategory(server, animals)
+        check(n3 == 2 and e3 == "no_stickers", "…a picture that isn't here can't be fetched then (the ones kept still show)")
+        set("other=0&off=1")
+        local none4, err4 = Stickers.fetchIndex(server)
+        check(none4 == nil and err4 == "no_stickers", "…a Memos without extensions (an older fork): no Kid Pix stickers")
+        set("off=0")
+        local back = Stickers.fetchIndex(server)
+        local n5 = Stickers.fetchCategory(server, animals)
+        check(back ~= nil and Stickers.kidpix(plugin) == true and hasTab() and n5 == 3, "…the plugin back: the tab and the pictures again")
+        local ssrc_kp = io.open(PLUGIN .. "/gzreader_stickers.lua"):read("*a")
+        check(ssrc_kp:find('"/kidpix/sticker-svg/"', 1, true) == nil and ssrc_kp:find('EXTENSIONS = "/api/extensions"', 1, true) ~= nil
+            and ssrc_kp:find('FOLDER = "/library/sticker-svg/"', 1, true) ~= nil,
+            "…the old address is gone from the code")
+    end)()
     -- a server that sends too much: the download stops, nothing kept
     local max_i, max_b = Stickers.MAX_INDEX_BYTES, Stickers.MAX_BYTES
     Stickers.MAX_INDEX_BYTES = 100
@@ -32471,14 +36888,103 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     check(VB.handDown({ win("a page", true), { widget = me } }, me, {}) and seen[1] == "a page" and not VB.handDown({ { widget = me } }, me, {}),
         "…a page under it gets its touches; nothing under it: nothing")
     check(vbsrc:find("invisible = true", 1, true) ~= nil and vbsrc:find("Sketch.extra_hole = self.dimen", 1, true) ~= nil
-        and io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a"):find("if VB and VB.shown and VB.inside(VB.shown.dimen, x, y) then return VB.shown:tapped() end", 1, true) ~= nil,
+        and io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a"):find("if VB and VB.shown and VB.inside(VB.shown.dimen, x, y) then return VB.shown:tapped(held) end", 1, true) ~= nil,
         "voice bubble: the drawing screen goes on reading the pen under it, leaves its place alone and passes it its taps")
+    ;(function()
+        local ui = { _dirty = {}, calls = 0 }
+        function ui:setDirty(widget, mode, region)
+            self.calls, self.mode, self.region = self.calls + 1, mode, region
+            if widget and not widget.invisible then self._dirty[widget] = true end
+        end
+        local bubble = load("local UIManager, Device, package = ...; local Bubble = { invisible = true }\n"
+            .. vbsrc:match("\n(function Bubble:set.-\nend)\n") .. "\n"
+            .. vbsrc:match("\n(function Bubble:repaint.-\nend)\n") .. "\nreturn Bubble")(ui, { screen = {} }, ui)
+        local pen = { on = false }
+        ui.loaded, ui._window_stack = { gzreader_penmode = pen }, { { widget = bubble } }
+        bubble.dimen = spot
+        bubble:set("0:01")
+        bubble:set("0:01")
+        check(ui.calls == 1 and ui._dirty[bubble] and ui.mode == "ui" and ui.region == spot,
+            "voice bubble: a changed second repaints the invisible overlay once with a local refresh")
+        local sent
+        function pen.ink(_, areas) sent = areas[1]; return true end
+        function bubble:paintTo() self.changed_box = spot end
+        bubble.words_box, pen.on = spot, true
+        bubble:set("0:02")
+        check(sent == spot and ui.calls == 1, "voice bubble: clock uses pen updates without leaving pen mode")
+        sent, ui._gz_lock = nil, { prompt = {} }
+        bubble:set("0:03")
+        ui._gz_lock, pen.queued = nil, true
+        bubble:set("0:04")
+        check(not sent and ui.calls == 3, "voice bubble: no direct paint over a lock or a queued repaint")
+    end)()
     local SkV = require("gzreader_sketch")
     local skv = setmetatable({ canvas = { x = 0, y = 0, w = 500, h = 500 }, holes = {} }, { __index = SkV })
     SkV.extra_hole = { x = 100, y = 50, w = 200, h = 30 }
     local in_hole, beside = skv:inCanvas(150, 60), skv:inCanvas(150, 200)
     SkV.extra_hole = nil
     check(in_hole == false and beside == true and skv:inCanvas(150, 60) == true, "…no ink starts under the bubble while it's there")
+    -- a recording's time goes on each second, on the second; the recording window's with it
+    ;(function()
+        check(math.abs(Voice.untilNextSecond(0) - 1) < 1e-9 and math.abs(Voice.untilNextSecond(3.25) - 0.75) < 1e-9
+            and math.abs(Voice.untilNextSecond(7.9) - 0.1) < 1e-9 and Voice.untilNextSecond(7.99) <= 0.011 and Voice.untilNextSecond(7.999) == 0.01
+            and Voice.untilNextSecond(nil) == 1,
+            "voice: the recording's clock steps on the second (a tick that ran late doesn't push the next ones back; just before a second, still show it)")
+        check(Voice.recordingTitle(67) == "Recording  1:07", "voice: the recording window's title is its time")
+        local keep_rec, keep_dialog, keep_show = Voice.recording, Voice.dialog, Voice.showBubble
+        local bubbles, titles, at = 0, {}, 5
+        Voice.showBubble = function() bubbles = bubbles + 1 end
+        Voice.recording = { elapsed = function() return at end }
+        Voice.dialog = { title = "Recording  0:05", setTitle = function(d, t) d.title = t; titles[#titles + 1] = t end }
+        Voice.second()
+        at = 6.02
+        Voice.second()
+        Voice.second()
+        check(bubbles == 3 and #titles == 1 and titles[1] == "Recording  0:06",
+            "voice: each second the bubble is asked to show the time, and the open recording window's title follows (drawn again only when it changed)")
+        Voice.dialog = nil
+        Voice.second()
+        check(bubbles == 4 and #titles == 1, "…no window open: only the bubble")
+        Voice.recording, Voice.dialog, Voice.showBubble = keep_rec, keep_dialog, keep_show
+        local vsrc_tick = io.open(PLUGIN .. "/gzreader_voicenote.lua"):read("*a")
+        check(vsrc_tick:find("UIManager:scheduleIn(Voice.untilNextSecond(elapsed()), tick)", 1, true) ~= nil
+            and vsrc_tick:find("UIManager:scheduleIn(1, tick)", 1, true) == nil and vsrc_tick:find("Voice.dialog = dialog", 1, true) ~= nil
+            and vsrc_tick:find('Log.info("voice: the recording\'s clock skipped"', 1, true) ~= nil,
+            "voice: the tick is timed from the recording's own clock; a skipped second is noted in the log (a number, nothing said)")
+    end)()
+    -- Home's clock after a book: Home is put aside while a book is open and its minute tick taken away; it gets it back
+    ;(function()
+        local function src(path) local f = io.open(PLUGIN .. "/../zenos.koplugin/" .. path, "rb"); local t = f and f:read("*a") or ""; if f then f:close() end; return t end
+        local hp, sp = src("modules/filebrowser/patches/home_page.lua"), src("modules/filebrowser/patches/standalone_page.lua")
+        local park_at = hp:find('require("common/clock_timer").unbind(menu) -- no minute wakeups while reading', 1, true)
+        local back_at = hp:find("local gz_clock_tick = parked._zen_home_clock_tick or parked._gz_status_clock_tick", 1, true)
+        check(park_at ~= nil and back_at ~= nil and hp:find('require("common/clock_timer").bind(parked, gz_clock_tick)', back_at, true) ~= nil
+            and sp:find("menu._gz_status_clock_tick = refresh_bound_status_row", 1, true) ~= nil
+            and sp:find("menu._gz_status_clock_tick = refresh_bound_status_row", 1, true) < sp:find("ClockTimer.bind(menu, refresh_bound_status_row)", 1, true),
+            "Home's clock: back from a book, a Home with its own status bar (the widget board) is ticked each minute again (it stood still after the first book)")
+        check(hp:find("pcall(parked._gz_status_clock_tick, parked)", back_at, true) ~= nil, "…and shows the time at once on coming back, not at the next minute")
+        -- the shared minute tick itself: bound, taken away, bound again → called
+        local keep_ui = package.loaded["ui/uimanager"]
+        local due = {}
+        package.loaded["ui/uimanager"] = { scheduleIn = function(_s, secs, fn) due[#due + 1] = fn end, unschedule = function() end }
+        local keep_ct, keep_cs = package.loaded["common/clock_timer"], package.loaded["common/clock_schedule"]
+        package.loaded["common/clock_timer"] = nil
+        package.loaded["common/clock_schedule"] = { nextMinuteDelay = function() return 60 end }
+        local CT = dofile(PLUGIN .. "/../zenos.koplugin/common/clock_timer.lua")
+        local home, ticks = {}, 0
+        local tick = function() ticks = ticks + 1 end
+        CT.bind(home, tick)
+        due[#due]()
+        CT.unbind(home) -- (a book opened)
+        local n = #due
+        if due[n] then due[n]() end
+        local after_park = ticks
+        CT.bind(home, tick) -- (back at Home)
+        due[#due]()
+        check(after_park == 1 and ticks == 2, "…the minute tick: none while a book is open, one a minute again once it's bound back")
+        CT.unbind(home)
+        package.loaded["ui/uimanager"], package.loaded["common/clock_timer"], package.loaded["common/clock_schedule"] = keep_ui, keep_ct, keep_cs
+    end)()
     -- the window: a clock, a level, Stop and Cancel
     check(Voice.clock(7) == "0:07" and Voice.clock(760.4) == "12:40" and Voice.clock(nil) == "0:00", "voice: the clock: 0:07, 12:40")
     local full, nothing = Voice.bar(32767), Voice.bar(0)
@@ -32503,7 +37009,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     UIm.close = function(_s, w) if w and w.on_tap then closed_n = closed_n + 1 end end
     -- (the options a tap on the bubble gives, then one of them pressed)
     local function tapThen(text)
-        Voice.bubble.on_tap()
+        Voice.bubble.on_tap(true)
         return button(dialogs[#dialogs], text)()
     end
     local got, cancelled
@@ -32515,17 +37021,16 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     socket.sleep(1.2)
     timers[1].fn() -- (a second on)
     check(bub.text:find("0:01", 1, true) ~= nil and blocks(bub.text) > 3 and Voice.bubble == bub, "…a second on: the clock moved, the level shows the sound, the same bubble")
-    Voice.bubble.on_tap()
+    Voice.bubble.on_tap(true)
     local dlg = dialogs[#dialogs]
     check(dlg.title:find("Recording  0:01", 1, true) ~= nil and button(dlg, "Stop and keep") and button(dlg, "Cancel the recording") and button(dlg, "Keep recording"),
-        "…a tap on the bubble: Stop and keep, Cancel the recording, Keep recording")
+        "…holding the bubble: Stop and keep, Cancel the recording, Keep recording")
     button(dlg, "Keep recording")()
     check(Voice.recording ~= nil and Voice.bubble == bub, "…Keep recording: it goes on")
-    -- (the microphone pressed again meanwhile: the same choices, no second recording)
+    -- A second microphone press keeps the first recording directly.
     local again_cancelled
     Voice.record(plugin, { on_cancel = function() again_cancelled = true end })
-    check(again_cancelled and #dialogs == 2 and #bubbles == 1 and button(dialogs[2], "Stop and keep"), "…the microphone pressed while recording: the bubble's choices, no second recording")
-    tapThen("Stop and keep")
+    check(again_cancelled and #dialogs == 1 and #bubbles == 1 and got, "…the microphone pressed while recording: kept without another dialog")
     check(Voice.bubble == nil and closed_n == 1, "…Stop and keep puts the bubble away")
     check(got and got.type == "audio/wav" and got.voice == true and got.filename:match("^voice%-note%-%d+%-%d+%.wav$") and got.seconds > 1 and got.path == dir .. "/" .. got.filename
         and lfs.attributes(got.path, "size") > 30000 and Voice.recording == nil and not cancelled and #timers == 0,
@@ -32563,7 +37068,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     socket.sleep(1.1)
     Voice.record(plugin, { on_done = function(recfile) got = recfile end, on_cancel = function() cancelled = true end })
     socket.sleep(0.5)
-    tapThen("Stop and keep")
+    Voice.bubble.on_tap()
     left = 0
     for name in lfs.dir(dir) do if name:match("^voice%-note") and name ~= first.filename then left = left + 1 end end
     check(cancelled and got == nil and left == 0 and said[#said]:find("Nothing at all came from the microphone that way", 1, true) ~= nil
@@ -32619,7 +37124,8 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     -- the window while Memos listens; what's said when it can't
     local NetV, AsyncV = require("gzreader_net"), require("gzreader_async")
     local run_was, arun_was = NetV.run, AsyncV.run
-    NetV.run = function(fn) return fn() end
+    local net_opts
+    NetV.run = function(fn, options) net_opts = options; return fn() end
     local async_opts
     AsyncV.run = function(api, fn, done, _name, o) async_opts = o; done(fn(api)) end
     os.execute("curl -s -X POST 'http://127.0.0.1:" .. VP .. "/__transcript?text=Remember%20the%20library%20books.' >/dev/null")
@@ -32629,7 +37135,8 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
     local answer
     AsyncV.run = function(api, fn, done, _name, o) async_opts = o; answer = function() done(fn(api)) end end
     local n_before = #dialogs
-    Voice.transcribe(plugin, first, function(tt, te) t_text, t_err = tt, te end)
+    Voice.transcribe(plugin, first, function(tt, te) t_text, t_err = tt, te end, { quiet = true })
+    check(net_opts and net_opts.quiet, "voice: quiet transcription also connects to Wi-Fi without a popup")
     check(Voice.bubble and Voice.bubble.text:find("Transcribing", 1, true) == 1 and #dialogs == n_before and #Voice.transcribing == 1 and t_text == nil,
         "voice: transcribing shows in the bubble, no window: the note stays in use (" .. tostring(Voice.bubble and Voice.bubble.text) .. ")")
     Voice.bubble.on_tap()
@@ -32791,7 +37298,7 @@ print("Voice notes (gzreader_voicenote.lua, gzreader_recorder.lua): recorded wit
         local file
         Voice.record(plugin, { on_done = function(recfile) file = recfile end })
         socket.sleep(1.2)
-        tapThen("Stop and keep")
+        Voice.bubble.on_tap()
         local fsize = file and lfs.attributes(file.path, "size") or 0
         check(file and file.type == "audio/mpeg" and file.voice == true and file.filename:match("^voice%-note%-%d+%-%d+%.mp3$") and file.path == dir .. "/" .. file.filename
             and file.seconds > 1 and math.abs(fsize - file.seconds * 4000) < 200 and lfs.attributes((file.path:gsub("%.mp3$", ".wav")), "mode") == nil,

@@ -78,6 +78,79 @@ beat("off", "")
 wait(2)
 os.execute("kill " .. pid .. " 2>/dev/null")
 
+print("== GZreader gone: restarted for an update (not a crash), or crashed")
+;(function()
+    -- a stand-in GZreader process for each watchdog to watch
+    local function process() return tonumber(sh("sleep 60 >/dev/null 2>&1 & echo $!")) end
+    local function watch(d, gz)
+        return tonumber(sh(string.format(
+            "cd '%s' && GZ_WD_TICK=1 GZ_WD_STALL=100 GZ_WD_SLOW=100 luajit '%s/gzreader_watchdog.lua' '%s' %d >/dev/null 2>&1 & echo $!",
+            d, PLUGIN, d, gz)))
+    end
+    local function spooled(d)
+        local out = {}
+        for name in sh("ls '" .. d .. "/spool' 2>/dev/null"):gmatch("[^\n]+") do
+            out[#out + 1] = io.open(d .. "/spool/" .. name, "rb"):read("*a")
+        end
+        return out
+    end
+    local function alive(p)
+        -- A container can leave a stopped child waiting to be reaped.
+        -- kill -0 still succeeds for it. Match the watchdog's own check.
+        local f = io.open("/proc/" .. p .. "/stat", "r")
+        if not f then return false end
+        local stat = f:read("*a") or ""
+        f:close()
+        return stat ~= "" and stat:match("^%d+ %(.*%) (%a)") ~= "Z"
+    end
+    -- an update restart: GZreader says it closed normally, then the next run beats "run" before the watchdog looks
+    local d = WORK .. "/watchdog-restart"
+    os.execute("rm -rf '" .. d .. "' && mkdir -p '" .. d .. "/spool'")
+    write(d .. "/config", "\nKindle\n")
+    write(d .. "/heartbeat", os.time() .. " run on Home")
+    local gz = process()
+    local wd = watch(d, gz)
+    wait(2)
+    write(d .. "/watchdog.pid", tostring(wd) .. "\n")
+    write(d .. "/exit." .. gz, os.time() .. " exit on Home")
+    write(d .. "/heartbeat", (os.time() + 1) .. " exit on Home")
+    os.execute("kill " .. gz)
+    write(d .. "/heartbeat", (os.time() + 2) .. " run on Home") -- (the next run, quicker than the watchdog)
+    write(d .. "/watchdog.pid", "99999999\n") -- (and its own watchdog)
+    wait(4)
+    check(#spooled(d) == 0, "restarted after an update: no crash reported, though the next run already said \"run\"")
+    check(not io.open(d .. "/exit." .. gz, "rb") and not alive(wd), "…the mark is removed and the watchdog stops")
+    check((io.open(d .. "/watchdog.pid", "rb"):read("*a")):match("99999999"), "…leaving the next run's watchdog.pid alone")
+    -- a crash: no mark; crash.log already has the next start's lines after it
+    local c = WORK .. "/watchdog-crash"
+    os.execute("rm -rf '" .. c .. "' && mkdir -p '" .. c .. "/spool'")
+    write(c .. "/config", "\nKindle\n")
+    write(c .. "/heartbeat", os.time() .. " run reading a book")
+    write(c .. "/crash.log", "earlier lines\n")
+    gz = process()
+    wd = watch(c, gz)
+    wait(2)
+    local f = io.open(c .. "/crash.log", "ab")
+    f:write("Authorization: Basic sampleHidden\n")
+    f:write("./luajit: something.lua:12: the real error\nstack traceback:\n\tsomething.lua:12\n")
+    f:close()
+    wait(1.5) -- (the watchdog sees GZreader running with that written)
+    -- GZreader gone, and the start script already starting it again (the watchdog looks once a second here)
+    os.execute("kill " .. gz)
+    f = io.open(c .. "/crash.log", "ab")
+    f:write("---------------------------------------------\n                launching...\n the next start's lines\n")
+    f:close()
+    wait(4)
+    local sent = spooled(c)
+    check(#sent == 1 and sent[1]:find("GZreader crashed", 1, true) ~= nil and sent[1]:find("reading a book", 1, true) ~= nil,
+        "a crash: reported, with what it was doing")
+    check(sent[1] and sent[1]:find("Authorization: <redacted>", 1, true) and not sent[1]:find("sampleHidden", 1, true),
+        "crash reports filter credentials before queuing")
+    check(sent[1] and sent[1]:find("the real error", 1, true) ~= nil and not sent[1]:find("launching", 1, true)
+        and not sent[1]:find("next start", 1, true), "…with the end of crash.log as GZreader left it, not the next start's")
+    os.execute("kill " .. wd .. " 2>/dev/null")
+end)()
+
 print("== sending: GZreader's user agent; a message the feed keeps failing doesn't hold up the rest")
 ;(function()
     -- a feed that answers 500 to one message (POISON) and 200 to the others, and notes each request

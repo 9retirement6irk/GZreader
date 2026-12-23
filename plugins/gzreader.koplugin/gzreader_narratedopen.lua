@@ -234,7 +234,7 @@ function Open.listen(path)
     end
     local title, author = about(path)
     local InfoMessage = require("ui/widget/infomessage")
-    local wait = InfoMessage:new{ text = _("Getting the narration ready…") }
+    local wait = require("gzreader_noticebar").message(InfoMessage, { text = _("Getting the narration ready…"), held = true })
     UIManager():show(wait)
     UIManager():forceRePaint()
     local book, why = Open.make(p, path, title, author)
@@ -454,7 +454,7 @@ function Open.startSlim(p, path, opts)
     pcall(Awake.hold, "narration-beside", { what = "a book's narration being moved beside it", still = function() return Open.slimming == state end })
     local dialog
     if opts.dialog then
-        dialog = require("gzreader_progress"):new{
+        dialog = require("gzreader_noticebar").progress{
             title = T(_("Moving the narration of “%1” beside the book…"), title or ""),
             subtitle = _("Done once per book: it opens quickly after this. Press any key to hide; it carries on."),
             progress_max = size > 0 and size or nil, refresh_time_seconds = 2,
@@ -869,6 +869,7 @@ end
 --- The question for a narrated BookOrbit book being downloaded: `info` =
 --- { narrated = bytes, text = bytes or nil }; go("original" | "audioless_epub").
 function Open.askDownload(title, info, go)
+    if not Open.sound() then return go("audioless_epub") end
     local ButtonDialog = require("ui/widget/buttondialog")
     local d
     local function pick(v) return function() UIManager():close(d); go(v) end end
@@ -938,6 +939,7 @@ end
 --- Whether a book's hold menu offers Download with narration: a BookOrbit
 --- EPUB on the Kindle whose copy has no narration (BookOrbit is asked when tapped).
 function Open.canAddNarration(p, path)
+    if not Open.sound() then return false end
     if not (p and type(path) == "string" and path:lower():match("%.epub$")) then return false end
     local okb, backend = pcall(function() return p:backend() end)
     if not okb or backend ~= "bookorbit" then return false end

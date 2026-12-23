@@ -235,7 +235,7 @@ function Assets.ensure(id, after)
         return
     end
     local function go()
-        local msg = InfoMessage:new{ text = T(_("Downloading %1 (%2)…"), item.what, item.size_text) }
+        local msg = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Downloading %1 (%2)…"), item.what, item.size_text), held = true })
         UIManager:show(msg)
         UIManager:forceRePaint()
         UIManager:nextTick(function()

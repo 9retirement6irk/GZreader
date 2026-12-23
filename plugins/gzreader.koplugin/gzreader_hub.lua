@@ -7,8 +7,12 @@ that code the device asks to join (`Hub.connect`) and gets a token of its
 own, kept with the other sign-ins (gzreader_secrets.lua: `hub.token`),
 never logged.
 
-Checking in (`Hub.checkin`): when Wi-Fi comes up, at most every
-CHECK_EVERY, in the background. The device says how it is: its name, model,
+Checking in (`Hub.checkin`): at most every CHECK_EVERY, in the background:
+when Wi-Fi comes up; every CHECK_EVERY while awake with Wi-Fi on; and at
+start and on waking, Wi-Fi turned on for it (quietly; not when Wi-Fi is set
+to Off) when the last check-in is over STALE_AFTER old (`Hub.onWake`). Before
+2026-12-18 it was only when Wi-Fi came up, so a Kindle on Home with Wi-Fi
+off, or one the Kindle itself kept connected, could go days without one. The device says how it is: its name, model,
 GZreader version, battery, which accounts are connected (the service, the
 server and the user name: never a password, key, token or calendar link),
 and the "Install updates automatically" switch. The hub answers with the
@@ -48,6 +52,7 @@ store.hub = { server, token, id, name, owner, at (last check-in),
               changed = { name = true, auto_update = true },
               priv, pub (this device's key pair; priv is a secret),
               vault_off (don't take sign-ins from the hub),
+              wifi_key, wifi_seen, wifi_here, wifi_rev, wifi_house, wifi_off, wifi_at (the Wi-Fi networks every Kindle of the hub shares: gzreader_hubwifi.lua),
               vault = { rev, done = { [service] = rev }, failed = { [service] = rev },
                         has = { [service] = true } (the hub keeps one: as last seen),
                         links = { [address] = true } (calendar links here that are on the hub's list) } }
@@ -66,6 +71,7 @@ local T = require("ffi/util").template
 
 local Hub = {
     CHECK_EVERY = 30 * 60,
+    STALE_AFTER = 6 * 3600, -- (at start and on waking: Wi-Fi turned on just to check in, past this)
     NAME_LIMIT = 60,
     VAULT_RETRY = 60, -- a book is open: look again this often (seconds)
     -- Sign-ins this device can send to the hub (Books with Grimmory isn't one: its password isn't kept here).
@@ -253,6 +259,7 @@ function Hub.report(plugin)
         backup_every = require("gzreader_hubbackup").every(),
         -- (how the hub's actions went: gzreader_hubactions.lua)
         actions_done = require("gzreader_hubactions").report(plugin),
+        notices_shown = require("gzreader_hubnotices").report(plugin),  -- (Home Assistant's notifications shown: gzreader_hubnotices.lua)
         accounts = Json.list(Hub.accounts(plugin)), changed = Json.list(changed),
     }
 end
@@ -397,10 +404,7 @@ function Hub.feedsDigest(feeds)
     return digest("feeds\2" .. table.concat(parts, "\2"))
 end
 
--- What a check-in says about the paper, and which parts count as changed
--- here. The plain part goes when it changed since the last check-in, or
--- when this device has never had the hub's. The person's own feeds go the
--- same way, sealed, and only once this device holds their key.
+-- Check-in syncs settings and sealed feeds, never readable personal feed URLs.
 function paperReport(plugin, st)
     local state = Hub.paperState(plugin)
     if not state then Hub.paper_sent = nil; return nil, {} end
@@ -424,7 +428,10 @@ function paperReport(plugin, st)
     return body, changed
 end
 
---- Make the daily paper's plain settings here what the hub keeps.
+--- Make the daily paper's plain settings here what the hub keeps. The
+--- sections the person turned off on the hub (`state.sections`, { name =
+--- false }) are kept with the hub's settings here (`paper_sections_off`):
+--- set only on the hub, never sent back, gone when this device leaves it.
 function Hub.applyPaper(plugin, state)
     local Daily = require("gzreader_daily")
     local st = Daily.store(plugin)
@@ -433,6 +440,11 @@ function Hub.applyPaper(plugin, state)
         local on = type(state.defaults) == "table" and state.defaults[f.id]
         if type(on) == "boolean" then Daily.setDefaultOn(plugin, f, on) end
     end
+    local off
+    for name, on in pairs(type(state.sections) == "table" and state.sections or {}) do
+        if type(name) == "string" and on == false then off = off or {}; off[name] = true end
+    end
+    store(plugin).paper_sections_off = off
     Daily.feedsChanged()
 end
 
@@ -488,6 +500,7 @@ function Hub.connect(plugin, server_input, code)
     plugin.store.hub = { server = server, token = data.token, id = dev.id, name = Hub.cleanName(dev.name) or report.name,
         owner = type(data.owner) == "string" and data.owner or nil, at = os.time(), changed = {}, priv = priv, pub = pub }
     plugin:save()
+    require("gzreader_gameinvites").start(plugin, true)
     Log.info("hub: joined", host(server), "as device", tostring(dev.id))
     return true
 end
@@ -523,22 +536,50 @@ function Hub.rename(plugin, name)
 end
 
 --- The hub's answer to a check-in, applied. `sent` is what was reported.
+--- What the check-in said of the hub's AI ({ on, name, model }): kept; the service in use changes when it's turned
+--- on or off at the hub (a service chosen on the Kindle in between stays chosen).
+function Hub.applyAi(plugin, ai)
+    local st = plugin.store.hub
+    if type(st) ~= "table" then return end
+    local was = type(st.ai) == "table" and st.ai.on == true
+    local on = ai.on == true
+    st.ai = on and { on = true, name = type(ai.name) == "string" and ai.name:sub(1, 40) or nil,
+        model = type(ai.model) == "string" and ai.model:sub(1, 80) or nil } or nil
+    if on == was then return end
+    plugin.store.ai = type(plugin.store.ai) == "table" and plugin.store.ai or {}
+    if on then
+        plugin.store.ai.provider = "hub"
+    elseif plugin.store.ai.provider == "hub" then
+        plugin.store.ai.provider = nil
+    end
+    Log.info("hub: the hub's AI turned", on and "on: asking through the hub" or "off: this Kindle's own key, if any")
+    if plugin.saveSoon then plugin:saveSoon() end
+end
+
 function Hub.apply(plugin, answer, sent)
     local st = plugin.store.hub
     if type(st) ~= "table" then return end
     local dev = type(answer) == "table" and type(answer.device) == "table" and answer.device or {}
     st.at = os.time()
+    -- (Home Assistant's notifications: those said to be shown are off the list; new ones shown: gzreader_hubnotices.lua)
+    local Notices = require("gzreader_hubnotices")
+    if type(sent) == "table" and sent.notices_shown then Notices.sent(plugin, sent.notices_shown) end
+    if type(answer) == "table" and type(answer.notices) == "table" then Notices.take(plugin, answer.notices) end
     -- (what the hub was told of its actions is gone from the list; what it asks now, done)
     local Actions = require("gzreader_hubactions")
     if type(sent) == "table" and sent.actions_done then Actions.sent(plugin, sent.actions_done) end
     if type(answer) == "table" and type(answer.actions) == "table" then Actions.take(plugin, answer.actions) end
+    -- (the hub's AI, when a manager set one up: gzreader_ai.lua asks through it. Turned on at the hub, it's the
+    -- one used; turned off, the Kindle's own key is used again)
+    if type(answer) == "table" and type(answer.ai) == "table" then Hub.applyAi(plugin, answer.ai) end
     -- (games waiting on this person and invites to them: the game board's Friends card, gzreader_gamefriends.lua)
     local g = type(answer) == "table" and type(answer.games) == "table" and answer.games or nil
-    if g then st.games = { your_turn = tonumber(g.your_turn) or 0, invites = tonumber(g.invites) or 0 } end
+    if g then require("gzreader_gameinvites").take(plugin, g) end
     -- (changed again while the check-in was on its way: that goes with the next one)
     local now_changed = type(st.changed) == "table" and st.changed or {}
     local was = {}
     for _i, key in ipairs(type(sent) == "table" and type(sent.changed) == "table" and sent.changed or {}) do was[key] = true end
+    if type(answer) == "table" and type(answer.owner) == "string" then st.owner = answer.owner end
     local name = Hub.cleanName(dev.name)
     if name and not (now_changed.name and (not was.name or st.name ~= sent.name)) then
         if st.name ~= name then Log.info("hub: this device's name set by the hub") end
@@ -576,6 +617,14 @@ function Hub.apply(plugin, answer, sent)
         end
     end
     local p = type(answer) == "table" and type(answer.paper) == "table" and answer.paper or nil
+    -- Independent of the person's synced preferences and their revision.
+    if p then
+        local controls = type(p.controls) == "table" and p.controls or {}
+        st.paper_maker = p.edition == true and {
+            order = type(controls.order) == "string" and controls.order or nil,
+            full = controls.full ~= false,
+        } or nil
+    end
     local was_sent = Hub.paper_sent
     if p and was_sent and tonumber(p.rev) and tonumber(p.rev) > 0 then
         if type(p.state) ~= "table" then
@@ -628,6 +677,9 @@ function Hub.apply(plugin, answer, sent)
     if v and v.key == true and not st.vault_off and tonumber(v.rev) and tonumber(v.rev) ~= (type(st.vault) == "table" and st.vault.rev or nil) then
         Hub.fetchVault(plugin)
     end
+    -- Wi-Fi networks shared by every Kindle of the hub (gzreader_hubwifi.lua): brought together when either side changed
+    local ok_wifi, err_wifi = pcall(function() require("gzreader_hubwifi").checkin(plugin, v) end)
+    if not ok_wifi then Log.warn("hub: Wi-Fi networks:", tostring(err_wifi)) end
 end
 
 ---------------------------------------------------------------- sign-ins from the hub
@@ -772,6 +824,26 @@ function Hub.takeAiKey(plugin, d)
     return true
 end
 
+--- Which AI service the hub's sign-ins say to use: the AI sign-in changed
+--- there most recently (the highest `rev`) among those this device has taken
+--- (`done[service] == rev`). "claude", "openai", or nil when it has taken
+--- none. Pure. (The hub can keep a key for both: the one changed last is the
+--- one the person just chose.)
+function Hub.aiInUse(items, done)
+    local best, best_rev
+    for _i, item in ipairs(type(items) == "table" and items or {}) do
+        local service = type(item) == "table" and item.service
+        local rev = type(item) == "table" and tonumber(item.rev) or nil
+        if (service == "ai_claude" or service == "ai_openai") and rev and type(done) == "table" and done[service] == rev
+            and (not best_rev or rev > best_rev) then
+            best, best_rev = service, rev
+        end
+    end
+    if best == "ai_claude" then return "claude" end
+    if best == "ai_openai" then return "openai" end
+    return nil
+end
+
 --- Is this device signed in with exactly the sign-in `d` from the hub? nil
 --- for a service where that can't be told (Books with Grimmory: no
 --- password is kept here to compare).
@@ -860,6 +932,7 @@ function Hub.fetchVault(plugin, opts, on_done)
         local failed = type(st.vault.failed) == "table" and st.vault.failed or {}
         st.vault.done, st.vault.failed = done, failed
         local result, newest = { connected = {}, failed = {} }, 0
+        local ai_changed = false -- (an AI key taken just now: then the one in use is the hub's newest)
         for _i, item in ipairs(type(data.items) == "table" and data.items or {}) do
             local rev = tonumber(item.rev) or 0
             if rev > newest then newest = rev end
@@ -878,6 +951,7 @@ function Hub.fetchVault(plugin, opts, on_done)
                 if opened then ok, why = Hub.signIn(plugin, opened) end
                 if ok then
                     done[item.service], failed[item.service] = rev, nil
+                    if item.service == "ai_claude" or item.service == "ai_openai" then ai_changed = true end
                     result.connected[#result.connected + 1] = name
                     Log.info("hub: signed in from the hub's sign-ins:", item.service)
                 else
@@ -890,9 +964,21 @@ function Hub.fetchVault(plugin, opts, on_done)
         end
         st.vault.rev = newest
         -- (which services the hub keeps a sign-in for: for "Send sign-ins to the hub")
+        local had = type(st.vault.has) == "table" and st.vault.has or {}
         st.vault.has = {}
         for _i, item in ipairs(type(data.items) == "table" and data.items or {}) do
             if type(item.service) == "string" then st.vault.has[item.service] = true end
+        end
+        -- AI: the hub's AI sign-ins changed (one taken, or one removed there), so the one in use is the
+        -- one changed at the hub last. Taking a key used to leave the service in use as it was: a device
+        -- that had a Claude key went on asking Claude after the hub was changed to another service.
+        if ai_changed or (had.ai_claude and not st.vault.has.ai_claude) or (had.ai_openai and not st.vault.has.ai_openai) then
+            local use = Hub.aiInUse(data.items, done)
+            local AI = require("gzreader_ai")
+            if use and AI.ready(plugin, use) and AI.provider(plugin) ~= use then
+                AI.setProvider(plugin, use)
+                Log.info("hub: AI now uses", use, "(the AI sign-in changed at the hub most recently)")
+            end
         end
         -- the hub's list of calendar links is gone (the last one was removed there): the ones that came from it go from here too
         if not st.vault.has.calendar_links and type(st.vault.links) == "table" and next(st.vault.links) then
@@ -1248,6 +1334,33 @@ end
 --- Wi-Fi came up (main.lua).
 function Hub.onNetworkConnected(plugin) Hub.checkin(plugin) end
 
+--- Started or woken (main.lua): Wi-Fi on already, a check-in (if CHECK_EVERY has passed); off, and the last one
+--- over STALE_AFTER old, Wi-Fi turned on for one, quietly (left off when Wi-Fi is set to Off). Also keeps a check-in
+--- every CHECK_EVERY while awake with Wi-Fi on (`Hub.keepTicking`). (owner, 2026-12-18: a Paperwhite "Last seen 7
+--- days ago": a Kindle only checked in when Wi-Fi came up.)
+function Hub.onWake(plugin)
+    if not Hub.connected(plugin) then return end
+    Hub.keepTicking(plugin)
+    if Net().usb then return end
+    if Net().connected() then return Hub.checkin(plugin) end
+    local since = os.time() - (tonumber(plugin.store.hub.at) or 0)
+    -- (a clock set back since: as good as stale; a Kindle's can be years off)
+    if since >= 0 and since < Hub.STALE_AFTER then return end
+    Log.info("hub: last check-in", since >= 0 and math.floor(since / 3600) or "?", "h ago: Wi-Fi on for one")
+    Net().run(function() Hub.checkin(plugin) end, { quiet = true, reason = "the hub's check-in" })
+end
+
+--- While awake: every CHECK_EVERY, a check-in when Wi-Fi is on (it isn't turned on for it). Once per run; the timer
+--- doesn't run while the Kindle sleeps.
+function Hub.keepTicking(plugin)
+    if Hub.tick then return end
+    Hub.tick = function()
+        if Hub.connected(plugin) and require("gzreader_net").connected() then Hub.checkin(plugin) end
+        UIManager:scheduleIn(Hub.CHECK_EVERY, Hub.tick)
+    end
+    UIManager:scheduleIn(Hub.CHECK_EVERY, Hub.tick)
+end
+
 ---------------------------------------------------------------- on the device
 
 function Hub.aboutText()
@@ -1341,7 +1454,7 @@ function Hub.settingsItems(plugin)
             { text = _("About the hub"), keep_menu_open = true, callback = function() info(Hub.aboutText()) end },
         }
     end
-    return {
+    local items = {
         {
             text_func = function()
                 local st = store(plugin)
@@ -1428,6 +1541,9 @@ function Hub.settingsItems(plugin)
             end,
         },
     }
+    -- (Share Wi-Fi networks: Kindles only)
+    require("gzreader_hubwifi").addSettings(plugin, items)
+    return items
 end
 
 return Hub

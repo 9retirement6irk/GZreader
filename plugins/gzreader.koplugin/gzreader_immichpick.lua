@@ -248,7 +248,7 @@ function Pick.start(plugin, sources, opts)
     local UIManager = require("ui/uimanager")
     local InfoMessage = require("ui/widget/infomessage")
     local _ = require("gettext")
-    local busy = InfoMessage:new{ text = _("Opening Immich…"), timeout = 0 }
+    local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Opening Immich…"), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
     local usable, why = {}, nil

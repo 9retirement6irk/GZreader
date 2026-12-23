@@ -3,9 +3,15 @@ The Battleship board: the game board's Battleship (gzreader_battleship.lua), dra
 
 The other side's sea on top, big: the ten by ten squares you fire at, the
 columns lettered A to J and the rows numbered 1 to 10. A miss is a small
-ring, a hit a cross, a sunk ship's squares black with white crosses. Under
-it, small, your own fleet with the shots fired at it, and beside that what
-just happened. Along the foot: Rules, Move my fleet (until the first shot),
+ring, a hit a cross, a sunk ship the ship itself, black, with a white cross
+on each of its squares. Under it, small, your own fleet with the shots fired
+at it, and beside that what just happened.
+
+The ships are drawn as ships, seen from above, each lying across its own
+squares (the owner, 2026-12-21: "can you make battleship show actual
+ships"): a Carrier with its flight deck and island, a Battleship and a
+Cruiser with their turrets, a Submarine round at both ends with its tower,
+a Destroyer. Across the sea the bow points right; up and down, up. Along the foot: Rules, Move my fleet (until the first shot),
 New game.
 
 - Touch: tap a square of the top sea to fire at it. The X closes.
@@ -113,47 +119,190 @@ end
 local function shade(v) return Blitbuffer.gray(v) end
 local black, white = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
 
---- A cross in the square of side c at x, y.
-local function cross(bb, x, y, c, colour, t)
-    local arm = math.floor(c * 0.28)
+--- A cross in the square of side c at x, y (`arm`: how far it reaches from its middle; a little over a quarter
+--- of the square when not said).
+local function cross(bb, x, y, c, colour, t, arm)
+    arm = arm or math.floor(c * 0.28)
     local cx, cy = x + math.floor(c / 2), y + math.floor(c / 2)
     t = t or math.max(2, math.floor(c / 12))
     local half = math.floor(t / 2)
+    -- (a colour is painted with the colour painter: the plain one would make it a grey)
+    local ok, rgb = pcall(function() return require("ffi").istype("ColorRGB32", colour) end)
+    local fill = (ok and rgb and bb.paintRectRGB32) and bb.paintRectRGB32 or bb.paintRect
     for k = -arm, arm do
-        bb:paintRect(cx + k - half, cy + k - half, t, t, colour)
-        bb:paintRect(cx + k - half, cy - k - half, t, t, colour)
+        fill(bb, cx + k - half, cy + k - half, t, t, colour)
+        fill(bb, cx + k - half, cy - k - half, t, t, colour)
     end
 end
 
+--- How each ship is drawn: its hull's shape ("hull": a round stern and a pointed bow; "deck": a carrier's, square
+--- with the bow a little narrower; "sub": round at both ends) and half its width, as a share of a square's side.
+Screen_.SHIPS = {
+    [1] = { shape = "deck", half = 0.44 },
+    [2] = { shape = "hull", half = 0.40 },
+    [3] = { shape = "hull", half = 0.36 },
+    [4] = { shape = "sub", half = 0.29 },
+    [5] = { shape = "hull", half = 0.33 },
+}
+
+--- How wide a hull is `u` along it (0 at the stern, `len` at the bow), as a share of its half-width (0 to 1).
+--- `c`: a square's side, which the bow and the stern are measured against.
+function Screen_.hullAt(shape, u, len, c)
+    if u < 0 or u > len then return 0 end
+    if shape == "deck" then
+        local stern, bow = c * 0.14, c * 0.55
+        if u < stern then return 0.8 + 0.2 * (u / stern) end
+        if u > len - bow then
+            local k = (u - (len - bow)) / bow
+            return 1 - 0.45 * k * k
+        end
+        return 1
+    end
+    if shape == "sub" then
+        local tip = math.min(c * 0.85, len / 2)
+        local k = 0
+        if u < tip then k = 1 - u / tip elseif u > len - tip then k = (u - (len - tip)) / tip end
+        return math.sqrt(math.max(0, 1 - k * k))
+    end
+    local stern, bow = c * 0.3, math.min(c * 1.05, len * 0.6)
+    if u < stern then
+        local k = 1 - u / stern
+        return 0.6 + 0.4 * math.sqrt(math.max(0, 1 - k * k))
+    end
+    if u > len - bow then
+        local k = (u - (len - bow)) / bow
+        return math.max(0, 1 - k ^ 1.7)
+    end
+    return 1
+end
+
+--- The squares of a ship, in order, and whether it lies down the sea (not across): from its squares in any order.
+function Screen_.lie(cells)
+    local sorted = {}
+    for i, cell in ipairs(cells) do sorted[i] = cell end
+    table.sort(sorted)
+    return sorted, #sorted > 1 and sorted[2] - sorted[1] == 10
+end
+
+--- A ship drawn from above across its squares: ship `id` on `cells` of the sea at (x, y) with squares of side c.
+--- Across the sea its bow points right; down it, up. `sunk`: black, what's on its deck grey.
+function Screen_.drawShip(bb, x, y, c, id, cells, sunk)
+    local spec = Screen_.SHIPS[id]
+    local sorted, down = Screen_.lie(cells)
+    local n = #sorted
+    if not spec or n == 0 then return end
+    local GC = require("gzreader_gamecolour")
+    local row, col = math.floor((sorted[1] - 1) / 10), (sorted[1] - 1) % 10
+    local ends = math.max(1, math.floor(c * 0.08))
+    local len = n * c - ends * 2
+    local half = math.max(2, math.floor(c * spec.half))
+    local line = math.max(1, math.floor(c / 22))
+    -- (along the ship from its stern, u; across it from its middle, v: to the screen)
+    local ox, oy = x + col * c, y + row * c
+    local mid = math.floor(c / 2)
+    local function slab(u, v, du, dv, colour)
+        if du <= 0 or dv <= 0 then return end
+        if down then bb:paintRect(ox + mid + v, oy + n * c - ends - u - du, dv, du, colour)
+        else bb:paintRect(ox + ends + u, oy + mid + v, du, dv, colour) end
+    end
+    local function dot(u, v, r, colour)
+        if down then GC.disc(bb, ox + mid + v, oy + n * c - ends - u, r, colour)
+        else GC.disc(bb, ox + ends + u, oy + mid + v, r, colour) end
+    end
+    -- the hull: black, and inside its edge the grey of a ship afloat
+    local body = sunk and black or shade(0.36)
+    for u = 0, len - 1 do
+        local hw = math.floor(half * Screen_.hullAt(spec.shape, u + 0.5, len, c) + 0.5)
+        if hw > 0 then
+            slab(u, -hw, 1, hw * 2 + 1, black)
+            local inner = math.floor(half * math.min(Screen_.hullAt(spec.shape, u + 0.5 - line, len, c), Screen_.hullAt(spec.shape, u + 0.5 + line, len, c)) + 0.5) - line
+            if not sunk and inner > 0 and u >= line and u < len - line then slab(u, -inner, 1, inner * 2 + 1, body) end
+        end
+    end
+    if c < 14 then return end -- (too small for what's on deck)
+    local dark, light = sunk and shade(0.6) or shade(0.82), sunk and shade(0.45) or white
+    local function turret(u, aft)
+        local r = math.max(2, math.floor(half * 0.46))
+        local gun = math.max(1, math.floor(r * 0.4))
+        local reach = math.floor(r * 1.9)
+        slab(aft and (u - reach) or u, -gun, reach, gun, dark)
+        slab(aft and (u - reach) or u, 1, reach, gun, dark)
+        dot(u, 0, r, dark)
+        dot(u, 0, math.max(1, r - math.max(1, line)), light)
+    end
+    if id == 1 then
+        -- a carrier: the line down its flight deck, and the island on one side
+        local dash, t = math.max(2, math.floor(c * 0.28)), math.max(1, math.floor(c / 16))
+        local u = math.floor(c * 0.45)
+        while u + dash < len - c * 0.6 do
+            slab(u, -math.floor(t / 2), dash, t, light)
+            u = u + dash + math.max(2, math.floor(c * 0.2))
+        end
+        slab(math.floor(len * 0.5), math.floor(half * 0.3), math.floor(c * 0.75), math.max(2, math.floor(half * 0.5)), dark)
+    elseif id == 2 then
+        -- a battleship: two turrets forward and one aft, the bridge between
+        slab(math.floor(len * 0.36), -math.floor(half * 0.55), math.floor(len * 0.2), math.floor(half * 0.55) * 2 + 1, dark)
+        turret(math.floor(len * 0.2), true)
+        turret(math.floor(len * 0.64), false)
+        turret(math.floor(len * 0.79), false)
+    elseif id == 3 then
+        -- a cruiser: a turret forward and one aft
+        slab(math.floor(len * 0.4), -math.floor(half * 0.5), math.floor(len * 0.18), math.floor(half * 0.5) * 2 + 1, dark)
+        turret(math.floor(len * 0.22), true)
+        turret(math.floor(len * 0.72), false)
+    elseif id == 4 then
+        -- a submarine: its tower, and a hatch forward
+        local tw = math.max(2, math.floor(half * 0.55))
+        slab(math.floor(len * 0.4), -tw, math.floor(len * 0.2), tw * 2 + 1, dark)
+        dot(math.floor(len * 0.72), 0, math.max(1, math.floor(half * 0.3)), dark)
+    elseif id == 5 then
+        -- a destroyer: one turret forward, the bridge behind it
+        slab(math.floor(len * 0.26), -math.floor(half * 0.5), math.floor(len * 0.22), math.floor(half * 0.5) * 2 + 1, dark)
+        turret(math.floor(len * 0.66), false)
+    end
+end
+
+--- The ships a sea has to show, each { id, cells, sunk }: those of `fleet` (your own, or theirs once it's over),
+--- or with no fleet the ones sunk (a sunk ship's squares are all hits, so the sea itself says where it lay).
+function Screen_.shipsToShow(sea, fleet)
+    local Bs = B()
+    local out = {}
+    if fleet then
+        for _i, ship in ipairs(fleet) do
+            if type(ship) == "table" and type(ship.cells) == "table" then
+                out[#out + 1] = { id = ship.id, cells = ship.cells, sunk = Bs.isSunk(sea, ship.id) }
+            end
+        end
+        return out
+    end
+    for _i, ship in ipairs(Bs.SHIPS) do
+        if Bs.isSunk(sea, ship.id) then
+            local cells = {}
+            for i = 1, 100 do
+                local what, id = Bs.shot(sea, i)
+                if what == "hit" and id == ship.id then cells[#cells + 1] = i end
+            end
+            if #cells == ship.size then out[#out + 1] = { id = ship.id, cells = cells, sunk = true } end
+        end
+    end
+    return out
+end
+
 --- A sea drawn: `sea` (the shots at it), `fleet` (ships to show: your own, or theirs once it's over; nil: hidden),
---- `last` (the square of the newest shot), `focus` (the square the keys are on).
+--- `last` (the square of the newest shot), `focus` (the square the keys are on). The ships lie over the lines
+--- between the squares; a hit on one is a cross in a disc on its deck, and a sunk one is black with a white cross
+--- on each of its squares.
 function Screen_.drawSea(bb, x, y, c, sea, fleet, last, focus, thin)
     local GC = require("gzreader_gamecolour")
     local Bs = B()
     local at = fleet and Bs.lookup(fleet) or {}
     local side = c * 10
     GC.rect(bb, x, y, side, side, "#d0ebff", white)
+    -- a hit in water not known yet (the ship isn't shown till it's sunk): the square tinted, under the lines
     for i = 1, 100 do
-        local cx, cy = x + ((i - 1) % 10) * c, y + math.floor((i - 1) / 10) * c
         local what, id = Bs.shot(sea, i)
-        local ship = at[i]
-        local sunk = what == "hit" and Bs.isSunk(sea, id)
-        if sunk then
-            bb:paintRect(cx, cy, c, c, black)
-            cross(bb, cx, cy, c, white)
-        elseif ship then
-            -- (a ship's square: grey; hit: a cross over it)
-            bb:paintRect(cx, cy, c, c, shade(0.35))
-            if what == "hit" then
-                GC.rect(bb, cx, cy, c, c, GC.RED, nil)
-                cross(bb, cx, cy, c, black)
-            end
-        elseif what == "hit" then
-            GC.rect(bb, cx, cy, c, c, "#ffc9c9", nil)
-            cross(bb, cx, cy, c, GC.ink(GC.RED) or black)
-        elseif what == "miss" then
-            local r = math.max(2, math.floor(c * 0.2))
-            GC.circle(bb, cx + math.floor(c / 2), cy + math.floor(c / 2), r, GC.BLUE, black, math.max(2, math.floor(c / 12)))
+        if what == "hit" and not at[i] and not Bs.isSunk(sea, id) then
+            GC.rect(bb, x + ((i - 1) % 10) * c, y + math.floor((i - 1) / 10) * c, c, c, "#ffc9c9", nil)
         end
     end
     for k = 0, 10 do
@@ -161,6 +310,33 @@ function Screen_.drawSea(bb, x, y, c, sea, fleet, last, focus, thin)
         bb:paintRect(x, y + k * c, side + thin, thin, k % 10 == 0 and black or shade(0.45))
     end
     bb:paintBorder(x - thin, y - thin, side + thin * 3, side + thin * 3, thin * 2, black)
+    -- the ships, over the lines
+    for _i, ship in ipairs(Screen_.shipsToShow(sea, fleet)) do
+        Screen_.drawShip(bb, x + thin, y + thin, c, ship.id, ship.cells, ship.sunk)
+    end
+    -- the shots, over the ships
+    for i = 1, 100 do
+        local cx, cy = x + ((i - 1) % 10) * c, y + math.floor((i - 1) / 10) * c
+        local what, id = Bs.shot(sea, i)
+        local mx, my = cx + math.floor(c / 2) + thin, cy + math.floor(c / 2) + thin
+        if what == "hit" and Bs.isSunk(sea, id) then
+            -- (a sunk ship's square: a white cross that stays on its deck)
+            local half = (Screen_.SHIPS[id] or Screen_.SHIPS[5]).half
+            cross(bb, cx + thin, cy + thin, c, white, nil, math.max(2, math.floor(c * half * 0.62)))
+        elseif what == "hit" and at[i] then
+            -- (a hit on a ship still afloat: a cross in a disc on its deck, red on a colour screen)
+            local r = math.max(3, math.floor(c * 0.3))
+            local red = GC.ink(GC.RED)
+            GC.disc(bb, mx, my, r, red or white)
+            GC.disc(bb, mx, my, r, black, math.max(1, math.floor(c / 20)))
+            cross(bb, cx + thin, cy + thin, c, red and white or black, math.max(2, math.floor(c / 11)))
+        elseif what == "hit" then
+            cross(bb, cx, cy, c, GC.ink(GC.RED) or black)
+        elseif what == "miss" then
+            local r = math.max(2, math.floor(c * 0.2))
+            GC.circle(bb, cx + math.floor(c / 2), cy + math.floor(c / 2), r, GC.BLUE, black, math.max(2, math.floor(c / 12)))
+        end
+    end
     local function ring(i, bw)
         local cx, cy = x + ((i - 1) % 10) * c, y + math.floor((i - 1) / 10) * c
         bb:paintBorder(cx, cy, c + thin, c + thin, bw, black)
@@ -356,6 +532,8 @@ local function pageClass()
         end
         self:build()
         UIManager:setDirty(self, loud and "flashui" or "ui")
+        -- (the end: Play again, or another game with the same people: gzreader_gameagain.lua)
+        require("gzreader_gameagain").ended(self, "battleship", Room().view(self.room).over, data)
     end
 
     --- Fire at a square of their sea; the computer answers (or, in a room, it goes to the hub).
@@ -439,7 +617,11 @@ local function pageClass()
     end
 
     function Page:newGame(asked)
-        if self.room then return self:leave() end
+        if self.room then
+            -- (a finished game with people: Play again, or another game with them)
+            if self.again then return require("gzreader_gameagain").ask(self) end
+            return self:leave()
+        end
         if not asked then
             -- (on a device joined to a hub: on your own again, or with people on the hub?)
             require("gzreader_gameboardscreen").newGameAsk(self.plugin, "battleship", self, function() self:newGame(true) end)

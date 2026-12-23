@@ -81,6 +81,25 @@ check(rt.id == 12 and rt.title == "Été" and rt.tags[1] == "a", "a round trip")
 before = rj_calls
 Json.decode('{"a":1}'); Json.encode({ a = 1 })
 check(rj_calls == before + 2, "everyday decode and encode go to rapidjson")
+-- with its nulls, for the one reader that writes them back (memos' drawings)
+local kept = Json.decodeNulls('{"a":null,"b":[1,2],"c":{"d":null,"e":"x"}}')
+check(kept.a == NULL and kept.c.d == NULL and kept.c.e == "x" and Json.isNull(kept.a) and not Json.isNull(kept.b) and not Json.isNull(nil)
+    and not Json.isNull(false) and not Json.isNull(0), "decodeNulls: each null left as rapidjson's placeholder, which isNull tells from a value")
+check(Json.decode('{"a":null}').a == nil, "…Json.decode still reads one as nothing")
+;(function()
+    package.loaded["gzreader_drawing"] = nil
+    local Drawing = require("gzreader_drawing")
+    local text = '{"type":"memos-canvas","version":3,"elements":[{"id":"l","type":"line","x":0,"y":0,"points":[[0,0],[5,5]],'
+        .. '"startBinding":null,"endBinding":null,"endArrowhead":null,"label":null}],"files":{},"appState":{}}'
+    local scene = Drawing.decode(text)
+    local el = scene and scene.elements[1]
+    check(el ~= nil and el.startBinding == nil and el.endArrowhead == nil and el.label == nil and Drawing.nullsOf(el).endBinding == true,
+        "a drawing read through rapidjson: its nulls are nothing in the tables, and remembered")
+    local out = scene and Drawing.encode(scene) or ""
+    check(out:find('"startBinding":null', 1, true) and out:find('"endBinding":null', 1, true) and out:find('"endArrowhead":null', 1, true)
+        and out:find('"label":null', 1, true), "…and written back as nulls (they were left out: memos' sheet then couldn't copy the line)")
+    package.loaded["gzreader_drawing"] = nil
+end)()
 
 print("without rapidjson")
 package.loaded["gzreader_json"] = nil
@@ -91,6 +110,9 @@ check(not Json.fast, "no rapidjson: LuaJSON")
 before = lua_calls
 check(Json.decode('{"a":1}').a == 1 and Json.encode({ a = 1 }) == '{"a":1}' and lua_calls == before + 2, "decode and encode by LuaJSON")
 check(Json.encode({ x = Json.list() }) == '{"x":[]}', "lists still []")
+-- (the tests' LuaJSON reads a null as nothing; the Kindle's as a function: either way isNull knows one)
+check(Json.decodeNulls('{"a":1,"b":null}').a == 1 and Json.isNull(function() end) and not Json.isNull({}) and not Json.isNull("null"),
+    "decodeNulls by LuaJSON; its placeholder for a null (a function) is one to isNull")
 
 print("GZreader's code")
 local function lines(cmd)

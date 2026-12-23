@@ -179,6 +179,10 @@ function Room.apply(room, data)
                     room.broken = true
                     lines[#lines + 1] = T(_("A guess from %1 doesn't follow this GZreader's rules. Update GZreader on both devices and start again."), HG().name(by))
                 end
+            elseif e.kind == "left" then
+                -- (Leave game: one guesser of several left; the others guess on, and the hub says whose go it is)
+                for j = #room.players, 1, -1 do if room.players[j] == by then table.remove(room.players, j) end end
+                if by ~= room.me then lines[#lines + 1] = T(_("%1 left the game."), HG().name(by)) end
             elseif e.kind == "skip" then
                 lines[#lines + 1] = T(_("%1's turn was skipped."), HG().name(tonumber(body.who)))
             elseif e.kind == "closed" then

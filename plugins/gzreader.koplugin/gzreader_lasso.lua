@@ -21,7 +21,7 @@ gzreader_drawscreen.lua draws the loop, the frame and the buttons.
 ]]
 
 local Lasso = {
-    --- What's copied: { strokes = { { points (scene units, from the frame's corner), width, color, kind } },
+    --- What's copied: { strokes = { { points (scene units, from the frame's corner), width, color, kind, source } },
 --- pictures = { { x, y, w, h, mime, data } }, w, h }.
     clipboard = nil,
     --- A stroke is chosen when more than this share of its points are inside the loop.
@@ -161,7 +161,9 @@ function Lasso.copy(strokes, to_scene, pictures)
             pts[j] = { sx, sy, p[3], p[4] }
             x0, y0, x1, y1 = math.min(x0, sx), math.min(y0, sy), math.max(x1, sx), math.max(y1, sy)
         end
-        list[#list + 1] = { points = pts, width = st.width, color = st.color, kind = st.kind }
+        -- (and the element it was read from or made of, when it has one: it's pasted as that one was,
+        -- gzreader_sketch.lua's putCopy. Memos' highlighter and the tools here are told by its fields)
+        list[#list + 1] = { points = pts, width = st.width, color = st.color, kind = st.kind, source = st.el or st.source }
     end
     if #list == 0 and #pics == 0 then return nil end
     for _i, st in ipairs(list) do
@@ -182,7 +184,7 @@ function Lasso.fromClip(clip, sx, sy, to_canvas)
             local cx, cy = to_canvas(ox + p[1], oy + p[2])
             pts[j] = { cx, cy, p[3], p[4] }
         end
-        out[#out + 1] = { points = pts, width = st.width, color = st.color, kind = st.kind }
+        out[#out + 1] = { points = pts, width = st.width, color = st.color, kind = st.kind, source = st.source }
     end
     return out
 end

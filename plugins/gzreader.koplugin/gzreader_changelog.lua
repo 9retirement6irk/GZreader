@@ -7,6 +7,25 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "2026.12.23",
+        changes = {
+            { short = "Home greets you by name", text = "The widget board uses your first name from the device hub, even offline. The clock updates when you return from a book. You can add Calculator to the quick panel, and the top bar now shows more updates and connection messages." },
+            { short = "A passcode for GZreader or just Notes", text = "Under Sleep and wallpaper, choose whether the passcode protects all of GZreader or just your notes. You can also share your sleep and wallpaper choices across your Kindles through the hub." },
+            { short = "Smoother pen strokes and more precise erasing", text = "Erase part of a stroke and keep both ends. Try smoother curves and gradual width changes on the Scribe. On the Scribe Colorsoft you can see colour as you draw, and erasing preserves nearby shading." },
+            { short = "Record while drawing and recover interrupted notes", text = "Voice recordings keep the pen responsive, show elapsed time each second and stop without a popup. Interrupted drawings are easier to recover, and pending attachments sync with Memos. Pen pal recognises a new question written where you erased the last one." },
+            { short = "A daily paper made by your hub", text = "Choose household sources and story order, preview a paper on the hub and pick personal feeds and sections. The Kindle shows who makes the paper and greys out choices managed on the hub. The AI editor can choose stories and write sections." },
+            { short = "One AI service for the household", text = "Connect an AI service on the hub and see usage by person. Choose from the models your service offers, with prices where available. The daily paper can use its own model." },
+            { short = "Manage your devices from a phone", text = "Add the hub to your phone’s home screen. Household members can connect their own services and manage their stickers, paper and wallpapers. Kindles check in when they wake." },
+            { short = "Play with friends on Kindles and in a browser", text = "Use the Games tab on the hub to invite friends, start a game or play again. Guests can join with a link or short code. You can remove your guests or give them a private link to return." },
+            { short = "More card and board games", text = "Try Five Dice, Four in a Row, Checkers, Dots and Boxes, Property Lane or Property Sets. Cards include Crazy Eights, Go Fish, Closed Rummy, Last Card and Tripoly. Selected games also let you play against the computer offline." },
+            { short = "Shared puzzles and challenges", text = "Solve a crossword together, share word puzzles or race to find words. Challenge friends at Sudoku and Five Letters. Bingo hosts can invite up to eleven friends and start with the players who are ready." },
+            { short = "More room for scanned books and magazines", text = "Crop & Fill trims the margins of scanned picture books. Fitted pages reclaim space when you hide both bars. GZreader recognises BookOrbit magazine libraries automatically." },
+            { short = "House and Home Assistant", text = "The House board fits on one Scribe screen and has a touch editor. The Home Assistant integration brings Kindle statistics from the hub, and short notifications appear on the top bar." },
+            { short = "Wi-Fi and downloads", text = "Add networks from your phone and share them with your Kindles. Wi-Fi recovers from failed scans and keeps power saving off during downloads, then restores it. Bluetooth reconnects avoid stale requests." },
+            { short = "Device support and diagnostics", text = "GZreader now includes ZenOS 4.4.2. Older Kindles draw screens faster, and the Nook Simple Touch has improvements to its display and buttons. Debug reports better protect private details and distinguish update restarts from crashes." },
+        },
+    },
+    {
         version = "2026.12.16",
         changes = {
             { short = "View: Widget board now brings the Library with it; Bookshelf, the lists and Tiles keep Downloads and the Catalog", text = "The quick panel's View offers Bookshelf, Widget board, List with details, Simple list and Tiles on every tab. Widget board is Home as cards with Downloads and the Catalog together as the Library; there is no separate Unified view. The board has covers on Continue reading and Also reading, and Discover's title opens a Discover page." },

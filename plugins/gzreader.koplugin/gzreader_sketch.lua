@@ -136,13 +136,13 @@ function Sketch.noteRange(range, pressure, tx, ty)
     end
     local t = math.max(math.abs(tonumber(tx) or 0), math.abs(tonumber(ty) or 0))
     if t > (range.t_seen or 0) then range.t_seen = t end
+    local tilt, deg = Sketch.tilt(range, tx, ty)
     -- (how far it leans while it's on the glass, in degrees: for the log, to tune where "laid over" starts)
-    if type(pressure) == "number" and pressure > 0 and (tx ~= nil or ty ~= nil) then
-        local x, y = tonumber(tx) or 0, tonumber(ty) or 0
-        local deg = math.sqrt(x * x + y * y) / (Sketch.tiltTop(range) / Sketch.TILT_DEGREES)
+    if deg and type(pressure) == "number" and pressure > 0 then
         range.lean_sum, range.lean_n = (range.lean_sum or 0) + deg, (range.lean_n or 0) + 1
         range.lean_max = math.max(range.lean_max or 0, deg)
     end
+    return tilt
 end
 
 --- The pressure that counts as full.
@@ -172,14 +172,24 @@ end
 --- the digitizer gives them: degrees from upright, or hundredths of one).
 --- A pen held to write leans 30 to 40 degrees already, so that counts as
 --- upright: 0 up to TILT_FROM degrees, 1 from TILT_DEGREES on (the side of
---- the tip on the glass). nil when the pen tells no tilt.
+--- the tip on the glass). nil when the pen tells no tilt. The second
+--- result is the lean in degrees for the drawing log.
 Sketch.TILT_FROM = 40
 function Sketch.tilt(range, tx, ty)
     if tx == nil and ty == nil then return nil end
     tx, ty = tonumber(tx) or 0, tonumber(ty) or 0
     local unit = Sketch.tiltTop(range) / Sketch.TILT_DEGREES -- (1, or 100 for hundredths)
-    local deg = math.sqrt(tx * tx + ty * ty) / unit
-    return math.max(0, math.min(1, (deg - Sketch.TILT_FROM) / (Sketch.TILT_DEGREES - Sketch.TILT_FROM)))
+    -- X and Y are projected angles. Combine the two slopes so a pencil
+    -- laid over diagonally gives the same shading as one leaning sideways.
+    local x, y = math.abs(tx) / unit, math.abs(ty) / unit
+    local deg = math.max(x, y)
+    if deg >= 90 then
+        deg = 90
+    elseif x > 0 and y > 0 then
+        local a, b = math.tan(math.rad(x)), math.tan(math.rad(y))
+        deg = math.deg(math.atan(math.sqrt(a * a + b * b)))
+    end
+    return math.max(0, math.min(1, (deg - Sketch.TILT_FROM) / (Sketch.TILT_DEGREES - Sketch.TILT_FROM))), deg
 end
 
 --- The ink's radius for a weight: from 0.4 of the chosen thickness's to 1.6 of it.
@@ -296,8 +306,32 @@ function Sketch.shortcutTool(sk)
     return "eraser"
 end
 
+--- Memos' own strokes that none of the writing tools above draws (scene
+--- format versions 2 and 3; kept apart from TOOL_STYLE: they're never in
+--- hand here, and never written as customData.gzTool). A stroke is one by a
+--- field of its element (Sketch.toolOf), which goes back to Memos with it.
+--- Both are as wide as Memos draws them, to the pixel: `width` on such a
+--- stroke is the thickness that gives its full width (Sketch.widthAcross),
+--- and each point's third number the share of it there (so `lo` 0, `hi` 1).
+---   * `highlight` (`highlight: true`): its highlighter. One even band,
+---     4 + 8 × strokeWidth across, whatever the pressure; the page under it is
+---     multiplied by its colour at half strength, so ink under it stays as dark
+---     (gzreader_drawshapes.lua paints it; it has no grey of its own here).
+---   * `drawn` (`asDrawn: true`): what its part eraser leaves of a stroke. The
+---     points are the finished line, each with the share (0 to 1) of half the
+---     full width there: drawn through them as stored, in the stroke's ink.
+Sketch.MEMOS_STYLE = {
+    highlight = { icon = "highlighter", scale = 1, lo = 0, hi = 1 },
+    drawn = { icon = "pen", scale = 1, lo = 0, hi = 1 },
+}
+
 --- A tool's style (unknown: the pen's).
-function Sketch.toolStyle(kind) return Sketch.TOOL_STYLE[kind or "pen"] or Sketch.TOOL_STYLE.pen end
+function Sketch.toolStyle(kind) return Sketch.TOOL_STYLE[kind or "pen"] or Sketch.MEMOS_STYLE[kind] or Sketch.TOOL_STYLE.pen end
+
+--- The thickness (a stroke's `width` here) whose line is `across` scene units
+--- wide at full weight, for a tool without a scale of its own: Sketch.radiusFor
+--- of it is half of `across`, in pixels.
+function Sketch.widthAcross(across) return (across / Drawing.SPEED_WIDTH - 2) / 3 end
 
 --- The ink's radius for tool `kind`, from the pen's radius `r` at the chosen
 --- thickness and the point's weight `w` (0..1, nil: no pressure).
@@ -311,16 +345,41 @@ function Sketch.toolRadius(kind, r, w, t)
     return math.max(1, math.floor(base * (st.lo + (st.hi - st.lo) * wc) + 0.5))
 end
 
---- The tool a stroke from Memos was drawn with: ours (customData.gzTool),
---- else a see-through one is a highlighter (opacity ≤ 50) or a pencil (< 100).
+--- The tool a stroke from Memos was drawn with: ours (customData.gzTool);
+--- else what Memos itself says it is, its highlighter's (`highlight`:
+--- Sketch.MEMOS_STYLE; looked at before the guess below, which took one for a
+--- pen or a pencil); else a see-through one is a highlighter (opacity ≤ 50) or
+--- a pencil (< 100); else the pen. A pen's line that Memos stored as drawn
+--- (`asDrawn`: what its part eraser left of it, of a line drawn here too) is
+--- drawn that way (Sketch.MEMOS_STYLE): its points say how wide it is.
 function Sketch.toolOf(el)
-    local cd = type(el) == "table" and el.customData
+    if type(el) ~= "table" then return nil end
+    local cd = el.customData
     local id = type(cd) == "table" and cd.gzTool
-    if id and Sketch.TOOL_STYLE[id] then return id ~= "pen" and id or nil end
-    local o = tonumber(type(el) == "table" and el.opacity) or 100
-    if o <= 50 then return "highlighter" end
-    if o < 100 then return "pencil" end
+    local ours = id and Sketch.TOOL_STYLE[id] and id or nil
+    if ours and ours ~= "pen" then return ours end
+    if el.highlight == true then return "highlight" end
+    if not ours then
+        local o = tonumber(el.opacity) or 100
+        if o <= 50 then return "highlighter" end
+        if o < 100 then return "pencil" end
+    end
+    if el.asDrawn == true then return "drawn" end
     return nil
+end
+
+--- A stroke of Memos' own (Sketch.MEMOS_STYLE) as it's drawn here: as wide
+--- as Memos draws its element `el`, and at each point the share of that width
+--- it has there (all of it, unless the stroke is stored as drawn).
+function Sketch.memosStroke(st, el)
+    if not Sketch.MEMOS_STYLE[st.kind or ""] or type(el) ~= "table" then return st end
+    st.width = Sketch.widthAcross(Drawing.strokeDiameter(el.strokeWidth, st.kind == "highlight"))
+    local drawn = el.asDrawn == true and type(el.points) == "table"
+    for j, p in ipairs(st.points) do
+        local q = drawn and el.points[j]
+        p[3] = type(q) == "table" and math.max(0, math.min(1, tonumber(q[3]) or 1)) or 1
+    end
+    return st
 end
 
 --- On the page, and not on something laid over it (`holes`: the toolbar,
@@ -697,7 +756,9 @@ function Sketch.fromScene(scene, opts)
             end
             -- (Memos is given the tool's own width: the thickness chosen is that over its scale)
             local width = snapWidth((tonumber(el.strokeWidth) or 2) / Sketch.toolStyle(kind).scale)
-            self.strokes[#self.strokes + 1] = { points = pts, width = width, color = Sketch.inkColor(el.strokeColor), el = el, kind = kind }
+            -- (asked about by the pen pal: the id of its answer, gzreader_drawask.lua)
+            local ask = type(el.customData) == "table" and el.customData.gzAsked or nil
+            self.strokes[#self.strokes + 1] = { points = pts, width = width, color = Sketch.inkColor(el.strokeColor), el = el, kind = kind, ask = ask }
         elseif el.type == "image" and type(el.customData) == "table" and el.customData.gzLayer then
             -- (the picture of the pencil's ink made for Memos at the last save: made again
             -- from the strokes at the next, so neither shown nor kept; no longer made, see above)
@@ -710,6 +771,8 @@ function Sketch.fromScene(scene, opts)
             self.locked[#self.locked + 1] = el
         end
     end
+    -- (Memos' own highlighter, and strokes it stored as drawn: at the widths Memos draws them)
+    for _i, st in ipairs(self.strokes) do Sketch.memosStroke(st, st.el) end
     return self
 end
 
@@ -749,22 +812,74 @@ function Sketch.edgePoint(r, a, b)
     return a[1] + dx * t, a[2] + dy * t
 end
 
---- A point (canvas pixels) onto the contact's stroke, and its ink segment.
-local function appendPoint(self, contact, cx, cy, out)
+--- Use the same pressure and tilt for live width and pencil grain as
+--- strokeSegments uses to repaint the saved points.
+local function putPoint(self, st, x, y, w, t, out)
+    local pts = st.points
+    local a = pts[#pts] or { x, y }
+    pts[#pts + 1] = { x, y, w, t }
+    if w and a[3] then w = (a[3] + w) / 2 end
+    if t and a[4] then t = (a[4] + t) / 2 end
+    local r = Sketch.toolRadius(st.kind, self:radius(st.width), w, t)
+    local c = self.canvas
+    out.segments[#out.segments + 1] = { a[1] + c.x, a[2] + c.y, x + c.x, y + c.y, r,
+        st.color, Sketch.toolStyle(st.kind).gray, Sketch.grainDensity(st.kind, w, t), st }
+end
+
+--- Signed height of the circular arc over the newest chord, estimated
+--- from three pen samples. A sharp turn or uneven spacing is unreliable.
+--- A short quadratic through this midpoint stays within three pixels.
+local function arcHeight(prev, a, dx, dy, len2)
+    if not prev then return 0 end
+    local u, v = a[1] - prev[1], a[2] - prev[2]
+    local old2 = u * u + v * v
+    if old2 < len2 / 4 or old2 > len2 * 4 then return 0 end
+    local dot = dx * u + dy * v
+    if dot <= 0 or 4 * dot * dot <= old2 * len2 then return 0 end -- 60 degrees or more
+    local sin_half = (u * dy - v * dx) / math.sqrt(old2 * (old2 + len2 + 2 * dot))
+    local h = math.sqrt(len2) * sin_half / (2 * (1 + math.sqrt(1 - sin_half * sin_half)))
+    if math.abs(h) < 0.6 then return 0 end
+    return math.max(-3, math.min(3, h))
+end
+
+--- Fill a sparse gap in this frame. Never hold back a tip or replace
+--- already visible ink. Store the same points that erasing and zoom use.
+local function between(self, contact, a, cx, cy, out, page)
+    local dx, dy = cx - a[1], cy - a[2]
+    local len2 = dx * dx + dy * dy
+    if len2 < 64 or len2 > 120 * 120 then return end
+    local h = arcHeight(contact.previous_sample, a, dx, dy, len2)
+    local st, w, t = contact.stroke, contact.weight, contact.tilt
+    local n = math.ceil(math.sqrt(math.abs(h) / 0.5))
+    if (w and a[3] and w ~= a[3]) or (t and a[4] and t ~= a[4]) then
+        local base = self:radius(st.width)
+        local change = Sketch.toolRadius(st.kind, base, w, t) - Sketch.toolRadius(st.kind, base, a[3], a[4])
+        n = math.max(n, math.abs(change))
+    end
+    if n < 2 then return end
+    local len = math.sqrt(len2)
+    n = math.min(n, 4, math.floor(len / 4))
+    for i = 1, n - 1 do
+        local f = i / n
+        local offset = 4 * f * (1 - f) * h / len
+        local x, y = a[1] + dx * f + dy * offset, a[2] + dy * f - dx * offset
+        if x >= 0 and y >= 0 and x < self.canvas.w and y < self.canvas.h and (not page or inRect(page, x, y)) then
+            local weight = w and a[3] and a[3] + f * (w - a[3]) or w
+            local tilt = t and a[4] and a[4] + f * (t - a[4]) or t
+            putPoint(self, st, x, y, weight, tilt, out)
+        end
+    end
+end
+
+local function appendPoint(self, contact, cx, cy, out, page)
     local pts = contact.stroke.points
     local last = pts[#pts]
     if last and math.abs(cx - last[1]) < Sketch.MIN_STEP and math.abs(cy - last[2]) < Sketch.MIN_STEP then return end
-    -- (a pen that tells how hard it's pressed: each point's weight, and the line as wide)
-    local w = contact.weight
-    -- (and how far it's laid over, for a tool that does something with that)
-    local t = contact.tilt
-    pts[#pts + 1] = { cx, cy, w, t }
-    local kind = contact.stroke.kind
-    local tm = t and (last and last[4] and (last[4] + t) / 2 or t) or nil
-    local r = Sketch.toolRadius(kind, self:radius(contact.stroke.width), w and (last and last[3] and (last[3] + w) / 2 or w) or nil, tm)
-    local from = last or { cx, cy }
-    out.segments[#out.segments + 1] = { from[1] + self.canvas.x, from[2] + self.canvas.y, cx + self.canvas.x, cy + self.canvas.y, r,
-        contact.stroke.color, Sketch.toolStyle(kind).gray, Sketch.grainDensity(kind, w, tm), contact.stroke }
+    if contact.smooth then
+        if last then between(self, contact, last, cx, cy, out, page) end
+        contact.previous_sample = last -- also resets when re-entering the paper
+    end
+    putPoint(self, contact.stroke, cx, cy, contact.weight, contact.tilt, out)
 end
 
 --- A drawing contact at screen (x, y). On paper, the stroke stays on it: it
@@ -781,7 +896,7 @@ local function addPoint(self, contact, x, y, out)
             if prev and prev[3] and contact.stroke then
                 -- leaving the paper: up to its edge, and that piece is done
                 local ex, ey = Sketch.edgePoint(page, prev, { cx, cy })
-                appendPoint(self, contact, ex, ey, out)
+                appendPoint(self, contact, ex, ey, out, page)
                 contact.pieces[#contact.pieces + 1] = contact.stroke
                 self.strokes[#self.strokes + 1] = contact.stroke
                 contact.stroke = nil
@@ -796,11 +911,11 @@ local function addPoint(self, contact, x, y, out)
             if prev and not prev[3] then
                 -- back on the paper: from its edge
                 local ex, ey = Sketch.edgePoint(page, { cx, cy }, prev)
-                appendPoint(self, contact, ex, ey, out)
+                appendPoint(self, contact, ex, ey, out, page)
             end
         end
     end
-    appendPoint(self, contact, cx, cy, out)
+    appendPoint(self, contact, cx, cy, out, page)
 end
 
 local function distToSegment(px, py, ax, ay, bx, by)
@@ -927,6 +1042,11 @@ local function erase(self, contact, x, y, out)
     local cx, cy = x - self.canvas.x, y - self.canvas.y
     -- along the eraser's way since the last frame, not only where it is now
     local from = contact.last or { cx, cy }
+    if contact.parts then
+        require("gzreader_parteraser").erase(self, contact, from, cx, cy, out)
+        contact.last = { cx, cy }
+        return
+    end
     local steps = math.max(1, math.ceil(math.max(math.abs(cx - from[1]), math.abs(cy - from[2])) / 4))
     for k = 1, steps do
         local px, py = from[1] + (cx - from[1]) * k / steps, from[2] + (cy - from[2]) * k / steps
@@ -979,7 +1099,7 @@ local function pinchPartner(self, s, now)
     end
 end
 
-local function startContact(self, s, now, out)
+local function startContact(self, s, now, out, tilt)
     local pen = isPen(self, s)
     local inside = self:inCanvas(s.x, s.y)
     local c = { x0 = s.x, y0 = s.y, moved = 0, pen = pen, t0 = now, inside = inside, x = s.x, y = s.y }
@@ -1008,8 +1128,10 @@ local function startContact(self, s, now, out)
         c.kind, c.pull = "tap", true
     elseif not inside then
         c.kind = "tap"
-    elseif self.tool == "hand" then
+    elseif self.tool == "hand" or self.read_only then
         -- the hand: the pen (or a finger) takes hold of the page and moves it
+        -- (and a page only to look at, `read_only`: a drawing that can't be read here, shown as
+        -- its picture. Whatever tool is in hand moves it, zoomed in; nothing is ever drawn on it)
         c.kind, c.slot = "pan", s.slot
         c.px, c.py, c.at = s.x, s.y, now
     elseif self.tool == "text" then
@@ -1054,6 +1176,7 @@ local function startContact(self, s, now, out)
     elseif s.tool == Sketch.TOOL_ERASER or self.tool == "eraser" or (pen and self.side_button and Sketch.shortcutTool(self) == "eraser") then
         c.kind = "erase"
         c.erased = {}
+        if self.erase_parts then c.parts = {} end
         self.drawing_slot = s.slot
         erase(self, c, s.x, s.y, out)
     else
@@ -1068,6 +1191,7 @@ local function startContact(self, s, now, out)
         local writing = (pen and self.side_button) and Sketch.shortcutTool(self) or self.writing
         local kind = writing ~= "pen" and Sketch.TOOL_STYLE[writing] and writing or nil
         local style = Sketch.toolStyle(kind)
+        c.smooth = self.smooth_pen and pen and not self.hw and (not kind or kind == "pencil" or kind == "fountain" or kind == "marker")
         c.writing = kind
         c.color = (kind == "highlighter" and self.hl_color) or (kind ~= "highlighter" and self.color) or nil
         c.stroke = { points = {}, width = self.width, color = c.color, kind = kind }
@@ -1088,7 +1212,7 @@ local function startContact(self, s, now, out)
         end
         -- …and its tilt, for a tool that does something with it (the pencil, the marker)
         if self.pressure_on ~= false and pen and style.tilt then
-            c.tilt = Sketch.tilt(Sketch.range, s.tilt_x, s.tilt_y)
+            c.tilt = tilt
             c.tilted = c.tilt ~= nil
         end
         addPoint(self, c, s.x, s.y, out)
@@ -1208,10 +1332,11 @@ local function lassoEnd(self, c, out)
             Lasso.scale(sel.strokes, c.snap, f, ax, ay)
             self:picturesMoved(sel.pictures, c.psnap or {}, 0, 0, f, ax, ay)
         end
-        -- (strokes of an opened drawing: written again where they are now, not as they came)
-        for _i, st in ipairs(sel.strokes) do st.el = nil end
+        -- (strokes of an opened drawing: written again where they are now, not as they came, but
+        -- with everything else their elements had: Sketch.putCopy. Undo gives each its element back)
+        local els = Sketch.unplace(sel.strokes)
         self.history[#self.history + 1] = { kind = "move", strokes = sel.strokes, before = c.snap, after = Lasso.snapshot(sel.strokes),
-            pictures = sel.pictures, pbefore = c.psnap, pafter = Sketch.pictureSnapshot(sel.pictures) }
+            pictures = sel.pictures, pbefore = c.psnap, pafter = Sketch.pictureSnapshot(sel.pictures), els = els }
         self.redone = {}
         local b = c.box0
         out.area = self:selectionArea(sel, { x0 = b.x0, y0 = b.y0, x1 = b.x1, y1 = b.y1 })
@@ -1314,13 +1439,13 @@ local function endContact(self, slot, out)
         self.redone = {}
         out.stroke_done = true
     elseif c.kind == "erase" and #c.erased > 0 then
-        self.history[#self.history + 1] = { kind = "erase", strokes = c.erased }
+        self.history[#self.history + 1] = { kind = "erase", strokes = c.erased, parts = c.parts }
         self.redone = {}
         out.stroke_done = true
     elseif c.kind == "tap" and c.pull and Sketch.pulledDown(c.x0, c.y0, c.x, c.y, self.pull_distance or Sketch.PULL_DISTANCE) then
         out.pull = true
     elseif c.kind == "tap" and c.moved <= self.tap_slop then
-        out.taps[#out.taps + 1] = { x = c.x0, y = c.y0, pen = c.pen }
+        out.taps[#out.taps + 1] = { x = c.x0, y = c.y0, pen = c.pen, held = c.lift_at - c.t0 >= 0.6 }
     elseif c.kind == "ignore" and c.link_tap and c.moved <= self.tap_slop then
         out.taps[#out.taps + 1] = { x = c.x0, y = c.y0, link = true }
     end
@@ -1361,7 +1486,10 @@ function Sketch:frame(slots, now)
                 self.pen.near = false
             end
         end
-        if s.pressure ~= nil or s.tilt_x ~= nil then Sketch.noteRange(Sketch.range, s.pressure, s.tilt_x, s.tilt_y) end
+        local tilt
+        if s.pressure ~= nil or s.tilt_x ~= nil or s.tilt_y ~= nil then
+            tilt = Sketch.noteRange(Sketch.range, s.pressure, s.tilt_x, s.tilt_y)
+        end
         local c = self.contacts[s.slot]
         local down = s.id ~= nil and s.id ~= -1 and s.x ~= nil and s.y ~= nil
         if down then
@@ -1370,7 +1498,7 @@ function Sketch:frame(slots, now)
                     self.contacts[s.slot] = { kind = "ignore", x0 = s.x, y0 = s.y, moved = 0, palm = true }
                     self.stats.palm = self.stats.palm + 1
                 else
-                    startContact(self, s, now, out)
+                    startContact(self, s, now, out, tilt)
                 end
             else
                 c.moved = math.max(c.moved, math.abs(s.x - c.x0), math.abs(s.y - c.y0))
@@ -1379,10 +1507,9 @@ function Sketch:frame(slots, now)
                     local w = Sketch.weight(Sketch.range, s.pressure)
                     if w then c.weight = 0.5 * c.weight + 0.5 * w end
                 end
-                if c.kind == "draw" and c.tilted then
+                if c.kind == "draw" and c.tilted and tilt then
                     -- (eased more: the angle of a hand changes slowly, the numbers jitter)
-                    local t = Sketch.tilt(Sketch.range, s.tilt_x, s.tilt_y)
-                    if t then c.tilt = 0.7 * c.tilt + 0.3 * t end
+                    c.tilt = 0.7 * c.tilt + 0.3 * tilt
                 end
                 c.x, c.y = s.x, s.y
                 -- (a stroke's last moments, to tell a hold at its end: gzreader_shapesnap.lua)
@@ -1727,6 +1854,7 @@ function Sketch:redo()
     if h.kind == "move" then
         -- (strokes moved or resized with the lasso: where they went)
         require("gzreader_lasso").restore(h.strokes, h.after)
+        Sketch.unplace(h.strokes, h.els or {})
         self.history[#self.history + 1] = h
         return true
     end
@@ -1741,6 +1869,7 @@ function Sketch:redo()
         self.history[#self.history + 1] = h
         return true
     end
+    if h.parts then for st in pairs(h.parts) do st.gone = false end end
     for _i, el in ipairs(h.texts or {}) do self.text_gone[el] = h.kind == "clear" or nil end
     if h.kind == "add" then
         for _i, st in ipairs(h.strokes) do
@@ -1770,6 +1899,8 @@ function Sketch:undo()
     self.selection = nil
     if h.kind == "move" then
         require("gzreader_lasso").restore(h.strokes, h.before)
+        -- (back where they were: each with the element it was read from again, saved as it came)
+        for st, el in pairs(h.els or {}) do st.el, st.source = el, nil end
         return true
     end
     if h.kind == "text" then
@@ -1782,6 +1913,7 @@ function Sketch:undo()
         for _i, st in ipairs(h.strokes) do st.gone = false; st.hw = nil end
         return true
     end
+    if h.parts then for st in pairs(h.parts) do st.gone = true end end
     for _i, el in ipairs(h.texts or {}) do self.text_gone[el] = nil end
     if h.kind == "add" then
         for _i, st in ipairs(h.strokes) do st.gone = true; st.undone = true end
@@ -1885,11 +2017,146 @@ function Sketch:cropRect()
     return { x = x0, y = y0, w = math.max(1, x1 - x0), h = math.max(1, y1 - y0) }
 end
 
+-- ------------------------------------------- strokes written from their elements
+--
+-- A stroke read from a drawing is written back as its element was read
+-- (`el`), untouched. Once it's somewhere else (moved or resized with the
+-- lasso), or it's another stroke made of it (pasted, here or in another
+-- drawing; a piece the part eraser left), it has no element of its own in
+-- the scene, but the one it came from (`source`), and is written as that
+-- one was, at its points now: Drawing.strokeAs. Made again from its points
+-- alone, as a stroke drawn here is, it would lose what Memos reads from the
+-- element: its highlighter's `highlight`, the `asDrawn` of what its part
+-- eraser left, the widths and opacities of the tools here.
+
+--- `strokes` are no longer where their elements have them: each with an
+--- element of its own (`el`) is written from it from now on (`source`).
+--- `only` ({ [stroke] = true or its element }): just those of them.
+--- Returns { [stroke] = its element }, to give back (Undo).
+function Sketch.unplace(strokes, only)
+    local els = {}
+    for _i, st in ipairs(strokes) do
+        if st.el and (not only or only[st]) then els[st], st.source, st.el = st.el, st.el, nil end
+    end
+    return els
+end
+
+--- Stroke `st`'s points in the scene's own units, as Drawing.stroke takes them.
+function Sketch:scenePoints(st)
+    local pts = {}
+    for j, p in ipairs(st.points) do
+        local sx, sy = self:toScene(p[1], p[2])
+        pts[j] = { sx, sy, p[3], p[4] }
+    end
+    return pts
+end
+
+-- (the scenes being made: [scene] = { [stroke] = true once it's in it })
+local placing = setmetatable({}, { __mode = "k" })
+
+-- Stroke `st` as the element it's written from, at its points now (`id`: the element's own, to keep it).
+local function asSource(self, st, id)
+    local el = Drawing.strokeAs(st.source, self:scenePoints(st), id)
+    if el and st.ask ~= nil then
+        -- (what the stroke was given after it left its element: the pen pal's mark on writing it
+        -- has answered, in a build that has one. On a stroke with an element it's put on the element)
+        local cd = {}
+        for k, v in pairs(type(el.customData) == "table" and el.customData or {}) do cd[k] = v end
+        cd.gzAsked = st.ask
+        el.customData = cd
+    end
+    return el
+end
+
+--- The strokes written in their source's place: those whose source is an
+--- element of the opened drawing that isn't written itself any more (the
+--- stroke was moved; cut and pasted; its pieces are what's left of it). The
+--- first keeps its id, as the first piece does in Memos, the others get new
+--- ones; all go where it was among the elements, so nothing changes what it
+--- lies over or under. `done`: the strokes put in.
+local function inPlace(self, scene, done)
+    local base = self.base
+    if not base then return end
+    local at, written = {}, {}
+    for i, el in ipairs(base.elements or {}) do at[el] = i end
+    for _i, el in ipairs(scene.elements) do written[el] = true end
+    local copies, any = {}, false
+    for _i, st in ipairs(self:live()) do
+        local src = st.source
+        if not st.el and type(src) == "table" and at[src] and not written[src] then
+            local el = asSource(self, st, not copies[src] and src.id or nil)
+            copies[src] = copies[src] or {}
+            if el then
+                table.insert(copies[src], el)
+                any = true
+            end
+            done[st] = true
+        end
+    end
+    if not any then return end
+    local out = Drawing.list()
+    for _i, el in ipairs(base.elements) do
+        if copies[el] then
+            for _j, copy in ipairs(copies[el]) do out[#out + 1] = copy end
+        elseif written[el] then
+            out[#out + 1] = el
+        end
+    end
+    -- (and the strokes drawn here that were put in before this one's turn)
+    for _i, el in ipairs(scene.elements) do
+        if not at[el] then out[#out + 1] = el end
+    end
+    scene.elements = out
+end
+
+--- An element to write one of Memos' own strokes (Sketch.MEMOS_STYLE) from,
+--- when it has none to go by: what such a stroke is, as wide as it's drawn
+--- here. Every way to one of them carries its element (a move, a copy, a
+--- piece of it), so this is for a stroke that lost it some other way: it's
+--- still written as what it is, never as a tool of ours Memos doesn't know.
+function Sketch.memosElement(st)
+    if not Sketch.MEMOS_STYLE[st.kind or ""] then return nil end
+    local highlight = st.kind == "highlight"
+    local across = Drawing.strokeDiameter(st.width) * Drawing.SPEED_WIDTH
+    local el = Drawing.stroke({ { 0, 0, 1 } }, { color = st.color or Drawing.INK })
+    el.strokeWidth = math.max(0.5, highlight and (across - 4) / 8 or (across - 2) / 3)
+    el.simulatePressure = false
+    if highlight then el.highlight = true else el.asDrawn = true end
+    return el
+end
+
+--- Stroke `st`, with no element of its own, into `scene` (Sketch:scene's,
+--- as it's being made) as its source was: true when it has one (and is in
+--- `scene` now, or has nothing to write), false for a stroke drawn here.
+function Sketch:putCopy(scene, st)
+    if type(st.source) ~= "table" then
+        st.source = Sketch.memosElement(st)
+        if not st.source then return false end
+    end
+    local done = placing[scene]
+    if not done then
+        done = {}
+        placing[scene] = done
+        inPlace(self, scene, done)
+    end
+    if not done[st] then
+        -- (a copy of a stroke still on the page, or of one from another drawing: over what's there, as a new stroke)
+        done[st] = true
+        local el = asSource(self, st)
+        if el then
+            if not getmetatable(scene.elements) then Drawing.list(scene.elements) end
+            scene.elements[#scene.elements + 1] = el
+        end
+    end
+    return true
+end
+
 --- The drawing as a memos scene. An opened drawing keeps its own elements
 --- in their order (strokes rubbed out left out, the rest unchanged), its
 --- paper, files and anything else it has; new strokes come after.
 function Sketch:scene(paper)
     local scene
+    local replacements = {}
     if self.base then
         scene = {}
         for k, v in pairs(self.base) do scene[k] = v end
@@ -1911,7 +2178,7 @@ function Sketch:scene(paper)
         scene = Drawing.newScene(paper)
     end
     for _i, st in ipairs(self:live()) do
-        if not st.el then
+        if not st.el and not self:putCopy(scene, st) then
             local pts = {}
             for j, p in ipairs(st.points) do
                 local sx, sy = self:toScene(p[1], p[2])
@@ -1921,11 +2188,40 @@ function Sketch:scene(paper)
             local el = Drawing.addStroke(scene, pts, { width = math.min(12, st.width * style.scale),
                 color = st.color or Drawing.INK, opacity = style.opacity })
             -- (Drawing.stroke keeps the tilts, if any, in customData.gzTilt)
+            if el and st.source and self.base then
+                -- Keep cut pieces in the old element's layer, with fresh IDs and coordinates.
+                local old = st.source
+                el.opacity, el.strokeWidth, el.strokeColor = old.opacity or el.opacity, old.strokeWidth or el.strokeWidth, old.strokeColor or el.strokeColor
+                el.customData = el.customData or {}
+                if type(old.customData) == "table" then
+                    for k, v in pairs(old.customData) do if k ~= "gzTilt" then el.customData[k] = v end end
+                end
+                replacements[old] = replacements[old] or {}
+                table.insert(replacements[old], el)
+                table.remove(scene.elements)
+            end
             if el and st.kind then
                 el.customData = el.customData or {}
                 el.customData.gzTool = st.kind
             end
+            -- (asked about by the pen pal: kept with the stroke, so it isn't asked again when the drawing is opened)
+            if el and st.ask then
+                el.customData = el.customData or {}
+                el.customData.gzAsked = st.ask
+            end
         end
+    end
+    if next(replacements) then
+        local ordered, index = Drawing.list(), 1
+        for _i, old in ipairs(self.base.elements) do
+            if replacements[old] then
+                for _, piece in ipairs(replacements[old]) do ordered[#ordered + 1] = piece end
+            elseif scene.elements[index] == old then
+                ordered[#ordered + 1], index = old, index + 1
+            end
+        end
+        for i = index, #scene.elements do ordered[#ordered + 1] = scene.elements[i] end
+        scene.elements = ordered
     end
     -- text boxes made here: after the strokes (memos draws them on top)
     for _i, el in ipairs(self:liveTexts()) do

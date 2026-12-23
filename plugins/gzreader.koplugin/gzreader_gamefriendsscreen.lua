@@ -172,7 +172,9 @@ local function screenClass()
                 hit(bx, H - foot_h + S(6), bw, foot_h - S(12), d[2])
             end
         else
-            foot.hint = self:text(_("Up/Down: choose · Press: open · Left/Right: pages · Back: close"), small, W - m * 2)
+            -- (Press on a game you're in asks: open it, leave it, or (yours to close) close it)
+            foot.hint = self:text(self.mode == "games" and _("Up/Down: choose · Press: open or leave a game · Left/Right: pages · Back: close")
+                or _("Up/Down: choose · Press: open · Left/Right: pages · Back: close"), small, W - m * 2)
         end
         add(foot)
         -- the cards
@@ -232,13 +234,33 @@ local function screenClass()
                 hit(d.x, d.y, d.w - bw - S(16), h, self.cards[#self.cards].run)
             elseif r.kind == "sent" then
                 local g = r.g
-                d.line = self:text(T(_("You invited %1 to %2 · waiting for them to say yes"), HG().namesOf(g.invited), Board().gameName(g.kind)), mid, d.w - S(196))
-                d.cancel = { label = self:text(_("Cancel invite"), bold) }
-                local bw = S(164)
-                d.cancel.x, d.cancel.y, d.cancel.w, d.cancel.h = d.x + d.w - bw - S(4), d.y + S(6), bw, h - S(12)
-                local run = function() return self:act("cancel", g) end
-                hit(d.cancel.x, d.cancel.y, bw, d.cancel.h, run)
-                self.cards[#self.cards + 1] = { d = d, run = run }
+                -- (someone without a Kindle among those asked: their link's QR code again, gzreader_gamefriends.lua)
+                local guest
+                for _j, p in ipairs(self.people or {}) do
+                    for _k, who in ipairs(g.invited) do if p.guest and p.id == who and not guest then guest = who end end
+                end
+                -- the card's keys, from the right: Cancel invite (yours), Show code (your code for people without a
+                -- Kindle, while it works and a seat is free), QR code (a guest asked)
+                local asked = g.by == me and #g.invited > 0
+                local keys = {}
+                if asked then keys[#keys + 1] = { id = "cancel", text = _("Cancel invite"), w = S(164) } end
+                if g.code then keys[#keys + 1] = { id = "code", text = _("Show code"), w = S(140) } end
+                if guest then keys[#keys + 1] = { id = "qr", text = _("QR code"), w = S(118) } end
+                local keys_w = 0
+                for _j, k in ipairs(keys) do keys_w = keys_w + k.w + S(4) end
+                d.line = self:text(asked and T(_("You invited %1 to %2 · waiting for them to say yes"), HG().namesOf(g.invited), Board().gameName(g.kind))
+                    or T(_("%1 · waiting for people without a Kindle to join"), Board().gameName(g.kind)), mid, d.w - S(32) - keys_w)
+                d.keys = {}
+                local kx = d.x + d.w - S(4)
+                for _j, k in ipairs(keys) do
+                    kx = kx - k.w
+                    local b = { label = self:text(k.text, bold), x = kx, y = d.y + S(6), w = k.w, h = h - S(12), id = k.id }
+                    d.keys[#d.keys + 1] = b
+                    hit(b.x, b.y, b.w, b.h, function() return self:act(b.id, g, guest) end)
+                    kx = kx - S(4)
+                end
+                local first = keys[1] and keys[1].id
+                self.cards[#self.cards + 1] = { d = d, run = function() return first and self:act(first, g, guest) end }
             elseif r.kind == "friend" then
                 local p = r.p
                 d.guest = p.guest
@@ -257,21 +279,31 @@ local function screenClass()
                 self.cards[#self.cards + 1] = { d = d, run = run }
             elseif r.kind == "game" then
                 local g = r.g
-                d.mine = g.turn == me and g.state ~= "over"
+                -- (yours to play: your turn, or a game without turns that waits on you: gzreader_gamefriends.lua)
+                local waits = #g.players >= 2 and GF().waitsOn(g, me)
+                d.mine = (g.turn == me or waits) and g.state ~= "over"
                 d.board = GF().board(g)
                 local others = HG().namesOf(g.players, me)
                 if others == "" and #g.invited > 0 then others = HG().namesOf(g.invited) end
                 local kind_name = g.challenge and T(_("%1 challenge"), Board().gameName(g.challenge.game)) or Board().gameName(g.kind)
                 local who = self.kind and self.kind ~= "challenge" and (others ~= "" and others or _("Nobody yet")) or (kind_name .. (others ~= "" and (" · " .. others) or ""))
-                d.name = self:text(who, name_face, d.w - S(200))
+                -- (Leave game, on a game you're in that's still on: forfeit, or out of a room; and Close game, on one
+                -- that's yours to close with nobody else in it, or with no leaving it. The hub says which. A key on
+                -- the card where the screen is touched; with keys, Press asks: gzreader_gamefriends.lua)
+                local key = GF().cardKey(g)
+                d.game = g.id -- (which game the card is: for the tours)
+                local close_w = key and self.touch and S(126) or 0
+                d.name = self:text(who, name_face, d.w - S(200) - close_w)
                 local state
                 if g.state == "over" then
                     local o = GF().outcome(g, me)
-                    state = o == "won" and _("Won") or o == "lost" and _("Lost") or o == "draw" and _("A draw") or _("Over")
+                    state = o == "solved" and _("Solved") or o == "won" and _("Won") or o == "lost" and _("Lost") or o == "draw" and _("A draw") or o == "closed" and _("Closed") or _("Over")
                 elseif #g.invited > 0 and g.by == me then state = _("Invited")
                 elseif g.turn == me and #g.players >= 2 then state = _("Your turn")
+                elseif waits then state = _("Your turn")
                 elseif #g.players < 2 then state = _("Waiting")
-                elseif g.turn then state = T(_("%1's turn"), HG().name(g.turn)) end
+                elseif g.turn then state = T(_("%1's turn"), HG().name(g.turn))
+                elseif GF().waitingFor(g, me) ~= "" then state = T(_("Waiting for %1"), GF().waitingFor(g, me)) end
                 if g.challenge and g.state ~= "over" then
                     -- (no turns: your go till your time's in)
                     local c = g.challenge
@@ -286,13 +318,21 @@ local function screenClass()
                 local score = GF().scoresText(g, me)
                 if g.challenge and not score then score = tostring(g.challenge.title or "") end
                 if not score and #g.invited > 0 then score = T(_("waiting for %1 to say yes"), HG().namesOf(g.invited)) end
-                d.score = self:text(score or (#g.players < 2 and _("waiting for someone to join") or " "), mid, d.w - S(120))
+                d.score = self:text(score or (#g.players < 2 and _("waiting for someone to join") or " "), mid, d.w - S(120) - close_w)
                 local tail = GF().ago(g.updated)
                 if g.pace and g.state ~= "over" then tail = tail .. " · " .. T(_("a turn within %1"), GF().paceText(g.pace)) end
-                d.last = self:text(tail, small, d.w - S(120))
+                d.last = self:text(tail, small, d.w - S(120) - close_w)
                 local run = function() GF().open(self.plugin, g, false, function() self:reload() end); return true end
+                if close_w > 0 then
+                    -- (the key first: a tap takes the first place it falls in)
+                    local kh = math.min(h - S(16), S(46))
+                    -- ("Close game", "Leave game": the bar below has Close, which closes this list)
+                    d.close = { label = self:text(key == "leave" and _("Leave game") or _("Close game"), bold), what = key,
+                        x = d.x + d.w - S(34) - close_w, y = d.y + math.floor((h - kh) / 2), w = close_w, h = kh }
+                    hit(d.close.x - S(6), d.y, close_w + S(12), h, function() return self:act(key, g) end)
+                end
                 hit(d.x, d.y, d.w, h, run)
-                self.cards[#self.cards + 1] = { d = d, run = run }
+                self.cards[#self.cards + 1] = { d = d, run = key and not self.touch and function() return self:openOrClose(g, run) end or run }
             end
             add(d)
             cy = cy + h + S(8)
@@ -409,7 +449,7 @@ local function screenClass()
                     if d.invite then button(bb, x + d.invite.x, y + d.invite.y, d.invite.w, d.invite.h, d.invite, thick) end
                 elseif d.kind == "sent" then
                     d.line:paintTo(bb, cx + S(10), cyy + math.floor((d.h - d.line:getSize().h) / 2))
-                    button(bb, x + d.cancel.x, y + d.cancel.y, d.cancel.w, d.cancel.h, d.cancel, thick)
+                    for _j, b in ipairs(d.keys) do button(bb, x + b.x, y + b.y, b.w, b.h, b, thick) end
                 elseif d.kind == "game" then
                     -- the mini board: 15 × 15, filled squares dark
                     local bs = d.h - S(16)
@@ -433,7 +473,9 @@ local function screenClass()
                     if d.pill then
                         local pw, ph = d.pill:getSize().w + S(14), d.pill:getSize().h + S(4)
                         local px = tx + d.name:getSize().w + S(10)
-                        if px + pw > cx + d.w - S(8) then px = cx + d.w - S(8) - pw end
+                        -- (not over the Close key, when the card has one)
+                        local right = d.close and (x + d.close.x - S(8)) or (cx + d.w - S(8))
+                        if px + pw > right then px = right - pw end
                         local py = ty + math.floor((d.name:getSize().h - ph) / 2)
                         bb:paintRoundedRect(px, py, pw, ph, d.pill_dark and black or white, math.floor(ph / 2))
                         bb:paintBorder(px, py, pw, ph, line, black, math.floor(ph / 2))
@@ -443,6 +485,7 @@ local function screenClass()
                     d.score:paintTo(bb, tx, ty)
                     ty = ty + d.score:getSize().h + S(3)
                     d.last:paintTo(bb, tx, ty)
+                    if d.close then button(bb, x + d.close.x, y + d.close.y, d.close.w, d.close.h, d.close, thick) end
                     -- ›
                     local a = S(6)
                     local ax, ay = cx + d.w - S(18), cyy + math.floor(d.h / 2)
@@ -464,11 +507,18 @@ local function screenClass()
     --- Fetch again (after a game, an invite answered…), and draw.
     function Screen:reload()
         if self.closed then return end
-        GF().fetch(self.plugin, self.kind, function(sorted, people, me)
+        self.loading = true
+        GF().fetch(self.plugin, self.kind, function(sorted, people, me, key)
+            self.loading = nil
             if self.closed or not sorted then return end
+            self.invite_key = key
             self.sorted, self.people, self.me = sorted, people, me
             self:rebuild()
         end)
+    end
+
+    function Screen:refreshInvites()
+        if not self.loading then self:reload() end
     end
 
     function Screen:switch(mode)
@@ -477,7 +527,9 @@ local function screenClass()
         return self:rebuild()
     end
 
-    function Screen:act(what, g)
+    function Screen:act(what, g, who)
+        if what == "qr" then GF().guestLink(self.plugin, g, who); return true end
+        if what == "code" then GF().makeCode(self.plugin, g); return true end
         if what == "play" then
             GF().note(self.plugin, { invites_played = 1 })
             GF().open(self.plugin, g, true, function() self:reload() end)
@@ -485,7 +537,34 @@ local function screenClass()
             HG().request(self.plugin, "POST", "/api/v1/games/" .. g.id .. "/decline", { no = true }, function() self:reload() end)
         elseif what == "cancel" then
             GF().cancelInvites(self.plugin, g, function() self:reload() end)
+        elseif what == "close" then
+            -- (asked first; then it's over for everyone, and the list is fetched again)
+            GF().askClose(self.plugin, g, self.me, function() self:reload() end)
+        elseif what == "leave" then
+            -- (said first what leaving does: forfeit, or out of a room; one that's yours to close has Close under
+            -- it; then the list is fetched again)
+            GF().askLeaveOrClose(self.plugin, g, self.me, function() self:reload() end)
+        elseif what == "leave only" then
+            GF().askLeave(self.plugin, g, self.me, function() self:reload() end)
         end
+        return true
+    end
+
+    --- A game you can leave or close, on a Kindle with keys (its card has no key to press): open it, leave it, or
+    --- (yours to close) close it? Each asks before it's done.
+    function Screen:openOrClose(g, open)
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local d
+        local buttons = { { { text = _("Open"), callback = function() UIManager:close(d); open() end } } }
+        if GF().cardKey(g) == "leave" then
+            buttons[#buttons + 1] = { { text = _("Leave the game…"), callback = function() UIManager:close(d); self:act("leave only", g) end } }
+        end
+        if g.may_close then
+            buttons[#buttons + 1] = { { text = _("Close the game…"), callback = function() UIManager:close(d); self:act("close", g) end } }
+        end
+        buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(d) end } }
+        d = ButtonDialog:new{ title = GF().gameLine(g, self.me), title_align = "center", buttons = buttons }
+        UIManager:show(d)
         return true
     end
 
@@ -493,7 +572,9 @@ local function screenClass()
         local ButtonDialog = require("ui/widget/buttondialog")
         local d
         local buttons = {}
-        for _k, kind in ipairs({ "wordtiles", "mancala", "mosaic", "bingo", "hangman", "battleship" }) do
+        local kinds = { "wordtiles", "mancala", "mosaic", "bingo", "hangman", "battleship", "wordguess" }
+        for _k, kind in ipairs(require("gzreader_tablegames").ORDER) do kinds[#kinds + 1] = kind end
+        for _k, kind in ipairs(kinds) do
             buttons[#buttons + 1] = { { text = T(_("Invite to %1"), Board().gameName(kind)), callback = function()
                 UIManager:close(d)
                 GF().newGame(self.plugin, kind, { [p.id] = true }, function(room)
@@ -565,6 +646,7 @@ local function screenClass()
 
     function Screen:onCloseWidget()
         self.closed = true
+        if Cards.instance == self then Cards.instance = nil end
         self:free()
         if self.on_close then self.on_close() end
     end
@@ -574,13 +656,21 @@ end
 
 --- Show Friends (`mode` "friends") or Your games ("games", of `kind` or all), once fetched.
 function Cards.show(plugin, mode, kind, on_close)
-    GF().fetch(plugin, kind, function(sorted, people, me)
+    -- Taps can queue while the network recovers. Only the latest may open a page.
+    local request, hub, guest = {}, plugin.store.hub, HG().guest(plugin)
+    Cards.opening = request
+    GF().fetch(plugin, kind, function(sorted, people, me, key)
+        if Cards.opening ~= request then return end
+        Cards.opening = nil
+        if plugin.store.hub ~= hub or HG().guest(plugin) ~= guest then return end
         if not sorted then
             return UIManager:show(require("ui/widget/infomessage"):new{ text = HG().whyText(nil), timeout = 4 })
         end
         local w = screenClass():new{ plugin = plugin, mode = mode, kind = kind, sorted = sorted, people = people, me = me, on_close = on_close }
         UIManager:show(w, "full")
+        w.invite_key = key
         Cards.instance = w
+        require("gzreader_gameinvites").start(plugin)
     end)
 end
 

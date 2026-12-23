@@ -1,8 +1,11 @@
 """The daily paper's feeds, kept for each person (the hub's Daily paper page).
 
 A person's paper has two parts. The plain part, { "enabled": bool,
-"defaults": { id: bool } }: whether the paper is on and which of GZreader's
-own feeds are ticked. And their own feeds, whose addresses can carry a key:
+"defaults": { id: bool }, "sections"?: { name: false } }: whether the paper
+is on, which of GZreader's own feeds are ticked (for a paper a Kindle makes
+itself), and the sections the person turned off (set only on the hub, on
+their page: a device's state never changes them; a device leaves them out of
+the paper it makes itself, and the hub out of the one it makes). And their own feeds, whose addresses can carry a key:
 those the hub keeps only sealed under the person's vault key (see "The
 vault" in README.md; label "gzhub:paper:<person id>"), a JSON list of
 { "url", "name"?, "topic"?, "on" } that the hub can't read. They're edited
@@ -51,7 +54,21 @@ def clean(state):
     for key, value in (raw.items() if isinstance(raw, dict) else []):
         if isinstance(key, str) and re.fullmatch(r"[a-z0-9-]{1,40}", key) and isinstance(value, bool) and len(defaults) < 100:
             defaults[key] = value
-    return {"enabled": state.get("enabled") is True, "defaults": defaults}
+    out = {"enabled": state.get("enabled") is True, "defaults": defaults}
+    off = sections_off(state)
+    if off:
+        out["sections"] = {name: False for name in sorted(off)}
+    return out
+
+
+def sections_off(state):
+    """The names of the sections a person turned off (a set): from a state's `sections`, { name: false }."""
+    raw = (state or {}).get("sections")
+    off = set()
+    for key, value in (raw.items() if isinstance(raw, dict) else []):
+        if isinstance(key, str) and value is False and 0 < len(key.strip()) <= 40 and len(off) < 40:
+            off.add(key.strip())
+    return off
 
 
 def empty():

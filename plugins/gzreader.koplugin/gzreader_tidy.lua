@@ -47,12 +47,12 @@ function Tidy.box(points)
     return { x0 = x0, y0 = y0, x1 = x1, y1 = y1, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, h = y1 - y0, w = x1 - x0 }
 end
 
---- The strokes Tidy works on: live writing (not shapes, highlighter or
---- rubbed out), with at least two points.
+--- The strokes Tidy works on: live writing (not shapes, highlighter, here
+--- or Memos' own, or rubbed out), with at least two points.
 function Tidy.writing(strokes)
     local out = {}
     for _i, st in ipairs(strokes or {}) do
-        if not st.gone and not st.shape and st.kind ~= "highlighter" and type(st.points) == "table" and #st.points >= 2 then
+        if not st.gone and not st.shape and st.kind ~= "highlighter" and st.kind ~= "highlight" and type(st.points) == "table" and #st.points >= 2 then
             out[#out + 1] = st
         end
     end
@@ -315,7 +315,10 @@ function Tidy.apply(sk, strokes)
         Lasso.restore(list, before)
         return false, nil, sum
     end
-    sk.history[#sk.history + 1] = { kind = "move", strokes = list, before = before, after = Lasso.snapshot(list) }
+    -- (writing that came with an opened drawing: written where it is now, as a stroke the lasso moved is, with
+    -- everything else its element had. It was saved where it came, while the page's picture showed it tidied)
+    local els = sk.unplace and sk.unplace(list) or nil
+    sk.history[#sk.history + 1] = { kind = "move", strokes = list, before = before, after = Lasso.snapshot(list), els = els }
     sk.redone = {}
     if sk.strokesArea then area = sk:strokesArea(list, area) end
     return true, area, sum

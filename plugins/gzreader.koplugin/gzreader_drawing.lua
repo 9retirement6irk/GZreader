@@ -1,6 +1,6 @@
 --[[--
 Memos drawings: a PNG with its editable scene inside, as memos' drawing sheet
-(@usememos/canvas, scene format version 1) writes and reads them.
+(@usememos/canvas, scene format versions 1 to 3) writes and reads them.
 
 A drawing is an ordinary PNG attachment named
 `drawing-YYYYMMDD-HHMMSS.canvas.png`. Its pixels are what every viewer shows
@@ -24,6 +24,25 @@ What this module does, with no UI and no network:
 The scene format follows @usememos/canvas `src/scene/types.ts` and
 `src/png/{chunks,serialize}.ts` (26.11.2). Unknown fields of a scene read
 back are kept, as memos keeps them.
+
+Versions. Releases up to 26.11.3 write and open version 1 only; 26.12.0 and
+26.12.1 version 2 (text in shapes and on arrows, the highlighter, curved
+lines, strokes stored as drawn, paper patterns); 26.12.2 and later version 3
+(the mark of a sticky note). Each refuses a version above its own, and Memos
+then shows the drawing as a plain picture. So here:
+  * versions 1 to 3 are read (`MAX_VERSION`), a higher one refused;
+  * a drawing is written back with the version it was read with, never a
+    lower one (26.12.2 drops the sticky-note marks of a scene under 3);
+  * a drawing made here is version 1 (`SCENE_VERSION`), which every release
+    opens; the elements made here are valid in every version (a reader fills
+    in the fields a later version added);
+  * an element is never written that a reader would refuse the whole scene
+    for (`Drawing.encode` raises: see `validElement`).
+What a version 2 or 3 scene holds that isn't used here stays as it was read.
+(JSON null: gzreader_json leaves a null out of what it reads, and memos reads
+a field that may be null, left out, as null. Where LuaJSON read it, its
+placeholder is a value that isn't nil: test a field's type, never just
+whether it's there.)
 ]]
 
 local ffi = require("ffi")
@@ -31,7 +50,10 @@ local bit = require("bit")
 
 local Drawing = {
     SCENE_TYPE = "memos-canvas",
+    --- The version a drawing made here is written as: the one every release of memos' drawing sheet opens.
     SCENE_VERSION = 1,
+    --- The newest version read (and written back as it was read).
+    MAX_VERSION = 3,
     KEYWORD = "memos-canvas",
     SUFFIX = ".canvas.png",
     --- Screen pixels per scene unit (memos exports PNGs at 2x).
@@ -49,8 +71,13 @@ local Drawing = {
     SPEED_WIDTH = 0.42,
 }
 
---- A stroke's full width in scene units for memos' width 1, 2 or 4 (@usememos/canvas `strokeDiameter`).
-function Drawing.strokeDiameter(width) return 2 + (tonumber(width) or 2) * 3 end
+--- A stroke's full width in scene units for memos' width 1, 2 or 4 (@usememos/canvas `strokeDiameter`):
+--- 5, 8 and 14 for the pen; `highlight`: its highlighter's band, 12, 20 and 36.
+function Drawing.strokeDiameter(width, highlight)
+    width = tonumber(width) or 2
+    if highlight then return 4 + width * 8 end
+    return 2 + width * 3
+end
 
 local SIGNATURE = "\137PNG\r\n\26\n"
 local LIST_MT = { __jsontype = "array", __is_luajson_array = true }
@@ -68,6 +95,42 @@ local function isList(t)
     local count = 0
     for _k in pairs(t) do count = count + 1 end
     return count == n
+end
+
+-- ------------------------------------------------------------------- nulls
+-- A field memos stores as null is nothing here: a table read from a scene
+-- has no such key (the JSON libraries' placeholders for a null are true in
+-- a test, and the code that draws a scene takes a field that's there for a
+-- value). But to memos a null and a field that isn't there aren't the same
+-- everywhere: its sheet refuses to paste a line whose `startBinding`,
+-- `endBinding` or `endArrowhead` is missing where it wrote null, and no
+-- default fills those in when a drawing is opened. So which fields of a
+-- table were null is remembered beside the table, and they're written back
+-- as null: a scene goes back as it was read.
+local NULLS = setmetatable({}, { __mode = "k" })
+
+--- The fields of `t` that were null where it was read ({ name = true }), or nil.
+function Drawing.nullsOf(t) return NULLS[t] end
+
+--- Every null's placeholder in `t` (a table decoded from JSON, through and
+--- through) taken out and remembered. `isNull(v)`: tells a placeholder.
+local function takeNulls(t, isNull, depth)
+    depth = depth or 0
+    if depth > 100 then return t end
+    local found
+    for k, v in next, t do
+        if isNull(v) then
+            if type(k) == "string" then
+                found = found or {}
+                found[k] = true
+            end
+            t[k] = nil
+        elseif type(v) == "table" then
+            takeNulls(v, isNull, depth + 1)
+        end
+    end
+    if found then NULLS[t] = found end
+    return t
 end
 
 --- Rounded to two decimals, the precision memos stores coordinates with.
@@ -225,6 +288,71 @@ function Drawing.addStroke(scene, points, style)
     return el
 end
 
+--- Stroke element `src` (a `freedraw` read from a drawing) written again
+--- somewhere else: everything it has, at `points` ({ { x, y [, third [, tilt] ] }, … }
+--- in scene units, as `Drawing.stroke` takes them). Memos tells its
+--- highlighter's strokes, and what its part eraser left of a stroke, by fields
+--- of the element (`highlight`, `asDrawn`), and draws the tools here from
+--- others (`customData`): made again from its points alone, as a new stroke
+--- is, it would be another line there. `id`: the element's own, for the
+--- stroke itself moved; none: a new one (a copy of it, a second piece).
+--- With as many points as it had (moved, resized), each keeps its third
+--- number as stored: a pressure, or for a stroke stored as drawn the share of
+--- the width there. With others (a piece of it) the points' own are taken.
+--- nil for no points, or one that isn't a finite number.
+function Drawing.strokeAs(src, points, id)
+    if type(src) ~= "table" or type(points) ~= "table" or #points == 0 then return nil end
+    local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+    for _i, p in ipairs(points) do
+        local x, y = tonumber(p[1]), tonumber(p[2])
+        if not x or not y or x ~= x or y ~= y or math.abs(x) == math.huge or math.abs(y) == math.huge then
+            return nil
+        end
+        if x < minX then minX = x end
+        if y < minY then minY = y end
+        if x > maxX then maxX = x end
+        if y > maxY then maxY = y end
+    end
+    local had = type(src.points) == "table" and src.points or {}
+    local same = #had == #points
+    local pts, tilts, tilted = list(), list(), false
+    for j, p in ipairs(points) do
+        local q = list({ round2(p[1] - minX), round2(p[2] - minY) })
+        if same and type(had[j]) == "table" then
+            for k = 3, #had[j] do q[k] = had[j][k] end
+        else
+            q[3] = round2(math.max(0, math.min(1, tonumber(p[3]) or 0.5)))
+        end
+        pts[j] = q
+        local t = math.max(0, math.min(1, tonumber(p[4]) or 0))
+        tilts[j] = round2(t)
+        if t > 0.005 then tilted = true end
+    end
+    local el = {}
+    for k, v in pairs(src) do el[k] = v end
+    NULLS[el] = NULLS[src] -- (what was null in it is null in this one too)
+    el.x, el.y = round2(minX), round2(minY)
+    el.width, el.height = round2(maxX - minX), round2(maxY - minY)
+    el.points = pts
+    el.isDeleted = false
+    if id then
+        el.id = id
+    else
+        -- (another element: nothing is bound to it yet; memos makes that list again when it opens the drawing)
+        el.id = Drawing.randomId()
+        el.boundElements = list()
+    end
+    -- (how far the pen was laid over, one for each point: for other points, made again from theirs)
+    local cd = src.customData
+    if not same and type(cd) == "table" and type(cd.gzTilt) == "table" then
+        local own = {}
+        for k, v in pairs(cd) do own[k] = v end
+        own.gzTilt = tilted and tilts or nil
+        el.customData = own
+    end
+    return el
+end
+
 --- The elements memos draws (not deleted).
 function Drawing.liveElements(scene)
     local out = {}
@@ -330,6 +458,10 @@ local function encodeTable(t, key, depth)
     for k in pairs(t) do
         if type(k) == "string" then keys[#keys + 1] = k end
     end
+    -- (and the fields that were null when it was read and have been given nothing since)
+    for k in pairs(NULLS[t] or {}) do
+        if t[k] == nil then keys[#keys + 1] = k end
+    end
     table.sort(keys)
     local parts = {}
     for _i, k in ipairs(keys) do
@@ -370,15 +502,44 @@ function Drawing.exportable(scene)
     return out
 end
 
---- The scene's stored text: JSON, ASCII only. Raises on a value JSON can't hold.
+--- The scene's stored text: JSON, ASCII only. Raises on a value JSON can't
+--- hold, and on an element memos would refuse the whole drawing for
+--- (`validElement`): better no file written than one Memos can't open again.
 function Drawing.encode(scene)
-    return encodeValue(Drawing.exportable(scene), nil, 0)
+    local out = Drawing.exportable(scene)
+    for i, el in ipairs(out.elements) do
+        if not Drawing.validElement(el) then
+            error("element " .. i .. " (" .. tostring(type(el) == "table" and el.type or type(el)) .. ") isn't one memos would open", 0)
+        end
+    end
+    return encodeValue(out, nil, 0)
 end
 
 -- ------------------------------------------------------------- scene check
 
 local function finite(n) return type(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge end
 
+--- True for nothing there, and for a JSON library's placeholder for a null
+--- (LuaJSON's is a function, rapidjson's a light userdata; gzreader_json
+--- leaves rapidjson's out of what it reads).
+local function isNull(v)
+    local t = type(v)
+    return v == nil or t == "function" or t == "userdata"
+end
+Drawing.isNull = isNull
+
+local ALIGN = { left = true, center = true, right = true }
+
+--- A label is there whole or not at all: every reader must be able to draw it.
+local function validLabel(v)
+    return type(v) == "table" and type(v.text) == "string" and finite(v.fontSize) and v.fontSize > 0
+        and type(v.fontFamily) == "string" and ALIGN[v.textAlign] == true and type(v.color) == "string"
+end
+
+--- What memos checks of each element before it opens a scene (@usememos/canvas
+--- 26.12.3 `validElement`). One element that fails and it refuses the whole
+--- drawing: Memos then shows it as a plain picture, and it can't be edited
+--- any more.
 local function validElement(el)
     if type(el) ~= "table" then return false end
     if type(el.id) ~= "string" or el.id == "" or type(el.type) ~= "string" then return false end
@@ -386,8 +547,20 @@ local function validElement(el)
     if (el.type == "freedraw" or el.type == "line" or el.type == "arrow") and type(el.points) ~= "table" then return false end
     if el.type == "text" and type(el.text) ~= "string" then return false end
     if el.type == "image" and type(el.fileId) ~= "string" then return false end
+    -- (so far, all that 26.11.3 checks. The rest came with version 2, and is checked whatever
+    -- version the scene says it is)
+    if not isNull(el.label) and not validLabel(el.label) then return false end
+    if not isNull(el.startArrowhead) and el.startArrowhead ~= "arrow" then return false end
+    for _i, k in ipairs({ "highlight", "curved", "step", "asDrawn" }) do
+        -- (not there, or true or false: memos refuses a null here too)
+        if el[k] ~= nil and type(el[k]) ~= "boolean" then return false end
+    end
+    -- (since version 3: the mark of a sticky note)
+    if not isNull(el.note) and not (type(el.note) == "table" and finite(el.note.fontSize) and el.note.fontSize > 0
+        and finite(el.note.height) and el.note.height > 0) then return false end
     return true
 end
+Drawing.validElement = validElement
 
 -- The fields format version 1 keeps as lists, marked again after decoding
 -- so a scene read back writes `[]`, not `{}`, for an empty one.
@@ -412,18 +585,23 @@ end
 --- checks memos makes before it opens one.
 function Drawing.decode(text)
     local Json = require("gzreader_json")
-    local ok, data = pcall(Json.decode, text)
+    -- (with its nulls: they're taken out and remembered, to be written back; see "nulls" above)
+    local ok, data = pcall(Json.decodeNulls, text)
     if not ok then return nil, "not-json" end
+    if type(data) == "table" and not Json.isNull(data) then takeNulls(data, Json.isNull) end
     return Drawing.checked(data)
 end
 
 --- `data` (a scene already decoded from JSON) after memos' checks, or nil and the reason.
+--- Its version (1 to `Drawing.MAX_VERSION`) stays as it was read: it's written back with it.
 function Drawing.checked(data)
     if type(data) ~= "table" then return nil, "invalid-scene" end
+    -- (a scene that came some other way, a drawing's kept copy: any null's placeholder in it out, as Drawing.decode's)
+    takeNulls(data, function(v) local t = type(v); return t == "function" or t == "userdata" end)
     if data.type ~= Drawing.SCENE_TYPE then return nil, "wrong-type" end
     local v = data.version
     if type(v) ~= "number" or v ~= math.floor(v) or v < 1 then return nil, "invalid-scene" end
-    if v > Drawing.SCENE_VERSION then return nil, "version-too-high" end
+    if v > Drawing.MAX_VERSION then return nil, "version-too-high" end
     if type(data.elements) ~= "table" then return nil, "invalid-scene" end
     for _i, el in ipairs(data.elements) do
         if not validElement(el) then return nil, "invalid-scene" end
@@ -575,6 +753,108 @@ function Drawing.readScene(png)
         end
     end
     return nil, "no-chunk"
+end
+
+-- ------------------------------------------- a drawing that can't be read here
+
+--- The reasons (`Drawing.readScene`'s) that say: this is a drawing, but its
+--- scene isn't one this GZreader reads. A newer memos made it
+--- (`version-too-high`), or what's in it isn't a scene as known here. Such a
+--- drawing is shown as its picture and never written: what would be saved
+--- from here would take its place in Memos, without what couldn't be read.
+--- (Not a file that isn't here or isn't whole, nor a picture without a scene.)
+Drawing.UNREADABLE = { ["version-too-high"] = true, ["invalid-scene"] = true, ["wrong-type"] = true,
+    ["not-json"] = true, ["bad-compression"] = true, ["bad-crc"] = true }
+function Drawing.unreadable(reason) return Drawing.UNREADABLE[reason] == true end
+
+--- A scene that shows PNG `png` itself and nothing else, to look at a
+--- drawing whose own scene can't be read: the picture as one locked image, at
+--- the size memos would export it from (`SCREEN_PER_UNIT` pixels a unit).
+--- `base64(bytes)`: an encoder (gzreader_b64's). It is never written back.
+--- nil and a reason when `png` isn't a PNG.
+function Drawing.pictureScene(png, base64)
+    local list_, why = Drawing.chunks(png)
+    if not list_ then return nil, why end
+    local head = list_[1]
+    if not head or head.type ~= "IHDR" or head.length < 8 then return nil, "no-ihdr" end
+    local w, h = u32(png, head.data), u32(png, head.data + 4)
+    if w < 1 or h < 1 then return nil, "no-ihdr" end
+    local scene = Drawing.newScene()
+    local file_id = Drawing.randomId()
+    scene.files[file_id] = { mimeType = "image/png", dataURL = "data:image/png;base64," .. base64(png), created = os.time() * 1000 }
+    scene.elements[1] = {
+        id = Drawing.randomId(), type = "image", x = 0, y = 0,
+        width = w / Drawing.SCREEN_PER_UNIT, height = h / Drawing.SCREEN_PER_UNIT,
+        angle = 0, strokeColor = "transparent", backgroundColor = "transparent", strokeWidth = 1, opacity = 100,
+        isDeleted = false, groupIds = list(), boundElements = list(), seed = Drawing.randomSeed(),
+        locked = true, fileId = file_id, scale = list({ 1, 1 }),
+    }
+    return scene
+end
+
+-- ------------------------------------------------------- a scene, for the log
+
+-- (memos' kinds of element, in the order they're named in the line; its paper patterns)
+local KINDS = { "freedraw", "rectangle", "ellipse", "diamond", "line", "arrow", "text", "image" }
+local PATTERNS = { ruled = true, grid = true, dots = true, none = true }
+-- (what the tools here don't make, and how each is named in the line)
+local EXTRAS = { { "highlight", "highlighter strokes" }, { "drawn", "strokes stored as drawn" }, { "note", "sticky notes" },
+    { "label", "with words" }, { "curved", "curved" }, { "start", "with a head at the start" }, { "fill", "filled" },
+    { "step", "step markers" } }
+
+--- What's in `scene`, as a line for the diagnostic log: its format version,
+--- how many elements of each kind, how many of them are what the tools here
+--- don't make (memos' highlighter, strokes it stored as drawn, sticky notes,
+--- words in shapes and on lines, curves, a head at a line's start, fills,
+--- step markers), and its paper's pattern. Numbers and the format's own
+--- names only: nothing of what anyone drew or wrote.
+function Drawing.describe(scene)
+    if type(scene) ~= "table" then return "not a scene" end
+    local kinds, total, gone = {}, 0, 0
+    local extra = {}
+    local function count(name) extra[name] = (extra[name] or 0) + 1 end
+    for _i, el in ipairs(type(scene.elements) == "table" and scene.elements or {}) do
+        if type(el) == "table" then
+            total = total + 1
+            if el.isDeleted == true then gone = gone + 1 end
+            local kind = "other"
+            for _j, k in ipairs(KINDS) do if el.type == k then kind = k end end
+            kinds[kind] = (kinds[kind] or 0) + 1
+            if el.highlight == true then count("highlight") end
+            if el.asDrawn == true then count("drawn") end
+            if type(el.note) == "table" then count("note") end
+            if type(el.label) == "table" then count("label") end
+            if el.curved == true then count("curved") end
+            if el.startArrowhead == "arrow" then count("start") end
+            if el.step == true then count("step") end
+            if kind ~= "freedraw" and kind ~= "text" and kind ~= "image" and type(el.backgroundColor) == "string"
+                and el.backgroundColor ~= "transparent" then
+                count("fill")
+            end
+        end
+    end
+    local parts = {}
+    for _i, k in ipairs({ "freedraw", "rectangle", "ellipse", "diamond", "line", "arrow", "text", "image", "other" }) do
+        if kinds[k] then parts[#parts + 1] = kinds[k] .. " " .. k end
+    end
+    local line = "version " .. tostring(tonumber(scene.version) or "?") .. ", " .. total .. " elements"
+    if #parts > 0 then line = line .. ": " .. table.concat(parts, ", ") end
+    local more = {}
+    for _i, e in ipairs(EXTRAS) do
+        if extra[e[1]] then more[#more + 1] = extra[e[1]] .. " " .. e[2] end
+    end
+    if gone > 0 then more[#more + 1] = gone .. " deleted" end
+    if #more > 0 then line = line .. "; " .. table.concat(more, ", ") end
+    local files = 0
+    for _k in pairs(type(scene.files) == "table" and scene.files or {}) do files = files + 1 end
+    if files > 0 then line = line .. "; " .. files .. " pictures" end
+    local app = type(scene.appState) == "table" and scene.appState or {}
+    if type(app.paperPattern) == "string" then
+        local spacing = tonumber(app.paperSpacing)
+        line = line .. "; paper " .. (PATTERNS[app.paperPattern] and app.paperPattern or "of another pattern")
+            .. (spacing and (" " .. math.floor(spacing + 0.5)) or "")
+    end
+    return line
 end
 
 -- ------------------------------------------------------------------ files

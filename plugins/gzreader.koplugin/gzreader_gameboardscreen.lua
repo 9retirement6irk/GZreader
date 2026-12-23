@@ -54,6 +54,8 @@ end
 --- (a word game's theme).
 function Screen_.standing(plugin, kind)
     local B = Board()
+    -- (a table the hub referees, gzreader_tablegames.lua: the hub has the game; nothing of it is kept here)
+    if require("gzreader_tablegames").is(kind) then return "none" end
     if kind == "bingo" then
         local ok, b = pcall(function() return require("gzreader_bingo").state(plugin) end)
         if not ok then return "none" end
@@ -145,15 +147,18 @@ Screen_.TABLES = {
 --- Every game on the board, in its order.
 Screen_.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups",
     "hive", "square", "pattern", "triangles" }
--- (eighteen, under three tabs: Screen_.inTab)
--- The games are shown a kind at a time, under three tabs (the owner chose this over pages, 2026-12-15): Words,
--- Puzzles, Tables. A tab's games lie three across. Over the tabs, "Keep playing": the games that are going.
+-- (the tables the hub referees, after the others: gzreader_tablegames.lua)
+for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.GAMES[#Screen_.GAMES + 1] = kind end
+-- (eighteen, under four tabs: Screen_.inTab)
+-- The games are shown a kind at a time, under four tabs (the owner chose this over pages, 2026-12-15): Words,
+-- Puzzles, Tables, Cards. A tab's games lie three across. Over the tabs, "Keep playing": the games that are going.
 -- A swipe, a tap on a tab, the page keys or the 5-way off the end of a row change the tab.
 Screen_.COLUMNS = 3
 Screen_.TABS = {
     { id = "words", title = _("Words"), colour = "#1c7ed6" },
     { id = "puzzles", title = _("Puzzles"), colour = "#2b8a3e" },
     { id = "tables", title = _("Tables"), colour = "#e8590c" },
+    { id = "cards", title = _("Cards"), colour = "#7048a8" },
 }
 -- (which tab each game is under)
 Screen_.TAB_OF = {
@@ -162,6 +167,20 @@ Screen_.TAB_OF = {
     maze = "puzzles", sudoku = "puzzles", mosaic = "puzzles", mahjong = "puzzles", pattern = "puzzles", triangles = "puzzles",
     bingo = "tables", mancala = "tables", battleship = "tables",
 }
+for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.TAB_OF[kind] = "tables" end
+for _, kind in ipairs({ "crazyeights", "gofish", "rummy", "lastcard", "propertysets", "tripoly" }) do Screen_.TAB_OF[kind] = "cards" end
+-- Keep room kinds for invites and resume, but launch them from their puzzle.
+Screen_.MODES = {
+    words = { "wordcoop", "wordrace" }, hive = { "sharedhive" },
+    cross = { "sharedcross" }, mahjong = { "mahjongturns" },
+}
+local parent = {}
+for puzzle, modes in pairs(Screen_.MODES) do
+    for _, mode in ipairs(modes) do
+        parent[mode] = puzzle
+        Screen_.TAB_OF[mode] = Screen_.TAB_OF[puzzle]
+    end
+end
 Screen_.KEEP = 2 -- (how many games "Keep playing" shows)
 Screen_.tab_at = 1 -- (the tab showing: kept while GZreader runs, so coming back from a game shows the same one)
 
@@ -170,7 +189,7 @@ function Screen_.inTab(n)
     n = math.max(1, math.min(#Screen_.TABS, tonumber(n) or 1))
     local id, out = Screen_.TABS[n].id, {}
     for _i, kind in ipairs(Screen_.GAMES) do
-        if (Screen_.TAB_OF[kind] or Screen_.TABS[1].id) == id then out[#out + 1] = kind end
+        if not parent[kind] and (Screen_.TAB_OF[kind] or Screen_.TABS[1].id) == id then out[#out + 1] = kind end
     end
     return out, n
 end
@@ -215,6 +234,8 @@ function Screen_.gameName(kind)
     if kind == "pattern" then return _("Pattern Tiles") end
     if kind == "triangles" then return _("Triangles") end
     if kind == "challenge" then return _("Challenge") end
+    local table_game = require("gzreader_tablegames").title(kind)
+    if table_game then return table_game end
     return PzScreen().tabLabel(kind)
 end
 
@@ -228,11 +249,13 @@ function Screen_.notices(sorted)
             names[#names + 1] = Screen_.gameName(Screen_.TAB_OF[kind] and kind or g.kind)
             seen[kind] = true
         end
-        badges[kind] = _("Invite")
+        badges[parent[kind] or kind] = _("Invite")
     end
     for _i, g in ipairs(sorted.yours) do
         local kind = g.challenge and g.challenge.game or g.kind
-        badges[kind] = seen[kind] and _("Invite + turn") or _("Your turn")
+        local tile = parent[kind] or kind
+        local invited = badges[tile] == _("Invite") or badges[tile] == _("Invite + turn")
+        badges[tile] = invited and _("Invite + turn") or _("Your turn")
     end
     return { badges = badges, names = table.concat(names, " · "), invites = #sorted.invites, waiting = #sorted.yours }
 end
@@ -572,7 +595,7 @@ function Screen_.generate(plugin, kind, wish, after)
     local B = Board()
     local InfoMessage = require("ui/widget/infomessage")
     local name = require("gzreader_ai").name(require("gzreader_ai").provider(plugin))
-    local waiting = InfoMessage:new{ text = wish and T(_("Asking %1 for a theme: %2…"), name, wish) or T(_("Asking %1 for a theme your books share…"), name) }
+    local waiting = require("gzreader_noticebar").message(InfoMessage, { text = wish and T(_("Asking %1 for a theme: %2…"), name, wish) or T(_("Asking %1 for a theme your books share…"), name) })
     UIManager:show(waiting)
     B.askAI(plugin, function(set, why, said)
         UIManager:close(waiting)
@@ -594,15 +617,25 @@ Screen_.HUB_GAMES = {
     mosaic = { room = "gzreader_mosaicroom", screen = "gzreader_mosaicscreen", title = _("Mosaic") },
     hangman = { room = "gzreader_hangmanroom", screen = "gzreader_hangmanscreen", title = _("Hangman") },
     battleship = { room = "gzreader_battleshiproom", screen = "gzreader_battleshipscreen", title = _("Battleship") },
+    -- (head to head: each chooses a word for the other; on your own it's the game it always was)
+    wordguess = { room = "gzreader_wordguessroom", screen = "gzreader_wordguessscreen", title = _("Five Letters") },
     -- (the same puzzle for friends, each on their own Kindle: gzreader_challenge.lua; no card of its own)
     challenge = { room = "gzreader_challenge", screen = "gzreader_challenge", title = _("Challenge") },
 }
+-- (the tables the hub referees: a room module each, made by gzreader_tablegames.lua, and one screen for them all)
+for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do
+    Screen_.HUB_GAMES[kind] = { room = "gzreader_table_" .. kind, screen = "gzreader_tablescreen", title = require("gzreader_tablegames").title(kind) }
+end
 
 --- What a game's "on your own" new game says: against the computer, or just a new one.
+function Screen_.hasOpponent(kind)
+    return kind == "mancala" or kind == "wordtiles" or kind == "mosaic" or kind == "battleship"
+end
+
 function Screen_.aloneText(kind)
-    if kind == "mancala" or kind == "wordtiles" or kind == "mosaic" or kind == "battleship" then return _("New game vs computer") end
+    if Screen_.hasOpponent(kind) then return _("New game vs computer") end
     if kind == "hangman" then return _("New game on my own") end
-    if kind == "bingo" then return _("New game on my own") end
+    if kind == "bingo" or kind == "wordguess" then return _("New game on my own") end
     return _("New game")
 end
 
@@ -661,6 +694,28 @@ function Screen_.askLevel(plugin, kind, h)
     return dialog
 end
 
+function Screen_.askTableTheme(plugin, kind, h)
+    local themes = require("gzreader_tablethemes")
+    local now = themes.index(plugin, kind)
+    local title = T(_("%1 · Theme"), Screen_.gameName(kind))
+    local items, buttons, dialog = {}, {}
+    local function back() Screen_.gameMenu(plugin, kind, h) end
+    for i, name in ipairs(themes.names[kind]) do
+        local function choose()
+            UIManager:close(dialog)
+            themes.set(plugin, kind, i)
+            back()
+        end
+        items[i] = { text = _(name), checked = i == now, callback = choose }
+        buttons[i] = { { text = (i == now and "✓ " or "") .. _(name), callback = choose } }
+    end
+    buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog); back() end } }
+    dialog = Screen_.pickSheet(title, _("For your next new game."), items, back)
+        or require("ui/widget/buttondialog"):new{ title = title, buttons = buttons }
+    UIManager:show(dialog)
+    return dialog
+end
+
 function Screen_.gameMenu(plugin, kind, h)
     local HG = require("gzreader_hubgames")
     local spec = Screen_.HUB_GAMES[kind]
@@ -683,19 +738,40 @@ function Screen_.gameMenu(plugin, kind, h)
             function() require("gzreader_gamefriends").showGames(plugin, kind) end,
             { group = "hub", label = _("Your online games"), badge = waiting > 0 and T(_("%1 waiting on you"), waiting) or nil })
     end
-    if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick, { group = "extra" }) end
+    local themes = require("gzreader_tablethemes")
+    if themes.names[kind] then
+        local chosen = themes.names[kind][themes.index(plugin, kind)]
+        buttons[#buttons + 1] = row(T(_("Theme: %1…"), _(chosen)), function() Screen_.askTableTheme(plugin, kind, h) end, { group = "setting" })
+    end
+    if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick, { group = "setting" }) end
     -- (how hard the next new game is: gzreader_gamelevel.lua)
     local Level = require("gzreader_gamelevel")
     if Level.has(kind) then
-        buttons[#buttons + 1] = row(T(_("Difficulty: %1…"), Level.name(Level.of(plugin, kind))), function() Screen_.askLevel(plugin, kind, h) end, { group = "extra" })
+        buttons[#buttons + 1] = row(T(_("Difficulty: %1…"), Level.name(Level.of(plugin, kind))), function() Screen_.askLevel(plugin, kind, h) end, { group = "setting" })
     end
     -- (a one-player puzzle with friends: the same one for each, fastest wins: gzreader_challenge.lua)
     local Ch = require("gzreader_challenge")
     local hub_on = HG.available(plugin)
+    if h.mode then
+        local tables = require("gzreader_tablegames")
+        for _i, mode in ipairs(Screen_.MODES[kind]) do
+            buttons[#buttons + 1] = row(tables.title(mode), function() h.mode(mode) end,
+                { group = "new", id = mode == "wordrace" and "race" or "friends", note = tables.note(mode) })
+        end
+    end
+    if kind ~= "words" and Ch.PACE and Ch.PACE[kind] and h.after_challenge then
+        local label = T(_("Race the computer (%1)"), Ch.timeText(Ch.PACE[kind]))
+        buttons[#buttons + 1] = row(label, function() Ch.trial(plugin,kind,h.after_challenge) end, { group="new", id="computer", label=h.practice and _("Race clock") or _("Vs computer"), note=Ch.timeText(Ch.PACE[kind]) })
+    end
     if hub_on and Ch.GAMES[kind] then
         buttons[#buttons + 1] = row(_("Challenge friends…"), function() Ch.ask(plugin, kind, h.after_challenge) end,
             { group = "new", id = "challenge", label = _("Challenge friends"), note = _("The same puzzle, fastest wins") })
         buttons[#buttons + 1] = row(_("Your challenges"), function() require("gzreader_gamefriends").showGames(plugin, "challenge") end, { group = "hub" })
+    end
+    -- (Five Letters: the word the hub sets for the day, the same for everyone on it: gzreader_dailyword.lua)
+    if hub_on and kind == "wordguess" and not HG.guest(plugin) then
+        buttons[#buttons + 1] = row(_("Today's word (everyone on your hub)"), function() require("gzreader_dailyword").open(plugin, h.after_challenge) end,
+            { group = "new", id = "daily", label = _("Today's word"), note = _("The same word for everyone") })
     end
     if hub_on then buttons[#buttons + 1] = row(_("Leaderboard"), function() require("gzreader_leaderboard").show(plugin, kind) end, { group = "hub" }) end
     local guest = online and HG.guest(plugin) or nil
@@ -715,23 +791,38 @@ function Screen_.gameMenu(plugin, kind, h)
             buttons[#buttons + 1] = row(_("Hand this Kindle to a friend…"), function() Screen_.askGuest(plugin, kind, h) end, { group = "extra" })
         end
     end
+    if h.practice then
+        local saved = plugin.store.practice and plugin.store.practice[kind]
+        if saved and not saved.over then
+            buttons[#buttons + 1] = row(_("Continue with computer"), function() h.practice("resume") end, { group = h.continue and "extra" or "main" })
+        end
+        if kind == "sharedcross" or kind == "sharedhive" or kind == "wordcoop" then
+            buttons[#buttons + 1] = row(_("With the computer"), function() h.practice("team") end,
+                { group = "new", id = "teammate", label = _("Team up"), note = _("With computer") })
+        end
+        if kind ~= "wordcoop" then
+            buttons[#buttons + 1] = row(_("Against the computer"), function() h.practice("versus") end,
+                { group = "new", id = "computer", label = _("Vs computer"), note = _("Play offline") })
+        end
+    end
     if h.alone then
-        buttons[#buttons + 1] = row(Screen_.aloneText(kind), h.alone, { group = "new", id = "alone", label = Screen_.aloneLabel(kind), note = _("Starts now, on this Kindle") })
+        buttons[#buttons + 1] = row(Screen_.aloneText(kind), h.alone, { group = "new", id = Screen_.hasOpponent(kind) and "computer" or "alone", label = Screen_.aloneLabel(kind), note = _("Play offline") })
     end
     buttons[#buttons + 1] = row(_("Cancel"), nil, { group = "cancel" })
     local name = Screen_.gameName(kind)
     local title = name
     if h.theme then title = title .. " · " .. h.theme end
     if guest then title = T(_("%1 · %2 plays as a guest"), title, guest) end
-    -- a touch screen: the sheet (the game, how it stands, one main key, tiles); keys: the list
+    -- The same tiles on touch and 5-way devices. Keep the list for other devices.
     local okt, touch = pcall(function() return require("gzreader_touch").on() end)
-    if okt and touch then
+    local dpad = not touch and Device.hasDPad and Device:hasDPad() and Device:hasKeys()
+    if okt and (touch or dpad) then
         local standing = {}
         if h.how == "started" then standing[#standing + 1] = _("You have a game going") end
         if h.theme then standing[#standing + 1] = T(_("theme: %1"), h.theme) end
         if guest then standing[#standing + 1] = T(_("%1 plays as a guest"), guest) end
         local oks, sheet = pcall(function()
-            return require("gzreader_gamemenu").new{ title = name, standing = #standing > 0 and table.concat(standing, " · ") or nil, buttons = buttons }
+            return require("gzreader_gamemenu").new{ title = name, dpad = dpad, standing = #standing > 0 and table.concat(standing, " · ") or nil, buttons = buttons }
         end)
         if oks and sheet then
             dialog = sheet
@@ -748,8 +839,8 @@ end
 
 --- A game's "on your own" tile on the sheet.
 function Screen_.aloneLabel(kind)
-    if kind == "mancala" or kind == "wordtiles" or kind == "mosaic" then return _("Vs computer") end
-    if kind == "bingo" then return _("On my own") end
+    if Screen_.hasOpponent(kind) then return _("Vs computer") end
+    if kind == "bingo" or kind == "wordguess" then return _("On my own") end
     return _("New game")
 end
 
@@ -759,11 +850,21 @@ end
 function Screen_.cardMenu(plugin, kind, page)
     local how, theme = Screen_.standing(plugin, kind)
     local spec = Screen_.HUB_GAMES[kind]
+    local Tables = require("gzreader_tablegames")
+    local practice = Tables.is(kind) or kind == "bingo" or kind == "wordguess" or kind == "hangman"
     return Screen_.gameMenu(plugin, kind, {
         how = how, theme = theme,
+        practice = practice and function(mode)
+            require("gzreader_practice").open(plugin, kind, mode, function()
+                if not page.closed then page:rebuild() end
+            end)
+        end or nil,
+        mode = Screen_.MODES[kind] and function(mode) page:play(mode) end or nil,
         continue = (how == "started" or how == "chosen") and function() page:continue(kind) end or nil,
         pick = Board().WORD_GAMES[kind] and function() page:pickTheme(kind) end or nil,
-        alone = function() page:newGame(kind, true) end,
+        alone = not Tables.is(kind) and function() page:newGame(kind, true) end or nil,
+        -- (a challenge or today's word closed: the board's counts may have moved)
+        after_challenge = function() if not page.closed then page:rebuild(); page:checkNotices() end end,
         room = spec and function(room)
             require(spec.screen).show(plugin, { room = room, on_close = function() if not page.closed then page:rebuild(); page:checkNotices() end end })
         end or nil,
@@ -964,7 +1065,7 @@ local function pageClass()
         local label_face = face("NotoSerif-Bold.ttf", 10, "smallinfofontbold")
         local card_face = Font:getFace("smallinfofontbold", 14)
         local note_face = Font:getFace("smallinfofont", 12)
-        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Page keys: Words, Puzzles, Tables · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
+        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Page keys: change tab · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
         local bottom = H - frame - S(8) - (keys_hint and keys_hint:getSize().h + S(6) or 0)
         self.hint = keys_hint and { widget = keys_hint, y = bottom + S(4) } or nil
         local gap = S(10)
@@ -1027,7 +1128,7 @@ local function pageClass()
         for n, t in ipairs(Screen_.TABS) do
             local tab = { tab = n, on = n == tab_at, colour = t.colour, x = margin + (n - 1) * (tab_w + tab_gap), y = y, w = tab_w, h = tab_h,
                 run = function() return self:show(n) end }
-            tab.name = self:text(t.title, card_face, tab_w - S(40), n == tab_at and white or nil)
+            tab.name = self:text(t.title, card_face, tab_w - S(28), n == tab_at and white or nil)
             tab.count = self:text(tostring(#Screen_.inTab(n)), note_face, S(30), n == tab_at and white or nil)
             self.tabs[n] = tab
             self.items[#self.items + 1] = tab
@@ -1160,7 +1261,9 @@ local function pageClass()
     function Page:picture(bb, kind, x, y, d)
         local black = Blitbuffer.COLOR_BLACK
         local thin = math.max(1, math.floor(d / 120))
-        if kind == "words" then
+        if require("gzreader_tablegames").is(kind) then
+            require("gzreader_tablescreen").picture(bb, x, y, d, kind)
+        elseif kind == "words" then
             local rows = { "GAMEBO", "RTWORD", "AXPUZL", "SEARCH", "ZLEFUN", "MQBOOK" }
             local c = math.floor(d / 6)
             for r, line in ipairs(rows) do
@@ -1263,7 +1366,7 @@ local function pageClass()
                 bb:paintRoundedRect(tx, ty, tw, th, Blitbuffer.COLOR_WHITE, r)
                 bb:paintBorder(tx, ty, tw, th, math.max(1, thin), black, r)
                 MS.drawFace(bb, tx, ty, tw, th, sp[3], function(str, px, bold)
-                    local f = bold and Font:getFace("smallinfofontbold", sizeFor(px)) or face("NotoSansCJKsc-Regular.otf", sizeFor(px), "cfont")
+                    local f = bold and Font:getFace("smallinfofontbold", sizeFor(px)) or face(MS.TILE_FONT, sizeFor(px), "cfont")
                     local t = TextWidget:new{ text = str, face = f }
                     self.widgets[#self.widgets + 1] = t
                     return t
@@ -1724,18 +1827,22 @@ local function pageClass()
         self:dirty()
     end
 
-    function Page:setNotices(sorted)
+    function Page:setNotices(sorted, key)
         if self.closed then return end
         self.notice_request = nil
         local previous = self.notices
         self.notices = Screen_.notices(sorted)
-        local counts = require("gzreader_gamefriends").counts(self.plugin)
-        if previous or self.notices.invites + self.notices.waiting + counts.invites + counts.waiting > 0 then
+        self.invite_key = key
+        if previous or self.invites or (self.foot.friends and self.foot.friends.waiting > 0) or self.notices.invites + self.notices.waiting > 0 then
             self:rebuild()
         end
     end
 
-    -- One background check on entry, never a timer or a reason to turn on Wi-Fi.
+    -- The full list on entry and when the invite IDs change.
+    function Page:refreshInvites()
+        if not self.notice_request then self:checkNotices() end
+    end
+
     function Page:checkNotices()
         if self.closed then return end
         local hg = require("gzreader_hubgames")
@@ -1745,8 +1852,10 @@ local function pageClass()
         self.notice_request = request
         hg.request(plugin, "GET", "/api/v1/games", nil, function(code, data)
             if self.closed or self.notice_request ~= request or plugin.store.hub ~= hub or hg.guest(plugin) ~= guest then return end
+            self.notice_request = nil
             if code == 200 and type(data) == "table" and type(data.games) == "table" and tonumber(data.me) then
-                self:setNotices(require("gzreader_gamefriends").sort(data.games, tonumber(data.me)))
+                local all = require("gzreader_gamefriends").sort(data.games, tonumber(data.me))
+                self:setNotices(all, require("gzreader_gameinvites").seen(plugin, data.games, tonumber(data.me), #all.yours))
             end
         end)
     end
@@ -1931,6 +2040,8 @@ function Screen_.showTab(plugin)
         make = function(w, h, m)
             local page = pageClass():new{ plugin = plugin, host = m, area = { w = w, h = h } }
             Screen_.instance = page
+            require("gzreader_gameinvites").start(plugin)
+            page:checkNotices()
             return page
         end,
     }
@@ -1946,6 +2057,7 @@ function Screen_.show(plugin)
     Screen_.instance = self
     -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
     UIManager:show(self, "full")
+    require("gzreader_gameinvites").start(plugin)
     self:checkNotices()
     require("gzreader_log").info("game board: opened")
     return self

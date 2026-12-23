@@ -5,6 +5,7 @@ session cookies, device tokens and enrolment codes are kept as SHA-256
 hashes of the random values handed out.
 """
 import hashlib
+import json
 import os
 import secrets
 import sqlite3
@@ -99,6 +100,14 @@ CREATE TABLE IF NOT EXISTS vault_items (
     sealed TEXT NOT NULL,
     rev INTEGER NOT NULL,
     PRIMARY KEY (user_id, service)
+);
+-- what every device of the hub shares (server.py's SHARED: the Wi-Fi networks), sealed with the household key that
+-- the vault's page seals for each person (their vault item "house"): the hub can't read it
+CREATE TABLE IF NOT EXISTS shared_items (
+    service TEXT PRIMARY KEY,
+    label TEXT NOT NULL DEFAULT '',
+    sealed TEXT NOT NULL,
+    rev INTEGER NOT NULL
 );
 -- a person's own daily paper feeds: sealed under their vault key (gzhub/paper.py), with how many there are
 CREATE TABLE IF NOT EXISTS paper_feeds (
@@ -204,6 +213,60 @@ CREATE TABLE IF NOT EXISTS game_glance (
     by_user INTEGER NOT NULL,
     at INTEGER NOT NULL
 );
+-- playing again (gzhub/games.py's `next`): the game made after a game, by one of its players
+CREATE TABLE IF NOT EXISTS game_next (
+    game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+    next_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    by_user INTEGER,
+    at INTEGER NOT NULL
+);
+-- Leave game (gzhub/games.py's `hide`, gzhub/play.py's leave): a game someone left that goes on without them. They
+-- keep their place in it (its list of moves is played again with them in it, out of the game), but it's off their lists
+CREATE TABLE IF NOT EXISTS game_left (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+);
+-- a guest without a Kindle, asked to a game with a link to play on the hub's pages (gzhub/games.py's guest links,
+-- gzhub/play.py's guest page): what the link holds is kept only as its SHA-256, as a device's token is. The link is
+-- the guest's: it opens the games they play in or are asked to, and goes when they're forgotten (30 days unplayed)
+CREATE TABLE IF NOT EXISTS guest_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    guest_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    game_id INTEGER REFERENCES games(id) ON DELETE SET NULL,
+    by_user INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    used_at INTEGER
+);
+-- a code for people without a Kindle to join a game with, on the /join page (gzhub/games.py's make_code): its SHA-256
+CREATE TABLE IF NOT EXISTS game_codes (
+    code_hash TEXT PRIMARY KEY,
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    by_user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires INTEGER NOT NULL
+);
+-- a table game the hub referees (gzhub/tables.py): the table itself, unseen (the dice, the deck, every hand), and a
+-- number that goes up with each move
+CREATE TABLE IF NOT EXISTS table_states (
+    game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    rev INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+-- a challenge played on the hub's page (gzhub/challenges.py): each player's own copy of its puzzle, as far as they've
+-- got, the time of their first move and the helps taken
+CREATE TABLE IF NOT EXISTS challenge_plays (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    began INTEGER,
+    helps INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+);
 -- a person's daily paper (gzhub/paper.py): JSON, and a number that goes up with each change
 CREATE TABLE IF NOT EXISTS papers (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -253,10 +316,35 @@ CREATE TABLE IF NOT EXISTS backups (
     size INTEGER NOT NULL,
     what TEXT NOT NULL DEFAULT '[]'
 );
+-- The hub as an AI gateway (gzhub/aigateway.py): each request a Kindle sent through it, never what was asked
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    user_id INTEGER,
+    device_id INTEGER,
+    what TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0,
+    cost REAL NOT NULL DEFAULT 0,
+    ms INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ai_usage_at ON ai_usage (at);
 -- The hub's own settings, set on its pages (gzhub/games.py's household: "games" → which games are played online, …)
 CREATE TABLE IF NOT EXISTS hub_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
+);
+-- Today's word (gzhub/daily.py): how each person did with a day's word; one each a day
+CREATE TABLE IF NOT EXISTS daily_results (
+    game TEXT NOT NULL,
+    day TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tries INTEGER NOT NULL,
+    won INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (game, day, user_id)
 );
 -- Signed requests (server.py, GZH1): each request's nonce, so none can be sent twice.
 CREATE TABLE IF NOT EXISTS device_nonces (
@@ -278,7 +366,8 @@ CREATE TABLE IF NOT EXISTS sticker_packs (
     tint TEXT NOT NULL,
     edge TEXT NOT NULL,
     pos INTEGER NOT NULL,
-    origin TEXT NOT NULL DEFAULT ''
+    origin TEXT NOT NULL DEFAULT '',
+    owner INTEGER REFERENCES users(id) ON DELETE CASCADE  -- (a person's own pack; NULL: the household's)
 );
 CREATE TABLE IF NOT EXISTS stickers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -310,6 +399,7 @@ CREATE TABLE IF NOT EXISTS picture_packs (
     edge TEXT NOT NULL,
     pos INTEGER NOT NULL,
     origin TEXT NOT NULL DEFAULT '',
+    owner INTEGER REFERENCES users(id) ON DELETE CASCADE,  -- (a person's own pack; NULL: the household's)
     UNIQUE (kind, slug)
 );
 CREATE TABLE IF NOT EXISTS pictures (
@@ -339,8 +429,14 @@ CREATE TABLE IF NOT EXISTS picture_groups (
 
 # Columns added after their table was first made: (table, column, its definition), each added when missing.
 COLUMNS = [
+    # (whose a pack is: a person's own, gone with them; NULL, the household's, as every pack was before: gzhub/stickers.py)
+    ("sticker_packs", "owner", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
+    ("picture_packs", "owner", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
     ("devices", "health", "TEXT NOT NULL DEFAULT '{}'"),  # (SCHEMA 11: gzhub/server.py's clean_health)
     ("devices", "backup_every", "TEXT NOT NULL DEFAULT 'off'"),  # (SCHEMA 13: gzhub/backups.py: off, day, week)
+    # (a "connect" action's sign-in, sealed for that one Kindle by its person's browser: {service, epk, sealed}; only
+    # {service} once it's done)
+    ("device_actions", "payload", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -353,7 +449,25 @@ class Database:
     def __init__(self, path):
         folder = os.path.dirname(path)
         if folder:
-            os.makedirs(folder, exist_ok=True)
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+        # SQLite takes the permissions for its WAL and shared memory from
+        # the database when opening them. Secure these before any writes,
+        # including files left after an interrupted run.
+        if path and path != ":memory:":
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+                if not suffix:
+                    flags |= os.O_CREAT
+                try:
+                    fd = os.open(os.fspath(path) + suffix, flags, 0o600)
+                except FileNotFoundError:
+                    if suffix:
+                        continue
+                    raise
+                try:
+                    os.fchmod(fd, 0o600)
+                finally:
+                    os.close(fd)
         self.lock = threading.RLock()
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
@@ -368,10 +482,6 @@ class Database:
                 if column not in have:
                     self.conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, kind))
             self.conn.execute("PRAGMA user_version = %d" % SCHEMA)
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
 
     def run(self, sql, args=()):
         with self.lock:
@@ -422,7 +532,7 @@ class Database:
         has GUESTS_EACH guests already. The same name is the same guest, whatever the letter case."""
         now = int(time.time())
         with self.lock:
-            for old in self.all("SELECT user_id FROM guests WHERE last_used < ?", (now - self.GUEST_DAYS * 86400,)):
+            for old in self.all("SELECT user_id FROM guests WHERE host != user_id AND last_used < ?", (now - self.GUEST_DAYS * 86400,)):
                 self.run("DELETE FROM users WHERE id = ?", (old["user_id"],))
             row = self.one("SELECT user_id FROM guests WHERE host = ? AND name = ? COLLATE NOCASE", (host, name))
             if row:
@@ -694,6 +804,24 @@ class Database:
     def remove_vault_item(self, user_id, service):
         self.run("DELETE FROM vault_items WHERE user_id = ? AND service = ?", (user_id, service))
 
+    def shared_item(self, service):
+        """What every device of the hub shares (sealed): {service, label, sealed, rev}, or None."""
+        return self.one("SELECT service, label, sealed, rev FROM shared_items WHERE service = ?", (service,))
+
+    def put_shared_item(self, service, label, sealed, base):
+        """Replace what every device shares, if it's still what the sender started from (`base`: its rev, 0 for none).
+        Returns the new rev, or None when someone changed it meanwhile."""
+        with self.lock:
+            have = self.shared_item(service)
+            if base != (have["rev"] if have else 0):
+                return None
+            # (the vault's counter: a number never used twice)
+            self.run("UPDATE vault SET rev = rev + 1 WHERE id = 1")
+            row = self.one("SELECT rev FROM vault WHERE id = 1")
+            rev = row["rev"] if row else (have["rev"] if have else 0) + 1
+            self.run("INSERT OR REPLACE INTO shared_items (service, label, sealed, rev) VALUES (?, ?, ?, ?)", (service, label, sealed, rev))
+            return rev
+
     # ------------------------------------------------------------ actions asked of a device
     ACTIONS_KEPT = 20
 
@@ -716,13 +844,40 @@ class Database:
     def actions(self, device_id, limit=5):
         return self.all("SELECT * FROM device_actions WHERE device_id = ? ORDER BY id DESC LIMIT ?", (device_id, limit))
 
-    def send_actions(self, device_id):
-        """The waiting ones, for a check-in's answer: marked sent."""
+    def ask_connect(self, device_id, payload, by_user):
+        """A sign-in for the device to connect with (`payload`: {service, epk, sealed}, sealed for it in its person's
+        browser). One of the same service still waiting is replaced (not a feed for the daily paper: each is one of
+        its own). Returns its id."""
         with self.lock:
-            rows = self.all("SELECT id, action FROM device_actions WHERE device_id = ? AND state = 'waiting' ORDER BY id", (device_id,))
+            waiting = self.all("SELECT id, payload FROM device_actions WHERE device_id = ? AND action = 'connect' AND state = 'waiting'", (device_id,))
+            for row in waiting if payload["service"] != "paper_feed" else []:
+                try:
+                    if json.loads(row["payload"] or "{}").get("service") == payload["service"]:
+                        self.run("DELETE FROM device_actions WHERE id = ?", (row["id"],))
+                except ValueError:
+                    pass
+            new_id = self.run("INSERT INTO device_actions (device_id, action, by_user, at, payload) VALUES (?, 'connect', ?, ?, ?)",
+                              (device_id, by_user, int(time.time()), json.dumps(payload, sort_keys=True))).lastrowid
+            self.run("DELETE FROM device_actions WHERE device_id = ? AND id NOT IN (SELECT id FROM device_actions WHERE device_id = ? ORDER BY id DESC LIMIT ?)",
+                     (device_id, device_id, self.ACTIONS_KEPT))
+            return new_id
+
+    def send_actions(self, device_id):
+        """The waiting ones, for a check-in's answer: marked sent. A connect action carries its sealed sign-in."""
+        with self.lock:
+            rows = self.all("SELECT id, action, payload FROM device_actions WHERE device_id = ? AND state = 'waiting' ORDER BY id", (device_id,))
             if rows:
                 self.run("UPDATE device_actions SET state = 'sent', sent_at = ? WHERE device_id = ? AND state = 'waiting'", (int(time.time()), device_id))
-            return [{"id": row["id"], "action": row["action"]} for row in rows]
+            out = []
+            for row in rows:
+                one = {"id": row["id"], "action": row["action"]}
+                if row["action"] == "connect":
+                    try:
+                        one.update(json.loads(row["payload"] or "{}"))
+                    except ValueError:
+                        pass
+                out.append(one)
+            return out
 
     def finish_action(self, device_id, action_id, ok, note):
         """How it went, as the device says; only for one of its own that was sent. The row, or None."""
@@ -731,6 +886,13 @@ class Database:
             if not row:
                 return None
             self.run("UPDATE device_actions SET state = ?, done_at = ?, note = ? WHERE id = ?", ("done" if ok else "failed", int(time.time()), note, action_id))
+            if row["action"] == "connect":
+                # (the sealed sign-in isn't kept once the Kindle has it: which service it was is)
+                try:
+                    service = json.loads(row["payload"] or "{}").get("service")
+                except ValueError:
+                    service = None
+                self.run("UPDATE device_actions SET payload = ? WHERE id = ?", (json.dumps({"service": service}), action_id))
             return row
 
     # ------------------------------------------------------------ the activity log

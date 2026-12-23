@@ -99,15 +99,58 @@ function Grid.layout(w)
     return cols, math.floor(w / cols)
 end
 
---- A sticker's picture fitted into a square `side` wide (kept while the picker is open).
+--- The visible cells can share a picture, including two copies of the same sticker.
 function Grid:thumb(item, side)
     self.bbs = self.bbs or {}
     local key = item.file .. ":" .. side
-    if self.bbs[key] == nil then
-        local bb = Stickers.render(item, side, side) -- (drawn from its SVG, fitted into the square)
-        self.bbs[key] = bb or false
+    local entry = self.bbs[key]
+    if not entry then
+        entry = { key = key, bb = Stickers.render(item, side, side), users = 0 }
+        self.bbs[key] = entry
     end
-    return self.bbs[key] or nil
+    return entry.bb, entry
+end
+
+local StickerCell = InputContainer:extend{}
+
+function StickerCell:free()
+    if not self.entry then return end
+    self[1]:free()
+    self[1] = nil
+    local entry = self.entry
+    self.entry = nil
+    entry.users = entry.users - 1
+    if entry.users == 0 then
+        self.grid.bbs[entry.key] = nil
+        if entry.bb then entry.bb:free() end
+    end
+end
+
+function StickerCell:paintTo(bb, x, y)
+    -- ScrollableContainer positions every row, including the ones it crops away.
+    -- Move the tap range even when there is no picture to paint.
+    local scroller = self.grid.scroller
+    local top = scroller.dimen.y
+    local height = scroller._crop_h_limited or scroller._crop_h or scroller.dimen.h
+    if y + self.dimen.h <= top or y >= top + height then
+        self.dimen.x, self.dimen.y = x, y
+        self:free()
+        return
+    end
+    if not self.entry then
+        local tb, entry = self.grid:thumb(self.item, self.side)
+        self.entry = entry
+        entry.users = entry.users + 1
+        local inside = tb and ImageWidget:new{ image = tb, image_disposable = false, alpha = true }
+            or TextWidget:new{ text = self.item.name ~= "" and self.item.name or "?", face = Font:getFace("cfont", 12), max_width = self.dimen.w - S(16) }
+        self[1] = CenterContainer:new{ dimen = Geom:new{ w = self.dimen.w, h = self.dimen.h }, inside }
+    end
+    InputContainer.paintTo(self, bb, x, y)
+end
+
+function StickerCell:onTapSticker()
+    self.grid:pick(self.item)
+    return true
 end
 
 function Grid:colourOn()
@@ -180,14 +223,8 @@ function Grid:init()
             row = HorizontalGroup:new{ align = "top" }
             list[#list + 1] = row
         end
-        local tb = self:thumb(item, cell - 2 * pad)
-        local inside = tb and ImageWidget:new{ image = tb, image_disposable = false, alpha = true }
-            or TextWidget:new{ text = item.name ~= "" and item.name or "?", face = Font:getFace("cfont", 12), max_width = cell - S(16) }
-        local box = InputContainer:new{ dimen = Geom:new{ w = cell, h = cell },
-            CenterContainer:new{ dimen = Geom:new{ w = cell, h = cell }, inside } }
+        local box = StickerCell:new{ dimen = Geom:new{ w = cell, h = cell }, grid = self, item = item, side = cell - 2 * pad }
         box.ges_events = { TapSticker = { GestureRange:new{ ges = "tap", range = function() return box.dimen end } } }
-        local me = self
-        function box:onTapSticker() me:pick(item); return true end
         self.cells[#self.cells + 1] = { w = box, item = item }
         row[#row + 1] = box
     end
@@ -383,7 +420,7 @@ function Grid:openKidPix()
     local server = Stickers.server(self.plugin)
     if not server then return UIManager:show(InfoMessage:new{ text = Stickers.why("no_server"), timeout = 5 }) end
     require("gzreader_net").run(function()
-        local busy = InfoMessage:new{ text = _("Fetching the stickers…"), timeout = 0 }
+        local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Fetching the stickers…"), timeout = 0 })
         UIManager:show(busy)
         UIManager:forceRePaint()
         local got, err = Stickers.fetchIndex(server)
@@ -410,7 +447,7 @@ function Grid:showCategory(cat)
         return UIManager:show(InfoMessage:new{ text = Stickers.why("no_server"), timeout = 5 })
     end
     require("gzreader_net").run(function()
-        local busy = InfoMessage:new{ text = T(_("Fetching %1 stickers…"), cat.name), timeout = 0 }
+        local busy = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Fetching %1 stickers…"), cat.name), timeout = 0 })
         UIManager:show(busy)
         UIManager:forceRePaint()
         local n, err = Stickers.fetchCategory(server, cat)
@@ -524,7 +561,9 @@ function Grid:onClose()
 end
 
 function Grid:onCloseWidget()
-    for _k, bb in pairs(self.bbs or {}) do if bb then bb:free() end end
+    for _i, c in ipairs(self.cells or {}) do c.w:free() end
+    -- Thumbnails requested directly (e.g. by the emulator tour) have no cell.
+    for _k, entry in pairs(self.bbs or {}) do if entry.bb then entry.bb:free() end end
     self.bbs = nil
 end
 

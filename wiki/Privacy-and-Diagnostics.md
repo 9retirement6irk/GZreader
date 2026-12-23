@@ -7,13 +7,17 @@ Passwords, tokens and your Wi‑Fi network's name stay on the device and are nev
 - **Send debug reports automatically** (off unless you turn it on: Settings → Privacy and diagnostics, or the setup guide): when GZreader starts, how the last run ended, and its warnings, errors, freezes and crashes. Only while Wi‑Fi is already on.
 - **Send to the developer**: the whole log once, with a note from you about what went wrong.
 
-Reports have GZreader's version, the device model and lines of the log, which can name a book or file. Each device is named by a random ID, not its serial number.
+When GZreader restarts by itself to finish installing an update, that isn't reported as a crash. A crash report has the end of the crash log as GZreader left it, without the lines of the start after it.
+
+Reports have GZreader's version, the device model and lines of the log, which can name a book or file. The reader filters common sign-in headers, cookies and API keys from reports, including older log lines. Review a saved log before sharing it publicly. Each device is named by a random ID, not its serial number.
 
 ## Diagnostic log
 
+Slow input warnings distinguish gestures from keypresses and can identify the slowest event handler by source file and line. A slow task during book opening can include time spent loading and laying out the book. These timings include neither typed text nor book titles.
+
 Diagnostic logging is on by default (Settings → Privacy and diagnostics). While it's on, the quick panel has a **Diagnostics** tile:
 
-- **Send to the developer**: describe what happened, and the log goes to the developer in the background. On the Kindle 2 and DX it goes with the [next sync](Sync-with-a-Computer#sending-diagnostics-to-the-developer).
+- **Send to the developer**: describe what happened, and the log goes to the developer in the background. On the Kindle 2 and DX it goes with the [next sync](Sync-with-a-Computer#sending-diagnostics-to-the-developer). It goes in parts: if the report server refuses one, the others still go, and GZreader says how many arrived. It mentions Wi‑Fi only when the server couldn't be reached. On a touch screen a thin bar across the top of the screen shows it being sent and which part it's at ("part 3 of 8"), as a download's bar does: **Hide** puts the bar away while the sending goes on, and the bar says when it's sent. A problem too long to fit on the bar is shown in the middle of the screen. Kindles with keys show messages, as before.
 - **Send to a browser (QR code)**: download the log on your phone, to attach it anywhere (like a [GitHub issue](https://github.com/9retirement6irk/GZreader/issues)). If the page won't open, check the phone is on the same Wi‑Fi as the Kindle; on an iPhone, also let the browser use the local network (Settings → the browser → Local Network).
 - **Save to the Kindle**: to copy it over USB.
 

@@ -390,7 +390,8 @@ end
 function Board.flashcardDecks(o)
     o = o or {}
     local out = {}
-    local notes = o.notes
+    local lock = package.loaded.gzreader_lock
+    local notes = lock and lock.private() and {} or o.notes
     if not notes then
         local ok, cache = pcall(function() return require("gzreader_memos").loadCache() end)
         notes = ok and cache and cache.notes or {}
@@ -998,6 +999,8 @@ end
 
 --- A puzzle's name, for the history.
 function Board.kindName(kind)
+    local table_game = require("gzreader_tablegames").title(kind)
+    if table_game then return table_game end
     if kind == "scramble" then return _("Word scramble") end
     if kind == "bingo" then return _("Bingo") end
     if kind == "mosaic" then return _("Mosaic") end
