@@ -1786,8 +1786,11 @@ function Editor:openDrawing(page)
         local Memos = require("gzreader_memos")
         local pages = {}
         for _i, att in ipairs(self.drawing_atts or {}) do
-            local scene, err = require("gzreader_drawing").readFile(Memos.filePath(att))
-            if not scene then
+            local Drawing = require("gzreader_drawing")
+            local scene, err = Drawing.readFile(Memos.filePath(att))
+            -- (a drawing that's on the Kindle and can't be read here, made with a newer Memos than this
+            -- GZreader reads: the drawing screen shows its picture, says so, and never writes on it)
+            if not scene and not Drawing.unreadable(err) then
                 Log.warn("notes: drawing not opened:", tostring(err))
                 back()
                 return UIManager:show(require("ui/widget/infomessage"):new{ timeout = 4,

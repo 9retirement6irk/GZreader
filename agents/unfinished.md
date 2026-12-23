@@ -24,6 +24,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Colour:** icons outside the quick panel; CD piles and the bay in the Catalog's Bookshelf view; download windows.
 - **The bar across the top (gzreader_noticebar.lua):** these say so on the bar but still hold the Kindle, because their work runs on the screen's thread: the dictionary and word-list downloads, the planner being made, Immich's photos and the stickers fetched, photos sent from a note, a calendar link checked, the diagnostic log saved, a narration got ready. The question about the server's earlier place stays until it's answered or the book is closed (turning pages doesn't answer it). Other messages weren't moved (Saving to Mealie…, Opening a recipe, Asking Music Assistant…, Asking the printer…, music's notices, paper packs).
 - **Remotes, game pads and keyboards over Bluetooth** are switched off on Kindles (ZenOS's setup changes the root filesystem).
+- **Drawings from Memos' own tools (scene format versions 2 and 3):** a shape, line or text turned about its middle (`angle`) is drawn upright; your ink is always drawn over Memos' shapes and sticky notes, whatever their order in the drawing; a dark paper is shown light; a see-through shape's outline and words are drawn at full strength; words are set in the Kindle's own font, so their lines can break elsewhere than in Memos; shapes, sticky notes and their words can't be made, moved or changed on the Kindle, and a Memos highlighter isn't a tool to draw with there; zoomed in, a page with a fill, a highlight or lined paper is drawn whole again after each rub-out (as a page with a picture is).
 - **BookOrbit plan** step 8 (the sync page with BookOrbit): not started.
 - README, the landing page and the setup guide's first screen still lean on Grimmory.
 - Emulator scenarios that aren't in CI go stale (`live_scroll.lua` fails on main). Run the ones for the part you change.
@@ -37,6 +38,7 @@ Built from the other project's source or documentation and tested against a stan
 - A member connecting a service themselves: the browser's sealing is opened by gzreader_hubvault.lua in a test, but no real Kindle has connected that way yet.
 - A member adding a feed to their own daily paper on the hub (Add a feed on their page): the same sealing, opened in a test only.
 - BookOrbit: Library Dock upload, the story guide file, Reading Wrapped's numbers, Browse → Magazines, related books on a book's page.
+- Memos' drawing engine 26.12.x (scene format versions 2 and 3): the npm releases in a browser on a computer (`tests/memos_engine.py`) and drawings made with them in the emulator; never a Memos server that has it, nor a Kindle.
 - Voice notes: recording was untested on hardware when first built (#669); check the later voice PRs' descriptions for what the owner has since reported.
 - CalDAV event creation (#701): Radicale only.
 - The daily paper made on the hub: stand-in feeds, pages and pictures only; never real news sites, nor through a reverse proxy's timeouts.

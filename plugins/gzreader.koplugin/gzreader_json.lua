@@ -9,7 +9,8 @@ Kindles without Wi-Fi, the outbox, each background request's result…
 
 What stays the same for the code that uses it:
 - JSON null decodes to nil (rapidjson gives a placeholder value; LuaJSON a
-  callable one, which gzreader_annosync.lua also accepts);
+  callable one, which gzreader_annosync.lua also accepts). Json.decodeNulls
+  leaves the placeholders in, for the one reader that has to write nulls back;
 - a list that must stay a list when it's empty is marked in its metatable
   for both libraries: Json.list(t) (`__jsontype = "array"` for rapidjson,
   `__is_luajson_array` for LuaJSON). An empty table without the mark is {}
@@ -57,6 +58,28 @@ function Json.decode(s)
             if type(v) == "table" then stripNulls(v, RJ_.null, 0) end
             return v
         end
+    end
+    return LuaJSON.decode(s)
+end
+
+--- True for a JSON null as Json.decodeNulls leaves one: rapidjson's
+--- placeholder value, or LuaJSON's (a function).
+function Json.isNull(v)
+    local RJ_ = Json.rapidjson
+    if RJ_ and v == RJ_.null then return true end
+    local t = type(v)
+    return t == "function" or t == "userdata"
+end
+
+--- As Json.decode, with every JSON null left where it is, as its library's
+--- placeholder (Json.isNull tells one). For a reader that writes the text
+--- back and must write a null where there was one: to Json.decode a null
+--- and a field that isn't there are the same (gzreader_drawing.lua).
+function Json.decodeNulls(s)
+    local RJ_ = Json.rapidjson
+    if RJ_ and type(s) == "string" then
+        local ok, v = pcall(RJ_.decode, s)
+        if ok and v ~= nil then return v end
     end
     return LuaJSON.decode(s)
 end
