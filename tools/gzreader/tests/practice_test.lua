@@ -15,7 +15,7 @@ local function choose(s,v)
         for _,word in ipairs(s.hive.words) do
             if require("gzreader_hive").check(s.hive,word) then return "add",{word} end
         end
-    elseif k=="sharedcross" then return "solve",{s.cw.words[s.at].word}
+    elseif k=="sharedcross" or k=="crossrace" then return "solve",{s.cw.words[s.at].word}
     elseif k=="categoryrush" and not s.review then return "done",{"","","","","",""}
     elseif k=="hangman" and not s.word then return "hide",{"PENCIL"}
     elseif k=="wordguess" then return "guess",{s.secret}
@@ -63,7 +63,7 @@ for i=1,5 do
     for _,k in ipairs(require("gzreader_tablegames").ORDER) do play(k,"versus") end
     for _,k in ipairs({"bingo","hangman","wordguess","sharedcross","sharedhive"}) do play(k,"team") end
 end
-for _,kind in ipairs({"sharedcross","sharedhive","wordrace"}) do
+for _,kind in ipairs({"sharedcross","crossrace","sharedhive","wordrace"}) do
     local s=P.new(kind,"versus")
     s.due=os.time()-1
     P.update(s)
@@ -82,6 +82,27 @@ P.update(team,act,pick)
 assert(team.scores[1]==1 and team.scores[2]==1 and not P.delay(team))
 for _=1,3 do P.update(team,choose(team,P.update(team))) end
 assert(team.over and team.result=="Solved together!" and team.scores[1]==4 and team.scores[2]==4)
+do
+    local themes = require("gzreader_tablethemes")
+    local label = "Winter · 12"
+    local plugin = {store={hub={card_themes={{label=label,names={"Winter","Snow","Ice","Wind","Rain"}}}}},save=function() end}
+    local oldScreen,oldBoard=package.loaded.gzreader_tablescreen,package.loaded.gzreader_gameboardscreen
+    package.loaded.gzreader_tablescreen={show=function(_,opts) return opts.room.practice end}
+    package.loaded.gzreader_gameboardscreen={gameName=function(kind) return kind end}
+    for _,kind in ipairs({"lastcard","propertysets"}) do
+        themes.set(plugin,kind,5)
+        local body={kind=kind,setup={}}
+        themes.apply(plugin,body)
+        assert(body.setup.theme==label)
+        local saved = P.open(plugin,kind,"versus")
+        assert(saved.deck_title=="Winter" and saved.custom_suits[2]=="Ice")
+    end
+    plugin.store.hub.card_themes={}
+    assert(themes.index(plugin,"lastcard")==1 and #themes.options(plugin,"propertylane")==4)
+    local resumed = P.open(plugin,"propertysets","resume")
+    assert(P.update(resumed).areas[3].rows[1].t=="Snow")
+    package.loaded.gzreader_tablescreen,package.loaded.gzreader_gameboardscreen=oldScreen,oldBoard
+end
 local cards=P.new("lastcard","versus")
 P.update(cards,"start")
 assert(#cards.tops==1 and #cards.deck==45)

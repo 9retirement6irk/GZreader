@@ -1580,7 +1580,7 @@ local function pageClass()
 
     -- Last Card shares one public, non-interactive discard above the private hand.
     -- Keep the hand wire format so older clients can still show the card.
-    local function discard(page, bb, card, x, y, w, h)
+    local function discard(page, bb, card, x, y, w, h, suits)
         local ch = math.min(h - S(18), S(212))
         local cw = math.min(w - S(16), math.max(S(120), math.floor(ch * 0.76)))
         if cw < 1 or ch < 1 then return end
@@ -1594,6 +1594,8 @@ local function pageClass()
         bb:paintRoundedRect(bx, by, cw, ch, white, S(12))
         bb:paintBorder(bx, by, cw, ch, S(3), black, S(12))
         local face = tostring(card.t or "")
+        if ch >= S(72) and require("gzreader_cardart").draw(bb,bx+S(4),by+S(4),cw-S(8),ch-S(8),
+                face,tostring(card.suit or ""),suits,true) then return end
         local rank, power = face:match("^(%d+) (.+)$")
         if ch < S(100) then
             line(face, 0.32, math.min(S(24), ch*0.27))
@@ -1606,6 +1608,14 @@ local function pageClass()
     end
 
     -- A private hand. The hub only gives playable cards an action.
+    local function illustrated(page, a)
+        if a.id == "tripoly" then return true end
+        local kind = page.room and page.room.kind
+        local first = a.cards and a.cards[1]
+        -- Suit choices and the list of people to ask are buttons, not cards.
+        return (kind == "crazyeights" or kind == "gofish" or kind == "rummy")
+            and (a.upcard or (first and first.suit and first.suit ~= ""))
+    end
     local function handLayout(a, w)
         local n = #(type(a.cards) == "table" and a.cards or {})
         if a.mat and n == 5 then return 5, 1 end
@@ -1614,16 +1624,17 @@ local function pageClass()
     end
     AREAS.hand = {
         want = function(page, a, w)
-            if a.id == "tripoly" then return require("gzreader_tripolyboard").want(page, a, w) end
+            if illustrated(page, a) then return require("gzreader_tripolyboard").want(page, a, w) end
             if a.mat then return { want = S(66), min = S(35) } end
             if a.id == "discard" then return { want = S(254), min = S(72) } end
             local _, rows = handLayout(a, w)
-            return { want = rows * S(a.id == "lastcard" and 137 or 104), min = rows * S(36) }
+            local themed = a.id == "lastcard" or page.room and page.room.kind == "propertysets"
+            return { want = rows * S(themed and 170 or 104), min = rows * S(36) }
         end,
         draw = function(page, bb, a, x, y, w, h)
-            if a.id == "tripoly" then return require("gzreader_tripolyboard").draw(page, bb, a, x, y, w, h) end
+            if illustrated(page, a) then return require("gzreader_tripolyboard").draw(page, bb, a, x, y, w, h) end
             if a.id == "discard" and type(a.cards) == "table" and type(a.cards[1]) == "table" then
-                return discard(page, bb, a.cards[1], x, y, w, h)
+                return discard(page, bb, a.cards[1], x, y, w, h, a.suits)
             end
             local cols, rows = handLayout(a, w)
             local cw, ch = math.min(math.floor(w / cols), S(124)), math.floor(h / rows)
@@ -1663,9 +1674,12 @@ local function pageClass()
                         page:target("act:" .. act, bx, by, bw, bh, function() return page:act(act) end)
                     end
                     local ink = card.selected and white or black
-                    if suit == "" or bh < S(47) then
+                    local themed = a.id == "lastcard" or page.room and page.room.kind == "propertysets"
+                    local painted = themed and bh >= S(74) and require("gzreader_cardart").draw(bb,bx+gap,by+gap,bw-2*gap,bh-2*gap,
+                            rank,suit,a.suits,a.id=="lastcard")
+                    if not painted and (suit == "" or bh < S(47)) then
                         line(rank .. suit:sub(1, 1), bx, by + math.floor(bh / 2), math.min(S(17), bh * 0.58), ink)
-                    else
+                    elseif not painted then
                         line(rank, bx, by + math.floor(bh * 0.36), math.min(S(#rank > 2 and 17 or 30), bh * 0.42), ink)
                         local size = math.min(S(14), bh * 0.24)
                         if #suit > 6 and a.cols then size = math.min(size, bw * 0.16) end
@@ -2073,7 +2087,10 @@ local function pageClass()
                         end
                         self:redraw()
                         UIManager:show(require("ui/widget/confirmbox"):new{
-                            text = _("Share these names with the table?") .. "\n\n" .. answer,
+                            text = ((self.room.kind == "lastcard" or self.room.kind == "propertysets")
+                                and not require("gzreader_hubgames").guest(self.plugin)
+                                and _("Save this set to Hub customization and share it at the table?")
+                                or _("Share these names with the table?")) .. "\n\n" .. answer,
                             ok_text = _("Use theme"), ok_callback = function()
                                 if not self.closed and self:view().rev == rev then self:act(b.id, answer) end
                             end,
@@ -2399,7 +2416,7 @@ function Screen_.picture(bb, x, y, d, kind)
             bb:paintBorder(cx, cy, w, h, thin * 2, black, thin * 3)
             for j = 1, 3 do GC().disc(bb, cx + math.floor(w / 2), cy + math.floor(h * j / 4), math.floor(w * 0.15), black) end
         end
-    elseif kind == "sharedcross" then
+    elseif kind == "sharedcross" or kind == "crossrace" then
         local step = math.floor(d / 5)
         for i = 0, 4 do
             for j = 0, 4 do

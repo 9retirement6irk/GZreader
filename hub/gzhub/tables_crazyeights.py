@@ -117,7 +117,11 @@ class CrazyEights(tables.Rules):
                 if "play:" + c in moves:
                     card["act"] = "play:" + c
                 cards.append(card)
-            areas.append(dict(type="hand", cards=cards))
+            hand_view = dict(type="hand", cards=cards)
+            if state["pile"]:
+                top = state["pile"][-1]
+                hand_view["upcard"] = dict(t=face(top), suit=SUITS[top[1]])
+            areas.append(hand_view)
         return dict(status=status, areas=areas, buttons=buttons,
                     seats=["%d" % len(hand) for hand in state["hands"]], over="Tied for fewest cards.")
 

@@ -7,8 +7,8 @@
 | Device | Firmware | Package | Steps |
 | --- | --- | --- | --- |
 | Kindle 2, Keyboard (3), DX, DX Graphite | any | `gzreader-kindle-legacy-<version>.zip` | [Kindle 2, 3, DX](Install-Kindle-Legacy) |
-| Kindle 4, Kindle Touch | any | `gzreader-kindle-<version>.zip` | [Kindle 4 and Touch](Install-Kindle) |
-| Paperwhite 2 and newer touch Kindles | 5.16.2 or older | `gzreader-kindlepw2-<version>.zip` | [Touch Kindles, firmware ≤ 5.16.2](Install-Kindle-PW2) |
+| Kindle 4, Kindle Touch, Paperwhite 1 (untested) | any | `gzreader-kindle-<version>.zip` | [Kindle 4 and Touch](Install-Kindle) |
+| Paperwhite 2 and newer touch Kindles | 5.16.2.1.1 or older | `gzreader-kindlepw2-<version>.zip` | [Touch Kindles, firmware ≤ 5.16.2.1.1](Install-Kindle-PW2) |
 | Any Kindle | 5.16.3 or newer | `gzreader-kindlehf-<version>.zip` | [Touch Kindles, firmware 5.16.3+](Install-Kindle-HF) |
 | Kobo *(test build)* | any | `gzreader-kobo-<version>.zip` | [Kobo](Install-Kobo) |
 | Nook 1st Edition *(test build)* | 1.x, rooted | `gzreader-nook-1st-edition-<version>.zip` | [Nook 1st Edition](Install-Nook-1st-Edition) |

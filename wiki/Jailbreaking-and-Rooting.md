@@ -33,7 +33,7 @@ Then [install the `kindle` package](Install-Kindle).
 
 Use the method the [Jailbreak Wizard](https://kindlemodding.org/jailbreak-wizard.html) names, for example [WinterBreak](https://kindlemodding.org/jailbreaking/WinterBreak/) on firmware below 5.18.1. GZreader's package brings its own launcher (`documents/GZreader.sh`), so nothing else is needed.
 
-Then install [`kindlepw2`](Install-Kindle-PW2) (firmware 5.16.2 or older) or [`kindlehf`](Install-Kindle-HF) (5.16.3 or newer).
+Then install [`kindlepw2`](Install-Kindle-PW2) (firmware 5.16.2.1.1 or older) or [`kindlehf`](Install-Kindle-HF) (5.16.3 or newer).
 
 ## Kobos
 

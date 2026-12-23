@@ -28,7 +28,7 @@ NAMES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "
          "mosaic": "Mosaic", "mancala": "Mancala", "wordtiles": "Word Tiles", "mahjong": "Mahjong", "hangman": "Hangman",
          "battleship": "Battleship", "wordguess": "Five Letters", "groups": "Groups of Four", "hive": "Spelling Hive",
          "square": "Letter Square", "pattern": "Pattern Tiles", "triangles": "Triangles"}
-MODES = {"words": ("wordcoop", "wordrace"), "hive": ("sharedhive",), "cross": ("sharedcross",), "mahjong": ("mahjongturns",)}
+MODES = {"words": ("wordcoop", "wordrace"), "hive": ("sharedhive",), "cross": ("sharedcross", "crossrace"), "mahjong": ("mahjongturns",)}
 ROOMS = ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship") + TABLE_KINDS
 # (the tables the hub referees, gzhub/tables.py: with people only, after the other games)
 for _kind in TABLE_KINDS:
@@ -245,7 +245,10 @@ def board(hub, me, now=None, manager=False):
                         what=tables.GAMES[kind].WHAT if kind in TABLE_KINDS else None,
                         rooms=sorted(rooms.get(kind, []), key=lambda r: (not r["my_turn"], not r["invited"], r["can_join"], -r["updated"])))
             if kind in TABLE_KINDS and tables.GAMES[kind].THEME_NAMES:
-                card["table_themes"] = tables.GAMES[kind].THEME_NAMES
+                card["table_themes"] = list(tables.GAMES[kind].THEME_NAMES)
+                if kind in ("lastcard", "propertysets"):
+                    from . import table_themes
+                    card["table_themes"].extend(entry["label"] for entry in table_themes.collection(hub.db, me))
             if asked:
                 card["badge"] = "Invite + turn" if yours else "Invite"
             elif yours:
@@ -279,7 +282,7 @@ def board(hub, me, now=None, manager=False):
             # (Challenge friends…, unless the household has challenges turned off)
             theirs = asked_to.get(kind, [])
             card.update(challenges=theirs, can_challenge="challenge" not in off)
-            if kind != "words":
+            if kind not in ("words", "cross"):
                 card["computer_time"] = challenges.took(challenges.PACE[kind])
             if "badge" not in card:
                 if any(r["invited"] for r in theirs):
