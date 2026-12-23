@@ -1352,6 +1352,32 @@ do
     check(fixed == 0 and not trsrc:find("hand(%d"), "…every size on it goes through Trophies.size")
 end
 
+-- Only the two list reads can be replayed after a transport interruption.
+;(function()
+    local api, socket = package.loaded.gzreader_api, package.loaded.socket
+    local hg = require("gzreader_hubgames")
+    local calls, waits, reason, status
+    package.loaded.socket = { sleep = function(s) waits = waits + s end }
+    package.loaded.gzreader_api = { rawRequest = function()
+        calls = calls + 1
+        if calls == 1 then return status, nil, nil, reason end
+        return 200, { me = 1 }
+    end }
+    local function read(method, path, err, code)
+        calls, waits, reason, status = 0, 0, err, code
+        return hg.raw("https://example.com", "", method, "/api/v1/" .. path)
+    end
+    check(read("GET", "people", "temporary failure in name resolution") == 200 and calls == 2 and waits == 1,
+        "people: retry a temporary DNS failure once")
+    check(read("GET", "games", "timeout") == 200 and calls == 2 and waits == 1, "games: recover after a timeout")
+    check(read("GET", "games", nil, 401) == 401 and calls == 1, "never retry an HTTP refusal")
+    check(not read("POST", "games", "closed") and calls == 1, "never create a game twice")
+    check(not read("GET", "games/invites", "timeout") and calls == 1, "invite checks have their own clock")
+    package.loaded.gzreader_api.rawRequest = function() calls = calls + 1; return nil, nil, nil, "timeout" end
+    check(not read("GET", "games", "timeout") and calls == 2, "a sustained outage stops after one retry")
+    package.loaded.gzreader_api, package.loaded.socket = api, socket
+end)()
+
 -- Incoming invite IDs are shared by the check-in, the board and the light poll.
 ;(function()
     local ui = require("ui/uimanager")
@@ -1420,6 +1446,18 @@ end
     top = { _gz_page = board }
     stub("gzreader_gameboardscreen", { instance = board })
     alerts.start(p)
+    local callbacks = {}
+    package.loaded.gzreader_gamefriends.fetch = function(_, _, cb) callbacks[#callbacks + 1] = cb end
+    local cards = require("gzreader_gamefriendsscreen")
+    local before = #shown
+    cards.show(p, "friends")
+    cards.show(p, "games")
+    callbacks[1](nil)
+    check(#shown == before, "a superseded tap cannot display a hub error")
+    guest = "Guest"
+    callbacks[2](nil)
+    check(#shown == before, "a previous player's request cannot display a hub error")
+    guest = nil
     local first = alerts.tick
     alerts.start(p)
     check(not timers[first] and timers[alerts.tick] == 15, "one 15-second timer on the Games tab")
@@ -1430,7 +1468,16 @@ end
     check(not pending, "no invite requests offline or over USB")
     available = true
     reply = { invite_ids = { 11, 15 } }
+    local bg = package.loaded.gzreader_async
+    local background = bg.background
+    bg.background = function(_, cb) cb(nil, "timeout") end
     alerts.tick()
+    bg.background = background
+    alerts.tick()
+    check(not pending and alerts.retry_at > os.time(), "failed invite check pauses the 15-second polls")
+    alerts.take(p, { invite_ids = { 11, 15 }, your_turn = 1 }, true)
+    alerts.tick()
+    check(pending and not alerts.retry_at, "fresh invite data restores the usual checks")
     local request = pending
     alerts.tick()
     check(request == pending, "a slow poll cannot overlap another")

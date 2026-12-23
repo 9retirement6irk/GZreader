@@ -106,8 +106,19 @@ function HG.raw(server, token, method, path, body, timeout, guest)
     local headers = { ["Authorization"] = "Bearer " .. token }
     if guest then headers["X-GZ-Guest"] = require("socket.url").escape(guest) end
     -- (`timeout`: a request the hub holds for news; nothing comes while it's held, so the wait between bytes is as long)
-    local code, data = Api.rawRequest(method, server .. path, { body = body, timeouts = { timeout or 10, timeout or 20 },
-        headers = headers, expected = { [400] = true, [401] = true, [404] = true, [409] = true } })
+    local function send()
+        return Api.rawRequest(method, server .. path, { body = body, timeouts = { timeout or 10, timeout or 20 },
+            headers = headers, expected = { [400] = true, [401] = true, [404] = true, [409] = true } })
+    end
+    local code, data, _, err = send()
+    -- The Kindle can have a route before DNS works. Wait in this worker only.
+    -- Never replay a move, a room watch or an invite poll.
+    if not code and method == "GET" and (path == "/api/v1/people" or path == "/api/v1/games")
+        and (err == "timeout" or err == "closed" or err == "temporary failure in name resolution") then
+        Log.info("hub games: retrying list after", err)
+        require("socket").sleep(1)
+        code, data = send()
+    end
     if type(code) ~= "number" then return nil, "unreachable" end
     return code, type(data) == "table" and data or {}
 end

@@ -140,6 +140,7 @@ return {
             { short = "Draw words in Word Search Race", text = "Use the pen or your finger to draw along a word, circle it on Kindle or tap both ends. The race keeps the same word list as Word search and crosses out each claim." },
             { short = "New Kindle layouts for three games", text = "Last Card marks playable cards with a check. Property Sets shows buildings and duplicate counts by district. Property Lane shows price, rent and cash after a purchase. Hold the Kindle upright for these layouts." },
             { short = "Daily paper: shorter Kindle settings with hub choices greyed out", text = "Read and fetch come first, followed by Feeds, Stories, Reading and Home and tabs. After check-in the Kindle shows where the paper is made and greys out the choices the hub makes for you." },
+            { short = "Games retry after a brief Wi-Fi interruption", text = "Friends and Your online games try again once if Wi-Fi stalls or the hub address temporarily fails to resolve. Repeated taps open one page. Invite checks slow down after a failed check." },
         },
     },
     {
