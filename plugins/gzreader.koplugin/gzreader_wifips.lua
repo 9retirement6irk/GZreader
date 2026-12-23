@@ -28,9 +28,30 @@ update it was downloading crawled at 1–8 KB/s with waits of up to 29 s and
 broke off (2026-11-17; it downloaded at ~250 KB/s before). Anywhere else a
 driver that accepts "off" but doesn't take it gets power saving put back at
 once, and isn't asked again until GZreader restarts.
+
+Putting it back is read afterwards, and done the way the driver itself
+described "on". The owner's Scribe accepted a plain "on" and stayed off: six
+transfers in its logs (2026-11-17 to 12-14) began 8 s to 10 min after a
+"power saving back on" line, on the same connection, with it reading off and
+nothing having turned it off; it read on again only after a new Wi-Fi
+connection (the Colorsoft the same, 2026-12-17). So what the driver answered
+while it was on (PS.how: its value and flags) is kept and given back, then the
+plain "on" if that isn't taken, and "back on" is logged only once it reads on.
+Where neither takes, power saving isn't turned off again until GZreader
+restarts: never turn off what can't be turned back on.
+
+It's put back before GZreader closes or restarts as well (PS.leaving, from
+UIManager.quit). An update's install restarts GZreader a few seconds after
+its download, sooner than PS.LINGER, so the put-back that was waiting never
+ran and the new run didn't know one was owed (the Colorsoft, 2026-12-13: off
+at 13:13:19, installed at 13:13:23, still off at 13:19:33). For a crash, or a
+closing where Wi-Fi was already gone, a mark in /tmp (PS.MARK: the
+interface's name and three numbers) tells the next run, which puts it back at
+its first use of the network.
 ]]
 
 local Log = require("gzreader_log")
+local io_open = io.open -- (io() below is the ioctl module)
 
 local PS = {
     -- big transfers: Net.hold's keys for books, updates, audiobooks
@@ -46,8 +67,15 @@ local PS = {
     io = nil,         -- tests: { get = fn(ifname), set = fn(ifname, on) }
     -- models it's never touched on (see above)
     SKIP_MODELS = { Kindle2 = true, KindleDX = true, KindleDXG = true, Kindle3 = true },
-    ignored = false,  -- "off" didn't take on this Kindle: not asked again
+    ignored = false,  -- "off" didn't take on this Kindle, or "on" didn't after it: not asked again
     model = nil,      -- tests: the device's model
+    how = nil,        -- the driver's own description of "on", read before we turned it off
+    -- "we turned it off and it isn't back yet", for the next run: GZreader
+    -- restarts for every update while the update still has it off. In /tmp, so
+    -- it's gone when the Kindle restarts and the driver starts afresh.
+    MARK = "/tmp/gzreader-wifips",
+    adopted = false,  -- the last run's mark was looked at
+    hooked = false,   -- closing GZreader puts it back (UIManager.quit)
 }
 
 local function model()
@@ -73,17 +101,72 @@ local function io()
     return WP
 end
 
---- "on", "off", or nil, why.
+--- "on", "off", or nil, why; then how the driver describes it (see wifi_power.lua).
 function PS.get()
-    local ok, state, err = pcall(io().get, PS.ifname())
+    local ok, state, err, how = pcall(io().get, PS.ifname())
     if not ok then return nil, tostring(state) end
-    return state, err
+    return state, err, how
 end
 
-local function set(on)
-    local ok, res, err = pcall(io().set, PS.ifname(), on)
+local function set(on, how)
+    local ok, res, err = pcall(io().set, PS.ifname(), on, how)
     if not ok then return nil, tostring(res) end
     return res, err
+end
+
+-- The mark: numbers only (the interface's name, then the driver's value, flags and fixed).
+local function mark(how)
+    local f = io_open(PS.MARK, "w")
+    if not f then return end
+    how = type(how) == "table" and how or {}
+    f:write(string.format("%s %d %d %d\n", PS.ifname(), tonumber(how.value) or 0, tonumber(how.flags) or 0, tonumber(how.fixed) or 0))
+    f:close()
+end
+
+local function unmark() os.remove(PS.MARK) end
+
+local function readMark()
+    local f = io_open(PS.MARK, "r")
+    if not f then return nil end
+    local line = f:read("*l") or ""
+    f:close()
+    local value, flags, fixed = line:match("^%S+ (%-?%d+) (%d+) (%d+)$")
+    if not value then return nil end
+    return { value = tonumber(value), flags = tonumber(flags), fixed = tonumber(fixed) }
+end
+
+local function plain(how)
+    return type(how) ~= "table" or ((tonumber(how.value) or 0) == 0 and (tonumber(how.flags) or 0) == 0)
+end
+
+--- Power saving back on, and looked at afterwards: a driver can accept "on"
+--- and stay off. True once it reads on (or can't be read: Wi-Fi went off,
+--- and starts as the Kindle sets it). Otherwise it stays owed.
+local function putBack(why)
+    local ok, err = set(true, PS.how)
+    if not ok then
+        Log.info("wifi: couldn't turn power saving back on:", tostring(err))
+        return false
+    end
+    local state = PS.get()
+    if state == "off" and not plain(PS.how) then
+        -- the driver's own description wasn't taken: the plain "on" then
+        set(true)
+        state = PS.get()
+    end
+    if state == "off" then
+        -- never turned off again where it can't be put back; the next Wi-Fi
+        -- connection starts it as the Kindle sets it
+        if not PS.ignored then
+            PS.ignored = true
+            Log.warn("wifi: power saving still reads off after turning it back on (driver); not turned off again until GZreader restarts")
+        end
+        return false
+    end
+    PS.restore, PS.how = false, nil
+    unmark()
+    Log.info("wifi: power saving back on" .. (why and (" (" .. why .. ")") or ""))
+    return true
 end
 
 --- Whether `key` is a big transfer.
@@ -96,9 +179,55 @@ function PS.transfer(key)
     return false
 end
 
+--- Closing or restarting GZreader puts it back (set up once something is owed).
+local function hookQuit()
+    if PS.hooked then return end
+    local ok, UIManager = pcall(require, "ui/uimanager")
+    if not ok or type(UIManager) ~= "table" or type(UIManager.quit) ~= "function" then return end
+    PS.hooked = true
+    local quit = UIManager.quit
+    UIManager.quit = function(um, ...)
+        pcall(PS.leaving)
+        return quit(um, ...)
+    end
+end
+
+local function later(fn)
+    local schedule = PS.schedule
+    if not schedule and PS.LINGER > 0 then
+        local ok, UIManager = pcall(require, "ui/uimanager")
+        if ok and type(UIManager) == "table" and UIManager.scheduleIn then
+            schedule = function(secs, cb) UIManager:scheduleIn(secs, cb) end
+        end
+    end
+    if PS.LINGER <= 0 or not schedule then return fn() end
+    local token = {}
+    PS.waiting = token
+    schedule(PS.LINGER, function()
+        if PS.waiting ~= token then return end -- (something started meanwhile, or a later wait took over)
+        fn()
+    end)
+end
+
+-- What the last run left: it turned power saving off and stopped before
+-- putting it back (an update's restart, a crash). This run owes it then.
+-- `starting`: a transfer is about to start, which settles it when it ends.
+local function adopt(starting)
+    if PS.adopted then return end
+    PS.adopted = true
+    local how = readMark()
+    if not how or PS.restore then return end
+    PS.restore, PS.how = true, how
+    hookQuit()
+    Log.info("wifi: power saving was left off when GZreader last stopped: put back by this run")
+    if not starting then later(PS.restoreIdle) end
+end
+
 --- Net.hold(key): the first transfer turns power saving off (if it was on).
 function PS.hold(key)
-    if not PS.transfer(key) or PS.holding[key] then return end
+    local transfer = PS.transfer(key)
+    adopt(transfer)
+    if not transfer or PS.holding[key] then return end
     local first = next(PS.holding) == nil
     PS.holding[key] = true
     PS.waiting = nil -- (a put-back that was waiting is called off)
@@ -108,9 +237,10 @@ function PS.hold(key)
         -- we turned it off a moment ago and hadn't put it back yet: still off, nothing to do
         -- (unless Wi-Fi went off and on meanwhile, which starts it "on" again: then as usual)
         if PS.get() ~= "on" then return end
-        PS.restore = false
+        PS.restore, PS.how = false, nil
+        unmark()
     end
-    local state, why = PS.get()
+    local state, why, how = PS.get()
     if state ~= "on" then
         if not state then Log.info("wifi: power saving unknown, left as it is (" .. tostring(why) .. ")") end
         return
@@ -118,12 +248,17 @@ function PS.hold(key)
     local ok, err = set(false)
     if ok and PS.get() ~= "off" then
         -- accepted but not taken: back as it was, and left alone from now on
-        set(true)
+        set(true, how)
         PS.ignored = true
+        unmark()
         Log.info("wifi: power saving didn't turn off (driver); left on")
     elseif ok then
-        PS.restore = true
-        Log.info("wifi: power saving off while transferring (" .. key .. ")")
+        PS.restore, PS.how = true, how
+        mark(how)
+        hookQuit()
+        -- (the driver's numbers for "on", where it has any: what a put-back has to give back)
+        Log.info("wifi: power saving off while transferring (" .. key .. ")"
+            .. (plain(how) and "" or string.format(" · it was on as value %d, flags %d", tonumber(how.value) or 0, tonumber(how.flags) or 0)))
     else
         Log.warn("wifi: couldn't turn power saving off:", tostring(err))
     end
@@ -134,34 +269,27 @@ end
 function PS.restoreIdle()
     if next(PS.holding) ~= nil or not PS.restore then return end
     PS.waiting = nil
-    local ok, err = set(true)
-    if ok then
-        PS.restore = false
-        Log.info("wifi: power saving back on")
-    else
-        Log.info("wifi: couldn't turn power saving back on:", tostring(err))
-    end
+    putBack()
+end
+
+--- GZreader is closing or restarting (after an update, most often while the
+--- update still counts as transferring): back on now, whatever is running.
+--- What can't be put back stays marked for the next run.
+function PS.leaving()
+    adopt(true)
+    if not PS.restore then return end
+    PS.waiting = nil
+    PS.holding = {}
+    putBack("GZreader is closing")
 end
 
 --- Net.release(key): after the last transfer, power saving back on if we turned it off.
 function PS.release(key)
+    adopt()
     if not PS.holding[key] then return end
     PS.holding[key] = nil
     if next(PS.holding) ~= nil or not PS.restore then return end
-    local schedule = PS.schedule
-    if not schedule and PS.LINGER > 0 then
-        local ok, UIManager = pcall(require, "ui/uimanager")
-        if ok and type(UIManager) == "table" and UIManager.scheduleIn then
-            schedule = function(secs, fn) UIManager:scheduleIn(secs, fn) end
-        end
-    end
-    if PS.LINGER <= 0 or not schedule then return PS.restoreIdle() end
-    local token = {}
-    PS.waiting = token
-    schedule(PS.LINGER, function()
-        if PS.waiting ~= token then return end -- (something started meanwhile, or a later wait took over)
-        PS.restoreIdle()
-    end)
+    later(PS.restoreIdle)
 end
 
 return PS
