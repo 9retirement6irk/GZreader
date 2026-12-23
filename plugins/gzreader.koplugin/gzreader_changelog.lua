@@ -126,6 +126,7 @@ return {
             { short = "Word Search Race for two to six on your hub", text = "Play on one shared grid. Choose the first and last letters of a word to claim it. The first correct claim earns a point." },
             { short = "Crossword Together for two to six on your hub", text = "Choose a clue and fill the same crossword at the same time. Everyone sees the letters from each solved clue." },
             { short = "Mahjong Turns for two to six on your hub", text = "Share a stack of tiles with two to six players. Take one matching pair per turn. Most pairs wins." },
+            { short = "Last Card for two to six on your hub", text = "Play on the suit pile or number pile. A card that matches both earns another turn. Empty your hand first to win." },
         },
     },
     {

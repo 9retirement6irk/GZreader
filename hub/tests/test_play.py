@@ -1315,6 +1315,64 @@ class Tables(PlayCase):
             self.assertEqual(len(got["table"]["areas"][0]["tiles"]), 78 - i * 2)
         self.assertEqual(tables.load(self.hub.db, gid)[0]["scores"], [1, 1])
 
+    def test_last_card_rounds(self):
+        from gzhub import tables
+        g = tables.GAMES["lastcard"]
+        for seed in range(100):
+            rng, n = random.Random(seed), 2 + seed % 5
+            names = list("ABCDEF")[:n]
+            s = g.new(n, {}, rng)
+            with self.assertRaises(tables.Refused):
+                g.act(s, 1, "startgame", None, rng)
+            for bad in (None, [], "too short", "Test\nOne\nTwo\nOne\nFour", "Test\nOne\nTwo\n{0}\nFour"):
+                with self.assertRaises(tables.Refused):
+                    g.act(s, 0, "custom", bad, rng)
+            g.act(s, 0, "custom", "Winter\nSnow\nIce\nWind\nRain", rng)
+            g.act(s, 0, "startgame", None, rng)
+            self.assertEqual(s["theme"][1:], ["Snow", "Ice", "Wind", "Rain"])
+            for _ in range(242):
+                if g.result(s):
+                    break
+                seat = s["turn"]
+                v = g.view(s, seat, names)
+                moves = [c["act"] for a in v["areas"] for c in a.get("cards", []) if "act" in c]
+                moves.extend(b["id"] for b in v["buttons"])
+                g.act(s, seat, rng.choice(moves), None, rng)
+                self.assertEqual(sorted(s["tops"] + s["deck"] + sum(s["hands"], []) + s["used"]), list(range(56)))
+            counts = list(map(len, s["hands"]))
+            self.assertEqual(g.result(s)["winner"], counts.index(min(counts)) if counts.count(min(counts)) == 1 else None)
+
+    def test_last_card_bridge(self):
+        from gzhub import tables
+        g, rng = tables.GAMES["lastcard"], random.Random(2)
+        s = g.new(2, {}, rng)
+        g.act(s, 0, "startgame", None, rng)
+        s.update(tops=[0, 5], hands=[[4, 1], [15]])
+        g.act(s, 0, "4", None, rng)
+        self.assertEqual([b["id"] for b in g.view(s, 0, ["A", "B"])["buttons"]], ["left", "right"])
+        self.assertFalse(g.view(s, 1, ["A", "B"])["buttons"])
+        g.act(s, 0, "left", None, rng)
+        self.assertEqual((s["tops"], s["turn"]), ([5, 4], 0))
+        g.act(s, 0, "1", None, rng)
+        self.assertEqual(g.result(s), {"winner": 0})
+
+    def test_last_card_page_and_kindle(self):
+        self.hub.table_rng = random.Random(1)
+        kindle = self.kindle(self.maya)
+        status, lobby = self.will.ask("/play/api/start", {"kind": "lastcard", "invite": [self.maya_id]})
+        self.assertEqual(status, 200)
+        gid = lobby["id"]
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        path = "/api/v1/games/%d/table" % gid
+        self.assertFalse(kindle(path)[1]["table"]["buttons"])
+        for name in ("theme", "startgame", "48"):
+            status, got = self.will.ask("/play/api/%d/act" % gid, {"act": name})
+            self.assertEqual(status, 200)
+        table = kindle(path)[1]["table"]
+        self.assertTrue(table["my_turn"])
+        self.assertEqual(table["areas"][1]["cards"][1], {"t": "6", "suit": "Moon"})
+        self.assertEqual([seat["text"] for seat in table["seats"]], ["4", "5"])
+
     def test_crazy_eights(self):
         from gzhub import tables
         rules = tables.GAMES["crazyeights"]

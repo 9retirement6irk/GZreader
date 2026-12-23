@@ -1939,7 +1939,52 @@ local function pageClass()
     end
 
     --- One of the table's buttons: with what's picked in the area it names, when it names one.
+    -- The request uses the Kindle's configured provider. The hub receives only confirmed labels.
+    function Page:generate(b)
+        local AI = require("gzreader_ai")
+        if not AI.ready(self.plugin) then
+            self.note = _("Set up AI in Settings first.")
+            return self:redraw()
+        end
+        local dialog
+        dialog = require("ui/widget/inputdialog"):new{
+            title = _("Make a theme"),
+            description = _("Describe a theme for your AI. The names you approve will be shared at this table."),
+            input = "",
+            buttons = { {
+                { text = _("Cancel"), callback = function() UIManager:close(dialog) end },
+                { text = _("Generate"), is_enter_default = true, callback = function()
+                    local wish = require("gzreader_gameboard").wish(dialog:getInputText())
+                    if not wish then return end
+                    UIManager:close(dialog)
+                    local rev = self:view().rev
+                    self.note = _("Making a theme…")
+                    self:redraw()
+                    AI.ask(self.plugin, { system = "Respond only with game labels.", text = b.generate .. wish,
+                        max_tokens = 180, timeout = 60, what = "table theme" }, function(answer)
+                        if self.closed or self:view().rev ~= rev then return end
+                        self.note = ""
+                        if not answer or #answer > 360 then
+                            self.note = _("No theme returned. Try again.")
+                            return self:redraw()
+                        end
+                        self:redraw()
+                        UIManager:show(require("ui/widget/confirmbox"):new{
+                            text = _("Share these names with the table?") .. "\n\n" .. answer,
+                            ok_text = _("Use theme"), ok_callback = function()
+                                if not self.closed and self:view().rev == rev then self:act(b.id, answer) end
+                            end,
+                        })
+                    end)
+                end },
+            } },
+        }
+        UIManager:show(dialog)
+        dialog:onShowKeyboard()
+    end
+
     function Page:press(b, sure)
+        if type(b.generate) == "string" then return self:generate(b) end
         local pick
         -- a button that can't be taken back (Property Lane's Go bankrupt): the hub words what to ask first
         if type(b.ask) == "string" and b.ask ~= "" and not sure then
@@ -2178,6 +2223,14 @@ function Screen_.picture(bb, x, y, d, kind)
             local cx, cy = ox + p[2] * cell + math.floor(cell / 2), oy + p[1] * cell + math.floor(cell / 2)
             Screen_.piece(bb, cx, cy, rad, p[3])
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
+        end
+    elseif kind == "lastcard" then
+        for i = 0, 1 do
+            local cx, cy = x + math.floor(d * (0.03 + i * 0.49)), y + math.floor(d * 0.18)
+            local w, h = math.floor(d * 0.43), math.floor(d * 0.65)
+            bb:paintRoundedRect(cx, cy, w, h, i == 0 and black or white, thin * 3)
+            bb:paintBorder(cx, cy, w, h, thin * 2, black, thin * 3)
+            GC().disc(bb, cx + math.floor(w / 2), cy + math.floor(h / 2), math.floor(w * 0.27), i == 0 and white or black)
         end
     elseif kind == "mahjongturns" then
         local w, h = math.floor(d * 0.43), math.floor(d * 0.7)

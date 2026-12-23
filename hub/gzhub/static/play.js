@@ -267,6 +267,13 @@
     svg("ellipse", { cx: 58, cy: 40, rx: 29, ry: 24, fill: "#226aa3", stroke: "#111", "stroke-width": 2 }, g);
     svg("circle", { cx: 70, cy: 35, r: 5, fill: "#fff" }, g);
   };
+  PIC.lastcard = function (g) {
+    [13, 53].forEach(function (x, i) {
+      svg("rect", { x: x, y: 12, width: 34, height: 56, rx: 4, stroke: "#111", fill: i ? "#fffdf8" : "#265483" }, g);
+      svg("circle", { cx: x + 17, cy: 40, r: 9, fill: i ? "#265483" : "#fffdf8" }, g);
+    });
+  };
+
   PIC.mahjongturns = function (g) {
     PIC.mahjong(g);
     svg("path", { d: "M74 57h18l-6 -6m6 6l-6 6", stroke: "#111", "stroke-width": 3, fill: "none" }, g);
@@ -1921,6 +1928,29 @@
     if (t.state !== "lobby") tableSeats(t, board);
     (t.areas || []).forEach(function (a) { (AREAS[a.type] || function () {})(t, a, board); });
   }
+  // The browser's own model, if installed. Never send a provider key or the host's prompt to the Hub.
+  async function makeTableTheme(t, b) {
+    var model = window.LanguageModel;
+    var game = gameId, answer = "";
+    if (model && model.create) {
+      var wish = window.prompt("Describe the theme for your browser's AI.");
+      if (!wish) return;
+      var session;
+      try {
+        session = await model.create();
+        answer = await session.prompt(b.generate + wish.slice(0, 200));
+      } catch (e) {
+        window.alert("The browser could not generate a theme. You can enter the names yourself.");
+      } finally {
+        if (session) session.destroy();
+      }
+    }
+    if (gameId !== game || !state.table || state.table.rev !== t.rev) return;
+    var text = window.prompt((answer ? "Check the names before sharing." : "Enter your own theme. AI generation needs a supported browser or Kindle.") +
+      " Enter the title and four short suit names separated by commas.", answer.trim().split(/\r?\n/).join(", "));
+    if (text && text.trim()) tableSend(t, b.id, text.split(",").map(function (s) { return s.trim(); }).join("\n"));
+  }
+
   function tableButtons(t, tools) {
     (t.buttons || []).forEach(function (b) {
       var key = el("button", b.main ? null : "plain", b.label);
@@ -1928,6 +1958,7 @@
       key.setAttribute("data-act", b.id);
       key.addEventListener("click", function () {
         var pick = null;
+        if (b.generate) { makeTableTheme(t, b); return; }
         // (a button that can't be taken back, Property Lane's Go bankrupt: the hub words what to ask first)
         if (b.ask && !window.confirm(b.ask)) return;
         if (b.pick) {
