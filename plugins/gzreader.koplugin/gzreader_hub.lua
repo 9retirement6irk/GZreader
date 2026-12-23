@@ -772,6 +772,26 @@ function Hub.takeAiKey(plugin, d)
     return true
 end
 
+--- Which AI service the hub's sign-ins say to use: the AI sign-in changed
+--- there most recently (the highest `rev`) among those this device has taken
+--- (`done[service] == rev`). "claude", "openai", or nil when it has taken
+--- none. Pure. (The hub can keep a key for both: the one changed last is the
+--- one the person just chose.)
+function Hub.aiInUse(items, done)
+    local best, best_rev
+    for _i, item in ipairs(type(items) == "table" and items or {}) do
+        local service = type(item) == "table" and item.service
+        local rev = type(item) == "table" and tonumber(item.rev) or nil
+        if (service == "ai_claude" or service == "ai_openai") and rev and type(done) == "table" and done[service] == rev
+            and (not best_rev or rev > best_rev) then
+            best, best_rev = service, rev
+        end
+    end
+    if best == "ai_claude" then return "claude" end
+    if best == "ai_openai" then return "openai" end
+    return nil
+end
+
 --- Is this device signed in with exactly the sign-in `d` from the hub? nil
 --- for a service where that can't be told (Books with Grimmory: no
 --- password is kept here to compare).
@@ -860,6 +880,7 @@ function Hub.fetchVault(plugin, opts, on_done)
         local failed = type(st.vault.failed) == "table" and st.vault.failed or {}
         st.vault.done, st.vault.failed = done, failed
         local result, newest = { connected = {}, failed = {} }, 0
+        local ai_changed = false -- (an AI key taken just now: then the one in use is the hub's newest)
         for _i, item in ipairs(type(data.items) == "table" and data.items or {}) do
             local rev = tonumber(item.rev) or 0
             if rev > newest then newest = rev end
@@ -878,6 +899,7 @@ function Hub.fetchVault(plugin, opts, on_done)
                 if opened then ok, why = Hub.signIn(plugin, opened) end
                 if ok then
                     done[item.service], failed[item.service] = rev, nil
+                    if item.service == "ai_claude" or item.service == "ai_openai" then ai_changed = true end
                     result.connected[#result.connected + 1] = name
                     Log.info("hub: signed in from the hub's sign-ins:", item.service)
                 else
@@ -890,9 +912,21 @@ function Hub.fetchVault(plugin, opts, on_done)
         end
         st.vault.rev = newest
         -- (which services the hub keeps a sign-in for: for "Send sign-ins to the hub")
+        local had = type(st.vault.has) == "table" and st.vault.has or {}
         st.vault.has = {}
         for _i, item in ipairs(type(data.items) == "table" and data.items or {}) do
             if type(item.service) == "string" then st.vault.has[item.service] = true end
+        end
+        -- AI: the hub's AI sign-ins changed (one taken, or one removed there), so the one in use is the
+        -- one changed at the hub last. Taking a key used to leave the service in use as it was: a device
+        -- that had a Claude key went on asking Claude after the hub was changed to another service.
+        if ai_changed or (had.ai_claude and not st.vault.has.ai_claude) or (had.ai_openai and not st.vault.has.ai_openai) then
+            local use = Hub.aiInUse(data.items, done)
+            local AI = require("gzreader_ai")
+            if use and AI.ready(plugin, use) and AI.provider(plugin) ~= use then
+                AI.setProvider(plugin, use)
+                Log.info("hub: AI now uses", use, "(the AI sign-in changed at the hub most recently)")
+            end
         end
         -- the hub's list of calendar links is gone (the last one was removed there): the ones that came from it go from here too
         if not st.vault.has.calendar_links and type(st.vault.links) == "table" and next(st.vault.links) then
