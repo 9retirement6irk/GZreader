@@ -617,9 +617,9 @@ def move(hub, game_id, me, name, data, now):
         # (kept, and nobody told: nothing the others see has changed)
         save(db, game_id, state, rev, seats, now)
         return None
-    if game["setup"].get("computer") and seat == 1 and game["kind"] in ("sharedhive", "sharedcross", "wordrace"):
+    if game["setup"].get("computer") and seat == 1 and game["kind"] in ("sharedcross", "crossrace", "sharedhive", "wordrace"):
         state["last_computer"] = now
-    if "points" in state and game["kind"] in ("sharedcross", "sharedhive") and name != "resign":
+    if "points" in state and game["kind"] == "sharedhive" and name != "resign":
         state["points"][seat] += 1
     return commit(hub, game, rules, state, rev, seats, seat, text, now)
 

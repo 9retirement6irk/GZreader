@@ -32,7 +32,7 @@ local T = require("ffi/util").template
 local Tables = {
     VIEW = 10, -- how the hub lays a table out for drawing (a hub that sends a newer one: this GZreader says to update)
     --- the games, in the board's order
-    ORDER = { "fivedice", "fourinarow", "categoryrush", "dotsandboxes", "checkers", "propertylane", "crazyeights", "gofish", "rummy", "sharedhive", "wordrace", "wordcoop", "sharedcross", "mahjongturns", "lastcard", "propertysets", "tripoly" },
+    ORDER = { "fivedice", "fourinarow", "categoryrush", "dotsandboxes", "checkers", "propertylane", "crazyeights", "gofish", "rummy", "sharedhive", "wordrace", "wordcoop", "sharedcross", "crossrace", "mahjongturns", "lastcard", "propertysets", "tripoly" },
     GAMES = {
         fivedice = { min = 2, max = 6, seats = { 2, 3, 4 } },
         fourinarow = { min = 2, max = 2, seats = { 2 } },
@@ -42,6 +42,7 @@ local Tables = {
         propertysets = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         lastcard = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         mahjongturns = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
+        crossrace = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         sharedcross = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         wordcoop = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         wordrace = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
@@ -76,7 +77,8 @@ function Tables.title(kind)
     if kind == "sharedhive" then return _("Hive Together") end
     if kind == "wordcoop" then return _("Co-op Word Search") end
     if kind == "wordrace" then return _("Word Search Race") end
-    if kind == "sharedcross" then return _("Crossword Together") end
+    if kind == "crossrace" then return _("Crossword Race") end
+    if kind == "sharedcross" then return _("Co-op Crossword") end
     if kind == "mahjongturns" then return _("Mahjong Turns") end
     if kind == "lastcard" then return _("Last Card") end
     if kind == "propertysets" then return _("Property Sets") end
@@ -98,6 +100,7 @@ function Tables.note(kind)
     if kind == "sharedhive" then return _("One hive, one shared word list") end
     if kind == "wordcoop" then return _("Find words together") end
     if kind == "wordrace" then return _("Find the most words") end
+    if kind == "crossrace" then return _("One point per answer") end
     if kind == "sharedcross" then return _("Solve one crossword together") end
     if kind == "mahjongturns" then return _("Take one pair, then pass the turn") end
     if kind == "lastcard" then return _("Match the suit or number") end

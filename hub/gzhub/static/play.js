@@ -288,7 +288,7 @@
     PIC.mahjong(g);
     svg("path", { d: "M74 57h18l-6 -6m6 6l-6 6", stroke: "#111", "stroke-width": 3, fill: "none" }, g);
   };
-  PIC.sharedcross = PIC.cross;
+  PIC.sharedcross = PIC.crossrace = PIC.cross;
   PIC.wordcoop = function (g) {
     PIC.words(g);
     [66, 82].forEach(function (cx) {
@@ -912,8 +912,8 @@
         box.appendChild(wrap);
       }
       function selectedTheme() { return preset && preset.value; }
-      var shared = c.kind === "sharedcross" || c.kind === "sharedhive";
-      var options = c.kind === "wordcoop" ? ["team"] : shared ? ["team", "versus"] : ["versus"];
+      var shared = c.kind === "crossrace" || c.kind === "sharedhive";
+      var options = c.kind === "wordcoop" || c.kind === "sharedcross" ? ["team"] : c.kind === "sharedhive" ? ["team", "versus"] : ["versus"];
       options.forEach(function (mode) {
         var cpu = el("button", "gbtilebtn");
         cpu.type = "button";
