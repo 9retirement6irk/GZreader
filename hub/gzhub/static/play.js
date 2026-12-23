@@ -568,6 +568,46 @@
     });
   }
 
+  // Close a game (the owner, 2026-12-21: "close games from the your games menu"): one you started, or any of them
+  // when you manage the hub (`may_close`). It's over for everyone, with nobody winning. `then(answer)`: once the hub
+  // has answered (not when the question is answered no).
+  var CLOSE_ASK = "Close this game? It ends for everyone, and nobody wins.";
+  function closeGame(id, button, then) {
+    if (!window.confirm(CLOSE_ASK)) return;
+    if (button) button.disabled = true;
+    ask("POST", "/play/api/" + id + "/close", {}).then(function (r) {
+      if (button) button.disabled = false;
+      then(r);
+    });
+  }
+  // …from a list on the game board (a card's sheet, Friends): the board is fetched again, and the list shown again.
+  function closeKey(g, again) {
+    var b = el("button", "gbroomclose", "Close game");
+    b.type = "button";
+    b.setAttribute("data-close", g.id);
+    b.setAttribute("aria-label", "Close the game: " + g.who);
+    b.addEventListener("click", function () {
+      closeGame(g.id, b, function (r) {
+        if (!r.ok) { window.alert((r.data && r.data.why) || "That didn't work."); return; }
+        closeSheet();
+        ask("GET", "/play/api/board").then(function (s) {
+          if (!s.ok) return;
+          gb = s.data;
+          drawBoard();
+          again();
+        });
+      });
+    });
+    return b;
+  }
+  // (a room's line in a list: what it says of whose go it is, and Close when it's yours to close)
+  function roomTail(li, g, again) {
+    var tail = el("span", "gbroomtail");
+    tail.appendChild(el("span", g.my_turn ? "gbturn" : "note", g.my_turn ? "Your turn" : g.can_join || g.invited ? "Join" : g.no_turns ? "Going" : "Their turn"));
+    if (g.may_close) tail.appendChild(closeKey(g, again));
+    li.appendChild(tail);
+  }
+
   // A game with people, on its card's sheet: the game going (a table game's own key: `key`), New game (an open game, or
   // with people asked), and your games of it on the hub. A game played on your own too (Five Letters) has both.
   function roomParts(box, c, key) {
@@ -615,7 +655,7 @@
       a.setAttribute("data-room", g.id);
       li.appendChild(a);
       // (a game without turns, such as Bingo or Five Letters with two: it's just going)
-      li.appendChild(el("span", g.my_turn ? "gbturn" : "note", g.my_turn ? "Your turn" : g.can_join || g.invited ? "Join" : g.no_turns ? "Going" : "Their turn"));
+      roomTail(li, g, function () { var card = cardOf(c.kind); if (card) openSheet(card); });
       list.appendChild(li);
     });
     box.appendChild(list);
@@ -758,7 +798,7 @@
         var a = el("a", null, c.title + " · " + (g.can_join ? "join " + g.by + "'s game" : g.invited ? g.by + " invited you" : "with " + g.who));
         a.href = prefix + "/play/" + g.id;
         li.appendChild(a);
-        li.appendChild(el("span", g.my_turn ? "gbturn" : "note", g.my_turn ? "Your turn" : g.can_join || g.invited ? "Join" : g.no_turns ? "Going" : "Their turn"));
+        roomTail(li, g, openFriends);
         list.appendChild(li);
       });
     });
@@ -1069,6 +1109,19 @@
         if (window.confirm("Give up this game?")) send("/resign", {});
       });
       tools.appendChild(g);
+    }
+    if (state.may_close) {
+      // (yours to close: you started it, or you manage the hub. Over for everyone, nobody winning.)
+      var shut = el("button", "plain", "Close game");
+      shut.setAttribute("data-close", gameId);
+      shut.addEventListener("click", function () {
+        if (busy) return;
+        closeGame(gameId, shut, function (r) {
+          if (r.ok) { state = r.data; note = ""; } else note = (r.data && r.data.why) || "That didn't work.";
+          draw(); poll();
+        });
+      });
+      tools.appendChild(shut);
     }
     if (tools.firstChild) card.appendChild(tools);
     root.appendChild(card);

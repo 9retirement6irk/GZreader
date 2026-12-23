@@ -308,11 +308,16 @@ function Ch.resultsText(game, events, me)
     local lines = {}
     for _i, r in ipairs(rows) do lines[#lines + 1] = Ch.rowText(r, me) end
     if #rows == 0 then lines[1] = _("Nobody has finished yet.") end
-    if #waiting > 0 then
+    -- (closed, from the hub's Games page or someone's Your challenges: it's over as it stood, and nobody won)
+    local closed = game.state == "over" and type(game.result) == "table" and game.result.closed == true
+    if #waiting > 0 and not closed then
         lines[#lines + 1] = ""
         lines[#lines + 1] = T(_("Still to finish: %1"), HG().namesOf(waiting))
     end
-    if game.state == "over" then
+    if closed then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = _("This challenge was closed on the hub. Nobody wins.")
+    elseif game.state == "over" then
         local w = type(game.result) == "table" and tonumber(game.result.winner)
         lines[#lines + 1] = ""
         if w == me then lines[#lines + 1] = _("You won!")

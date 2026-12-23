@@ -158,7 +158,7 @@ def week(games, now):
 
 
 # ---------------------------------------------------------------- the board
-def rooms_of(g, me, names):
+def rooms_of(g, me, names, manager=False):
     """The table games' rooms this person is in or asked to: { kind: [ {id, who, my_turn, invited, can_join, no_turns} ] }
     (`no_turns`: nobody's turn is set, a game without turns or one not begun: the lists say "Going", not "Their turn")."""
     out = {}
@@ -177,18 +177,20 @@ def rooms_of(g, me, names):
             "id": game["id"], "who": ", ".join(others) or "waiting for someone to join",
             "my_turn": mine and (game["turn"] == me or (game["turn"] is None and isinstance(wait, list) and me in wait and len(game["players"]) > 1)),
             "invited": invited, "can_join": can_join, "by": names.get(game["by"], "someone"), "updated": game["updated"],
-            "no_turns": game["turn"] is None})
+            "no_turns": game["turn"] is None,
+            # (this person may close it from the lists: its maker, or a manager of the hub)
+            "may_close": g.may_close(game, me, manager)})
     return out
 
 
-def board(hub, me, now=None):
-    """What the page draws (/play/api/board)."""
+def board(hub, me, now=None, manager=False):
+    """What the page draws (/play/api/board). `manager`: this person manages the hub (they may close anyone's game)."""
     now = int(now if now is not None else time.time())
     games, _rev = solo.read(hub.db, me)
     g = hub.games
     names = {p["id"]: p["name"] for p in g.people()}
     off = set(g.household()["off"])
-    rooms = rooms_of(g, me, names)
+    rooms = rooms_of(g, me, names, manager)
     waiting = sum(1 for lst in rooms.values() for r in lst if r["my_turn"])
     invites = sum(1 for lst in rooms.values() for r in lst if r["invited"])
     open_ = sum(1 for lst in rooms.values() for r in lst if r["can_join"])

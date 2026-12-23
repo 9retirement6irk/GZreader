@@ -272,6 +272,9 @@
 .gbsheet .gbrooms li:first-child { border-top: 0; }
 .gbsheet .gbrooms a { color: inherit; font-weight: 700; text-decoration: none; }
 .gbsheet .gbturn { color: #1c6fc4; font-weight: 700; font-size: 14px; }
+.gbsheet .gbroomtail { display: flex; align-items: center; gap: 10px; flex: none; }
+.gbsheet .gbroomclose { font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; min-height: 36px; border: 2px solid currentColor; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
+.gbsheet .gbroomclose:disabled { opacity: .5; cursor: default; }
 .gbsheet .gblinks { display: flex; justify-content: flex-end; margin-top: 14px; }
 .gbsheet .gblinks a { color: inherit; font-weight: 700; }
 

@@ -216,7 +216,10 @@ function Room.overText(room)
     else
         local win = Room.winner(room)
         if win == nil and type(room.result) == "table" then win = tonumber(room.result.winner) end
-        if room.closed or win == nil then
+        if room.closed then
+            -- (closed from the hub's Games page, or from someone's Your games: nobody won it)
+            said = _("This game was closed on the hub. Nobody wins.")
+        elseif win == nil then
             said = _("This game is over.")
         else
             said = win == 0 and _("A draw.") or (win == room.me and _("You win!") or T(_("%1 wins."), HG().name(win)))

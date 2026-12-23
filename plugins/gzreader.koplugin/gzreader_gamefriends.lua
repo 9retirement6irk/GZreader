@@ -36,6 +36,14 @@ Several games of a kind at once: the hub has always kept every game a
 person is in; the device kept one ("Continue your online game"). Now
 every one is listed and opened from Your games.
 
+Closing a game (the owner, 2026-12-21: "make it so you can close games
+from the your games menu on the kindle and web ui"): a game you started,
+or any game in your list when you manage the hub, has Close in Your games
+(the hub says which: `may_close` on each game). It asks first
+(`Friends.askClose`), then the hub ends the game for everyone with nobody
+winning (`Friends.closeGame`: /api/v1/games/<id>/close), as Close the game
+on the hub's Games page does. The others' Kindles say it was closed.
+
 Only numbers go in the log (how many games, invites), never names.
 ]]
 
@@ -107,7 +115,8 @@ function Friends.sort(games, me, kind)
                 glance = type(g.glance) == "table" and g.glance or nil, pace = tonumber(g.pace), late = g.late == true,
                 result = type(g.result) == "table" and g.result or nil,
                 challenge = type(g.challenge) == "table" and g.challenge or nil,
-                seats = tonumber(g.seats), code = g.code == true }
+                -- (`may_close`: the hub lets you close it from here: you started it, or you manage the hub)
+                seats = tonumber(g.seats), code = g.code == true, may_close = g.may_close == true and g.state ~= "over" }
             if g.state == "over" then
                 if mine then out.done[#out.done + 1] = item end
             elseif asked and not mine then
@@ -206,6 +215,8 @@ end
 
 --- How a finished game came out for `me`: "won", "lost", "draw" or nil.
 function Friends.outcome(g, me)
+    -- (closed, from the hub's Games page or someone's Your games: nobody won, whatever its glance last said)
+    if g.result and g.result.closed == true then return "closed" end
     local w = g.result and tonumber(g.result.winner)
     if w == nil and g.glance then w = tonumber(g.glance.winner) end
     if w == nil then return nil end
@@ -335,6 +346,50 @@ function Friends.answer(plugin, g, after)
     }
     UIManager:show(d)
     return d
+end
+
+--- Close game `g` at the hub (a game you started, or any when you manage the hub): over for everyone, with nobody
+--- winning. done(true) once it's closed (or was over already), done(false) when it couldn't be, having said why.
+function Friends.closeGame(plugin, g, done)
+    HG().request(plugin, "POST", "/api/v1/games/" .. g.id .. "/close", { close = true }, function(code, data)
+        local why = type(data) == "table" and data.error or nil
+        Log.info("friends: closing game", g.id, "->", tostring(code), tostring(why or ""))
+        if code == 200 then
+            say(_("Closed. It's over for everyone."))
+            return done(true)
+        end
+        if why == "over" then
+            say(_("That game is over already."))
+            return done(true)
+        end
+        if why == "not_closer" then say(_("Only whoever started a game, or a manager of your hub, can close it."))
+        elseif code == 404 then say(_("That game isn't on your hub any more, or your hub needs updating to close games from here."))
+        else say(HG().whyText(nil)) end
+        done(false)
+    end)
+end
+
+--- The words that ask before closing game `g` (pure).
+function Friends.closeText(g, me)
+    local others = HG().namesOf(g.players, me)
+    if others == "" and #g.invited > 0 then others = HG().namesOf(g.invited) end
+    local kind_name = g.challenge and T(_("%1 challenge"), Screen().gameName(g.challenge.game)) or Screen().gameName(g.kind)
+    local what = others ~= "" and T(_("%1 with %2"), kind_name, others) or kind_name
+    return T(_("Close %1?\n\nIt ends for everyone, and nobody wins. It can't be opened again."), what)
+end
+
+--- Ask, then close game `g`: after() once it's closed.
+function Friends.askClose(plugin, g, me, after)
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = Friends.closeText(g, me),
+        ok_text = _("Close the game"),
+        cancel_text = _("Cancel"),
+        ok_callback = function()
+            Friends.closeGame(plugin, g, function(closed) if closed and after then after() end end)
+        end,
+    })
+    return true
 end
 
 --- Take back the invites still waiting in game `g` (yours).
