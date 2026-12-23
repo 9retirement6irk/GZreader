@@ -2548,7 +2548,7 @@ function DrawScreen:apply(out)
         end
         self._stroke_area, self._stroke_grey = nil, nil
     end
-    for _i, tap in ipairs(out.taps) do self:tapAt(tap.x, tap.y) end
+    for _i, tap in ipairs(out.taps) do self:tapAt(tap.x, tap.y, tap.held) end
     if out.sticker_tap then self:stampSticker(out.sticker_tap.x, out.sticker_tap.y) end
     if out.sticker_box then self:stampSticker(nil, nil, out.sticker_box) end
     if out.text_tap then self:textTap(out.text_tap) end
@@ -3162,10 +3162,10 @@ function DrawScreen:inkRefresh(d)
     return DrawScreen.inkRefreshFor(self.sketch.locked, self.sketch, area)
 end
 
-function DrawScreen:tapAt(x, y)
+function DrawScreen:tapAt(x, y, held)
     -- (the voice note's bubble is over the page: a tap on it is its own; this screen reads the touches itself)
     local VB = package.loaded["gzreader_voicebubble"]
-    if VB and VB.shown and VB.inside(VB.shown.dimen, x, y) then return VB.shown:tapped() end
+    if VB and VB.shown and VB.inside(VB.shown.dimen, x, y) then return VB.shown:tapped(held) end
     for i = #self.buttons, 1, -1 do -- (an open panel's buttons are last: first asked)
         local b = self.buttons[i]
         local r = b.rect
