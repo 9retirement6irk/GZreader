@@ -29748,6 +29748,120 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             "over: the hub shows each the other's fleet; in Will's history (" .. tostring(wh and wh.s) .. "); neither Kindle keeps the game")
         local older, why_old = BR.new({ id = 9, by = me, players = { me }, setup = BR.setup(), state = "playing" }, me)
         check(older == nil and why_old == "hub_older" and HG.whyText(why_old):find("hub needs updating", 1, true), "a hub from before keeps: the game isn't opened, and it says to update the hub")
+        -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
+        ;(function()
+            local Again = require("gzreader_gameagain")
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo"
+                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo" and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo"
+                and table.concat(Again.choices("bingo", 4), ",") == "" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo"
+                and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
+                "Play again: the other games that take that many (with one other: all six; two or three: Word Tiles, Hangman, Bingo; more: Bingo)")
+            check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
+                and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
+            local saved = {}
+            for _i, m in ipairs({ "ui/widget/buttondialog", "ui/widget/infomessage", "gzreader_battleshipscreen", "gzreader_mancalascreen" }) do saved[m] = package.loaded[m] end
+            local scheduled = {}
+            for f in pairs(UI.scheduled) do scheduled[f] = true end
+            local asked, said, opened = nil, nil, {}
+            package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) asked = o; return o end }
+            package.loaded["ui/widget/infomessage"] = { new = function(_s, o) said = o.text; return o end }
+            package.loaded["gzreader_battleshipscreen"] = { show = function(_p, o) opened[#opened + 1] = o.room end }
+            package.loaded["gzreader_mancalascreen"] = { show = function(_p, o) opened[#opened + 1] = o.room end }
+            local function rows(o) local t = {}; for _i, r in ipairs(o and o.buttons or {}) do t[#t + 1] = r[1].text end; return table.concat(t, "|") end
+            local function press(o, text) for _i, r in ipairs(o and o.buttons or {}) do if r[1].text == text then return r[1].callback() end end end
+            local function news(dev, room) return select(2, HG.raw(SERVER, dev.store.hub.token, "GET", "/api/v1/games/" .. room.id .. "/events?after=" .. room.seq)) end
+            local pages = {}
+            local function page(dev, room) local pg = { plugin = dev, room = room, on_close = function() end }; pages[#pages + 1] = pg; return pg end
+            local ok_again, err_again = pcall(function()
+                local pw, pm = page(will, bw), page(maya, bm)
+                Again.ended(pw, "battleship", BR.view(bw).over, news(will, bw))
+                local timer = pw.again and pw.again.timer
+                check(timer and UI.scheduled[timer] == Again.DELAY and Again.seen(will, bw.id) and pw.watcher and pw.watcher.follow == true,
+                    "the Battleship game over: its table will ask in a moment (once a game: remembered), and listens for a game made after it")
+                UI.scheduled[timer] = nil
+                timer()
+                check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
+                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Not now",
+                    "it asks: Play again, another game with Maya (each game for two), or Not now (" .. tostring(asked and asked.title) .. ")")
+                local by = {}
+                for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
+                check(by["Play again with Maya"].group == "main" and by["Play again with Maya"].label == "Play again" and by["Mancala with Maya"].group == "new"
+                    and by["Mancala with Maya"].id == "game:mancala" and by["Mancala with Maya"].label == "Mancala" and by["Mancala with Maya"].note == "Sow the stones"
+                    and by["Not now"].group == "extra", "…on a touch screen the game menu's sheet: Play again the main key, the other games tiles with their pictures")
+                Again.ended(pm, "battleship", BR.view(bm).over, news(maya, bm))
+                UI.scheduled[pm.again.timer] = nil
+                -- Will plays again: Maya's table, listening, hears of it at once and asks her
+                local paths, raw = {}, HG.raw
+                HG.raw = function(...) local a = { ... }; paths[#paths + 1] = a[4]; return raw(...) end
+                press(asked, "Play again with Maya")
+                local g2w = opened[1]
+                asked = nil
+                local ok_tick, err_tick = pcall(function() pm.watcher:tick(0) end)
+                HG.raw = raw
+                local followed = false
+                for _i, pth in ipairs(paths) do if pth:find("/events?after=", 1, true) and pth:find("&follow=1", 1, true) then followed = true end end
+                check(ok_tick and g2w and g2w.id ~= bw.id and g2w.players[1] == me and #g2w.players == 1 and UI.closed == pw and followed
+                    and asked and asked.title == "will wants to play again\nBattleship with will" and rows(asked) == "Play|No thanks|Not now",
+                    "Play again: a new game with Maya asked opens in its place; her table, following the old one, asks her (" .. tostring(err_tick or (asked and asked.title)) .. ")")
+                press(asked, "Play")
+                local g2m = opened[2]
+                local _c2, g2 = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. g2w.id)
+                check(g2m and g2m.id == g2w.id and #g2.game.players == 2 and #g2.game.invited == 0, "Play: Maya joins it, and its table opens on her Kindle")
+                -- the next one over: Maya asks for Mancala; Will presses Play again at the same moment: it's hers, and he's asked
+                BR.take(will, g2w, news(will, g2w))
+                BR.resign(will, g2w, function() end)
+                BR.take(will, g2w, news(will, g2w))
+                BR.take(maya, g2m, news(maya, g2m))
+                local pw2, pm2 = page(will, g2w), page(maya, g2m)
+                Again.ended(pw2, "battleship", BR.view(g2w).over, news(will, g2w))
+                Again.ended(pm2, "battleship", BR.view(g2m).over, news(maya, g2m))
+                UI.scheduled[pw2.again.timer] = nil
+                UI.scheduled[pm2.again.timer] = nil
+                Again.ask(pm2)
+                check(asked and asked.title:find("^You won!\nBattleship with will") ~= nil and Again.title(Again.winner(BR, g2w, nil), me) == "Maya won",
+                    "Will gave up: Maya won, both tables say (" .. tostring(asked and asked.title) .. ")")
+                press(asked, "Mancala with will")
+                local g3 = opened[3]
+                Again.ask(pw2)
+                press(asked, "Play again with Maya")
+                check(g3 and g3.id and #opened == 3 and asked and asked.title == "Maya asks you to play Mancala\nMancala with Maya" and rows(asked) == "Play|No thanks|Not now",
+                    "Maya asks for Mancala; Will's Play again at the same time makes nothing: he's asked to hers (" .. tostring(asked and asked.title) .. ")")
+                press(asked, "No thanks")
+                local _c3, g3h = HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. g3.id)
+                check(said == "You said no to Maya's game." and #g3h.game.invited == 0 and g3h.game.players[1] == maya_id, "No thanks: he says no, and is told so")
+                -- once a game: the finished game opened again doesn't ask by itself; New game asks
+                asked = nil
+                local pw3 = page(will, bw)
+                Again.ended(pw3, "battleship", true, news(will, bw))
+                check(pw3.again and pw3.again.timer == nil and asked == nil, "the finished game opened again: it doesn't ask by itself")
+                Again.ask(pw3)
+                check(asked and rows(asked):find("^Play again with Maya|") ~= nil, "…New game there asks")
+                -- not asked: a game closed on the hub, one nobody joined, one going on; a hub from before isn't followed
+                local pc = page(will, { id = 9991, me = me, players = { me, maya_id }, seq = 3 })
+                Again.ended(pc, "mancala", true, { state = "over", result = { closed = true } })
+                local p1 = page(will, { id = 9992, me = me, players = { me }, seq = 1 })
+                Again.ended(p1, "mancala", true, { state = "over" })
+                local pg = page(will, { id = 9993, me = me, players = { me, maya_id }, seq = 5 })
+                Again.ended(pg, "mancala", false, { state = "playing" })
+                local po = page(will, { id = 9994, me = me, players = { me, maya_id }, seq = 5 })
+                po.again = { kind = "mancala", following = true }
+                Again.heard(po, { state = "over", events = {} })
+                check(pc.again == nil and p1.again == nil and pg.again == nil and po.again.following == false,
+                    "not asked: a game closed on the hub's Games page, one nobody joined, one still going; a hub from before isn't listened to")
+            end)
+            check(ok_again, "Play again ran: " .. tostring(err_again))
+            for _i, pg in ipairs(pages) do if pg.watcher then pg.watcher:stop() end end
+            for f in pairs(UI.scheduled) do if not scheduled[f] then UI.scheduled[f] = nil end end
+            for m, v in pairs(saved) do package.loaded[m] = v end
+            local src = {}
+            for _i, k in ipairs({ "battleship", "bingo", "hangman", "mancala", "mosaic", "wordtiles" }) do
+                local f = io.open(PLUGIN .. "/gzreader_" .. k .. "screen.lua"):read("*a")
+                if f:find('require("gzreader_gameagain").ended(self, "' .. k .. '", ', 1, true) and f:find('return require("gzreader_gameagain").ask(self) end', 1, true) then src[#src + 1] = k end
+            end
+            local gm = io.open(PLUGIN .. "/gzreader_gamemenu.lua"):read("*a")
+            check(#src == 6 and gm:find("self.new_label or _(\"NEW GAME\")", 1, true) and gm:find("function GameMenu.gamePicture(", 1, true),
+                "each of the six games asks at its end and at New game on a finished game; the sheet has a heading of its own and each game's picture (" .. table.concat(src, ",") .. ")")
+        end)()
     end
     -- Hangman with people on the hub: one chooses the word (the hub keeps it), the others guess in turns
     do

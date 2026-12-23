@@ -392,6 +392,8 @@ local function pageClass()
             self.asked_word = true
             self:askWord()
         end
+        -- (the end: Play again, or another game with the same people: gzreader_gameagain.lua)
+        require("gzreader_gameagain").ended(self, "hangman", Room().over(self.room), data)
     end
 
     --- Guess a letter (on your own: answered here; in a room: by the hub).
@@ -483,7 +485,11 @@ local function pageClass()
     end
 
     function Page:newGame(asked)
-        if self.room then return self:leave() end
+        if self.room then
+            -- (a finished game with people: Play again, or another game with them)
+            if self.again then return require("gzreader_gameagain").ask(self) end
+            return self:leave()
+        end
         if not asked then
             require("gzreader_gameboardscreen").newGameAsk(self.plugin, "hangman", self, function() self:newGame(true) end)
             return true

@@ -2488,6 +2488,75 @@ class GameServer(HubCase):
         people = {p["id"]: p for p in self.call("maya", "/api/v1/people")[1]["people"]}
         self.assertEqual((people[will]["together"], people[sam]["together"], people[maya]["together"]), (1, 0, 0))
 
+    def test_playing_again(self):
+        """A game made after another (Play again): tied to it as its `next`, seen in its news, a finished game's news held till
+        there's one; two who press at once get one game; only a player of the game before may ask; the latest one made wins."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        first = self.call("will", "/api/v1/games", {"kind": "battleship", "turn": will, "invite": [maya], "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        path = "/api/v1/games/%d" % first["id"]
+        self.call("maya", path + "/join", {"join": True})
+        news = self.call("maya", path + "/events")[1]
+        self.assertEqual((news["follow"], news.get("next")), (True, None))
+        self.call("will", path + "/events", {"kind": "resign", "body": {}, "over": {"winner": maya}})
+        again = {"kind": "battleship", "turn": maya, "invite": [will], "setup": {"rules": 1, "seats": 2}, "after": first["id"]}
+        # only a player of that game may ask, and only for a game that's there
+        self.assertEqual(self.call("sam", "/api/v1/games", dict(again, invite=[will])), (404, {"error": "not_found"}))
+        self.assertEqual(self.call("maya", "/api/v1/games", dict(again, after=99999)), (404, {"error": "not_found"}))
+        self.assertEqual(self.call("maya", "/api/v1/games", dict(again, after="1")), (400, {"error": "bad_request"}))
+        # a finished game's news held for a game after it: Maya asks (Play again), and Will's table, waiting, hears of it at once
+        heard = {}
+
+        def follow():
+            started = time.monotonic()
+            heard["news"] = self.call("will", path + "/events?after=%d&wait=10&follow=1" % news["seq"])[1]
+            heard["took"] = time.monotonic() - started
+        waiter = threading.Thread(target=follow)
+        waiter.start()
+        time.sleep(0.5)
+        status, made = self.call("maya", "/api/v1/games", again)
+        waiter.join(15)
+        self.assertEqual(status, 200)
+        second = made["game"]
+        self.assertEqual((second["players"], second["invited"], second["by"]), ([maya], [will], maya))
+        self.assertLess(heard["took"], 5)
+        self.assertEqual(heard["news"]["next"], {"id": second["id"], "kind": "battleship", "by": maya, "players": [maya],
+                                                  "invited": [will], "state": "playing"})
+        # Will presses Play again too: he's asked to Maya's already, so it's that one (nothing new made)
+        count = self.hub.db.one("SELECT COUNT(*) AS n FROM games")["n"]
+        status, taken = self.call("will", "/api/v1/games", dict(again, turn=will, invite=[maya]))
+        self.assertEqual((status, taken["error"], taken["game"]["id"]), (409, "next_taken", second["id"]))
+        self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM games")["n"], count)
+        # a finished game's news without `follow` isn't held (older devices), and with it but a game after it there, isn't either
+        started = time.monotonic()
+        self.assertEqual(self.call("will", path + "/events?after=%d&wait=10" % news["seq"])[1]["next"]["id"], second["id"])
+        self.assertEqual(self.call("will", path + "/events?after=%d&wait=10&follow=1" % news["seq"])[1]["next"]["id"], second["id"])
+        self.assertLess(time.monotonic() - started, 3)
+        # with nothing after it, a held one ends when its time's up, saying so
+        lone = self.call("will", "/api/v1/games", {"kind": "mancala", "turn": will, "invite": [sam], "setup": {"rules": 1, "seats": 2}})[1]["game"]
+        lone_path = "/api/v1/games/%d" % lone["id"]
+        self.call("sam", lone_path + "/join", {"join": True})
+        self.call("sam", lone_path + "/events", {"kind": "resign", "body": {}, "over": {"winner": will}})
+        started = time.monotonic()
+        quiet = self.call("sam", lone_path + "/events?wait=1&follow=1")[1]
+        self.assertTrue(0.8 < time.monotonic() - started < 5)
+        self.assertEqual((quiet["state"], quiet.get("next"), quiet["follow"]), ("over", None, True))
+        # Will says no to Maya's: it isn't his to see any more; he asks for Mancala after the same game, and that's the game after it now
+        self.call("will", "/api/v1/games/%d/decline" % second["id"], {})
+        self.assertIsNone(self.call("will", path + "/events")[1].get("next"))
+        status, third = self.call("will", "/api/v1/games", dict(again, kind="mancala", turn=will, invite=[maya]))
+        self.assertEqual(status, 200)
+        self.assertEqual(self.call("maya", path + "/events")[1]["next"]["id"], third["game"]["id"])
+        self.assertEqual(self.call("maya", path + "/events")[1]["next"]["kind"], "mancala")
+        # a player of the game before who isn't asked to the game after it doesn't see it
+        trio = self.call("will", "/api/v1/games", {"kind": "hangman", "invite": [maya, sam], "setup": {"rules": 1, "seats": 3}})[1]["game"]
+        trio_path = "/api/v1/games/%d" % trio["id"]
+        self.call("maya", trio_path + "/join", {"join": True})
+        self.call("sam", trio_path + "/join", {"join": True})
+        self.call("will", trio_path + "/events", {"kind": "end", "body": {}, "over": {"winner": will}})
+        self.assertEqual(self.call("will", "/api/v1/games", {"kind": "mancala", "invite": [maya], "setup": {"rules": 1, "seats": 2}, "after": trio["id"]})[0], 200)
+        self.assertEqual(self.call("maya", trio_path + "/events")[1]["next"]["kind"], "mancala")
+        self.assertIsNone(self.call("sam", trio_path + "/events")[1].get("next"))
+
     def test_glance_wins_and_pace(self):
         """A game's glance (the latest a player's device said), wins against each friend, a turn limit and skipping a late turn."""
         will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]

@@ -13,6 +13,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Hub AI gateway:** the setup page's AI tab doesn't offer Your hub's AI (only the Kindle's menu does); no streaming (the Kindle waits for the whole answer, as before); costs are from the prices on the hub's AI page, not the provider's bill.
 - **Daily paper on the hub:** the hub can't make pictures smaller itself (standard library only): it picks among the sizes a feed or page offers. The sync page (Kindles without Wi-Fi) still fetches the feeds itself.
 - **Journal:** the Kindle's settings don't edit causes (read-only from the Memos fork).
+- **Play again (gzreader_gameagain.lua):** the hub's Play page in a browser doesn't ask at a game's end (its rematch invite shows as any invite); a challenge's end doesn't ask; a Kindle with an older GZreader gets the invite with its others, not at the finished game.
 - **Story guide:** merge and split fixes aren't applied; a long book re-reads its text each time the guide opens.
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.
 - **The hub's Play tab (game board):** the table games against the computer (Mancala, Word Tiles, Mosaic, Battleship) and Hangman and Bingo on your own are Kindle-only; challenges aren't made or played on the hub; inviting someone by name is Kindle-only (the hub starts open games).

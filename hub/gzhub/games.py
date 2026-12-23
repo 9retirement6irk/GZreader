@@ -43,6 +43,15 @@ shared and puts it in order:
   games (`invited`) and joins it (`join`) or says no (`decline`), and its
   maker can take an invite back (`uninvite`). Each is a hub event on the
   game's list (`join`, `decline`, `uninvite`), so the players see it.
+- playing again: a game made `after` another (a player of that one asks)
+  is tied to it as its `next` (table `game_next`; the latest made wins).
+  Each player of the one before sees it in that game's news (`next`: the
+  game after, when they may see it), and a finished game's news can be
+  held until there is one (`follow`, with `wait`), so the others hear of a
+  rematch at once while its table is still open. Someone asked to a `next`
+  that's still on who asks for another one `after` the same game is told
+  so (`next_taken`, with that game) instead: two who press Play again at
+  once get one game.
 - friends: `people` says, for the person asking, how many games each other
   person has finished with them (`together`), how many of those the one
   asking won and lost against them (`wins`, `losses`: from the game's
@@ -490,10 +499,18 @@ class Games:
         rows = self.db.all("SELECT id FROM games WHERE state != 'over' OR updated_at >= ? ORDER BY updated_at DESC LIMIT ?", (since, limit))
         return [self.game(row["id"]) for row in rows]
 
-    def create(self, user_id, kind, players, setup, turn=None, open_=False, invite=None):
-        """A new game. Returns (game, None) or (None, why). `invite`: the ids of people asked to it (it isn't open then)."""
+    def create(self, user_id, kind, players, setup, turn=None, open_=False, invite=None, after=None):
+        """A new game. Returns (game, None) or (None, why). `invite`: the ids of people asked to it (it isn't open then).
+        `after`: a game of the asker's that this one follows (playing again): it becomes that game's `next`, unless the
+        asker is still asked to the `next` it has (`next_taken`: they answer that one)."""
         if not (isinstance(kind, str) and NAME.fullmatch(kind)):
             return None, "bad_kind"
+        if after is not None:
+            if not (isinstance(after, int) and not isinstance(after, bool)):
+                return None, "bad_request"
+            before = self.game(after)
+            if not before or user_id not in before["players"]:
+                return None, "not_found"
         house = self.household()
         if kind in house["off"]:
             return None, "kind_off"
@@ -531,6 +548,10 @@ class Games:
         if why:
             return None, why
         with self.db.lock:
+            if after is not None:
+                taken = self.next_of(after, user_id)
+                if taken and taken["state"] != "over" and user_id in taken["invited"]:
+                    return None, "next_taken"
             mine = self.db.one("SELECT COUNT(*) AS n FROM games JOIN game_players ON game_id = id WHERE user_id = ? AND state != 'over'", (user_id,))["n"]
             if mine >= MAX_OPEN_GAMES:
                 return None, "too_many"
@@ -543,7 +564,48 @@ class Games:
                         (cur.lastrowid, secrets.randbelow(2 ** 31 - 1) + 1, json.dumps(deck) if deck is not None else None))
             for other in asked:
                 self.db.run("INSERT INTO game_invites (game_id, user_id, invited_by, at) VALUES (?, ?, ?, ?)", (cur.lastrowid, other, user_id, now))
-            return self.game(cur.lastrowid), None
+            if after is not None:
+                self.db.run("INSERT OR REPLACE INTO game_next (game_id, next_id, by_user, at) VALUES (?, ?, ?, ?)", (after, cur.lastrowid, user_id, now))
+            made = self.game(cur.lastrowid)
+        if after is not None:
+            # (a table that follows the game before hears of this one at once: wait_next)
+            with self.news:
+                self.generation += 1
+                self.news.notify_all()
+        return made, None
+
+    def next_of(self, game_id, viewer):
+        """The game made after this one (playing again), as its players see it, if `viewer` may see it; else None."""
+        row = self.db.one("SELECT next_id FROM game_next WHERE game_id = ?", (game_id,))
+        game = self.game(row["next_id"]) if row else None
+        if not game or not self.may_see(game, viewer):
+            return None
+        return {"id": game["id"], "kind": game["kind"], "by": game["by"], "players": game["players"], "invited": game["invited"],
+                "state": game["state"]}
+
+    def wait_next(self, game_id, viewer, seconds):
+        """Hold on until there's a game after this one that `viewer` may see (next_of), or `seconds` have gone."""
+        deadline = time.monotonic() + max(0, min(seconds, MAX_WAIT))
+        with self.news:
+            if self.waiting >= MAX_WAITERS:
+                return
+            self.waiting += 1
+        try:
+            while True:
+                with self.news:
+                    seen = self.generation
+                # (the database is never asked while `news` is held: create takes them the other way round)
+                if self.next_of(game_id, viewer) is not None:
+                    break
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    break
+                with self.news:
+                    if self.generation == seen:
+                        self.news.wait(left)
+        finally:
+            with self.news:
+                self.waiting -= 1
 
     @staticmethod
     def deck_of(setup):

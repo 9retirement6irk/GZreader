@@ -593,6 +593,8 @@ local function pageClass()
         end
         self:build()
         UIManager:setDirty(self, loud and "flashui" or "ui")
+        -- (the end: Play again, or another game with the same people: gzreader_gameagain.lua)
+        require("gzreader_gameagain").ended(self, "mosaic", Room().view(self.room).over, data)
     end
 
     --- Leave a game with someone: keep it for later, or give up.
@@ -617,7 +619,11 @@ local function pageClass()
     end
 
     function Page:newGame(asked)
-        if self.room then return self:leave() end
+        if self.room then
+            -- (a finished game with people: Play again, or another game with them)
+            if self.again then return require("gzreader_gameagain").ask(self) end
+            return self:leave()
+        end
         if not asked then
             -- (on a device joined to a hub: on your own again, or with someone on the hub?)
             require("gzreader_gameboardscreen").newGameAsk(self.plugin, "mosaic", self, function() self:newGame(true) end)

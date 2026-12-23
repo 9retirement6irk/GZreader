@@ -20,6 +20,11 @@ The same sheet also asks one question (GameMenu.pick: a game's theme, how
 hard it is): the question as its title, a line under it, and the answers as
 a list, each with a line on what it means, a tick on the one that holds, and
 a › on one that opens another list. Many answers go in two columns.
+
+And Play again at the end of a game with people (gzreader_gameagain.lua):
+the main key plays the same again, and the other games with the same people
+are tiles (`id` "game:<kind>": each with a picture of the game) under a
+heading of its own (`new_label`).
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -131,6 +136,14 @@ function Sheet:text(str, face, max_w, fg, bold)
     return w
 end
 
+--- A letter for a tile's picture (Word Tiles'), made once and kept till the sheet closes.
+function Sheet:glyph(str, face, fg)
+    self.glyphs = self.glyphs or {}
+    local key = tostring(str) .. "|" .. tostring(face) .. "|" .. (fg and "grey" or "")
+    if not self.glyphs[key] then self.glyphs[key] = self:text(str, face, nil, fg) end
+    return self.glyphs[key]
+end
+
 function Sheet:build()
     local W, H = self.dimen.w, self.dimen.h
     local F = GameMenu.FONT
@@ -166,7 +179,7 @@ function Sheet:build()
     end
     -- NEW GAME: tiles
     if #g.new > 0 then
-        local label = self:text(_("NEW GAME"), f_label)
+        local label = self:text(self.new_label or _("NEW GAME"), f_label, inner)
         part({ kind = "label", y = y, label = label })
         y = y + label:getSize().h + S(8)
         local across = GameMenu.across(#g.new)
@@ -358,7 +371,13 @@ function Sheet:paintTo(bb, x, y)
             bb:paintRoundedRect(tx, py, p.w, p.h, white, S(12))
             bb:paintBorder(tx, py, p.w, p.h, math.max(2, S(2)), black, S(12))
             local u = S(34) / 34
-            picture(bb, p.id, tx + math.floor((p.w - S(34)) / 2), py + S(14), u, black, Tint.named(GameMenu.TILE_COLOURS[p.id] or "sky"))
+            local game = type(p.id) == "string" and p.id:match("^game:(.+)$")
+            if game then
+                GameMenu.gamePicture(bb, game, tx + math.floor((p.w - S(34)) / 2), py + S(14), u, black, Tint.named(GameMenu.GAME_COLOURS[game] or "sky"),
+                    function(str, face, fg) return self:glyph(str, face, fg) end)
+            else
+                picture(bb, p.id, tx + math.floor((p.w - S(34)) / 2), py + S(14), u, black, Tint.named(GameMenu.TILE_COLOURS[p.id] or "sky"))
+            end
             local ly = py + S(14) + S(34) + S(8)
             p.label:paintTo(bb, tx + math.floor((p.w - p.label:getSize().w) / 2), ly)
             if p.note then p.note:paintTo(bb, tx + math.floor((p.w - p.note:getSize().w) / 2), ly + p.label:getSize().h + S(4)) end
@@ -479,6 +498,75 @@ function GameMenu.pick(o)
         return nil
     end
     return sheet
+end
+
+--- Each game's colour on its tile (a colour screen): Mancala's board, Battleship's ship, Bingo's counters and ball.
+GameMenu.GAME_COLOURS = { mancala = "wood", battleship = "cloud", bingo = "red" }
+
+--- A game's picture on its tile, 34 units square at (x, y): Word Tiles' and Mosaic's own tiles, Hangman's gallows,
+--- a Mancala board, a ship on the sea, a Bingo card with a ball. `tint`: a colour for what's filled (nil on a grey
+--- screen: black, with white in it); `texts(str, face, fg)`: a TextWidget kept by the sheet (Word Tiles' letters).
+function GameMenu.gamePicture(bb, kind, x, y, u, ink, tint, texts)
+    local Tint = require("gzreader_tint")
+    local GC = require("gzreader_gamecolour")
+    local t = math.max(2, math.floor(u * 2.5))
+    -- (whole pixels only, as in a tile's own pictures)
+    local function px(v) return math.floor(v * u + 0.5) end
+    local function fill(bx, by, bw, bh, r) Tint.box(bb, x + px(bx), y + px(by), px(bw), px(bh), tint, ink, r and px(r) or 0) end
+    local function disc(cx, cy, r, colour) GC.disc(bb, x + px(cx), y + px(cy), math.max(1, px(r)), colour) end
+    local function corner(i) return x + px((i - 1) % 2 == 0 and 1 or 18), y + px(i <= 2 and 1 or 18) end
+    if kind == "wordtiles" then
+        local W = require("gzreader_wordtilesscreen")
+        for i, l in ipairs({ "W", "O", "R", "D" }) do
+            local cx, cy = corner(i)
+            W.drawTile(bb, cx, cy, px(15), l, nil, texts)
+        end
+    elseif kind == "mosaic" then
+        local tile = require("gzreader_mosaicscreen").drawTile
+        for i, k in ipairs({ 1, 2, 4, 5 }) do
+            local cx, cy = corner(i)
+            tile(bb, cx, cy, px(15), k)
+        end
+    elseif kind == "hangman" then
+        require("gzreader_hangmanscreen").drawGallows(bb, x + px(3), y + px(1), px(28), px(32), 6)
+    elseif kind == "mancala" then
+        -- the board, a store at each end, two rows of three pits, a stone in some
+        fill(1, 7, 32, 20, 7)
+        for _i, sx in ipairs({ 3, 26.5 }) do bb:paintRoundedRect(x + px(sx), y + px(9.5), px(4.5), px(15), white, px(2)) end
+        for row = 0, 1 do
+            for col = 0, 2 do
+                local cx, cy = 12 + col * 5, 12.5 + row * 9
+                disc(cx, cy, 2.6, white)
+                if (row + col) % 2 == 0 then disc(cx, cy, 1.2, ink) end
+            end
+        end
+    elseif kind == "battleship" then
+        -- a ship: the hull narrowing to the keel, a deckhouse and a funnel, portholes; the sea under it
+        local rows = px(8)
+        for k = 0, rows - 1 do
+            local inset = math.floor(px(4) * k / rows)
+            Tint.box(bb, x + px(3) + inset, y + px(17) + k, px(28) - inset * 2, 1, tint, ink, 0)
+        end
+        fill(10, 11, 12, 6, 1)
+        fill(17, 5, 4, 6)
+        for _i, cx in ipairs({ 11, 17, 23 }) do disc(cx, 20.5, 1.3, white) end
+        for _i, wx in ipairs({ 2, 13, 24 }) do bb:paintRect(x + px(wx), y + px(29), px(8), t, ink) end
+    elseif kind == "bingo" then
+        -- a card three by three with counters on a line, and a ball
+        local c = px(7.5)
+        local gx, gy = x + px(1), y + px(10)
+        local thin = math.max(1, math.floor(t / 2))
+        for i = 0, 3 do
+            bb:paintRect(gx + i * c, gy, thin, c * 3 + thin, ink)
+            bb:paintRect(gx, gy + i * c, c * 3 + thin, thin, ink)
+        end
+        for i = 0, 2 do
+            local cx, cy = gx + i * c + math.floor(c / 2), gy + i * c + math.floor(c / 2)
+            GC.disc(bb, cx, cy, math.max(2, math.floor(c * 0.34)), tint or ink)
+        end
+        disc(28, 8, 5.5, tint or ink)
+        disc(28, 8, 3, white)
+    end
 end
 
 return GameMenu
