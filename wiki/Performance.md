@@ -1,5 +1,6 @@
 What GZreader does to stay quick on the Kindle 3 and other old Kindles. You don't need to do anything: it's all on by itself.
 
+- **On the Nooks the processor runs at full speed when there's work**: their own software speeds it up only slowly, so page turns and menus began at its slowest ([Nook 1st Edition](Nook-1st-Edition#speed)).
 - **Faster drawing** on the Kindle 2, 3, DX and 4: menus and covers draw with KOReader's fast code, about a third quicker per key press. Night mode costs nothing.
 - **Opening a book comes first**: background syncs wait until the first page is up.
 - **Background work runs below the screen**: downloads and syncs never make a page turn wait, and a runaway task can make the Kindle slow, never frozen.
