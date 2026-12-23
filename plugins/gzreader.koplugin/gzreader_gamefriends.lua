@@ -49,7 +49,7 @@ local function Screen() return require("gzreader_gameboardscreen") end
 
 local Friends = {
     --- the friends a game may be started with (its seats less you)
-    MAX = { wordtiles = 3, mancala = 1, mosaic = 1, bingo = 7, hangman = 3, battleship = 1 },
+    MAX = { wordtiles = 3, mancala = 1, mosaic = 1, bingo = 7, hangman = 3, battleship = 1, wordguess = 1 },
     --- a turn limit (days; the hub's setup.pace), for the games taken in turns that can skip one (Word Tiles)
     PACES = { 1, 3, 7, false },
     PACE_KINDS = { wordtiles = true },
@@ -80,6 +80,18 @@ function Friends.ago(t, now)
     return T(_("%1 days ago"), math.floor(d / 86400))
 end
 
+--- A game without turns says who it waits on in its glance (`wait`: people's numbers; Five Letters with two:
+--- whoever has a word to choose or guesses left). Is `who` one of them? `g`: a game as Friends.sort keeps it.
+function Friends.waitsOn(g, who)
+    return g.turn == nil and type(g.glance) == "table" and type(g.glance.wait) == "table" and has(g.glance.wait, who)
+end
+
+--- …and the others it waits on, by name ("" when none, or when it has turns).
+function Friends.waitingFor(g, me)
+    if g.turn ~= nil or type(g.glance) ~= "table" or type(g.glance.wait) ~= "table" then return "" end
+    return HG().namesOf(g.glance.wait, me)
+end
+
 --- The games from GET /api/v1/games sorted for `me` (only `kind`'s when given, and only
 --- the games that can be played with people here): { invites (asked to, not joined),
 --- sent (yours, someone still asked), yours (your turn), theirs (theirs, or waiting for
@@ -107,7 +119,8 @@ function Friends.sort(games, me, kind)
             elseif mine then
                 -- (yours to play once someone's there: nobody's joined yet, it waits on them)
                 local alone = #item.players < 2
-                if item.turn == me and not alone then out.yours[#out.yours + 1] = item else out.theirs[#out.theirs + 1] = item end
+                -- (a game without turns says who it waits on in its glance, `wait`: Five Letters with two)
+                if (item.turn == me or Friends.waitsOn(item, me)) and not alone then out.yours[#out.yours + 1] = item else out.theirs[#out.theirs + 1] = item end
                 -- (sent: your invites, and your code for people without a Kindle while it works and a seat is free)
                 if (item.by == me and #item.invited > 0) or item.code then out.sent[#out.sent + 1] = item end
             end
@@ -162,6 +175,16 @@ end
 
 --- A game's scores, from its glance: "You 212 · Mara 187" (players in seat order), or nil.
 function Friends.scoresText(g, me)
+    -- (Five Letters with two: the guesses each has made so far, in the order they sat down)
+    local tries = g.kind == "wordguess" and g.glance and type(g.glance.tries) == "table" and g.glance.tries
+    if tries then
+        local said = {}
+        for i = 1, math.min(2, #g.players) do
+            local n = tonumber(tries[i])
+            if n then said[#said + 1] = T(n == 1 and _("%1: 1 guess") or _("%1: %2 guesses"), g.players[i] == me and _("You") or HG().name(g.players[i]), n) end
+        end
+        return #said > 0 and table.concat(said, " · ") or nil
+    end
     local sc = g.glance and type(g.glance.scores) == "table" and g.glance.scores
     if not sc then return nil end
     local parts = {}
@@ -216,7 +239,13 @@ function Friends.gameLine(g, me, now)
     local state
     if g.state == "over" then state = _("finished")
     elseif g.turn == me then state = _("your turn")
-    elseif g.turn then state = T(_("%1's turn"), HG().name(g.turn)) end
+    elseif g.turn then state = T(_("%1's turn"), HG().name(g.turn))
+    elseif #g.players > 1 then
+        -- (a game without turns: who it waits on)
+        local them = Friends.waitingFor(g, me)
+        if Friends.waitsOn(g, me) then state = _("your go")
+        elseif them ~= "" then state = T(_("waiting for %1"), them) end
+    end
     local parts = { name .. (who ~= "" and (" " .. who) or "") }
     if state then parts[#parts + 1] = state end
     parts[#parts + 1] = Friends.ago(g.updated, now)

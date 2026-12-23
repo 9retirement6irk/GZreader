@@ -161,7 +161,7 @@ def main():
         # the end of a game with people: each page asks; Will plays again, and Maya's page, following, asks her
         w.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
         m.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
-        check(w.locator(".again button").count() == 6 and "With Maya" in w.locator(".again .note").inner_text(),
+        check(w.locator(".again button").count() == 7 and "With Maya" in w.locator(".again .note").inner_text(),
               "Will's page asks: Play again, or another game for two")
         if SHOTS:
             w.screenshot(path=os.path.join(SHOTS, "play-again-desktop.png"), full_page=True)
@@ -603,6 +603,69 @@ def main():
         fits(m, "The board")
         shot(m, "play-board-phone")
         shot(w, "play-board-desktop")
+
+        step_is("Five Letters with two")
+        # Five Letters head to head: Will chooses a word on his page, Maya hers on her phone; each guesses the other's,
+        # the hub marking every guess; neither page has the other's word until the end
+        w.goto(base + "/play#wordguess")
+        w.wait_for_selector(".gbsheet .gbpeoplebtn")
+        sheet = w.locator(".gbsheet").inner_text()
+        check("with people" in sheet.lower() and "on your hub" in sheet.lower() and w.locator(".gbsheet button[data-kind=wordguess]").count() == 1,
+              "Five Letters' card: on your own as before, and with people: %r" % sheet[:300])
+        w.click(".gbsheet button[data-kind=wordguess]")
+        w.wait_for_url(base + "/play/*")
+        gid = int(w.url.rsplit("/", 1)[1])
+        w.wait_for_selector("#duelword")
+        check("Choose a five-letter word for whoever joins to guess." in w.locator(".status").inner_text(), "Will chooses first: " + w.locator(".status").inner_text())
+        w.fill("#duelword", "crane")
+        w.click("button:has-text('Choose this word')")
+        w.wait_for_selector("text=Your word for the other player: CRANE")
+        join(gid)
+        m.wait_for_selector("#duelword", timeout=30000)
+        check(not m.locator("#duelword").evaluate("e => e === document.activeElement"), "the phone's own keyboard stays closed")
+        # (this hub's word list is four short words: both choose from GZreader's own everyday words)
+        for letter in "TOOTH":
+            m.locator("button.flkey[data-letter=%s]" % letter).tap()
+        check(m.input_value("#duelword") == "TOOTH", "a word typed on the page's keys")
+        m.locator("button:has-text('Choose this word')").tap()
+        m.wait_for_selector("button:has-text('Guess')", timeout=30000)
+        w.wait_for_selector("button:has-text('Guess')", timeout=30000)
+        check("CRANE" not in m.content() and "TOOTH" not in w.content(), "neither page has the other's word")
+        w.fill("#duelword", "other")
+        w.click("button:has-text('Guess')")
+        w.wait_for_selector(".fl:not(.flsmall) .flrow:first-child .flsq.y")
+        w.fill("#duelword", "touch")
+        w.click("button:has-text('Guess')")
+        w.wait_for_selector(".fl:not(.flsmall) .flrow:nth-child(2) .flsq.g")
+        marks = w.locator(".fl:not(.flsmall) .flrow:nth-child(-n+2) .flsq").evaluate_all("l => l.map(e => e.classList.contains('g') ? 'g' : e.classList.contains('y') ? 'y' : '.').join('')")
+        check(marks == "yyy..gg..g", "OTHER and TOUCH against TOOTH, marked by the hub: " + marks)
+        check(w.locator("button.flkey.g[data-letter=O]").count() == 1 and w.locator("button.flkey.n[data-letter=E]").count() == 1, "the keyboard knows O and E")
+        m.wait_for_selector("text=will guessed TOUCH: 3 in place.", timeout=30000)
+        check(m.locator(".flthem .flsmall .flsq").count() == 10 and "will on your word" in m.locator(".flthem").inner_text(), "Maya sees how Will's guesses at her word were marked")
+        for word in ("crown", "plate"):
+            for letter in word.upper():
+                m.locator("button.flkey[data-letter=%s]" % letter).tap()
+            m.locator("button:has-text('Guess')").tap()
+            m.wait_for_selector(".fl:not(.flsmall) .flrow:nth-child(%d) .flsq.g" % (1 if word == "crown" else 2))
+        check("Guess will's word: 4 guesses left." in m.locator(".status").inner_text(), "Maya guesses twice running (no turns): " + m.locator(".status").inner_text())
+        fits(m, "Five Letters with two")
+        shot(m, "play-fiveletters-two-phone")
+        w.fill("#duelword", "tooth")
+        w.click("button:has-text('Guess')")
+        w.wait_for_selector("text=You got it in 3 guesses. Maya is still guessing your word.")
+        check(w.locator("#duelword").count() == 0 and w.locator("button:has-text('Give up')").count() == 0 and m.locator("button:has-text('Give up')").count() == 1,
+              "Will has finished: nothing more to type, and nothing to give up (Maya, still guessing, may)")
+        shot(w, "play-fiveletters-two-desktop")
+        for n, word in enumerate(("GRADE", "CRANE"), 3):
+            for letter in word:
+                m.locator("button.flkey[data-letter=%s]" % letter).tap()
+            m.locator("button:has-text('Guess')").tap()
+            m.wait_for_selector(".fl:not(.flsmall) .flrow:nth-child(%d) .flsq.g" % n)
+        m.wait_for_selector("text=will wins. You: 4 guesses. will: 3 guesses. will's word was CRANE.", timeout=30000)
+        w.wait_for_selector("text=You win! You: 3 guesses. Maya: 4 guesses. Maya's word was TOOTH.", timeout=30000)
+        over = hub.games.game(gid)
+        check(over["state"] == "over" and over["result"] == {"winner": will_id, "tries": [3, 4]}, "over on the hub, Will's in fewer guesses: %r" % (over["result"],))
+        check(w.locator(".again button").count() >= 1, "the end asks to play again")
 
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share

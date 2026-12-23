@@ -233,6 +233,9 @@ table.gboard.bs { --c: min(30px, calc((100vw - 110px) / 11)); table-layout: fixe
 table.gboard.bs td { border: 1px solid #9db7c7; width: var(--c); height: var(--c); line-height: 1; background: #e6f1f7; font-size: calc(var(--c) * 0.5); color: #4a6a7d; }
 table.gboard.bs td.ship { background: #b9b2aa; } table.gboard.bs td.hit { background: #f1b3a6; color: #8b1e10; font-weight: 700; } table.gboard.bs td.sunk { background: #2e211b; color: #fff; font-weight: 700; }
 .hang .word { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; } .hang .word .l { width: 30px; height: 38px; border-bottom: 3px solid currentColor; text-align: center; font-size: 26px; font-weight: 700; line-height: 34px; } .hang .word .l.late { color: #a39384; } .hang .word .gap { width: 16px; }
+.fives { display: flex; flex-wrap: wrap; gap: 10px 28px; } figure.five { margin: 0; } figure.five figcaption { margin: 4px 0; }
+table.gboard.five { border-collapse: separate; border-spacing: 3px; } table.gboard.five td { width: 30px; height: 30px; font-size: 16px; font-weight: 700; border-radius: 5px; color: #fffaf0; background: #8a7765; }
+table.gboard.five td.g { background: #3f8f5b; } table.gboard.five td.y { background: #d9a930; color: #2e211b; }
 table.gboard.bingo th { width: 28px; font-size: 16px; color: var(--terra); } table.gboard.bingo td { width: 30px; height: 26px; font-size: 12px; color: #b9a995; border: 1px solid var(--edge); } table.gboard.bingo td.called { background: #2e211b; color: #fff; font-weight: 700; }
 table.gboard.mancala td, table.gboard.mancala th { border: 2px solid #8a6a45; background: #ecd3ac; width: 44px; height: 44px; font-size: 18px; font-weight: 700; border-radius: 22px; } table.gboard.mancala th.store { background: #fffdf8; border-radius: 16px; font-size: 22px; }
 table.gboard.results td, table.gboard.results th { padding: 4px 10px; text-align: left; border-bottom: 1px dashed var(--edge); }
@@ -1463,7 +1466,7 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
 GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "challenge": "Challenge",
               "hangman": "Hangman", "battleship": "Battleship", "wordguess": "Five Letters", "groups": "Groups of Four", "hive": "Spelling Hive", "square": "Letter Square", "pattern": "Pattern Tiles", "triangles": "Triangles",
               "cross": "Crossword", "words": "Word search", "scramble": "Word scramble", "maze": "Maze", "mahjong": "Mahjong", "sudoku": "Sudoku"}
-GAME_KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "challenge")
+GAME_KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "wordguess", "challenge")
 # each game's little picture on its card: one stroked path (24x24), like the icons
 GAME_ICONS = {
     "bingo": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8v8M9 9.5h4.5a1.75 1.75 0 0 1 0 3.5H9h5a1.75 1.75 0 0 1 0 3.5H9",
@@ -1571,10 +1574,16 @@ def event_words(event, names, kind=None):
     if k == "fleet":
         return "%s placed their fleet." % who
     if k == "word":
-        return "%s chose the word." % who
+        # (Hangman: the one word everyone guesses; Five Letters with two: one of the two)
+        return "%s chose %s word." % (who, "a" if kind == "wordguess" else "the")
     if k == "move" and kind == "battleship" and isinstance(body.get("at"), int) and 1 <= body["at"] <= 100:
         square = "ABCDEFGHIJ"[(body["at"] - 1) % 10] + str((body["at"] - 1) // 10 + 1)
         return "%s fired at %s: %s." % (who, square, "a hit" if body.get("found") is not None else "a miss")
+    if k == "move" and kind == "wordguess" and isinstance(body.get("g"), str):
+        marks = body.get("found") if isinstance(body.get("found"), str) else ""
+        g, y = marks.count("g"), marks.count("y")  # (said as the game's own page and the Kindles say it)
+        how = "that's it" if g == 5 else ", ".join(t for t in ("%d in place" % g if g else "", "%d elsewhere" % y if y else "") if t) or "nothing"
+        return "%s guessed %s: %s." % (who, body["g"][:5], how)
     if k == "move" and kind == "hangman" and isinstance(body.get("l"), str):
         return "%s guessed %s: %s." % (who, body["l"][:1], "it's in the word" if body.get("found") else "not in the word")
     if k == "move":

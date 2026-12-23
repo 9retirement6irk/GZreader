@@ -28,6 +28,8 @@ NAMES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "
          "battleship": "Battleship", "wordguess": "Five Letters", "groups": "Groups of Four", "hive": "Spelling Hive",
          "square": "Letter Square", "pattern": "Pattern Tiles", "triangles": "Triangles"}
 ROOMS = ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship")
+# (played on your own and with people too: the card is the game on your own, with the hub's games of it besides)
+BOTH = ("wordguess",)
 KEEP = 2
 # (the games played on your own on the hub: each with view/act, as gzhub/solo.py's)
 SOLO = dict(solo.PUZZLES)
@@ -157,10 +159,11 @@ def week(games, now):
 
 # ---------------------------------------------------------------- the board
 def rooms_of(g, me, names):
-    """The table games' rooms this person is in or asked to: { kind: [ {id, who, my_turn, invited, can_join} ] }."""
+    """The table games' rooms this person is in or asked to: { kind: [ {id, who, my_turn, invited, can_join, no_turns} ] }
+    (`no_turns`: nobody's turn is set, a game without turns or one not begun: the lists say "Going", not "Their turn")."""
     out = {}
     for game in g.mine(me):
-        if game["kind"] not in ROOMS or game["state"] == "over":
+        if (game["kind"] not in ROOMS and game["kind"] not in BOTH) or game["state"] == "over":
             continue
         mine = me in game["players"]
         invited = not mine and me in game.get("invited", [])
@@ -168,9 +171,13 @@ def rooms_of(g, me, names):
         if not (mine or invited or can_join):
             continue
         others = [names.get(p, "someone") for p in game["players"] if p != me]
+        # (a game without turns says who it waits on in its glance: Five Letters with two)
+        wait = (game.get("glance") or {}).get("wait") if isinstance(game.get("glance"), dict) else None
         out.setdefault(game["kind"], []).append({
-            "id": game["id"], "who": ", ".join(others) or "waiting for someone to join", "my_turn": mine and game["turn"] == me,
-            "invited": invited, "can_join": can_join, "by": names.get(game["by"], "someone"), "updated": game["updated"]})
+            "id": game["id"], "who": ", ".join(others) or "waiting for someone to join",
+            "my_turn": mine and (game["turn"] == me or (game["turn"] is None and isinstance(wait, list) and me in wait and len(game["players"]) > 1)),
+            "invited": invited, "can_join": can_join, "by": names.get(game["by"], "someone"), "updated": game["updated"],
+            "no_turns": game["turn"] is None})
     return out
 
 
@@ -185,7 +192,7 @@ def board(hub, me, now=None):
     waiting = sum(1 for lst in rooms.values() for r in lst if r["my_turn"])
     invites = sum(1 for lst in rooms.values() for r in lst if r["invited"])
     open_ = sum(1 for lst in rooms.values() for r in lst if r["can_join"])
-    invite_names = [NAMES[k] for k in GAMES if any(r["invited"] for r in rooms.get(k, []))]
+    invite_names = [NAMES[k] for k in GAMES if any(r["invited"] for r in rooms.get(k, []))]  # (a game with a card of either kind)
     cards, going = [], []
     for kind in GAMES:
         card = {"kind": kind, "title": NAMES[kind], "tab": TAB_OF[kind]}
@@ -215,6 +222,17 @@ def board(hub, me, now=None):
             if kind in puzzles.GAMES:
                 s = puzzles.playing(games, kind)
                 card["level"] = (s or {}).get("level") or "normal"
+            if kind in BOTH:
+                # (with people too: its games on the hub, and an invite or an open game said on the card)
+                theirs = rooms.get(kind, [])
+                card.update(with_people=True, off=kind in off,
+                            rooms=sorted(theirs, key=lambda r: (not r["my_turn"], not r["invited"], r["can_join"], -r["updated"])))
+                if any(r["invited"] for r in theirs):
+                    card["badge"] = "Invite + turn" if any(r["my_turn"] for r in theirs) else "Invite"
+                elif any(r["my_turn"] for r in theirs):
+                    card["badge"] = "Your turn"
+                elif any(r["can_join"] for r in theirs):
+                    card["badge"] = "Open game"
         if card["how"] == "started":
             going.append(kind)
         cards.append(card)
