@@ -1,8 +1,15 @@
 -- Device-local UI privacy. The verifier never travels with copied preferences.
--- The keypad is painted last by UIManager, above even modal dialogs and toasts.
+-- The keypad is painted last by UIManager, above even modal dialogs and toasts,
+-- over the Home wallpaper when there is one. While a sleep screen is up (the
+-- Kindle asleep) it waits under it: the sleep screen is drawn over it, so the
+-- sleep picture shows, and it comes up on wake. Each key tapped shows for a
+-- moment: the key turns black and its digit stands in the row of dots, then
+-- becomes a dot (the owner, 2026-12-19).
 local _ = require("gettext")
 local UI = require("ui/uimanager")
-local Lock = { key = "gz_screen_lock", failures = 0 }
+local Lock = { key = "gz_screen_lock", failures = 0,
+    REVEAL = 1.5, -- seconds a digit just tapped shows in the row (and its key black) before it's a dot
+}
 local labels = { all = _("All of GZreader"), notes = _("Notes only"), off = _("Off") }
 local function crypto()
     if not package.loaded.gzreader_spake then
@@ -15,9 +22,26 @@ local function redraw(full)
     UI:setDirty(full and "all" or nil, full and "full" or "ui")
 end
 
-local function prompt(stage, target, after)
+-- `quiet`: not drawn now (a sleep screen is up: it comes up on wake)
+local function prompt(stage, target, after, quiet)
     Lock.prompt = { stage = stage, target = target, after = after, digits = "", focus = 1 }
-    redraw(true)
+    if not quiet then redraw(true) end
+end
+
+--- While a sleep screen is up (the Kindle asleep, or awake with the sleep screen kept until a tap): its place in the
+--- window stack. The keypad waits under it: the sleep screen and whatever is above it (KOReader's gesture lock, a
+--- toast) are drawn over the keypad (Lock.paint) and hear input themselves (UIManager), so the sleep picture shows and
+--- a tap still closes it; the keypad comes up after. Where the sleep screen doesn't cover the screen (a message alone,
+--- a picture on no background) the keypad shows around it, not what was on the screen. "Leave the screen as it is"
+--- has none: the keypad covers the screen while the Kindle sleeps.
+function Lock.dormant()
+    local Screensaver = package.loaded["ui/screensaver"]
+    local widget = type(Screensaver) == "table" and Screensaver.screensaver_widget or nil
+    if not widget then return nil end
+    for i, window in ipairs(UI._window_stack or {}) do
+        if window.widget == widget then return i end
+    end
+    return nil
 end
 
 function Lock.start()
@@ -41,7 +65,7 @@ end
 function Lock.sleep()
     Lock.granted = nil
     Lock.prompt = nil -- discard even partially entered setup codes
-    if Lock.config and (Lock.config.mode == "all" or Lock.visible()) then prompt("unlock") end
+    if Lock.config and (Lock.config.mode == "all" or Lock.visible()) then prompt("unlock", nil, nil, Lock.dormant()) end
 end
 
 function Lock.visible()
@@ -117,13 +141,55 @@ local function submit(p)
 end
 
 local keys = { "1","2","3","4","5","6","7","8","9","del","0","back" }
+local index = {}
+for i, key in ipairs(keys) do index[key] = i end
+
+local function layout(screen)
+    local w, h = screen:getWidth(), screen:getHeight()
+    local step = math.floor(math.min(w / 4, h / 7))
+    return math.floor((w - 3 * step) / 2), math.floor(h / 2 - step), step
+end
+
+local function device_screen()
+    local ok, Device = pcall(require, "device")
+    return ok and type(Device) == "table" and Device.screen or nil
+end
+
+-- What a key changed, drawn again: the row of dots and the keys tapped now and before (quicker on e-ink than the
+-- whole screen); the whole keypad where the screen isn't known.
+local function show_press(p, before)
+    local s = device_screen()
+    if not s then return redraw() end
+    local Geom = require("ui/geometry")
+    local x, y, step = layout(s)
+    UI:setDirty(nil, "ui", Geom:new{ x = 0, y = math.floor(y - step * 1.2), w = s:getWidth(), h = math.ceil(step * 0.9) })
+    for _, i in ipairs({ p.pressed or 0, before or 0 }) do
+        if i > 0 then UI:setDirty(nil, "ui", Geom:new{ x = x + ((i - 1) % 3) * step, y = y + math.floor((i - 1) / 3) * step, w = step, h = step }) end
+    end
+end
+
+-- The digit shown and the key black for Lock.REVEAL seconds, then a dot and a white key again.
+local function hide_later(p)
+    if Lock.hiding then UI:unschedule(Lock.hiding) end
+    Lock.hiding = function()
+        Lock.hiding = nil
+        if Lock.prompt ~= p or p.checking then return end
+        local before = p.pressed
+        p.reveal, p.pressed = nil, nil
+        show_press(p, before)
+    end
+    UI:scheduleIn(Lock.REVEAL, Lock.hiding)
+end
+
 function Lock.press(key)
     local p = Lock.prompt
-    if not p then return end
+    if not p or p.checking then return end
     if key == "back" then
         if p.stage ~= "unlock" then Lock.prompt = nil; redraw(true) end
         return
     end
+    local before = p.pressed
+    p.pressed, p.reveal = index[key], nil
     if Lock.until_time and os.time() < Lock.until_time then
         p.message = _("Try again in 30 seconds")
     elseif key == "del" then
@@ -131,19 +197,27 @@ function Lock.press(key)
     elseif key:match("^%d$") then
         p.message = nil
         p.digits = p.digits .. key
+        p.reveal = #p.digits
         if #p.digits == 6 then
-            local ok, after = pcall(submit, p)
-            if not ok then p.digits, p.message = "", _("Passcode unavailable")
-            elseif after then after() end
+            -- (the sixth shown first, then checked: checking takes a moment on an older Kindle)
+            p.checking = true
+            show_press(p, before)
+            UI:scheduleIn(0.05, function() Lock.check(p) end)
+            return
         end
     end
-    redraw()
+    show_press(p, before)
+    hide_later(p)
 end
 
-local function layout(screen)
-    local w, h = screen:getWidth(), screen:getHeight()
-    local step = math.floor(math.min(w / 4, h / 7))
-    return math.floor((w - 3 * step) / 2), math.floor(h / 2 - step), step
+--- The six digits of prompt `p` checked, once the sixth was shown.
+function Lock.check(p)
+    if Lock.prompt ~= p or not p.checking then return end
+    p.checking, p.reveal, p.pressed = nil, nil, nil
+    local ok, after = pcall(submit, p)
+    if not ok then p.digits, p.message = "", _("Passcode unavailable")
+    elseif after then after() end
+    redraw()
 end
 
 local moves = { Left = -1, Right = 1, Up = -3, Down = 3 }
@@ -173,32 +247,74 @@ local titles = { new = _("Choose a 6-digit passcode"), confirm = _("Repeat your 
 function Lock.paint(screen)
     local p = Lock.prompt
     local bb = screen.bb
+    local sleep = Lock.dormant()
+    local over = sleep and UI._window_stack[sleep].widget
+    -- (a sleep screen on a background of its own covers all of the keypad: UIManager has drawn it, nothing to add)
+    if over and over.covers_fullscreen and over.background then return end
     local B = require("ffi/blitbuffer")
     local Font = require("ui/font")
     local Text = require("ui/widget/textwidget")
     local x, y, step = layout(screen)
-    local mid = math.floor(screen:getWidth()/2)
-    local function label(str, cx, cy, size, width, inverse)
-        local w = Text:new{ text = str, max_width = width, face = Font:getFace("cfont", size),
+    local sw, sh = screen:getWidth(), screen:getHeight()
+    local mid = math.floor(sw/2)
+    -- the Home wallpaper behind it, as Home draws it (its opacity, dark mode), when there is one
+    local wall = Lock.wallpaper(bb, sw, sh)
+    if not wall then bb:fill(B.COLOR_WHITE) end
+    local function label(str, cx, cy, size, width, inverse, bold, plate)
+        local w = Text:new{ text = str, max_width = width, face = Font:getFace("cfont", size), bold = bold,
             fgcolor = inverse and B.COLOR_WHITE or B.COLOR_BLACK }
         local d = w:getSize()
-        w:paintTo(bb, math.floor(cx-d.w/2), math.floor(cy-d.h/2))
+        local lx, ly = math.floor(cx-d.w/2), math.floor(cy-d.h/2)
+        if plate and wall then
+            -- (over a picture: on a white card of its own, to be read)
+            local m = math.max(2, math.floor(step*0.1))
+            bb:paintRoundedRect(lx-2*m, ly-m, d.w+4*m, d.h+2*m, B.COLOR_WHITE, 2*m)
+        end
+        w:paintTo(bb, lx, ly)
         w:free()
     end
-    bb:fill(B.COLOR_WHITE)
-    label(titles[p.stage], mid, y-step*1.65, 24, mid*1.9)
-    label(p.message or (string.rep("●  ", #p.digits)..string.rep("○  ", 6-#p.digits)), mid, y-step*0.75, 19, mid*1.9)
+    label(titles[p.stage], mid, y-step*1.65, 24, mid*1.9, false, false, true)
+    label(p.message or Lock.dots(p), mid, y-step*0.75, 19, mid*1.9, false, true, true)
     for i, key in ipairs(keys) do
         if key ~= "back" or p.stage ~= "unlock" then
             local left, top = x + ((i-1)%3)*step, y + math.floor((i-1)/3)*step
-            local focus = p.focus == i and not require("device"):isTouchDevice()
+            -- (black: the key a keyboard Kindle's cursor is on, or the key just tapped)
+            local dark = (p.focus == i and not require("device"):isTouchDevice()) or p.pressed == i
             local pad = math.floor(step*0.06)
+            if wall then bb:paintRoundedRect(left+pad, top+pad, step-2*pad, step-2*pad, B.COLOR_WHITE, pad) end
             bb:paintBorder(left+pad, top+pad, step-2*pad, step-2*pad, math.max(1,math.floor(step/60)), B.COLOR_BLACK, pad)
-            if focus then bb:paintRect(left+pad, top+pad, step-2*pad, step-2*pad, B.COLOR_BLACK) end
+            if dark then bb:paintRoundedRect(left+pad, top+pad, step-2*pad, step-2*pad, B.COLOR_BLACK, pad) end
             local text = key == "del" and _("Delete") or key == "back" and _("Cancel") or key
-            label(text, left+step/2, top+step/2, #key == 1 and 26 or 15, step-2*pad, focus)
+            label(text, left+step/2, top+step/2, #key == 1 and 26 or 15, step-2*pad, dark)
         end
     end
+    -- a sleep screen that is up (and what is above it) drawn again over the keypad (Lock.dormant)
+    if sleep then
+        for i = sleep, #UI._window_stack do
+            local window = UI._window_stack[i]
+            window.widget:paintTo(bb, window.x or 0, window.y or 0)
+        end
+    end
+end
+
+--- The row under the title: a dot for each digit entered (the one just tapped as its digit, for a moment), a ring for
+--- each still to come.
+function Lock.dots(p)
+    local marks = {}
+    for i = 1, 6 do
+        marks[i] = i > #p.digits and "○" or (p.reveal == i and p.digits:sub(i, i)) or "●"
+    end
+    return table.concat(marks, "  ")
+end
+
+--- The Home wallpaper painted over all of `bb` (ZenOS's: its picture, opacity and dark mode), when there is one: true.
+function Lock.wallpaper(bb, w, h)
+    local ok, Bg = pcall(require, "common/ui/background")
+    if not ok or type(Bg) ~= "table" or not Bg.library_path or not Bg.paintScreenRegion then return false end
+    local okp, path = pcall(Bg.library_path)
+    if not okp or type(path) ~= "string" or path == "" then return false end
+    local okw, painted = pcall(Bg.paintScreenRegion, bb, 0, 0, 0, 0, w, h, path)
+    return okw and painted == true
 end
 
 function Lock.item()

@@ -20,6 +20,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - For an overlay that lets the drawing keep the pen, `invisible` also makes `UIManager:setDirty` skip painting that widget even though it queues a refresh. See `gzreader_voicebubble.lua`. On a Scribe even an ordinary fast refresh leaves pen mode. Use `PenMode.ink` for small monochrome changes while pen mode is on and the overlay is unobscured.
 - `TextBoxWidget` paints its own background and has no alpha; pass `bgcolor` on anything not white, or draw text as ink.
 - A full-screen page sets `covers_fullscreen = true`.
+- A sleep screen is `Screensaver.screensaver_widget`, a modal window. A message on no background doesn't cover the screen (`covers_fullscreen` false) and a picture on no background leaves its edges: something that must hide the screen while the Kindle sleeps (the passcode keypad) is drawn under the sleep screen, not left out.
 - On touch Kindles (Paperwhite, Scribe) a region redrawn with `"fast"` can leave pieces of what was there: use `Touch.liveRefresh()` (`"fast"` with keys, `"ui"` on touch). The emulator can't show this.
 - The file browser's list has its own `onMenuSelect` / `onMenuHold` set on the instance (ZenOS's tab bar): wrapping `FileChooser.onMenuSelect` on the class isn't reached. Wrap the instance's too (`View.hookPlayers` in `gzreader_shelfview.lua`).
 - A black `Button` needs its label's `fgcolor` set white after it's made, and its own focus mark (the default turns it inside out).
@@ -35,6 +36,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 
 **Tests and the emulator**
 - **Colour screenshots from the emulator:** its screen is 8-bit grey. Paint the window stack onto a `TYPE_BBRGB32` canvas and `writePNG` it, after switching colour on everywhere it is asked: `Screen.isColorEnabled`, `Screen.isColorScreen`, `Device.hasColorScreen`, `gzreader_colour.enabled`, `ffi/mupdf.color`, `ffi/pic.color`, `CanvasContext:setColorRenderingEnabled(true)` (without the last four, covers decode grey). `emulator/colour_shots.lua` (#671) does it; the demo library with colour covers is `demo/colour_covers.py`'s.
+- `E.tap` is handled at the emulator's next loop: check what a tap did in a later step, and don't close a sleep screen in the step that taps it, or the tap lands on what was under it.
 - **The landing page's gallery is the model picker** (`docs/index.html` `MODELS` + `GROUPS`; the `<figure>`s near the top are its no-script fallback). `sync_page_test.py` counts the picker's devices by maker.
 - **CI's "open a book" CPU budget** sits near its +50% limit on fast runners for branches from #667 on (about 20% above #657 on like runners; local runs too noisy to confirm, cause not found). #643 fixes the check on fast runners; until it's merged, merge its branch in or rerun.
 - **Before `git worktree add`, check the path and branch name don't exist**: a failed add leaves the shell in the old directory, and the next commands (merges) run on whatever is checked out there.
