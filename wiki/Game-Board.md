@@ -309,12 +309,14 @@ Choose **Cards → Rummy** for one round of closed Rummy for two to six. Everyon
 
 Open **Cards → Tripoly** on the Kindle or the hub’s Play page. Play with two to six people or against the computer. A Kindle can save a computer game and resume it offline.
 
-Everyone starts with **100 chips**. Each round, put one chip on each of **10, J, Q, K, A** and one in the **Kitty**. The five circles show how many chips each rank will pay. Unclaimed chips stay on their ranks for the next round.
+Everyone starts with **100 chips**. Each round costs **8 chips**. Put one chip on each of the eight spaces around the board. The numbers show the chips available, including unclaimed chips from earlier rounds. The **Pot** in the middle holds poker bets. The board shows hearts until the winning suit is chosen.
+
+Cards have ranks in both corners, suit symbols and illustrated jacks, queens and kings. Hearts and diamonds are red on color screens. Your poker picks have a bar along the bottom. In Michigan Rummy, a heavy outline marks the cards you can play.
 
 1. **Deal.** One deck of 52 cards is split among the players and an extra hand. The dealer can take the extra hand blind or offer it to the other players. The highest bidder pays the dealer. Taking the hand permanently replaces your own. The discarded hand, or the unsold extra, becomes the **Ghost Deck** and stays out of play.
 2. **Choose a suit.** Anyone may raise or pass in any order in both auctions. A pass lasts for that auction. The last high bidder pays the Kitty and picks a suit. If everyone passes, the dealer picks for free.
 3. **Poker.** The player on the dealer’s right opens. Your best five are marked. Tap a marked card and then its replacement to change your hand. Check, bet, raise, call or fold. The remaining players show their five. Best hand takes the poker pot. Ties split it, with spare chips going in order from the dealer’s right. Tap **Michigan Rummy** when ready.
-4. **Michigan Rummy.** Everyone gets their entire hand back, even if they folded. The player on the dealer’s right leads any card. Whoever holds the next rank in that suit plays it. The winning suit pays out its marked ranks as you play them.
+4. **Michigan Rummy.** Everyone gets their entire hand back, even if they folded. The player on the dealer’s right leads any card. Whoever holds the next rank in that suit plays it. Play **10, J, Q, K or A** in the winning suit to take that space’s chips. Play both the **King and Queen** in that suit for their bonus. The first person to play **8, 9 and 10** in any one suit takes that bonus. You can play the cards in any order over the course of the round.
 5. **Blocked runs.** An ace ends a run. So does a missing card, including one in the Ghost Deck. The last player leads their lowest card of the opposite color. Press **No black!** or **No red!** if you have none. Play passes to the right until someone can lead. If nobody has that color, the original leader plays their lowest remaining card.
 6. **Payout.** First out takes the Kitty and one chip from each opponent for each card that opponent holds. Choose **Deal again** to rotate the dealer if everyone agrees. **Finish game** counts the chips. Most chips wins.
 

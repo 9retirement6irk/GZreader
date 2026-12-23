@@ -7,6 +7,8 @@ from .tables_crazyeights import SUITS, face, label
 
 RANKS = "23456789TJQKA"
 BOARD = "TJQKA"
+SPACES = (*BOARD, "KQ", "8910")
+ANTE = len(SPACES) + 1  # Kitty. The center pot takes poker bets.
 HANDS = ("High card", "Pair", "Two pair", "Three of a kind", "Straight",
          "Flush", "Full house", "Four of a kind", "Straight flush")
 
@@ -26,6 +28,10 @@ def poker(cards):
 
 def best(hand):
     return list(max(combinations(hand, 5), key=poker))
+
+
+def card_face(c):
+    return dict(t=face(c), suit=SUITS[c[1]], code=c[1])
 
 
 def display(cards):
@@ -58,11 +64,11 @@ def deal(s, rng):
     for i, pile in enumerate(piles):
         pile.extend(sorted(deck[i::len(piles)], key=lambda c: (c[1], RANKS.index(c[0]))))
     for p in seats:
-        s["chips"][p] -= 6
-    for rank in BOARD:
-        s["board"][rank] += len(seats)
+        s["chips"][p] -= ANTE
+    for space in SPACES:
+        s["board"][space] = s["board"].get(space, 0) + len(seats)
     s.update(round=s["round"] + 1, phase="deal", turn=s["dealer"], hands=hands, ghost=extra,
-             kitty=len(seats), suit=None, pot=0, last=None, showdown="", ready=[], folded=[],
+             kitty=len(seats), suit=None, pot=0, last=None, played={}, showdown="", ready=[], folded=[],
              bet=0, paid=[0] * s["n"], five=[[] for _ in hands], summary="")
 
 
@@ -175,9 +181,32 @@ def settle(s, p):
 def check_chips(s):
     seats = players(s)
     # Keep a chip per card available so nobody needs to borrow or make a side pot.
-    if min(s["chips"][i] for i in seats) < 6 + (52 + len(seats)) // (len(seats) + 1):
+    if min(s["chips"][i] for i in seats) < ANTE + (52 + len(seats)) // (len(seats) + 1):
         s["phase"] = "end"
         s["summary"] += ". Too few chips to deal again."
+
+
+def collect(s, p, c):
+    """Track played cards, not cards held. A combination can finish in either order."""
+    played = s.setdefault("played", {})
+    played[c] = p
+    rank, suit = c
+    spaces = []
+    if suit == s["suit"] and rank in BOARD:
+        spaces.append(rank)
+        if rank in "KQ" and all(played.get(r + suit) == p for r in "KQ"):
+            spaces.append("KQ")
+    if rank in "89T" and all(played.get(r + suit) == p for r in "89T"):
+        spaces.append("8910")
+    won = [key for key in spaces if s["board"].get(key)]
+    if not won:
+        return ""
+    amount = sum(s["board"][key] for key in won)
+    for key in won:
+        s["board"][key] = 0
+    s["chips"][p] += amount
+    labels = {"T": "10", "KQ": "King–Queen", "8910": "8–9–10"}
+    return " and took %d (%s)" % (amount, " + ".join(labels.get(key, key) for key in won))
 
 
 def play(s, p, move):
@@ -190,12 +219,7 @@ def play(s, p, move):
     c = move.split(":")[1]
     s["hands"][p].remove(c)
     s["last"] = c
-    text = "played " + label(c)
-    if c[1] == s["suit"] and c[0] in BOARD:
-        amount = s["board"][c[0]]
-        s["chips"][p] += amount
-        s["board"][c[0]] = 0
-        text += " and took %d" % amount
+    text = "played " + label(c) + collect(s, p, c)
     if not s["hands"][p]:
         settle(s, p)
         return text
@@ -246,8 +270,8 @@ class Tripoly(tables.Rules):
     SAID = 64
     WHAT = "Bid for a suit, win at poker and race to empty your hand."
     ICON = "M3 3h12v17H3z M9 6l3 5-3 5-3-5z M22 16a6 6 0 1 1-12 0 6 6 0 1 1 12 0 M19 16a3 3 0 1 1-6 0 3 3 0 1 1 6 0"
-    RULES = ("Most chips wins. Start with 100. Each round put one on each rank from 10 to ace and one in the Kitty. "
-             "Unclaimed ranks carry over. The dealer swaps blind or offers the extra hand for bids. The buyer pays "
+    RULES = ("Most chips wins. Start with 100. Each round put one chip on each of the eight outer spaces. "
+             "Unclaimed chips carry over. The dealer swaps blind or offers the extra hand for bids. The buyer pays "
              "the dealer and swaps for good. The unused hand stays out as the Ghost Deck.\n\n"
              "Bid in any order. Passing leaves that auction. The last high bidder for suit pays the Kitty and chooses. "
              "If all pass, the dealer chooses free. Keep one chip per card for the final payout.\n\n"
@@ -256,11 +280,12 @@ class Tripoly(tables.Rules):
              "Ties split it, spare chips from the dealer’s right. Only those still in reveal their five.\n\n"
              "Michigan Rummy uses everyone’s full hand. The player on the dealer’s right leads any card. Follow in suit "
              "up to ace. If blocked, the last player leads their lowest opposite color. Say No red or No black to pass "
-             "right. If nobody has that color, lead your lowest card. Collect the marked ranks of the chosen suit. "
+             "right. If nobody has that color, lead your lowest card. Collect 10 through ace in the chosen suit and King–Queen if you play both in that suit. "
+             "The first player to play 8, 9 and 10 in any one suit wins that space. Order doesn’t matter. "
              "First out gets the Kitty and one chip per remaining card. Deal again if everyone agrees and can pay.")
 
     def new(self, n, setup, rng):
-        s = dict(n=n, dealer=0, round=0, chips=[100] * n, board=dict.fromkeys(BOARD, 0), out=[])
+        s = dict(n=n, dealer=0, round=0, chips=[100] * n, board=dict.fromkeys(SPACES, 0), out=[])
         deal(s, rng)
         return s
 
@@ -401,7 +426,7 @@ class Tripoly(tables.Rules):
             if mine:
                 five = s["five"][seat]
                 extra = "Folded" if seat in s["folded"] else (
-                    HANDS[poker(five)[0]] + " · " + display(five) if len(five) == 5 else "Pick five · %d/5" % len(five))
+                    HANDS[poker(five)[0]] if len(five) == 5 else "Pick five · %d/5" % len(five))
         elif phase == "show":
             status = "Poker · " + tables.named(s["showdown"], names, seat)
             if not active:
@@ -417,18 +442,21 @@ class Tripoly(tables.Rules):
         line = "Round %d · Dealer %s · Kitty %d" % (s["round"], who(s["dealer"]), s["kitty"])
         if s["suit"]:
             line += " · " + SUITS[s["suit"]]
-        areas = [dict(type="text", t=line), dict(type="hand", mat=True, cards=[
-            dict(t=face(r), chips=s["board"][r]) for r in BOARD])]
+        mat = dict(type="hand", id="tripoly", mat=True, suit=s["suit"] or "H", kitty=s["kitty"], pot=s["pot"],
+                   pair=s["board"].get("KQ", 0), run=s["board"].get("8910", 0),
+                   cards=[dict(t=face(r), chips=s["board"][r]) for r in BOARD])
+        areas = [dict(type="text", t=line), mat]
         if extra:
             areas.append(dict(type="text", t=extra))
         if phase == "show" and len(contenders(s)) > 1:
             for i in contenders(s):
                 five = s["five"][i]
-                areas.append(dict(type="text", t="%s · %s · %s" % (who(i), HANDS[poker(five)[0]], display(five))))
+                areas.append(dict(type="hand", id="tripoly", caption="%s · %s" % (who(i), HANDS[poker(five)[0]]),
+                                  cards=[card_face(c) for c in five]))
         if mine and phase not in ("show", "round", "end"):
             cards = []
             for c in s["hands"][seat]:
-                card = dict(t=face(c), suit=SUITS[c[1]])
+                card = card_face(c)
                 if phase == "poker" and seat not in s["folded"]:
                     card["selected"] = c in s["five"][seat]
                     if active and (card["selected"] or len(s["five"][seat]) < 5):
@@ -436,7 +464,7 @@ class Tripoly(tables.Rules):
                 if active and phase == "rummy" and c in playable(s["hands"][seat], s["need"]):
                     card["act"] = "play:" + c
                 cards.append(card)
-            areas.append(dict(type="hand", cols=6, cards=cards))
+            areas.append(dict(type="hand", id="tripoly", cols=6, cards=cards))
         actions = [dict(id=k, label=v) for k, v in buttons(s, seat)] if active else []
         seats = ["%d chips" % chips + (" · %d cards" % len(s["hands"][i]) if phase == "rummy" else "")
                  for i, chips in enumerate(s["chips"])]

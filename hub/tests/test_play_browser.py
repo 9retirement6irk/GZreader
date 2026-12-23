@@ -1936,15 +1936,25 @@ def main():
         m.tap("button[data-act='pass']")
         w.click("button[data-act='suit:H']")
         m.wait_for_selector(".thand button.selected")
-        check(m.locator(".tmat .tcard").count() == 5 and m.locator(".thand .selected").count() == 5,
-              "Tripoly shows five rank pots and the private best five")
+        check(m.locator(".tmat .chip").count() == 9 and "King–Queen 2" in m.locator(".tmat").get_attribute("aria-label")
+              and m.locator(".thand .selected").count() == 5 and m.locator(".thand .tcard[aria-label] svg").count() == 17,
+              "Tripoly shows the eight spaces, poker pot and private card faces with the best five marked")
+        check(m.locator(".thand .tcard").evaluate_all("""cards => cards.every(c => {
+            const rank = c.getAttribute('aria-label').split(' ')[0];
+            return c.querySelectorAll('text').length === 2 &&
+              (isNaN(+rank) || c.querySelectorAll('path').length === 2 + Number(rank));
+        })"""), "two corner indices and the right number of suit pips")
         m.locator(".thand button.selected").first.tap()
         m.tap("button[data-act='best']")
         m.wait_for_selector("button[data-act='call']")
         fits(m, "Tripoly")
         shot(m, "play-tripoly-phone")
         m.tap("button[data-act='bet:1']")
+        w.wait_for_selector(".tmat[aria-label^='Pot 1.']")
         w.click("button[data-act='call']")
+        m.wait_for_selector("button[data-act='rummy']")
+        check(m.locator(".thand .tcard").count() == 10 and not m.locator(".thand button").count(),
+              "showdown reveals two five-card hands with no moves")
         m.tap("button[data-act='rummy']")
         w.wait_for_selector(".tnote:has-text('ready')")
         w.click("button[data-act='rummy']")
