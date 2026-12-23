@@ -118,7 +118,8 @@ class TheTab(PlayCase):
         self.assertNotIn('title="Play"', text)  # (no tab of its own)
         self.assertIn('<a class="tab on" href="/play" title="Games">', self.will.get("/games")[1])
         self.assertIn('<a class="tab on" href="/play" title="Games">', self.will.get("/play/12")[1])
-        self.assertNotIn("subtab", self.will.get("/play/12")[1])
+        # The shared stylesheet also contains .subtab rules. Only the picker has the navigation.
+        self.assertNotIn('class="subtab', self.will.get("/play/12")[1])
         status, text, headers = self.will.get("/static/play.js")
         self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
         self.assertNotIn("innerHTML", text)

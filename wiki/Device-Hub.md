@@ -267,6 +267,8 @@ The Games tab has two sub-tabs: **Play** (playing in your browser: below) and **
 
 The **Games** tab opens on **Play** (its other sub-tab is **Rooms and scores**, described above). Play is your [game board](Game-Board), laid out as on a Kindle, on a computer or a phone, signed in as yourself. Every game on a Kindle's board is here, and they're the same games: what's going on your Kindle goes on here, and what you play here is on your Kindle after its next check-in (with the Game board on and the Kindle joined to the hub).
 
+On a phone, the board shows three cards across. Open a game to use the full width and tap **×** beside its title to return to the board. In Five Letters you can tap the letter keys, correct a letter with **⌫**, then tap **Enter**. Tap the text field if you prefer your phone’s keyboard.
+
 - **Game board** across the top, with today's date. Under it, as on a Kindle:
   - **Keep playing**: the games going, two of them a tap from their page ("3 going · 1 more under the tabs").
   - **Invites**: a red strip when someone on the hub has asked you to a game. Tap it for the list.
