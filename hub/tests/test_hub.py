@@ -1706,6 +1706,48 @@ class DailyPaper(HubCase):
         self.assertEqual((got["rev"], got["state"]["enabled"], got["state"]["defaults"]["nasa"], got["state"]["defaults"]["ars"]), (3, False, True, False))
         self.assertEqual(self.checkin(other, paper={"rev": 2})["paper"]["rev"], 3)
 
+    def test_sections_set_on_the_hub_kept_through_check_ins(self):
+        token = self.enrol()[1]["token"]
+        mine = {"enabled": True, "defaults": {"ars": False}}
+        self.assertEqual(self.checkin(token, paper={"rev": 0, "state": mine})["paper"]["rev"], 1)
+        # only those turned off kept, by name
+        self.assertEqual(paper.clean({"enabled": True, "defaults": {}, "sections": {"Books": False, "World": True, "": False, "x" * 41: False, "y": "no"}}),
+                         {"enabled": True, "defaults": {}, "sections": {"Books": False}})
+        self.assertEqual(paper.clean({"enabled": True, "defaults": {}, "sections": ["Books"]}), {"enabled": True, "defaults": {}})
+        # the person's page lists the sections, each on or off; GZreader's feeds ticked on the Kindle folded under them
+        page = html.unescape(self.web.get("/users/%d?s=paper" % self.me)[1])
+        names = re.findall(r'name="sec_name_(\d+)" value="([^"]+)"', page)
+        self.assertEqual([n for _i, n in names], ["World", "Technology", "Science", "Books", "Curiosities", "Good news"])
+        self.assertIn("GZreader's feeds on their Kindle</summary>", page)
+        self.assertIn('name="d_bbc-world" value="1" checked', page)
+        books = dict((n, i) for i, n in names)["Books"]
+        form = {"sections_form": "1", "enabled": "1"}
+        for i, n in names:
+            form["sec_name_" + i] = n
+            if n != "Books":
+                form["sec_on_" + i] = "1"
+        self.form("/paper/%d/save" % self.me, **form)
+        self.assertEqual(json.loads(self.hub.db.paper(self.me)[0])["sections"], {"Books": False})
+        page = html.unescape(self.web.get("/users/%d?s=paper" % self.me)[1])
+        self.assertIn('name="sec_on_%s" value="1"> Books' % books, page)
+        self.assertIn('name="sec_on_0" value="1" checked> World', page)
+        # the device takes them with the rest
+        got = self.checkin(token, paper={"rev": 1})["paper"]
+        self.assertEqual((got["rev"], got["state"]["sections"]), (2, {"Books": False}))
+        # a device's own change: the hub takes its ticks, keeps the sections (a device's never count), and sends them back
+        mine["defaults"]["hn"] = True
+        got = self.checkin(token, paper={"rev": 2, "state": dict(mine, sections={"Books": True, "World": False})}, changed=["paper"])["paper"]
+        self.assertEqual((got["rev"], got["state"]), (3, dict(mine, sections={"Books": False})))
+        # a form from a page before the sections: they stay as they were
+        self.form("/paper/%d/save" % self.me, enabled="1", d_nasa="1")
+        self.assertEqual(json.loads(self.hub.db.paper(self.me)[0])["sections"], {"Books": False})
+        # all on again: none kept, and a device's change is answered as before
+        form["sec_on_" + books] = "1"
+        self.form("/paper/%d/save" % self.me, **form)
+        self.assertNotIn("sections", json.loads(self.hub.db.paper(self.me)[0]))
+        got = self.checkin(token, paper={"rev": 9, "state": mine}, changed=["paper"])["paper"]
+        self.assertNotIn("state", got)
+
     def test_readable_feeds_from_an_earlier_hub_are_scrubbed(self):
         old = json.dumps({"enabled": True, "defaults": {"ars": False}, "feeds": [{"url": "https://news.example.com/a?key=FEED-KEY-1", "on": True}]})
         self.hub.db.run("INSERT INTO papers (user_id, state, rev) VALUES (?, ?, 4)", (self.me, old))
@@ -3331,6 +3373,52 @@ class DailyPaperOnHub(HubCase):
         self.paper_form(on="")
         self.assertNotIn("GZreader's own feeds in it are the household's", html.unescape(member.get("/users/%d?s=paper" % self.ids["maya"])[1]))
         self.assertIn("2 of GZreader's feeds", " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
+
+    def test_each_persons_sections_in_their_paper(self):
+        from gzhub import dailypaper as D
+        bbc = D.DEFAULT_URLS["bbc-world"]
+        fetch = self.hub.paper.fetch
+
+        def with_bbc(url, *args):
+            if url == bbc:
+                self.fetched.append(url)
+                return ("<rss><channel><title>BBC</title><item><title>BBC story</title><link>https://bbc.example.com/1</link>"
+                        "<description>Something happened.</description></item></channel></rss>").encode(), "application/rss+xml"
+            return fetch(url, *args)
+        self.hub.paper.fetch = with_bbc
+        # the household: BBC's World feed and its own local feed on
+        self.paper_form(switches="1", f_on_0="1", **{"src_bbc-world": "1"})
+        maya = self.ids["maya"]
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        page = html.unescape(member.get("/users/%d?s=paper" % maya)[1])
+        names = re.findall(r'name="sec_name_(\d+)" value="([^"]+)"', page)
+        self.assertEqual([n for _i, n in names], ["World", "Technology", "Science", "Books", "Curiosities", "Good news", "Around here"])
+        self.assertIn("Technology <small>none of its feeds is on for the household</small>", page)
+        self.assertNotIn("World <small>", page)
+        self.assertIn("GZreader's feeds on your Kindle</summary>", page)
+        # she turns World off on her own page
+        form = {"csrf": member.csrf(), "sections_form": "1", "enabled": "1"}
+        for i, n in names:
+            form["sec_name_" + i] = n
+            if n != "World":
+                form["sec_on_" + i] = "1"
+        member.post("/paper/%d/save" % maya, form)
+        self.assertEqual(json.loads(self.hub.db.paper(maya)[0])["sections"], {"World": False})
+        # her paper: no World, neither BBC's nor her own World feed; the rest as it was
+        status, ed = self.ask("maya")
+        self.assertEqual(status, 200, ed)
+        self.assertEqual([s["topic"] for s in ed["sections"]], ["Your feeds", "Around here"])
+        self.assertNotIn(bbc, self.fetched)
+        self.assertNotIn("https://feeds.example.com/world.xml", self.fetched)
+        # Will's: World as before
+        status, ed = self.ask("will")
+        self.assertEqual([s["topic"] for s in ed["sections"]], ["World", "Your feeds", "Around here"])
+        self.assertIn("BBC story", [i["title"] for i in ed["sections"][0]["items"]])
+        # her preview: hers
+        status, text, _h = self.preview("/paper/%d/preview?again=1" % maya, member)
+        self.assertNotIn("BBC story", text)
+        self.assertIn("Fair on Saturday", text)
 
     def paper_form(self, **more):
         """Customization → Daily paper's form as the page sends it (on, the household's feed, the usual numbers)."""

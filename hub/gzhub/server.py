@@ -662,7 +662,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         g = self.hub.ai
         ai = g.settings()
         ai_on = g.ready(ai)
-        hub_paper = self.hub.paper.settings()["on"]
+        paper_s = self.hub.paper.settings()
+        hub_paper, listed = paper_s["on"], dailypaper.Paper.sections_listed(paper_s)
         entries = []
         for person in people:
             theirs = []
@@ -692,7 +693,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                           "limit": g.limit_of(person["id"], ai), "spent": g.spent(person["id"])}
             entries.append({"person": person, "devices": theirs, "kept": kept, "linked": linked, "kindles": kindles, "hub_ai": hub_ai,
                             "backups": [dict(row) for row in self.hub.backups.of_person(person["id"])],
-                            "paper": self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], ), "hub_paper": hub_paper})
+                            "paper": self.paper_of(person["id"]) + (db.paper_feeds(person["id"])[1], ), "hub_paper": hub_paper,
+                            "paper_sections": listed})
         page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error,
                                 hub_backups=self.hub.dbbackups.list() if user["is_admin"] else None)
         return self.reply(status, page, scripted=True)
@@ -1047,6 +1049,18 @@ class RequestHandler(BaseHTTPRequestHandler):
             state["enabled"] = data.get("enabled") == "1"
             for feed_id, _topic, _name, _site, _off in paper.DEFAULT_FEEDS:
                 state["defaults"][feed_id] = data.get("d_" + feed_id) == "1"
+            if data.get("sections_form") == "1":
+                # (the sections listed on the page, each on or off; one the page didn't list stays as it was)
+                off = paper.sections_off(state)
+                for i in range(60):
+                    name = (data.get("sec_name_%d" % i) or "").strip()
+                    if not name:
+                        continue
+                    if data.get("sec_on_%d" % i) == "1":
+                        off.discard(name)
+                    else:
+                        off.add(name)
+                state["sections"] = {name: False for name in off}
             db.set_paper(person_id, json.dumps(paper.clean(state), sort_keys=True))
         self.hub.log("paper: a person's daily paper was changed at the hub")
         self.note("paper", "%s changed %s daily paper." % (self.who(user), "their" if person_id == user["id"] else self.who(person) + "'s"), user["id"], person_id)
@@ -1113,6 +1127,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             _text, rev = db.paper(dev["user_id"])
             state = paper.clean(sent.get("state")) if "state" in sent else None
             if state is not None and ("paper" in changed or rev == 0):
+                # (the sections a person turned off are set only here, on their page: a device's state keeps them)
+                state.pop("sections", None)
+                off = paper.sections_off(self.paper_of(dev["user_id"])[0])
+                if off:
+                    state["sections"] = {name: False for name in sorted(off)}
+                    answer["state"] = state  # (back with them, for a device that hadn't had them yet)
                 rev = db.set_paper(dev["user_id"], json.dumps(state, sort_keys=True))
             elif rev and sent.get("rev") != rev:
                 answer["state"] = self.paper_of(dev["user_id"])[0]

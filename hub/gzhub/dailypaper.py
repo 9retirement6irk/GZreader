@@ -1042,10 +1042,10 @@ class Paper:
         return dict(ask, per_feed=s["per_feed"], per_section=s["per_section"], full=ask.get("full", True) is not False and s["full"],
                     house=house_of(s))
 
-    def with_household(self, feeds, s=None):
+    def with_household(self, feeds, s=None, user_id=None):
         """A person's paper's feeds: GZreader's own the household has on (the same for everyone: the GZreader feeds a
         Kindle sends, ticked or not, are for a paper it makes itself), the person's own, and the household's own that
-        are on. Each address once."""
+        are on; then none in a section the person (`user_id`) turned off on their page. Each address once."""
         s = s or self.settings()
         ours = set(DEFAULT_URLS.values())
         out = sources_of(s)
@@ -1054,7 +1054,37 @@ class Paper:
             if f["url"] not in ours and f["url"] not in have:
                 out.append(f)
                 have.add(f["url"])
-        return out + [f for f in s["feeds"] if f["on"] and f["url"] not in have]
+        out += [f for f in s["feeds"] if f["on"] and f["url"] not in have]
+        off = self.sections_off(user_id) if user_id is not None else set()
+        return [f for f in out if (f.get("topic") or OWN_TOPIC) not in off] if off else out
+
+    def sections_off(self, user_id):
+        """The sections a person turned off on their page (gzhub/paper.py): a set of names."""
+        from . import paper as plain
+        text, _rev = self.db.paper(int(user_id))
+        try:
+            return plain.sections_off(json.loads(text)) if text else set()
+        except (ValueError, TypeError):
+            return set()
+
+    @staticmethod
+    def sections_listed(s):
+        """The sections a person can turn on or off, in the paper's order: GZreader's own, then the household's own
+        feeds' (on or not). [ (name, any of its feeds on for the household) ]."""
+        from . import paper as plain
+        out, seen = [], {}
+        for fid, topic, _name, _site, _off in plain.DEFAULT_FEEDS:
+            if topic not in seen:
+                seen[topic] = len(out)
+                out.append([topic, False])
+            out[seen[topic]][1] = out[seen[topic]][1] or bool(s["sources"].get(fid))
+        for f in s["feeds"]:
+            topic = f.get("topic") or "Around here"
+            if topic not in seen:
+                seen[topic] = len(out)
+                out.append([topic, False])
+            out[seen[topic]][1] = out[seen[topic]][1] or bool(f["on"])
+        return [tuple(x) for x in out]
 
     # ------------------------------------------------------------ a person's feeds
     def _path(self, user_id):
@@ -1489,7 +1519,7 @@ class Paper:
             # (made with the household's settings; a change to them makes a new edition. Only the Kindle's ask is kept.)
             made = self.making(s, ask)
             # (the household's sources and feeds in it: a change to them makes a new edition)
-            sig = _id(json.dumps([self.with_household(feeds, s), day, made], sort_keys=True))
+            sig = _id(json.dumps([self.with_household(feeds, s, dev["user_id"]), day, made], sort_keys=True))
             job = self.jobs.get(dev["id"])
             start = not job or job["sig"] != sig or (job["done"].is_set() and self.clock() - job["started"] > EDITION_KEEP)
             if start:
@@ -1501,7 +1531,7 @@ class Paper:
         if start:
             def run():
                 try:
-                    got = self.build(self.with_household(feeds, s), made, day, who={"user_id": dev["user_id"], "device_id": dev["id"]},
+                    got = self.build(self.with_household(feeds, s, dev["user_id"]), made, day, who={"user_id": dev["user_id"], "device_id": dev["id"]},
                                      generation=generation)
                     if isinstance(got, tuple):
                         job["why"] = got[1]
@@ -1534,7 +1564,7 @@ class Paper:
                 kept = self.kept(user_id)
                 feeds = kept.get("feeds") or feeds
                 ask = dict(kept.get("ask") or {}, **ask)
-            feeds = self.with_household(clean_feeds(feeds), s)
+            feeds = self.with_household(clean_feeds(feeds), s, user_id)
             ask = dict(self.making(s, ask), screen={"w": 1200})
             sig = _id(json.dumps([feeds, ask], sort_keys=True))
             job = self.previews.get(key)
@@ -1585,7 +1615,7 @@ class Paper:
             if local.tm_hour != s["hour"] or kept.get("warmed") == day:
                 continue
             ask = self.making(s, kept["ask"])
-            got = self.build(self.with_household(kept["feeds"], s), ask, day, now, who={"user_id": uid, "device_id": None},
+            got = self.build(self.with_household(kept["feeds"], s, uid), ask, day, now, who={"user_id": uid, "device_id": None},
                              generation=generation)
             with self.lock:
                 if generation != self.generation:

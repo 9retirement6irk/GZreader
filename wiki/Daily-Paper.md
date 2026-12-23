@@ -55,6 +55,8 @@ With a [Device hub](Device-Hub), the hub makes the paper and the Kindle download
 
 If the hub can't be reached or can't make it, the Kindle makes the paper itself, as below.
 
+**Sections, your own**: on your page (Users, then your name) → **Daily paper** → **Sections**, turn any section off to leave it out of your paper, made on the hub or by your Kindle: GZreader's own (World, Technology…) and the household's. A manager can do it for anyone. Your Kindle takes the change at its next check-in; Settings → Daily paper → Feeds marks the feeds of a section that's off. Which of GZreader's feeds your Kindle ticks is folded under **GZreader's feeds on your Kindle**; they count only for a paper your Kindle makes itself.
+
 **Preview it on the hub**: on your page (Users, then your name) → **Daily paper** → **Preview your paper**: today's paper as the hub makes it, laid out as a newspaper page with its pictures. A manager can preview anyone's. **Make it again** fetches anew. A preview never asks the AI: it shows the summaries already written. Until the Kindle requests a Hub edition, or while Hub generation is off, previews use only the household's sources.
 
 **For the whole household** (managers): **Customization → Daily paper**:

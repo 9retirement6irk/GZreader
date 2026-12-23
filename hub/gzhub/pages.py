@@ -1191,10 +1191,22 @@ def paper_form(config, csrf, entry, manager):
         boxes.append('<label class="tick"><input type="checkbox" name="d_%s" value="1"%s> %s <small>%s</small></label>'
                      % (feed_id, " checked" if paper.default_on(state, feed_id, off) else "", escape(name), escape(site)))
     count = ("%d of their own feed%s, sealed." % (own, "" if own == 1 else "s")) if own else "None of their own feeds here."
-    # (when the hub makes the paper, GZreader's own feeds in it are the household's: Customization → Daily paper → Sources)
+    whose = "your" if not manager else "their"
+    # (the sections, each on or off for this person: in the paper made on the hub and the one their Kindle makes)
+    off = paper.sections_off(state)
+    secs = []
+    for i, (name, any_on) in enumerate(entry.get("paper_sections") or []):
+        hint = "" if any_on or not entry.get("hub_paper") else " <small>none of its feeds is on for the household</small>"
+        secs.append('<label class="tick"><input type="hidden" name="sec_name_%d" value="%s"><input type="checkbox" name="sec_on_%d" value="1"%s> %s%s</label>'
+                    % (i, escape(name), i, "" if name in off else " checked", escape(name), hint))
+    sections_part = ('<input type="hidden" name="sections_form" value="1"><h3 style="margin-top:18px">Sections</h3>'
+                     '<p class="note">A section turned off is left out of %s paper, made on the hub or on %s Kindle.</p><div class="ticks">%s</div>'
+                     % (whose, whose, "".join(secs))) if secs else ""
+    # (GZreader's own feeds ticked on their Kindle: when the hub makes the paper, the household's are in it instead)
     where = ('<a href="%s/dailypaper">Customization → Daily paper</a>' % escape(config.prefix)) if manager else "Customization → Daily paper, by a manager"
     hub_note = ('<p class="note">The hub makes the paper: GZreader\'s own feeds in it are the household\'s, set under %s. These ticks are for a paper '
-                '%s Kindle makes itself.</p>' % (where, "your" if not manager else "their")) if entry.get("hub_paper") else ""
+                '%s Kindle makes itself.</p>' % (where, whose)) if entry.get("hub_paper") else \
+        '<p class="note">Which of GZreader\'s own feeds %s Kindle\'s paper has.</p>' % whose
     own_part = ('<p class="note">%s</p><div data-vault="paper" data-person="%d">%s</div>' % (count, person["id"], locked_html("their own feeds")) if manager
                 else '<p class="note">%s Add or change them on your Kindle.</p>'
                 % ("%d of your own feed%s, kept sealed for your other Kindles (also sent in readable form when your Kindle asks the hub to make an edition)." % (own, "" if own == 1 else "s")
@@ -1203,9 +1215,12 @@ def paper_form(config, csrf, entry, manager):
             % (escape(config.prefix), person["id"], icon("paper", 18), "your" if not manager else escape(person_name(person)) + "'s")) + (
             '<form method="post" action="%s/paper/%d/save" id="paper-%d">%s'
             '<p><label class="switch"><input type="checkbox" name="enabled" value="1"%s> <b>Daily paper on</b></label></p>%s'
-            '<div class="ticks">%s</div><p><button>%sSave</button></p></form>'
+            '<details class="paperfeeds"><summary>GZreader\'s feeds on %s Kindle</summary>%s<div class="ticks">%s</div></details>'
+            '<p><button>%sSave</button></p></form>'
             '<h3 style="margin-top:22px">%sOwn feeds%s</h3>%s'
-            % (escape(config.prefix), person["id"], person["id"], hidden(csrf), " checked" if state["enabled"] else "", hub_note, "".join(boxes), icon("check", 18, 2.2),
+            '<style>details.paperfeeds { margin: 16px 0 0; } details.paperfeeds summary { cursor: pointer; color: var(--terra); font-style: italic; }</style>'
+            % (escape(config.prefix), person["id"], person["id"], hidden(csrf), " checked" if state["enabled"] else "", sections_part, whose, hub_note,
+               "".join(boxes), icon("check", 18, 2.2),
                "", "" if rev else ' <span class="note">(not kept here yet: their first Kindle to check in brings its own)</span>', own_part))
 
 
