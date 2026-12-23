@@ -2686,6 +2686,24 @@ class GameServer(HubCase):
         self.call("will", path + "/events", {"kind": "end", "body": {}, "over": {"winner": will}})
         self.assertEqual(self.call("will", path + "/draw", {}), (409, {"error": "over"}))
 
+    def test_a_bingo_room_takes_twelve(self):
+        """Eleven asked and whoever made it (the owner, 2026-12-21: "Raise the bingo limit to 11"): the hub's twelve to
+        a room. One more asked is one too many, and with the twelve in it there's no seat for anyone else."""
+        others = [self.hub.db.add_user("friend%d" % n) for n in range(1, 13)]
+        setup = {"rules": 1, "deck": {"size": 75}, "draw": "any", "every": 8, "ready": True}
+        status, made = self.call("will", "/api/v1/games", {"kind": "bingo", "invite": others[:11], "setup": setup})
+        self.assertEqual((status, len(made["game"]["invited"]), made["game"]["seats"]), (200, 11, 12))
+        status, why = self.call("will", "/api/v1/games", {"kind": "bingo", "invite": others, "setup": setup})
+        self.assertEqual((status, why["error"]), (400, "bad_players"))
+        for other in others[:11]:
+            self.assertTrue(self.hub.games.join(made["game"]["id"], other)[0])
+        room = self.hub.games.game(made["game"]["id"])
+        self.assertEqual((len(room["players"]), room["invited"]), (12, []))
+        # (not open: someone not asked can't see it; opened to everyone: it's full)
+        self.assertEqual(self.hub.games.join(room["id"], others[11])[1], "not_found")
+        self.hub.games.set_open(room["id"], self.ids["will"], True)
+        self.assertEqual(self.hub.games.join(room["id"], others[11])[1], "full")
+
     def test_a_room_for_two(self):
         """setup.seats: a room that fills up (Mancala's two)."""
         will, maya = self.ids["will"], self.ids["maya"]

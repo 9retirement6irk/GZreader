@@ -28897,6 +28897,17 @@ print("Bingo's Ready and call time: everyone's Ready starts the calling; whoever
         local news = BR.apply(r, { events = { { seq = 1, by = 2, kind = "ready", body = { ready = true } } }, invited = {} })
         check(news[1] and news[1].text == "P2 is ready." and BR.lines(r).earlier == "Ready: P2 · Not yet: you",
             "another's Ready: said, and the line follows (the one asked said no: gone from it)")
+        -- a big room (Bingo takes twelve: eleven friends and you): the ready are counted, and of those it waits on
+        -- the first three are named, you first
+        local big = BR.new({ id = 9, by = 1, players = { 1, 2, 3, 4, 5, 6, 7 }, invited = { 8, 9, 10, 11, 12 }, state = "playing", hub_seed = 42, setup = setup }, 3)
+        BR.apply(big, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } }, { seq = 2, by = 5, kind = "ready", body = { ready = true } } } })
+        local big_line = BR.lines(big).earlier
+        local five = BR.new({ id = 10, by = 1, players = { 1, 2, 3, 4, 5 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        for seq, by in ipairs({ 1, 2, 3, 4, 5 }) do BR.apply(five, { events = { { seq = seq, by = by, kind = "ready", body = { ready = true } } } }) end
+        local four = BR.new({ id = 11, by = 1, players = { 1, 2, 3, 4 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        check(big_line == "Ready: 2 of 12 · Not yet: you, P2, P4 and 7 more" and BR.readyLine(five) == "Ready: 5 of 5"
+            and BR.readyLine(four) == "Not yet: you, P2, P3, P4" and require("gzreader_gamefriends").MAX.bingo == 11,
+            "a big room: Ready counted and the first three it waits on named, you first; up to eleven friends asked (" .. tostring(big_line) .. ")")
         BR.apply(r, { events = { { seq = 2, by = 1, kind = "ready", body = { ready = true } }, { seq = 3, by = 2, kind = "ready", body = { ready = true } } } })
         open, label = BR.callButton(r)
         check(open == false and label == "You're ready" and BR.lines(r).count == "You're ready" and r.ready[2] == true,

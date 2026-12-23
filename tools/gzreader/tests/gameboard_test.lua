@@ -1385,7 +1385,7 @@ do
     check(GF.gameLine(s1.done[1], 1, now3) == "Word Tiles with Sam · finished · yesterday", "…finished: " .. GF.gameLine(s1.done[1], 1, now3))
     check(GF.ago(now3 - 10, now3) == "just now" and GF.ago(now3 - 600, now3) == "10 min ago" and GF.ago(now3 - 3 * 86400, now3) == "3 days ago", "how long ago")
     check(GF.counts({ store = {} }).waiting == 0 and GF.counts({ store = { hub = { games = { your_turn = 2, invites = 1 } } } }).invites == 1, "the board card's numbers, from the last check-in")
-    check(GF.MAX.wordtiles == 3 and GF.MAX.mancala == 1, "Word Tiles with up to 3 friends, Mancala 1")
+    check(GF.MAX.wordtiles == 3 and GF.MAX.mancala == 1 and GF.MAX.bingo == 11, "Word Tiles with up to 3 friends, Mancala 1, Bingo 11")
     -- glance, scores, the mini board, how it came out, wins against them, the turn limit
     local cells = string.rep("0", 112) .. "1" .. string.rep("0", 112)
     local gg = GF.sort({ { id = 8, kind = "wordtiles", by = 1, players = { 1, 2 }, invited = {}, turn = 2, updated = now3, state = "playing", pace = 3, late = true,
