@@ -929,6 +929,11 @@ local function erase(self, contact, x, y, out)
     local cx, cy = x - self.canvas.x, y - self.canvas.y
     -- along the eraser's way since the last frame, not only where it is now
     local from = contact.last or { cx, cy }
+    if contact.parts then
+        require("gzreader_parteraser").erase(self, contact, from, cx, cy, out)
+        contact.last = { cx, cy }
+        return
+    end
     local steps = math.max(1, math.ceil(math.max(math.abs(cx - from[1]), math.abs(cy - from[2])) / 4))
     for k = 1, steps do
         local px, py = from[1] + (cx - from[1]) * k / steps, from[2] + (cy - from[2]) * k / steps
@@ -1056,6 +1061,7 @@ local function startContact(self, s, now, out)
     elseif s.tool == Sketch.TOOL_ERASER or self.tool == "eraser" or (pen and self.side_button and Sketch.shortcutTool(self) == "eraser") then
         c.kind = "erase"
         c.erased = {}
+        if self.erase_parts then c.parts = {} end
         self.drawing_slot = s.slot
         erase(self, c, s.x, s.y, out)
     else
@@ -1316,7 +1322,7 @@ local function endContact(self, slot, out)
         self.redone = {}
         out.stroke_done = true
     elseif c.kind == "erase" and #c.erased > 0 then
-        self.history[#self.history + 1] = { kind = "erase", strokes = c.erased }
+        self.history[#self.history + 1] = { kind = "erase", strokes = c.erased, parts = c.parts }
         self.redone = {}
         out.stroke_done = true
     elseif c.kind == "tap" and c.pull and Sketch.pulledDown(c.x0, c.y0, c.x, c.y, self.pull_distance or Sketch.PULL_DISTANCE) then
@@ -1743,6 +1749,7 @@ function Sketch:redo()
         self.history[#self.history + 1] = h
         return true
     end
+    if h.parts then for st in pairs(h.parts) do st.gone = false end end
     for _i, el in ipairs(h.texts or {}) do self.text_gone[el] = h.kind == "clear" or nil end
     if h.kind == "add" then
         for _i, st in ipairs(h.strokes) do
@@ -1784,6 +1791,7 @@ function Sketch:undo()
         for _i, st in ipairs(h.strokes) do st.gone = false; st.hw = nil end
         return true
     end
+    if h.parts then for st in pairs(h.parts) do st.gone = true end end
     for _i, el in ipairs(h.texts or {}) do self.text_gone[el] = nil end
     if h.kind == "add" then
         for _i, st in ipairs(h.strokes) do st.gone = true; st.undone = true end
@@ -1892,6 +1900,7 @@ end
 --- paper, files and anything else it has; new strokes come after.
 function Sketch:scene(paper)
     local scene
+    local replacements = {}
     if self.base then
         scene = {}
         for k, v in pairs(self.base) do scene[k] = v end
@@ -1923,6 +1932,18 @@ function Sketch:scene(paper)
             local el = Drawing.addStroke(scene, pts, { width = math.min(12, st.width * style.scale),
                 color = st.color or Drawing.INK, opacity = style.opacity })
             -- (Drawing.stroke keeps the tilts, if any, in customData.gzTilt)
+            if el and st.source and self.base then
+                -- Keep cut pieces in the old element's layer, with fresh IDs and coordinates.
+                local old = st.source
+                el.opacity, el.strokeWidth, el.strokeColor = old.opacity or el.opacity, old.strokeWidth or el.strokeWidth, old.strokeColor or el.strokeColor
+                el.customData = el.customData or {}
+                if type(old.customData) == "table" then
+                    for k, v in pairs(old.customData) do if k ~= "gzTilt" then el.customData[k] = v end end
+                end
+                replacements[old] = replacements[old] or {}
+                table.insert(replacements[old], el)
+                table.remove(scene.elements)
+            end
             if el and st.kind then
                 el.customData = el.customData or {}
                 el.customData.gzTool = st.kind
@@ -1933,6 +1954,18 @@ function Sketch:scene(paper)
                 el.customData.gzAsked = st.ask
             end
         end
+    end
+    if next(replacements) then
+        local ordered, index = Drawing.list(), 1
+        for _i, old in ipairs(self.base.elements) do
+            if replacements[old] then
+                for _, piece in ipairs(replacements[old]) do ordered[#ordered + 1] = piece end
+            elseif scene.elements[index] == old then
+                ordered[#ordered + 1], index = old, index + 1
+            end
+        end
+        for i = index, #scene.elements do ordered[#ordered + 1] = scene.elements[i] end
+        scene.elements = ordered
     end
     -- text boxes made here: after the strokes (memos draws them on top)
     for _i, el in ipairs(self:liveTexts()) do
