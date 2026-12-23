@@ -30,15 +30,16 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local Tables = {
-    VIEW = 9, -- how the hub lays a table out for drawing (a hub that sends a newer one: this GZreader says to update)
+    VIEW = 10, -- how the hub lays a table out for drawing (a hub that sends a newer one: this GZreader says to update)
     --- the games, in the board's order
-    ORDER = { "fivedice", "fourinarow", "categoryrush", "dotsandboxes", "checkers", "propertylane", "crazyeights", "gofish", "rummy", "sharedhive", "wordrace", "sharedcross" },
+    ORDER = { "fivedice", "fourinarow", "categoryrush", "dotsandboxes", "checkers", "propertylane", "crazyeights", "gofish", "rummy", "sharedhive", "wordrace", "sharedcross", "mahjongturns" },
     GAMES = {
         fivedice = { min = 2, max = 6, seats = { 2, 3, 4 } },
         fourinarow = { min = 2, max = 2, seats = { 2 } },
         categoryrush = { min = 2, max = 8, seats = { 2, 3, 4, 5, 6 } },
         dotsandboxes = { min = 2, max = 4, seats = { 2, 3, 4 } },
         checkers = { min = 2, max = 2, seats = { 2 } },
+        mahjongturns = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         sharedcross = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         wordrace = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         sharedhive = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
@@ -70,6 +71,7 @@ function Tables.title(kind)
     if kind == "sharedhive" then return _("Hive Together") end
     if kind == "wordrace" then return _("Word Search Race") end
     if kind == "sharedcross" then return _("Crossword Together") end
+    if kind == "mahjongturns" then return _("Mahjong Turns") end
     if kind == "propertylane" then return _("Property Lane") end
     return nil
 end
@@ -87,6 +89,7 @@ function Tables.note(kind)
     if kind == "sharedhive" then return _("One hive, one shared word list") end
     if kind == "wordrace" then return _("Find a word before your friends do") end
     if kind == "sharedcross" then return _("Solve one crossword together") end
+    if kind == "mahjongturns" then return _("Take one pair, then pass the turn") end
     if kind == "propertylane" then return _("Buy places, charge rent, build houses") end
     return nil
 end

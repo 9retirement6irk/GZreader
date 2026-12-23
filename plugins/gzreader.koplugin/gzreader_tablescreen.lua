@@ -1644,6 +1644,50 @@ local function pageClass()
     }
 
     AREAS.crossgrid = AREAS.letters
+    -- The solo game's faces, with the hub deciding which tiles are free.
+    AREAS.tiles = {
+        want = function(_page, a, w)
+            local cols, rows = math.max(1, tonumber(a.cols) or 1), math.max(1, tonumber(a.rows) or 1)
+            return { want = math.floor(w * (rows * 1.3 + 0.5) / (cols + 0.6)), min = S(160) }
+        end,
+        draw = function(page, bb, a, x, y, w, h)
+            local mj = require("gzreader_mahjongscreen")
+            local cols, rows = math.max(1, tonumber(a.cols) or 1), math.max(1, tonumber(a.rows) or 1)
+            local tw = math.floor(math.min(w / (cols + 0.6), h / (rows * 1.3 + 0.6)))
+            if tw < 8 then return end
+            local th, depth = math.floor(tw * 1.3), math.max(1, math.floor(tw * 0.14))
+            local ox = x + math.floor((w - cols * tw - 3 * depth) / 2)
+            local r = math.floor(tw / 8)
+            local rev = page:view().rev
+            if rev ~= page.tile_rev then page.tile_rev, page.tile_pick = rev, nil end
+            local function glyph(str, px, bold)
+                local ok, face = pcall(Font.getFace, Font, bold and "smallinfofontbold" or "NotoSansCJKsc-Regular.otf", sizeFor(px))
+                return page:text(str, ok and face or Font:getFace("cfont", sizeFor(px)), tw)
+            end
+            for _, t in ipairs(type(a.tiles) == "table" and a.tiles or {}) do
+                local bx, by = ox + t.x * tw + t.z * depth, y + t.y * th + (3 - t.z) * depth
+                local picked = page.tile_pick == t.id
+                bb:paintRoundedRect(bx + depth, by + depth, tw, th, shade(0.55), r)
+                bb:paintRoundedRect(bx, by, tw, th, picked and shade(0.3) or t.free and white or shade(0.16), r)
+                bb:paintBorder(bx, by, tw, th, picked and S(4) or math.max(1, S(1)), black, r)
+                if t.s then mj.drawFace(bb, bx, by, tw, th, t, glyph) end
+                if t.free and type(a.act) == "string" then
+                    local id = t.id
+                    local key = "tile:" .. id
+                    page.prefer_key = page.prefer_key or key
+                    page:target(key, bx, by, tw, th, function()
+                        local first = page.tile_pick
+                        page.tile_pick = nil
+                        if not first then page.tile_pick = id
+                        elseif first ~= id then return page:act(a.act, { first, id }) end
+                        page:redraw()
+                        return true
+                    end)
+                end
+            end
+        end,
+    }
+
     AREAS.text = {
         want = function(page, a, w)
             local b = page:box(tostring(a.t or ""), Font:getFace("smallinfofont", 14), w)
@@ -2134,6 +2178,15 @@ function Screen_.picture(bb, x, y, d, kind)
             local cx, cy = ox + p[2] * cell + math.floor(cell / 2), oy + p[1] * cell + math.floor(cell / 2)
             Screen_.piece(bb, cx, cy, rad, p[3])
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
+        end
+    elseif kind == "mahjongturns" then
+        local w, h = math.floor(d * 0.43), math.floor(d * 0.7)
+        for i = 0, 1 do
+            local cx, cy = x + math.floor(d * (0.03 + i * 0.5)), y + math.floor(d * 0.12)
+            bb:paintRoundedRect(cx + 2 * thin, cy + 2 * thin, w, h, shade(0.5), thin * 3)
+            bb:paintRoundedRect(cx, cy, w, h, white, thin * 3)
+            bb:paintBorder(cx, cy, w, h, thin * 2, black, thin * 3)
+            for j = 1, 3 do GC().disc(bb, cx + math.floor(w / 2), cy + math.floor(h * j / 4), math.floor(w * 0.15), black) end
         end
     elseif kind == "sharedcross" then
         local step = math.floor(d / 5)

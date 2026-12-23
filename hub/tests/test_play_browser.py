@@ -94,7 +94,7 @@ def main():
         w.locator(".gbtab.on").focus()
         w.keyboard.press("ArrowRight")
         w.wait_for_selector(".gbtab.on[data-tab=puzzles]")
-        check(w.locator(".gbcard").count() == 6, "the Puzzles tab, by the arrow key")
+        check(w.locator(".gbcard").count() == 7, "the Puzzles tab, by the arrow key")
         w.click(".gbtab[data-tab=tables]")
         w.click(".gbcard[data-card=mancala]")
         w.wait_for_selector(".gbsheet")
@@ -1960,6 +1960,27 @@ def main():
         w.wait_for_selector(".tletters [data-cell='16']:has-text('B')")
         fits(m, "Crossword Together")
         shot(m, "play-sharedcross-phone")
+
+        step_is("Mahjong Turns")
+        w.goto(base + "/play#mahjongturns")
+        w.click(".gbsheet button[data-kind=mahjongturns][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector(".mjboard .mjt")
+        w.wait_for_selector(".mjboard .mjt")
+        tiles_id = int(w.url.rsplit("/", 1)[1])
+        for turn in range(2):
+            tiles_state, _, players = tables.load(hub.db, tiles_id)
+            player = w if players[tiles_state["turn"]] == will_id else m
+            pair = tilegames.pairs_now(tiles_state["game"]["tiles"])[0]
+            for tile_id in pair:
+                b = player.locator("button[data-tile='%d']" % tile_id)
+                (b.tap if player is m else b.click)()
+            for page in (w, m):
+                page.wait_for_function("n => document.querySelectorAll('.mjboard .mjt').length === n", arg=78 - 2 * turn)
+        fits(m, "Mahjong Turns")
+        shot(m, "play-mahjongturns-phone")
 
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share

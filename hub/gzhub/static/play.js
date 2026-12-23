@@ -267,6 +267,10 @@
     svg("ellipse", { cx: 58, cy: 40, rx: 29, ry: 24, fill: "#226aa3", stroke: "#111", "stroke-width": 2 }, g);
     svg("circle", { cx: 70, cy: 35, r: 5, fill: "#fff" }, g);
   };
+  PIC.mahjongturns = function (g) {
+    PIC.mahjong(g);
+    svg("path", { d: "M74 57h18l-6 -6m6 6l-6 6", stroke: "#111", "stroke-width": 3, fill: "none" }, g);
+  };
   PIC.sharedcross = PIC.cross;
   PIC.wordrace = function (g) {
     PIC.words(g);
@@ -1367,6 +1371,42 @@
     board.appendChild(grid);
   };
   AREAS.crossgrid = AREAS.letters;
+  var tableTile = null;
+  AREAS.tiles = function (t, a, board) {
+    var area = el("div", "mjboard");
+    area.style.setProperty("--cols", a.cols);
+    area.style.setProperty("--rows", a.rows);
+    if (tableTile && (tableTile.game !== gameId || tableTile.rev !== t.rev)) tableTile = null;
+    a.tiles.forEach(function (tile) {
+      var active = tile.free && a.act;
+      var b = el(active ? "button" : "span", "mjt" + (tile.free ? " free" : "") + (tile.s === "chars" ? " red" : ""));
+      b.style.setProperty("--x", tile.x);
+      b.style.setProperty("--y", tile.y);
+      b.style.setProperty("--z", tile.z);
+      b.setAttribute("data-tile", tile.id);
+      if (tile.s) {
+        mjFace(tile, b);
+        b.setAttribute("aria-label", mjName(tile));
+      } else b.setAttribute("aria-hidden", "true");
+      if (active) {
+        b.type = "button";
+        if (tableTile && tableTile.id === tile.id) b.classList.add("picked");
+        b.addEventListener("click", function () {
+          if (!tableTile) {
+            tableTile = { game: gameId, rev: t.rev, id: tile.id };
+            b.classList.add("picked");
+            return;
+          }
+          var first = tableTile.id;
+          tableTile = null;
+          area.querySelector(".picked").classList.remove("picked");
+          if (first !== tile.id) tableSend(t, a.act, [first, tile.id]);
+        });
+      }
+      area.appendChild(b);
+    });
+    board.appendChild(area);
+  };
   AREAS.hand = function (t, a, board) {
     var hand = el("div", "thand");
     a.cards.forEach(function (c) {
