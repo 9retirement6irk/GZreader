@@ -45,12 +45,12 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local Screen = Device.screen
--- Give the board the same proportions as the 526-wide prototype on a
--- large portrait screen. Keep compact screens and landscape usable.
+-- Leave enough width for a featured room and two columns of switches
+-- on a Scribe. Never shrink below the device's normal UI scale.
 local function boardScale()
     local w, h = Screen:getWidth(), Screen:getHeight()
     if type(w) ~= "number" or type(h) ~= "number" then return 1 end
-    return math.max(1, math.min(w / Screen:scaleBySize(526), h / Screen:scaleBySize(690), 1.6))
+    return math.max(1, math.min(w / Screen:scaleBySize(650), h / Screen:scaleBySize(850), 1.6))
 end
 local function S(px) return Screen:scaleBySize(px * boardScale()) end
 local function face(size)
@@ -878,8 +878,28 @@ end
 
 ---------------------------------------------------------------- pure Bento layout
 
---- Compute pages of cards for `model` inside `w × h` pixels (`s`: scaling fn).
-function View.bentoLayout(model, w, h, s)
+-- Room tiles use the same rectangles for drawing and touch. A dense
+-- grid keeps the name and switch, dropping the second line of status.
+local function roomCells(c, s)
+    local cols = c.cols or 1
+    local gap, pad = s(6), s(10)
+    local w = math.floor((c.w - 2 * pad + gap) / cols) - gap
+    local rows = math.ceil(#c.rooms / cols)
+    local h = math.min(s(52), math.floor((c.h - s(30) - s(4) + gap) / rows) - gap)
+    local cells = {}
+    for i, room in ipairs(c.rooms) do
+        cells[i] = {
+            x = c.x + pad + (i - 1) % cols * (w + gap),
+            y = c.y + s(30) + math.floor((i - 1) / cols) * (h + gap),
+            w = w, h = h, room = room, switch = room.all_entry and s(54) or 0,
+        }
+    end
+    return cells
+end
+
+--- Touch screens use one continuous surface. Only key-operated devices
+--- still need page turns to reach controls below the screen.
+function View.bentoLayout(model, w, h, s, paged)
     s = s or S
     if not model or w < s(240) or h < s(180) then return { fits = false, pages = {} } end
     local pad, gap = s(14), s(10)
@@ -895,10 +915,11 @@ function View.bentoLayout(model, w, h, s)
     end
     local function put(card)
         page.cards[#page.cards + 1] = card
+        if not paged then L.h = math.max(L.h, card.y + card.h + top) end
         return card
     end
     local function need(hh)
-        if y + hh > bottom and #page.cards > 1 then
+        if paged and y + hh > bottom and #page.cards > 1 then
             newPage()
             put({ kind = "header", x = pad, y = y, w = inner_w, h = s(50), model = model })
             y = y + s(50) + gap
@@ -906,12 +927,36 @@ function View.bentoLayout(model, w, h, s)
     end
 
     newPage()
+    if model.mode == "edit" then
+        put({ kind = "editor_header", x = pad, y = y, w = inner_w, h = s(52), model = model })
+        y = y + s(54)
+        local spacing = s(7)
+        for _, group in ipairs(model.sections) do
+            if #group.rows > 0 and group.title then
+                put({ kind = "section", x = pad, y = y, w = inner_w, h = s(32), title = group.title })
+                y = y + s(32)
+            end
+            local cols = w < s(426) and 1 or group.cols
+            local cw = math.floor((inner_w + spacing) / cols) - spacing
+            for index = 1, #group.rows, cols do
+                local rh = s(41)
+                for j = index, math.min(index + cols - 1, #group.rows) do
+                    if group.rows[j].detail then rh = s(54) end
+                end
+                for j = index, math.min(index + cols - 1, #group.rows) do
+                    put({ kind = "editor_row", x = pad + (j - index) * (cw + spacing), y = y, w = cw, h = rh, data = group.rows[j] })
+                end
+                y = y + rh + spacing
+            end
+        end
+        return L
+    end
     local hdr_h = s(50)
     put({ kind = "header", x = pad, y = y, w = inner_w, h = hdr_h, model = model })
     y = y + hdr_h + gap
 
     if model.mode == "room" then
-        local cols = w >= s(1300) and 3 or 2
+        local cols = w >= s(630) and 3 or 2
         local cw = math.floor((inner_w - (cols - 1) * gap) / cols)
         local row_cards = {}
         local function flushRow(rh)
@@ -975,37 +1020,60 @@ function View.bentoLayout(model, w, h, s)
     local after_gap = notes_reserve > 0 and gap or 0
     local free_h = bottom - y - scents_reserve - notes_reserve - after_gap
 
-    -- Reserve room for three switches when possible. The thermostat
-    -- and quick cards share the larger band on a tall portrait screen.
+    local rooms = model.other_rooms or {}
+    local feature_w, cols, row_h = half, 1, s(36)
+    local available = free_h - (has_hero and has_rooms and band_gap or 0)
+    local room_budget = available - (has_hero and s(160) or 0)
+    local function gridHeight(n)
+        return s(30) + s(4) + math.ceil(n / cols) * (row_h + s(6)) - s(6)
+    end
+    if not paged and #rooms > 0 then
+        -- Keep the spacious, single list for a few rooms. Borrow width
+        -- from the featured card only when it earns another column.
+        local min_feature = model.featured and (s(234) + gap) or 0
+        local max_cols = math.max(1, math.floor((inner_w - min_feature - s(14)) / s(166)))
+        while cols < max_cols and gridHeight(#rooms) > room_budget * 0.86 do
+            cols = cols + 1
+        end
+        if cols > 1 then
+            feature_w = math.min(half, inner_w - gap - s(14) - cols * s(166))
+        end
+        if gridHeight(#rooms) > room_budget then row_h = s(28) end
+    end
+    local room_min = paged and s(124) or math.max(model.featured and s(134) or 0, gridHeight(#rooms))
+
+    -- 1. Let the dial give space to the room grid before adding height.
     if has_hero then
-        local available = free_h - band_gap
-        local hero_h = has_rooms and math.max(s(160), math.min(math.floor(available * 0.56), available - s(164)))
+        local hero_h = has_rooms and math.max(s(160), math.min(math.floor(available * 0.56), available - math.max(s(164), room_min)))
             or clamp(free_h, s(160), s(420))
         need(hero_h)
         if model.climate_hero and #(model.mini or {}) > 0 then
             put({ kind = "climate_hero", x = pad, y = y, w = half, h = hero_h, data = model.climate_hero })
             local rx = pad + half + gap
             local rw = inner_w - half - gap
-            local mw = math.floor((rw - gap) / 2)
-            local mh = math.floor((hero_h - gap) / 2)
+            local across = #model.mini == 1 and 1 or 2
+            local mw = math.floor((rw + gap) / across) - gap
+            local mh = #model.mini <= 2 and hero_h or math.floor((hero_h - gap) / 2)
             for idx, mc in ipairs(model.mini) do
-                local col = (idx - 1) % 2
-                local r = math.floor((idx - 1) / 2)
-                put({ kind = mc.kind, x = rx + col * (mw + gap), y = y + r * (mh + gap), w = mw, h = mh, data = mc })
+                local col = (idx - 1) % across
+                local r = math.floor((idx - 1) / across)
+                local width = (#model.mini == 3 and idx == 3) and rw or mw
+                put({ kind = mc.kind, x = rx + col * (mw + gap), y = y + r * (mh + gap), w = width, h = mh, data = mc })
             end
         elseif model.climate_hero then
             put({ kind = "climate_hero", x = pad, y = y, w = inner_w, h = hero_h, data = model.climate_hero })
         else
             local n = #model.mini
-            local cols = (w >= s(800) and n > 2) and n or math.min(2, n)
-            local rows = math.ceil(n / cols)
+            local across = (w >= s(800) and n > 2) and n or math.min(2, n)
+            local rows = math.ceil(n / across)
             local band_h = rows == 1 and math.floor(hero_h * 0.56) or hero_h
-            local mw = math.floor((inner_w - (cols - 1) * gap) / cols)
+            local mw = math.floor((inner_w - (across - 1) * gap) / across)
             local mh = math.floor((band_h - (rows - 1) * gap) / rows)
             for idx, mc in ipairs(model.mini) do
-                local col = (idx - 1) % cols
-                local r = math.floor((idx - 1) / cols)
-                put({ kind = mc.kind, x = pad + col * (mw + gap), y = y + r * (mh + gap), w = mw, h = mh, data = mc })
+                local col = (idx - 1) % across
+                local r = math.floor((idx - 1) / across)
+                local width = (across == 2 and n == 3 and idx == 3) and inner_w or mw
+                put({ kind = mc.kind, x = pad + col * (mw + gap), y = y + r * (mh + gap), w = width, h = mh, data = mc })
             end
             hero_h = band_h
         end
@@ -1015,36 +1083,32 @@ function View.bentoLayout(model, w, h, s)
     -- 2. Middle band: Featured room + Other rooms
     if has_rooms then
         -- (all that's left above the Scents card and the notes)
-        local mid_h = math.max(s(124), bottom - y - scents_reserve - notes_reserve - after_gap)
+        local mid_h = math.max(room_min, bottom - y - scents_reserve - notes_reserve - after_gap)
         need(mid_h)
-        local per_card = math.max(2, math.floor((mid_h - s(30) - s(4) + s(6)) / (s(36) + s(6))))
-        local first_batch, extra = {}, {}
-        for i, rm in ipairs(model.other_rooms or {}) do
-            if i <= per_card then first_batch[#first_batch + 1] = rm
-            else extra[#extra + 1] = rm end
+        local x = pad
+        if model.featured then
+            local fw = #rooms > 0 and feature_w or inner_w
+            put({ kind = "featured_room", x = pad, y = y, w = fw, h = mid_h, data = model.featured })
+            x = pad + fw + gap
         end
-        if model.featured and #first_batch > 0 then
-            put({ kind = "featured_room", x = pad, y = y, w = half, h = mid_h, data = model.featured })
-            put({ kind = "rooms_card", x = pad + half + gap, y = y, w = inner_w - half - gap, h = mid_h, rooms = first_batch })
-        elseif model.featured then
-            put({ kind = "featured_room", x = pad, y = y, w = inner_w, h = mid_h, data = model.featured })
-        else
-            put({ kind = "rooms_card", x = pad, y = y, w = inner_w, h = mid_h, rooms = first_batch })
+        local pos = 1
+        while pos <= #rooms do
+            local count = #rooms
+            if paged then
+                count = math.max(1, math.floor((mid_h - s(30) - s(4) + s(6)) / (row_h + s(6))))
+            end
+            local chunk = {}
+            for j = pos, math.min(#rooms, pos + count - 1) do chunk[#chunk + 1] = rooms[j] end
+            put({ kind = "rooms_card", x = x, y = y, w = w - pad - x, h = mid_h, rooms = chunk, cols = cols })
+            pos = pos + count
+            if pos <= #rooms then
+                y = y + mid_h + gap
+                x = pad
+                mid_h = math.min(bottom - top - hdr_h - gap, gridHeight(#rooms - pos + 1))
+                need(mid_h)
+            end
         end
         y = y + mid_h + (has_scents and band_gap or gap)
-
-        -- Spill remaining rooms onto page 2+ cleanly
-        local pos = 1
-        while pos <= #extra do
-            local chunk = {}
-            local cap = math.max(3, math.floor((bottom - top - hdr_h - gap - s(40)) / s(44)))
-            for j = pos, math.min(#extra, pos + cap - 1) do chunk[#chunk + 1] = extra[j] end
-            local ch = math.min(bottom - top - hdr_h - gap, s(38) + #chunk * s(44))
-            need(ch)
-            put({ kind = "rooms_card", x = pad, y = y, w = inner_w, h = ch, rooms = chunk })
-            y = y + ch + gap
-            pos = pos + #chunk
-        end
     end
 
     -- 3. Bottom band: Scents ONLY
@@ -1114,9 +1178,17 @@ end
 -- The dial and the two keys share their geometry with their touch targets.
 local function climateLayout(x, y, w, h, s)
     local pad = s(11)
-    local button = clamp(math.floor(h * 0.22), s(28), s(40))
-    local dial = math.min(s(96), h - s(58), w - pad * 2 - button - s(12))
-    return button, x + w - pad - button, dial, x + pad, y + math.floor((h - dial) / 2)
+    local wide = w >= s(280)
+    local button = clamp(math.floor(h * 0.22), s(28), s(wide and 52 or 40))
+    local dial = math.min(s(wide and 156 or 96), h - s(64), w - pad * 2 - button - s(12))
+    local inset = math.max(pad, math.floor((w - button - dial) / 3))
+    return button, x + w - inset - button, dial, x + inset, y + math.floor((h - dial) / 2)
+end
+
+-- Keep every colour choice reachable in a three-column device grid.
+local function swatchRadius(width, count, s)
+    local space = (width + s(6)) / count - s(6)
+    return math.min(s(9), math.floor(space / 2))
 end
 
 --- Pure interactive hit zones for a page's cards (in page-local coords).
@@ -1144,7 +1216,15 @@ function View.zones(cards, tab, house, s, shortcuts)
 
     for _i, c in ipairs(cards or {}) do
         local px, py, pw, ph = c.x, c.y, c.w, c.h
-        if c.kind == "header" then
+        if c.kind == "editor_header" then
+            addZone(c.model.back, px, py + s(6), s(70), s(38), nil, "back", c)
+            addZone(c.model.done, px + pw - s(76), py + s(6), s(76), s(38), nil, "done", c)
+        elseif c.kind == "editor_row" then
+            local d = c.data
+            local split = d.open and d.toggle and s(70) or 0
+            addZone(d.open or d.pick or d.toggle, px, py, pw - split, ph, nil, "row", c)
+            if split > 0 then addZone(d.toggle, px + pw - split, py, split, ph, nil, "toggle", c) end
+        elseif c.kind == "header" then
             buildHeaderZones(c, s, function(e, x, y, w, h, ltr, tag) addZone(e, x, y, w, h, ltr, tag, c) end, take)
         elseif c.kind == "climate_hero" then
             local d = c.data
@@ -1217,19 +1297,11 @@ function View.zones(cards, tab, house, s, shortcuts)
                 addZone(row.callback and row or d.room_entry, px + pad, fr.y, pw - 2 * pad, fr.h, nil, "other" .. i, c)
             end
         elseif c.kind == "rooms_card" then
-            local pad = s(10)
-            local ry = py + s(30)
-            local rh = s(36)
-            for idx, rm in ipairs(c.rooms or {}) do
-                if ry + rh <= py + ph - s(4) then
-                    local tw = rm.all_entry and s(46) or 0
-                    addZone(rm.room_entry, px + pad, ry, pw - 2 * pad - tw - s(8), rh, idx == 1 and take() or nil, "room" .. idx, c)
-                    if rm.all_entry then
-                        local tx = px + pw - pad - tw - s(6)
-                        addZone(rm.all_entry, tx - s(2), ry, tw + s(8), rh, nil, "toggle" .. idx, c)
-                    end
+            for idx, cell in ipairs(roomCells(c, s)) do
+                addZone(cell.room.room_entry, cell.x, cell.y, cell.w - cell.switch, cell.h, idx == 1 and take() or nil, "room" .. idx, c)
+                if cell.room.all_entry then
+                    addZone(cell.room.all_entry, cell.x + cell.w - cell.switch, cell.y, cell.switch, cell.h, nil, "toggle" .. idx, c)
                 end
-                ry = ry + rh + s(6)
             end
         elseif c.kind == "scents" then
             addZone(c.data.entry, px, py, pw, ph, take(), "card", c)
@@ -1270,7 +1342,7 @@ function View.zones(cards, tab, house, s, shortcuts)
             end
             if e.col then
                 local cy = py + ph - pad - s(11)
-                local cr = s(9)
+                local cr = swatchRadius(pw - 2 * pad, #Ha.BULB_COLORS, s)
                 for i, col_def in ipairs(Ha.BULB_COLORS) do
                     local cx = px + pad + (i - 1) * (cr * 2 + s(6)) + cr
                     if cx + cr <= px + pw - pad then
@@ -1369,6 +1441,52 @@ local function paintPill(bb, menu, x, y, w, h, label, bg, fg, border, letter)
     if letter then Shop().draw.badge(bb, menu, letter, x - S(3), y - S(3), S(16)) end
 end
 
+function Page:paintEditor(bb, ox, oy, c)
+    local x, y, w, h = ox + c.x, oy + c.y, c.w, c.h
+    local black, white, gray = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE, Shop().draw.gray
+    local cy = y + math.floor(h / 2)
+    if c.kind == "editor_header" then
+        local model = c.model
+        local zones = self.by_card[c]
+        local done, back = zones.done, zones.back
+        if back then
+            paintPill(bb, self.menu, ox + back.x, oy + back.y, back.w, back.h, "‹ " .. model.back.text, white, black, black)
+            x = x + back.w + S(10)
+        end
+        local available = ox + done.x - x - S(10)
+        paintText(bb, model.title, 19, x, y, { bold = true, max_width = available })
+        paintText(bb, model.subtitle, 12, x, y + S(27), { color = gray(0.7), max_width = available })
+        paintPill(bb, self.menu, ox + done.x, oy + done.y, done.w, done.h, model.done.text, black, white, black)
+    elseif c.kind == "section" then
+        paintText(bb, c.title, 15, x, cy, { middle = true, bold = true, max_width = w })
+    else
+        local d = c.data
+        local selected = d.on or d.selected
+        local accent = self.colour and selected and colourOf(View.COOL_ACCENT) or nil
+        paintCard(bb, x, y, w, h, selected and white or gray(0.06), selected and gray(0.6) or gray(0.32), S(9))
+        local right = x + w - S(12)
+        if d.toggle then
+            paintSwitch(bb, right - S(44), cy - S(12), S(44), S(24), d.on, accent)
+            right = x + w - S(70)
+            if d.open then bb:paintRect(right, y + S(8), math.max(1, S(1)), h - S(16), gray(0.32)) end
+        elseif d.pick then
+            bb:paintCircle(right - S(12), cy, S(11), black)
+            bb:paintCircle(right - S(12), cy, S(9), white)
+            if d.selected then bb:paintCircle(right - S(12), cy, S(6), accent or black) end
+            right = right - S(30)
+        end
+        if d.open then
+            paintText(bb, "›", 21, right - S(16), cy, { middle = true, bold = true })
+            right = right - S(23)
+        end
+        local text_w = right - x - S(12)
+        paintText(bb, d.title, 14, x + S(12), cy - (d.detail and S(9) or 0), { middle = true, bold = true, max_width = text_w })
+        if d.detail then
+            paintText(bb, d.detail, 12, x + S(12), cy + S(10), { middle = true, color = gray(0.7), max_width = text_w })
+        end
+    end
+end
+
 function Page:paintHeader(bb, ox, oy, c)
     local D = Shop().draw
     local model = c.model
@@ -1465,7 +1583,7 @@ function Page:paintClimateHero(bb, ox, oy, c)
     end }, dial_d, dial_d)
     if img then bb:alphablitFrom(img, dx, dy, 0, 0, img:getWidth(), img:getHeight()) end
     if fit.text then
-        paintText(bb, fit.text, 19, cx, cy, { center = true, middle = true, bold = true,
+        paintText(bb, fit.text, dial_d >= S(128) and 26 or 19, cx, cy, { center = true, middle = true, bold = true,
             color = Blitbuffer.COLOR_WHITE, max_width = math.floor(dial_d * 0.67) })
     end
     if cz.dial and cz.dial.letter then Shop().draw.badge(bb, self.menu, cz.dial.letter, dx, dy, S(16)) end
@@ -1665,25 +1783,24 @@ function Page:paintRoomsCard(bb, ox, oy, c)
     if hint_w + View.textWidth(_("Rooms"), 13, true) + S(30) <= pw then
         paintText(bb, hint, 11, px + pw - pad - hint_w, py + S(9), { color = D.gray(0.65) })
     end
-    local ry = py + S(30)
-    local rh = S(36)
-    for _i, rm in ipairs(c.rooms or {}) do
-        if ry + rh <= py + ph - S(4) then
-            paintCard(bb, px + pad, ry, pw - 2 * pad, rh, Blitbuffer.COLOR_WHITE, D.gray(0.35), S(8))
-            local tw = rm.all_entry and S(46) or 0
-            paintText(bb, rm.group.header.text .. " ›", 12, px + pad + S(8), ry + S(3), { bold = true, max_width = pw - 2 * pad - tw - S(16) })
+    for _i, cell in ipairs(roomCells(c, S)) do
+        local rm = cell.room
+        local x, y = ox + cell.x, oy + cell.y
+        paintCard(bb, x, y, cell.w, cell.h, Blitbuffer.COLOR_WHITE, D.gray(0.35), S(8))
+        local label_w = cell.w - cell.switch - S(12)
+        local compact = cell.h < S(36)
+        local cy = y + math.floor(cell.h / 2)
+        paintText(bb, rm.group.header.text .. " ›", 12, x + S(8), compact and cy or cy - S(15),
+            { bold = true, middle = compact, max_width = label_w })
+        if not compact then
             local sub = (rm.sum.temp and (rm.sum.temp .. " · ") or "") .. (rm.sum.lights > 0 and (rm.sum.on > 0 and _("Lit") or _("Off")) or T(_("%1 here"), rm.sum.count))
-            paintText(bb, sub, 11, px + pad + S(8), ry + S(19), { color = D.gray(0.65), max_width = pw - 2 * pad - tw - S(16) })
-
-            if rm.all_entry then
-                local on = rm.sum.on > 0
-                local tx = px + pw - pad - tw - S(6)
-                local ty = ry + S(7)
-                local col = self.colour and on and colourOf(View.WARM_BULB) or nil
-                paintSwitch(bb, tx, ty, tw, S(22), on, col)
-            end
+            paintText(bb, sub, 11, x + S(8), cy + S(1), { color = D.gray(0.65), max_width = label_w })
         end
-        ry = ry + rh + S(6)
+        if rm.all_entry then
+            local on = rm.sum.on > 0
+            local col = self.colour and on and colourOf(View.WARM_BULB) or nil
+            paintSwitch(bb, x + cell.w - S(50), y + math.floor((cell.h - S(22)) / 2), S(44), S(22), on, col)
+        end
     end
 end
 
@@ -1793,7 +1910,7 @@ function Page:paintRoomEntity(bb, ox, oy, c)
         paintSteps(bb, px + pad, bar_y - S(1), sw, S(14), cur_bri, seg_col)
         if e.col then
             local cy = py + ph - pad - S(11)
-            local cr = S(9)
+            local cr = swatchRadius(pw - 2 * pad, #Ha.BULB_COLORS, S)
             for i, col_def in ipairs(Ha.BULB_COLORS) do
                 local cx = px + pad + (i - 1) * (cr * 2 + S(6)) + cr
                 if cx + cr <= px + pw - pad then
@@ -1817,7 +1934,8 @@ function Page:paintTo(bb, x, y)
     end
     bb:paintRect(x, y, self.w, self.h, Blitbuffer.COLOR_WHITE)
     for _i, c in ipairs(self.cards or {}) do
-        if c.kind == "header" then self:paintHeader(bb, x, y, c)
+        if c.kind == "editor_row" or c.kind == "editor_header" or c.kind == "section" then self:paintEditor(bb, x, y, c)
+        elseif c.kind == "header" then self:paintHeader(bb, x, y, c)
         elseif c.kind == "climate_hero" then self:paintClimateHero(bb, x, y, c)
         elseif c.kind == "mini_lock" or c.kind == "mini_garage" or c.kind == "mini_porch" or c.kind == "mini_scenes" then
             self:paintMiniCard(bb, x, y, c)
@@ -1860,11 +1978,7 @@ function View.acts(m, tab)
     }
 end
 
-function View.build(m, tab, select_number, no_recalculate_dimen)
-    local old_dimen = m.dimen and m.dimen:copy()
-    local wanted = m.page or 1
-    m:_recalculateDimen(no_recalculate_dimen)
-    local W, H = m.item_dimen.w, m.available_height
+local function boardModel(m, tab)
     local bh = HouseMod().boardHidden(tab.plugin)
     local edit_entry = { text = _("Edit"), gz_bento_edit = true, callback = function() tab:editMenu() end }
     -- (the featured room: the one the room sensor says you're in, or the one chosen; nil: the first with a light)
@@ -1886,8 +2000,35 @@ function View.build(m, tab, select_number, no_recalculate_dimen)
             board_hidden = bh, act = View.acts(m, tab), edit_entry = edit_entry, featured = featured, here = here,
         })
     end
-    local L = View.bentoLayout(model, W, H)
+    return model
+end
+
+function View.build(m, tab, select_number, no_recalculate_dimen)
+    local old_dimen = m.dimen and m.dimen:copy()
+    local wanted = m.page or 1
+    m:_recalculateDimen(no_recalculate_dimen)
+    local W, H = m.item_dimen.w, m.available_height
+    local touch = Device:isTouchDevice() == true
+    if touch and m.inner_dimen then
+        -- Like Tabs.host, use the space down to the tab bar. No pager.
+        local top = m.title_bar and math.max(m.title_bar:getHeight(), m.title_bar:getSize().h) or 0
+        H = math.max(H, m.inner_dimen.h - top)
+    end
+    local model = tab.editing and tab:editorModel() or boardModel(m, tab)
+    local L = View.bentoLayout(model, W, H, S, not touch)
+    local Scroller
+    if touch and L.h and L.h > H then
+        Scroller = require("ui/widget/container/scrollablecontainer")
+        L = View.bentoLayout(model, W - Scroller:getScrollbarWidth(), H)
+    end
     if not L.fits then return false end
+    local key = model.mode .. "/" .. (tab.editing or tab.wall_room or "")
+    local offset
+    if m._gz_wall_scroll then
+        if m._gz_wall and m._gz_wall.scroll_key == key then offset = m._gz_wall_scroll:getScrolledOffset() end
+        m._gz_wall_scroll:onCloseWidget()
+        m._gz_wall_scroll = nil
+    end
 
     m.page_num = #L.pages
     m.page = clamp(wanted, 1, m.page_num)
@@ -1900,7 +2041,7 @@ function View.build(m, tab, select_number, no_recalculate_dimen)
     local cards = L.pages[m.page] and L.pages[m.page].cards or {}
     local Z = View.zones(cards, tab, tab.house, S, m.is_enable_shortcut and m.item_shortcuts or nil)
     local page = Page:new{
-        w = W, h = H, L = L, menu = m, tab = tab, house = tab.house,
+        w = L.w, h = L.h, L = L, menu = m, tab = tab, house = tab.house, scroll_key = key,
         cards = cards, by_card = Z.by_card, by_letter = Z.by_letter, hots = {},
         colour = require("gzreader_colour").enabled(),
     }
@@ -1908,7 +2049,7 @@ function View.build(m, tab, select_number, no_recalculate_dimen)
     local sorted = {}
     for _i, z in ipairs(Z.zones) do sorted[#sorted + 1] = z end
     table.sort(sorted, function(a, b)
-        if math.abs(a.y - b.y) > S(8) then return a.y < b.y end
+        if a.y ~= b.y then return a.y < b.y end
         return a.x < b.x
     end)
     local frows, last_y = {}, nil
@@ -1925,7 +2066,14 @@ function View.build(m, tab, select_number, no_recalculate_dimen)
         table.insert(frows[#frows], h)
     end
     for _i, r in ipairs(frows) do m.layout[#m.layout + 1] = r end
-    table.insert(m.item_group, page)
+    if Scroller then
+        m._gz_wall_scroll = Scroller:new{ dimen = Geom:new{ w = W, h = H }, show_parent = m.show_parent or m, page }
+        if offset then
+            offset.y = clamp(offset.y, 0, L.h - H)
+            m._gz_wall_scroll:setScrolledOffset(offset)
+        end
+    end
+    table.insert(m.item_group, m._gz_wall_scroll or page)
     m._gz_wall = page
     local fx, fy = 1, 1
     local back = m._gz_wall_last
@@ -1991,6 +2139,10 @@ function View.apply(tab)
     end
     local orig_back = m.onClose
     m.onClose = function(menu, ...)
+        if menu._gz_wall and tab.editing then
+            tab:editBack()
+            return true
+        end
         if menu._gz_wall and tab.wall_room then
             View.acts(menu, tab).home()
             return true

@@ -949,7 +949,7 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
 
         local sizes, all_ok = { { 600, 574 }, { 1072, 1078 }, { 758, 760 }, { 1860, 2200 }, { 600, 330 } }, true
         for _i, size in ipairs(sizes) do
-            local L = View.bentoLayout(model, size[1], size[2], one)
+            local L = View.bentoLayout(model, size[1], size[2], one, true)
             local fine = L.fits and #L.pages >= 1
             for _p, pg in ipairs(L.pages) do
                 for _k, c in ipairs(pg.cards) do
@@ -960,6 +960,55 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
         end
         check(all_ok and View.bentoLayout(model, 200, 100, one).fits == false,
             "tactile bento: every card fits inside every screen size (and rejects too-small screens)")
+
+        -- The Scribe uses a continuous surface, including with enough
+        -- rooms for two columns, Scents and a connection note.
+        ;(function()
+            local crowded = View.bentoModel(witems, house, { act = act, edit_entry = edit_entry })
+            crowded.scents = { entry = { text = "Scents" } }
+            crowded.other_rooms = {}
+            local function addRooms(first, last)
+                for n = first, last do
+                    crowded.other_rooms[n] = { room_entry = { text = "Room " .. n }, all_entry = { text = "Switch " .. n } }
+                end
+            end
+            addRooms(1, 16)
+            local scale = function(px) return math.floor(px * 2.85 + 0.5) end
+            local L = View.bentoLayout(crowded, 1860, 2080, scale)
+            local cells, inside = 0, true
+            local zs = View.zones(L.pages[1].cards, nil, house, scale)
+            for _, c in ipairs(L.pages[1].cards) do
+                if c.kind == "rooms_card" then
+                    for i, rm in ipairs(c.rooms) do
+                        local name = zs.by_card[c]["room" .. i]
+                        local toggle = zs.by_card[c]["toggle" .. i]
+                        inside = inside and name and toggle and name.entry == rm.room_entry and toggle.entry == rm.all_entry
+                            and name.x + name.w <= toggle.x and toggle.x + toggle.w <= c.x + c.w
+                            and name.y + name.h <= c.y + c.h and name.h >= scale(28)
+                        cells = cells + 1
+                    end
+                end
+            end
+            check(#L.pages == 1 and L.h == 2080 and cells == 16 and inside,
+                "Scribe House: 16 rooms, every name and switch fits separately with Scents and a status note")
+            addRooms(17, 70)
+            local long = View.bentoLayout(crowded, 1860, 2080, scale)
+            local last = long.pages[1].cards
+            local zones = View.zones(last, nil, house, scale)
+            local found
+            for _, z in ipairs(zones.zones) do
+                if z.entry == crowded.other_rooms[70].room_entry and z.y + z.h <= long.h then found = true end
+            end
+            check(#long.pages == 1 and long.h > 2080 and found and last[#last].kind == "note",
+                "House: a very large home keeps the last room and note on the same scrollable board")
+            local keys = View.bentoLayout(crowded, 600, 574, one, true)
+            check(#keys.pages > 1, "House: hardware keys still reach extra rooms on non-touch Kindles")
+            local room = View.bentoModel(witems, house, { room = "living", act = act })
+            for i = 6, 35 do room.cards[i] = room.cards[1] end
+            local many = View.bentoLayout(room, 1860, 2080, scale)
+            check(#many.pages == 1 and many.h > 2080 and #many.pages[1].cards >= 36,
+                "House: all device controls in a large room stay together")
+        end)()
 
         -- a tall screen is filled: the bands share what's free, nothing much left empty under them
         local filled = true
@@ -1196,6 +1245,57 @@ print("House tab in the Bookshelf view: the rooms as a wall (where things go, th
         check(eitems[1].text == "Board cards" and #eitems[1].sub_item_table == 8 and eitems[2].text == "Featured room"
             and (eitems[3].text or eitems[3].text_func()) == "Living room",
             "House.editItems offers Board cards, Featured room, then Rooms and devices")
+
+        ;(function()
+            local editor = Hs.new(p2)
+            editor.house, editor.menu = house, { updateItems = function() end }
+            editor:editSection("board")
+            local e = editor:editorModel()
+            local L = View.bentoLayout(e, 650, 730, one)
+            local cells = L.pages[1].cards
+            local zones = View.zones(cells, nil, house, one)
+            local living, card
+            for _, c in ipairs(cells) do
+                if c.data and c.data.title == "Living room" then living = zones.by_card[c] end
+                if c.data and c.data.title == "Garage" then card = zones.by_card[c] end
+            end
+            check(#L.pages == 1 and L.h == 730 and living and living.row.x + living.row.w <= living.toggle.x and card,
+                "House editor: inline card switches, separate room switches and names, one Scribe screen")
+            card.row.entry.callback()
+            living.toggle.entry.callback()
+            local st = p2.store.homeassistant
+            check(Hs.boardHidden(p2).garage and st.hidden_rooms.living and not st.hidden,
+                "House editor: hiding a room leaves device preferences alone")
+            living.row.entry.callback()
+            local devices = editor:editorModel()
+            devices.sections[2].rows[1].toggle.callback()
+            devices.sections[1].rows[1].toggle.callback()
+            check(editor.editing == "devices" and not st.hidden_rooms.living and st.hidden["light.ceiling"]
+                and house.rooms[1].entities[1].state == "on", "House editor: device visibility never operates a light")
+            devices.back.callback()
+            local root = editor:editorModel()
+            check(editor.editing == "board" and root.sections[2].rows[1].detail == "4 of 5 shown",
+                "House editor: Back shows updated device counts")
+            root.sections[1].rows[6].open.callback()
+            local choices = editor:editorModel()
+            choices.sections[2].rows[2].pick.callback()
+            check(st.featured.mode == "fixed" and st.featured.room == "outside", "House editor: choose a fixed featured room")
+            choices.sections[1].rows[1].pick.callback()
+            choices.done.callback()
+            check(not editor.editing and not Hs.featuredSetting(p2).mode, "House editor: Automatic and Done return to the board")
+            Hs.setFeatured(p2, { mode = "follow", sensor = "sensor.phone_room" })
+            editor:editSection("featured")
+            local follow = editor:editorModel().sections[2].rows
+            follow[3].toggle.callback()
+            follow[2].open.callback()
+            local away = editor:editorModel()
+            away.sections[2].rows[1].pick.callback()
+            away.back.callback()
+            check(editor.editing == "featured" and st.featured.mode == "follow" and st.featured.dwell == false
+                and st.featured.fallback == "living" and follow[1].detail == "sensor.phone_room",
+                "House editor: Follow me keeps its sensor while changing the wait and fallback room")
+            p2.store.homeassistant = {}
+        end)()
 
         -- the featured room: follows the room sensor, a fixed room, or the first with a light (as before)
         check(View.roomKey("Living Room") == "living_room" and View.roomKey(" living-room ") == "living_room" and View.roomKey(nil) == "",

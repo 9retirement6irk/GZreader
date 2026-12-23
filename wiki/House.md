@@ -19,27 +19,36 @@ Use an **administrator's** token to see your rooms. Another user's token still w
 
 ## What the tab shows
 
-In every view (Bookshelf, the lists or covers) the tab is a **Tactile Bento** board titled **Home Assistant**, combining widget-board cards with skeuomorphic controls:
+On a touch Kindle, **House** is one continuous board. On a Scribe, the room grid can expand to two columns beside the featured room. The thermostat and quick controls adjust to make space. If you have more rooms or devices than fit, swipe up to see the rest. Kindles with keys keep their page buttons.
 
-<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/scribe-house-board.png" alt="House board on an emulated Scribe with colour enabled" width="300">
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/scribe-house-board.png" alt="One House board with a featured room and two columns of room switches on an emulated Scribe" width="360">
 
-- **Header**: **Home Assistant** with indoor temperature, lights on, and entry security at a glance, plus **Edit** and **Refresh** buttons.
-- **Climate hero & quick cards**: a black thermostat dial card with direct **−** / **+** buttons alongside 2×2 mini skeuomorphic cards for **Front door** (deadbolt), **Garage** (panelled door), **Porch** (wall toggle), and **Scenes** (quick circular buttons).
-- **Rooms**: a featured room card (warm-tinted on a colour screen when lit, with an inline brightness bar and speaker play/pause strip) beside a **Rooms** card listing the other rooms with quick light toggles. The featured room also lists its other devices (thermostats, sensors, TVs…) as far as there's room; on a tall screen such as a Scribe's the board fills the screen. **Tap a room** to open its Bento view of dimmers (with colour gel swatches), switches, thermostats, sensors, locks, blinds, speakers, and TVs; **All on / All off** switches all lights in the room.
-- **Scents**: a card at the foot showing your active fragrance and low-stock count (when Fragrance Cards are installed in Home Assistant).
-- On a colour screen: a lit room or porch card is tinted warm; bulb indicators show the bulb's colour; a locked door or shut garage is green and an unlocked or open one red (amber while jammed); the thermostat's arc is orange while heating and blue while cooling.
+- The header shows the indoor temperature, how many lights are on, whether the entry is secure, and when the board last refreshed.
+- Use **−** and **+** to adjust the thermostat. The smaller cards control the front door, garage, porch and scenes.
+- The **featured room** has direct light and speaker controls. Tap a brightness segment to set 20%, 40%, 60%, 80% or 100%.
+- Tap a **room name** to open its devices. Tap the switch beside it to turn all its lights on or off. Inside the room, use **All on** or **All off** for the same action.
+- The **Scents** card shows active fragrances and low stock when Fragrance Cards are installed in Home Assistant.
+- On colour screens a lit room or porch has a warm tint, bulbs show their colours and the dial turns orange for heating or blue for cooling. A locked door or shut garage shows green, an unlocked or open one red, and a jammed one amber.
 
-Tap **Edit** (or hold the board) to show or hide individual **Board cards** or **Rooms and devices** directly from the House tab. Tap the switch beside a room to turn its lights on or off. On a dimmer, tap one of the five segments to set 20%, 40%, 60%, 80% or 100% brightness. The thermostat's round **+** and **−** buttons change its target temperature. Scene buttons show a symbol or the first letter of the scene name.
+### Editing the board
+
+Tap **Edit** or hold the board. On a touch Kindle, changes save as you make them. Switches in the editor only change visibility. Your lights and other devices stay as they were.
+
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/scribe-house-edit.png" alt="House editor with card switches, a featured room picker and room device counts" width="360">
+
+- Under **Board cards**, use a switch to show or hide a card. Tap the name **Featured room** to choose how the board picks it.
+- Under **Rooms and devices**, each room shows how many of its devices are visible. Use the switch to hide or show the whole room. Tap its name to choose individual devices. Hiding a room keeps your choices.
+- Tap **Back** to keep editing or **Done** to return to House.
 
 ### The featured room follows you
 
 **Edit → Featured room** chooses which room the big card shows:
 
-- **Follow me: the room I'm in**: choose a **Room sensor**, a Home Assistant sensor whose state is the name of the room you're in (your phone's room sensor from Bermuda, ESPresense or the like). GZreader lists the sensors and helpers that name one of your rooms right now, or you can type an entity ID such as `sensor.phone_room`. The card then shows that room and says **You're here**; the room you left moves into the **Rooms** card. It changes once you've been in a room for a minute, or at once with **Wait a minute in a room before switching** unticked. **When away or unknown** is the room shown when the sensor says away, unknown, or a room that's hidden.
-- **Always the same room**: the room you pick.
-- **The first room with a light or speaker**: as before.
+- Choose **Follow me** and pick a **Room sensor**, a Home Assistant sensor whose state is the name of the room you're in (your phone's room sensor from Bermuda, ESPresense or the like). GZreader lists the sensors and helpers that name one of your rooms right now, or you can type an entity ID such as `sensor.phone_room`. The card then shows that room and says **You're here**; the room you left moves into the **Rooms** card. It changes once you've been in a room for a minute, or at once with **Wait a minute before switching rooms** unticked. **When away or unknown** is the room shown when the sensor says away, unknown, or a room that's hidden.
+- Under **Always the same room**, tap the name of the room you want.
+- **Automatic** picks the first room with a light or speaker.
 
-The sensor is read with everything else, every 30 seconds while the tab is open, so the card can take up to half a minute (plus the minute's wait) to catch up. The other views show a plain list. The tab refreshes every 30 seconds while it's open.
+The sensor is read with everything else, every 30 seconds while the tab is open, so the card can take up to half a minute (plus the minute's wait) to catch up.
 
 ### Speakers and TVs
 

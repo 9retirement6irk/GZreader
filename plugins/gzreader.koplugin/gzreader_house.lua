@@ -1251,18 +1251,23 @@ function House.setBoardHidden(plugin, id, hide)
 end
 
 --- Items for the on-tab Edit sheet: Board cards + Rooms and devices.
-function House:editItems()
+function House:boardItems()
     local plugin = self.plugin
     local cards = {}
     for _i, c in ipairs(House.BOARD_CARDS) do
         cards[#cards + 1] = {
-            text = c.label,
+            id = c.id, text = c.label,
             checked_func = function() return not House.boardHidden(plugin)[c.id] end,
             callback = function() House.setBoardHidden(plugin, c.id, not House.boardHidden(plugin)[c.id]) end,
         }
     end
+    return cards
+end
+
+function House:editItems()
+    local plugin = self.plugin
     local items = {
-        { text = _("Board cards"), sub_item_table = cards },
+        { text = _("Board cards"), sub_item_table = House.boardItems(self) },
         { text = _("Featured room"), separator = true, sub_item_table_func = function() return self:featuredItems() end },
     }
     for _i, r in ipairs(House.roomItems(plugin, self.house)) do items[#items + 1] = r end
@@ -1270,11 +1275,126 @@ function House:editItems()
     return items
 end
 
+-- The touch editor replaces the controls in the tab. Its entries use the
+-- same settings callbacks as the key-operated menu, never device actions.
+function House:editSection(section, room)
+    self.editing, self.edit_room = section, room
+    self.menu:updateItems()
+end
+
+function House:editBack()
+    if self.editing == "away" then self:editSection("featured")
+    elseif self.editing == "board" then self:editSection(nil)
+    else self:editSection("board") end
+end
+
+function House:editorModel()
+    local plugin, rooms = self.plugin, self.house.rooms or {}
+    local cfg = House.featuredSetting(plugin)
+    local model = {
+        mode = "edit", title = _("Edit House"), subtitle = _("Changes are saved as you go"),
+        done = { text = _("Done"), callback = function() self:editSection(nil) end },
+        sections = {},
+    }
+    if self.editing ~= "board" then
+        model.back = { text = _("Back"), callback = function() self:editBack() end }
+    end
+    local function section(title, cols)
+        local group = { title = title, cols = cols, rows = {} }
+        model.sections[#model.sections + 1] = group
+        return group.rows
+    end
+    local function name(id)
+        for _i, r in ipairs(rooms) do if r.id == id then return r.name end end
+    end
+    local function switch(title, item)
+        return { title = title, toggle = item, on = item.checked_func() }
+    end
+    local function link(title, detail, section_id, room)
+        return { title = title, detail = detail, open = { text = title, callback = function() self:editSection(section_id, room) end } }
+    end
+    if self.editing == "featured" or self.editing == "away" then
+        local away = self.editing == "away"
+        model.title = away and _("When away or unknown") or _("Featured room")
+        model.subtitle = away and _("Choose a fallback room") or _("Choose which room gets the large card")
+        local choices = section(_("Room selection"), 2)
+        local function choice(list, label, detail, selected, callback)
+            list[#list + 1] = { title = label, detail = detail, selected = selected, pick = { text = label, callback = callback } }
+        end
+        choice(choices, _("Automatic"), _("First with a light or speaker"), (away and not cfg.fallback) or (not away and not cfg.mode),
+            function() House.setFeatured(plugin, away and { fallback = false } or { mode = false }) end)
+        if not away then
+            local items = self:featuredItems()
+            choice(choices, _("Follow me"), _("Use a room sensor"), cfg.mode == "follow", items[1].callback)
+            if cfg.mode == "follow" then
+                local follow = section(_("Follow me"), 1)
+                follow[1] = { title = _("Room sensor"), detail = cfg.sensor, open = items[2] }
+                follow[2] = link(_("When away or unknown"), name(cfg.fallback) or _("Automatic"), "away")
+                follow[3] = switch(_("Wait a minute before switching rooms"), items[4])
+            end
+        end
+        local fixed = section(away and _("Fallback room") or _("Always the same room"), 2)
+        for _i, r in ipairs(rooms) do
+            if r.id:sub(1, 1) ~= "_" then
+                local selected = (away and cfg.fallback == r.id) or (not away and cfg.mode == "fixed" and cfg.room == r.id)
+                choice(fixed, r.name, nil, selected, function()
+                    House.setFeatured(plugin, away and { fallback = r.id } or { mode = "fixed", room = r.id })
+                end)
+            end
+        end
+        return model
+    end
+
+    local items = House.roomItems(plugin, self.house)
+    if self.editing == "devices" then
+        for i, r in ipairs(rooms) do
+            if r.id == self.edit_room then
+                local devices = items[i].sub_item_table_func()
+                model.title = r.name
+                model.subtitle = _("Choose which devices to show")
+                section(_("Room"), 1)[1] = switch(_("Show this room"), devices[1])
+                local rows = section(_("Devices"), 2)
+                for j = 2, #devices do
+                    rows[#rows + 1] = switch(devices[j].text, devices[j])
+                end
+                return model
+            end
+        end
+        -- The room was removed while editing.
+        self.editing, self.edit_room, model.back = "board", nil, nil
+    end
+    local cards = section(_("Board cards"), 2)
+    for _i, item in ipairs(self:boardItems()) do
+        local row = switch(item.text, item)
+        if item.id == "featured_room" then
+            local label = cfg.mode == "follow" and _("Follow me") or (cfg.mode == "fixed" and name(cfg.room)) or _("Automatic")
+            row.detail, row.open = label, link(item.text, label, "featured").open
+        end
+        cards[#cards + 1] = row
+    end
+    local rows = section(_("Rooms and devices"), 2)
+    for i, r in ipairs(rooms) do
+        local devices, shown = items[i].sub_item_table_func(), 0
+        for j = 2, #devices do
+            if devices[j].checked_func() then shown = shown + 1 end
+        end
+        local detail = devices[1].checked_func() and T(_("%1 of %2 shown"), shown, #devices - 1) or _("Room hidden")
+        local row = link(r.name, detail, "devices", r.id)
+        row.toggle, row.on = devices[1], devices[1].checked_func()
+        rows[#rows + 1] = row
+    end
+    return model
+end
+
 --- Open the visibility editor right from the House tab (Board cards +
 --- Rooms and devices, synced with Settings → Accounts and services → House).
 function House:editMenu()
     if self.closed then return end
     local Device = require("device")
+    if Device:isTouchDevice() and self.menu and self.menu._gz_wall then
+        if not self.editing then self:editSection("board") end
+        return
+    end
     local CenterContainer = require("ui/widget/container/centercontainer")
     local TouchMenu = require("ui/widget/touchmenu")
     local items = self:editItems()

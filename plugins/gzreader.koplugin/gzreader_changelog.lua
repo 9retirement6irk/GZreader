@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "House fits more rooms on one Scribe screen and has a new touch editor", text = "House uses one continuous board on touch Kindles. Large screens can show two columns of room switches. Tap Edit to show or hide cards and rooms, tap a room name to choose devices, or tap Featured room to change how it is picked. Changes save immediately." },
             { short = "House gets a compact thermostat, round scene buttons, room switches and five brightness steps", text = "The House board uses larger labels on tall screens. Tap a room name to open it or its switch to control the lights. Each brightness segment sets another 20%. Follow me and both Scents tabs are still available." },
         },
     },
