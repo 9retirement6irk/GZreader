@@ -298,6 +298,29 @@
 .play .tscore { min-width: 48px; min-height: 32px; margin: 0; padding: 2px 8px; font: inherit; font-weight: 700; color: #1c5fa8; background: #fff; border: 2px dashed #1c7ed6; border-radius: 8px;
   box-shadow: none; cursor: pointer; }
 .play .tscore:hover, .play .tscore:focus-visible { background: #e7f1fb; border-style: solid; }
+/* a table's board of places (tables.py's "grid"): "holes", a frame the discs drop into */
+.play .tseats { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+.play .tseat { display: inline-flex; align-items: center; gap: 6px; padding-bottom: 2px; border-bottom: 3px solid transparent; }
+.play .tseat.turn { border-bottom-color: #111; }
+.play .tseat.out { opacity: .6; }
+.play .tdisc { display: inline-block; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #111; background: #fffdf8; }
+.play .tdisc.dark, .play .tgrid .tcell.dark { background: #e03131; }
+.play .tdisc.light, .play .tgrid .tcell.light { background: #ffd43b; }
+.play .tgrid { display: grid; grid-template-columns: repeat(var(--cols, 7), minmax(0, 1fr)); gap: clamp(4px, 1.4cqw, 8px); width: min(100%, 460px); margin: 0 auto 10px;
+  padding: clamp(6px, 2cqw, 12px); box-sizing: border-box; }
+.play .tgrid.holes { background: #1c5fa8; border: 2px solid #111; border-radius: 16px; box-shadow: 3px 4px 0 rgba(0, 0, 0, .25); }
+.play .tgrid .tcell { display: block; aspect-ratio: 1; width: auto; min-width: 0; min-height: 0; margin: 0; padding: 0; box-sizing: border-box; border: 2px solid #111; border-radius: 50%;
+  background: #fffdf8; box-shadow: inset 2px 3px 0 rgba(0, 0, 0, .18); font-size: 0; }
+.play .tgrid button.tcell { cursor: pointer; }
+.play .tgrid .tcell.dark, .play .tgrid .tcell.light { box-shadow: inset -2px -3px 0 rgba(0, 0, 0, .2); }
+/* the last disc played has a dot; the discs of the winning line have a white ring inside them */
+.play .tgrid .tcell.last { background-image: radial-gradient(circle, #111 0 16%, transparent 18%); }
+.play .tgrid .tcell.win { box-shadow: inset 0 0 0 4px #fff, inset 0 0 0 6px #111; }
+/* where your disc would land: dashed, and filled faintly with your colour under the pointer or the keyboard */
+.play .tgrid .tcell.drop { border-style: dashed; border-width: 3px; box-shadow: none; }
+.play .tgrid.mine0 button.tcell.drop:hover, .play .tgrid.mine0 button.tcell.drop:focus-visible { background: #ffa8a8; }
+.play .tgrid.mine1 button.tcell.drop:hover, .play .tgrid.mine1 button.tcell.drop:focus-visible { background: #ffec99; }
+.play .tgrid button.tcell:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
 .gbsheet .gbwhat { margin: 0 0 4px; font-size: 15px; }
 .gbsheet .trules { margin: 0 0 12px; font-size: 15px; line-height: 1.45; }
 /* a challenge's results (play.js's challengeDraw) */

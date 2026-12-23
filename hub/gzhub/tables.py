@@ -14,13 +14,17 @@ What a view says to draw is the same for every game, so one screen on a Kindle (
 function on the page (static/play.js's tableBoard) draw them all:
 
     {v (the layout its areas need), kind, title, rev, state: "lobby"|"playing"|"over", status, note, me (seat or None), my_turn,
-     seats: [{name, me, turn, text, out}], areas: [...], buttons: [{id, label, main, pick}], rules,
-     winner (once it's over: the seat that won, or None)}
+     seats: [{name, me, turn, text, out, tone (0 the dark pieces, 1 the light, in a game with pieces)}], areas: [...],
+     buttons: [{id, label, main, pick}], rules, winner (once it's over: the seat that won, or None)}
 
     an area is one of
       {type: "dice", id, dice: [{v (0: not rolled), held}], pick: true (the player may tap dice to keep)}
       {type: "sheet", cols: [{t, me, turn}], rows: [{t, bold, rule, cells: [{t, act, maybe}]}]}
       {type: "text", t}
+      {type: "grid", id, look: "holes" (a frame discs drop into), cols, rows, cells: [rows from the top, each a
+       list of {p: 0|1 (a piece, by its tone), m: "last"|"win"|"drop" (the last one played; one of a winning line;
+       where a disc would land), act}], col_acts: [an act a column, or None] (a tap anywhere in the column), mine
+       (the viewer's tone)}                                                                            (layout 2)
 
 `act` on a cell or a button's `id` is what the device sends back: {act, rev, pick}. `rev` is the table's number as
 the device saw it (a move made on an older table is refused, `stale`: a double tap can't roll twice); `pick`, for a
@@ -35,8 +39,8 @@ import json
 import random
 import time
 
-VIEW = 1  # how a view is laid out (a device that knows only an older one says to update)
-AREA_V = {"dice": 1, "sheet": 1, "text": 1}  # the layout each kind of area came with: a view says the newest its own areas need
+VIEW = 2  # how a view is laid out (a device that knows only an older one says to update)
+AREA_V = {"dice": 1, "sheet": 1, "text": 1, "grid": 2}  # the layout each kind of area came with: a view says the newest its own areas need
 SAID = 6  # lines of what happened kept on a table
 GAMES = {}  # kind → its rules
 
@@ -359,11 +363,18 @@ def view(hub, game, me, now=None):
     waits = [] if over else rules.waits(state)
     outs = state.get("out") or []
     texts = part.get("seats") or []
+    def seat_of(i):
+        # (what the rules say of a seat: a text, or {t, tone}: whose pieces are the dark ones (0) and the light (1))
+        of = texts[i] if i < len(texts) else ""
+        one = {"name": names[i], "me": i == seat, "turn": not over and i in waits,
+               "text": str(of.get("t", "")) if isinstance(of, dict) else str(of), "out": i in outs}
+        if isinstance(of, dict) and of.get("tone") in (0, 1):
+            one["tone"] = of["tone"]
+        return one
     out.update(rev=rev, me=seat, state="over" if over else "playing", areas=part.get("areas") or [],
                buttons=[] if over or seat is None or seat in outs else (part.get("buttons") or []),
                my_turn=seat is not None and not over and seat in waits and seat not in outs,
-               seats=[{"name": names[i], "me": i == seat, "turn": not over and i in waits, "text": str(texts[i]) if i < len(texts) else "",
-                       "out": i in outs} for i in range(len(seats))])
+               seats=[seat_of(i) for i in range(len(seats))])
     # (a Kindle that knows only older layouts plays on what it can draw: Five Dice's table stays a 1 whatever comes later)
     out["v"] = max([1] + [AREA_V.get(a.get("type"), VIEW) for a in out["areas"]])
     lines = said_lines(state, names, seat)
@@ -463,4 +474,4 @@ def move(hub, game_id, me, name, data, now):
 
 
 # ---------------------------------------------------------------- the games
-from . import tables_fivedice  # noqa: E402,F401  (each registers itself)
+from . import tables_fivedice, tables_fourinarow  # noqa: E402,F401  (each registers itself)

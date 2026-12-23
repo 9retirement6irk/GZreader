@@ -31127,13 +31127,14 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
         ;(function()
             local Again = require("gzreader_gameagain")
-            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice"
-                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice"
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow"
+                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice"
                 and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice" and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice"
                 and table.concat(Again.choices("bingo", 4), ",") == "fivedice" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice"
                 and table.concat(Again.choices("fivedice", 5), ",") == "bingo" and table.concat(Again.choices("bingo", 6), ",") == ""
                 and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
-                "Play again: the other games that take that many (with one other: all eight; two or three: Word Tiles, Hangman, Bingo, Five Dice; up to five: Bingo, Five Dice; more: Bingo)")
+                "Play again: the other games that take that many (with one other: all nine; two or three: Word Tiles, Hangman, Bingo, Five Dice; up to five: Bingo, Five Dice; more: Bingo)")
             check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
                 and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
             local saved = {}
@@ -31159,7 +31160,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 UI.scheduled[timer] = nil
                 timer()
                 check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
-                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Not now",
+                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Not now",
                     "it asks: Play again, another game with Maya (each game for two), or Not now (" .. tostring(asked and asked.title) .. ")")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
@@ -31248,8 +31249,8 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
                 if not drawn5 then missing5[#missing5 + 1] = k end
             end
-            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 8 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
-                "every game Play again can offer has a picture on its tile, Five Letters and Five Dice too (none for: " .. table.concat(missing5, ",") .. ")")
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 9 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+                "every game Play again can offer has a picture on its tile, Five Letters and the table games too (none for: " .. table.concat(missing5, ",") .. ")")
         end)()
         -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
         -- /join page (or scan), each then a guest of yours; codes and links shown, never logged
@@ -31683,6 +31684,60 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         local none5 = TS.share({ { want = 100, min = 60 }, { want = 400, min = 200 } }, 200, 10)
         check(fit[1] == 100 and fit[2] == 400 and tight[1] == 80 and tight[2] == 300 and none5[1] == 60 and none5[2] == 200,
             "the areas share the room: what each wants when it fits, shrunk in proportion when it doesn't, never under its least")
+    end
+    -- Four in a Row (the hub's gzhub/tables_fourinarow.py): a table with a board. The hub says who goes first; each
+    -- Kindle gets the frame, where a disc would land in each column when it's its turn, and at the end the line that won
+    do
+        local Tables4, GS4, GF4 = require("gzreader_tablegames"), require("gzreader_gameboardscreen"), require("gzreader_gamefriends")
+        local Room4 = Tables4.room("fourinarow")
+        check(Room4.KIND == "fourinarow" and Room4.SEAT_CHOICES == nil and Room4.setup().seats == 2 and Room4.setup(4).seats == 2 and Tables4.VIEW >= 2
+            and GF4.MAX.fourinarow == 1 and GS4.gameName("fourinarow") == "Four in a Row" and GS4.tabOf("fourinarow") == 3
+            and require("gzreader_gameagain").note("fourinarow") == "Four in a line wins" and Tables4.room("fivedice").SEAT_CHOICES[3] == 4,
+            "Four in a Row is a table for two: one friend asked, and no asking how many play")
+        local w4, m4
+        Room4.start(will, function(r) w4 = r end)
+        Room4.open(maya, w4 and w4.id or 0, true, function(r) m4 = r end)
+        Tables4.fetch(will, w4, function() end)
+        Tables4.fetch(maya, m4, function() end)
+        local first4, other4, fdev4, odev4 = w4, m4, will, maya
+        if not w4.view.my_turn then first4, other4, fdev4, odev4 = m4, w4, maya, will end
+        local g4, o4 = first4.view.areas[1], other4.view.areas[1]
+        check(first4.view.v == 2 and g4.type == "grid" and g4.look == "holes" and g4.cols == 7 and g4.rows == 6 and #g4.cells == 6 and #g4.cells[1] == 7
+            and g4.col_acts[4] == "drop:3" and g4.cells[6][4].m == "drop" and g4.cells[6][4].act == "drop:3" and g4.cells[5][4].m == nil and g4.mine == 0
+            and first4.view.my_turn == true and first4.view.status == "Your turn: choose a column for your disc." and #first4.view.buttons == 0,
+            "the hub chose who goes first: their frame, with the place a disc would land in each column")
+        check(other4.view.my_turn == false and o4.mine == 1 and (type(o4.col_acts) ~= "table" or o4.col_acts[1] == nil) and o4.cells[6][4].act == nil
+            and other4.view.seats[first4.view.me + 1].tone == 0 and other4.view.seats[other4.view.me + 1].tone == 1 and other4.view.seats[first4.view.me + 1].turn == true,
+            "the other's frame has nothing to press; the seats say who has the dark discs and who the light")
+        -- a disc in column 4 (the hub counts columns from 0): it comes to rest at the bottom, marked as the last played
+        local early4, said4
+        Tables4.act(odev4, other4, "drop:3", nil, function(s4) early4 = s4 end)
+        Tables4.act(fdev4, first4, "drop:3", nil, function(s4) said4 = s4 end)
+        Tables4.fetch(odev4, other4, function() end)
+        local a4, b4 = first4.view.areas[1], other4.view.areas[1]
+        check(early4 == "It isn't your turn." and said4 == "" and a4.cells[6][4].p == 0 and a4.cells[6][4].m == "last" and first4.view.my_turn == false
+            and other4.view.my_turn == true and b4.cells[6][4].p == 0 and b4.cells[5][4].m == "drop" and b4.cells[5][4].act == "drop:3"
+            and tostring(other4.view.note):find("dropped a disc in column 4.", 1, true) ~= nil and first4.view.note == "You dropped a disc in column 4.",
+            "only whoever's turn it is drops: the disc is at the bottom of column 4 on both Kindles, and the next would land on it")
+        -- three more each, the first's on column 4 and the other's beside it: four up and down
+        for _n4 = 1, 3 do
+            Tables4.act(odev4, other4, "drop:4", nil, function() end)
+            Tables4.fetch(fdev4, first4, function() end)
+            Tables4.act(fdev4, first4, "drop:3", nil, function() end)
+            Tables4.fetch(odev4, other4, function() end)
+        end
+        local won4, lost4, line4 = first4.view, other4.view, 0
+        for row4 = 3, 6 do if won4.areas[1].cells[row4][4].m == "win" and lost4.areas[1].cells[row4][4].p == 0 then line4 = line4 + 1 end end
+        check(won4.state == "over" and won4.status == "You won!" and line4 == 4 and lost4.state == "over" and tostring(lost4.status):find(" won.", 1, true) ~= nil
+            and won4.winner == won4.me and lost4.winner == won4.me and (type(won4.areas[1].col_acts) ~= "table" or won4.areas[1].col_acts[1] == nil),
+            "four up and down: both Kindles say who won and have the line marked (" .. tostring(lost4.status) .. ")")
+        local before4 = #fdev4.store.games.history
+        Tables4.record(fdev4, first4)
+        local listed4 = select(2, HG.raw(SERVER, fdev4.store.hub.token, "GET", "/api/v1/games"))
+        local glance4
+        for _i, g in ipairs(listed4.games or {}) do if g.id == w4.id then glance4 = GF4.scoresText(g, 0) end end
+        check(#fdev4.store.games.history == before4 + 1 and fdev4.store.games.history[1].k == "fourinarow" and fdev4.store.games.stats.fourinarow_hub_wins == 1
+            and glance4 == "Four in a line in 7 moves", "the winner's history has the game, and Your games says how it ended (" .. tostring(glance4) .. ")")
     end
     -- closing a game from Your games (gzreader_gamefriends.lua): whoever started it, or a manager of the hub; the
     -- hub says which games those are, asks nothing itself, and ends the game for everyone with nobody winning
