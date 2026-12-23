@@ -1454,6 +1454,12 @@ function Paper.articleText(item)
     local by = item.source or ""
     if item.at then by = by .. (by ~= "" and " · " or "") .. Paper.dateText(item.at) .. ", " .. Paper.timeText(item.at) end
     if by ~= "" then parts[#parts + 1] = by end
+    -- (the hub's AI editor chose this report over other outlets' of the same story: it names them)
+    local also = {}
+    for _i, name in ipairs(type(item.also) == "table" and item.also or {}) do
+        if type(name) == "string" and name ~= "" and #also < 4 then also[#also + 1] = name end
+    end
+    if #also > 0 then parts[#parts + 1] = T(_("Also reported by %1. The AI editor chose this report."), table.concat(also, ", ")) end
     -- (the AI edition's summary, said to be one, before the story itself)
     if type(item.summary) == "string" and item.summary ~= "" then parts[#parts + 1] = T(_("In brief (AI summary): %1"), item.summary) end
     if item.text and item.text ~= "" then parts[#parts + 1] = item.text end

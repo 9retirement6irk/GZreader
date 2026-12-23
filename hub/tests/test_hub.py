@@ -3360,6 +3360,104 @@ class DailyPaperOnHub(HubCase):
         self.assertIn("The household's notes for the editor (follow them for the order", page)
         self.assertIn('href="/dailypaper#dp-order"', self.web.get("/ai/settings")[1])
 
+    WIRE = ("<rss><channel><title>City Wire</title>"
+            "<item><title>SHOCK as bridge finally opens!!</title><link>https://wire.example.com/bridge</link><description>You won't believe it.</description></item>"
+            "<item><title>Rain &amp; wind</title><link>https://wire.example.com/rain</link><description>Rain again.</description></item>"
+            "<item><title>Council meets</title><link>https://wire.example.com/council</link><description>Minutes.</description></item>"
+            "</channel></rss>")
+
+    def test_the_ai_editor_picks_the_stories(self):
+        self.hub.ai.set_key("sk-test")
+        s = self.hub.ai.settings()
+        s.update(on=True)
+        self.hub.ai.save(s)
+        base = self.hub.paper.fetch
+
+        def fetch(url, *more):
+            if url == "https://wire.example.com/rss":
+                self.fetched.append(url)
+                return self.WIRE.encode(), "application/rss+xml"
+            return base(url, *more)
+        self.hub.paper.fetch = fetch
+        feeds = self.FEEDS + [{"url": "https://wire.example.com/rss", "name": "City Wire", "topic": "World"}]
+        answer = {"good": True}
+
+        def reply(path, body):
+            if "Choose the stories the paper prints" in json.dumps(body):
+                lines = body["messages"][-1]["content"][-1]["text"]
+                num = {m.group(2): int(m.group(1)) for m in re.finditer(r"^(\d+)\. \[[^\]]+\] [^:]+: (.+?)(?: \u2014 |$)", lines, re.M)}
+                text = json.dumps({"pick": [num["Bridge opens"], num["Fair on Saturday"], num["Rain & wind"], num["My own post"]],
+                                   "same": {str(num["Bridge opens"]): [num["SHOCK as bridge finally opens!!"]]},
+                                   "feed_only": [num["Bridge opens"]]}) if answer["good"] else "I'd rather not."
+            else:
+                text = "A bridge opened today after years of work by the town, and the first people walked across it."
+            return {"model": body["model"], "content": [{"type": "text", "text": text}], "stop_reason": "end_turn",
+                    "usage": {"input_tokens": 900, "output_tokens": 60}}
+        self.service.reply = reply
+
+        def picks():
+            return [x["body"] for x in self.service.seen if "Choose the stories the paper prints" in json.dumps(x["body"])]
+        # off (as it comes): the newest from each feed, nothing asked
+        status, ed = self.ask("will", feeds=feeds)
+        self.assertIn("SHOCK as bridge finally opens!!", [i["title"] for s in ed["sections"] for i in s["items"]])
+        self.assertNotIn("picked", ed)
+        self.assertEqual(picks(), [])
+        # on: the AI editor picks, one report of the bridge (the plainer one), the City Wire named under it
+        self.paper_form(ai_pick="1", editor_notes="Nothing about councils.")
+        self.assertTrue(self.hub.paper.settings()["ai_pick"])
+        self.fetched.clear()
+        status, ed = self.ask("will", feeds=feeds)
+        self.assertEqual(status, 200, ed)
+        self.assertEqual([(s["topic"], [i["title"] for i in s["items"]]) for s in ed["sections"]],
+                         [("World", ["Bridge opens", "Rain & wind"]), ("Your feeds", ["My own post"]), ("Around here", ["Fair on Saturday"])])
+        world = ed["sections"][0]["items"]
+        self.assertEqual((world[0]["also"], world[1]["also"]), (["City Wire"], ["City Wire"]))   # (the rain: the same headline from both)
+        self.assertEqual(ed["picked"], {"by": "ai", "from": 6, "kept": 4, "same": 2})
+        # its page not worth fetching, said the AI: not fetched
+        self.assertNotIn("https://news.example.com/bridge", self.fetched)
+        self.assertNotIn("full", world[0])
+        asked = picks()
+        self.assertEqual(len(asked), 1)
+        system = json.dumps(asked[0])
+        for part in ("at most 5 from any one outlet and 8 in any one section", "would print 6 today", "but at least 5", "Nothing about councils.",
+                     "most factual, complete and even-handed", "judge how each is written, not which outlet wrote it"):
+            self.assertIn(part, system)
+        self.assertEqual(asked[0]["max_tokens"], 1200)
+        self.assertEqual({r["what"] for r in self.hub.db.all("SELECT what FROM ai_usage")}, {"paper"})
+        # another Kindle with the same stories: the same pick, not asked again; the preview shows it, asking nothing
+        status, ed2 = self.ask("maya", feeds=feeds)
+        self.assertEqual([i["title"] for s in ed2["sections"] for i in s["items"]], ["Bridge opens", "Rain & wind", "My own post", "Fair on Saturday"])
+        self.assertEqual(len(picks()), 1)
+        status, text, _h = self.preview("/paper/%d/preview" % self.ids["will"])
+        self.assertIn("also reported by City Wire", text)
+        self.assertIn("The AI editor picked 4 of 6 stories, 2 of them other outlets' reports of a story it printed.", text)
+        self.assertEqual(len(picks()), 1)
+        # the household's numbers are its limits: one from a feed
+        self.paper_form(ai_pick="1", editor_notes="Nothing about councils.", per_feed="1")
+        status, ed = self.ask("will", feeds=feeds)
+        self.assertEqual([i["title"] for i in ed["sections"][0]["items"]], ["Bridge opens"])
+        self.assertEqual(len(picks()), 2)
+        # an answer it can't use: the newest from each feed, as without it
+        answer["good"] = False
+        self.paper_form(ai_pick="1", editor_notes="Something else.")
+        status, ed = self.ask("will", feeds=feeds)
+        self.assertEqual(status, 200)
+        self.assertIn("SHOCK as bridge finally opens!!", [i["title"] for s in ed["sections"] for i in s["items"]])
+        self.assertEqual(ed["picked"], {"by": None})
+        # the page: the switch, and what it's asked
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn('<input type="checkbox" name="ai_pick" value="1" checked> <b>The AI editor picks the stories</b>', page)
+        self.assertIn("To pick the stories", page)
+        self.assertIn("would print N today; print fewer on a quiet day, but at least a third of N (5 at least)", page)
+        # without the hub's AI: nothing asked, the paper as usual
+        s = self.hub.ai.settings()
+        s.update(on=False)
+        self.hub.ai.save(s)
+        before = len(self.service.seen)
+        status, ed = self.ask("will", feeds=feeds, day="2030-01-01")
+        self.assertNotIn("picked", ed)
+        self.assertEqual(len(self.service.seen), before)
+
     def test_the_papers_ai_setting(self):
         self.hub.ai.set_key("sk-test")
         s = self.hub.ai.settings()
@@ -3444,6 +3542,20 @@ class DailyPaperOnHub(HubCase):
                          P._id("https://x.example.com/a|A"))
         self.assertNotEqual(P.summary_key({"link": "https://x.example.com/a", "title": "A"}, ["short", "neutral", ""]), P._id("https://x.example.com/a|A"))
         self.assertEqual(P.order_system(True, False, ""), P.ORDER_SYSTEM)
+        # the AI editor's pick, read from its answer: each story once, the set-aside ones only for printed ones, never twice
+        got = P.pick_from('Here: {"pick":[3, "1", 3, 9, true], "same":{"3":[2, 1, 4], "5":[6], "x":[7]}, "feed_only":[1, 2]}', 8)
+        self.assertEqual(got, {"pick": [3, 1], "same": {3: [2, 4]}, "feed_only": {1}})
+        self.assertIsNone(P.pick_from('{"pick":[]}', 8))
+        self.assertIsNone(P.pick_from("no", 8))
+        self.assertIsNone(P.pick_from('{"pick":[12]}', 8))
+        self.assertEqual((P.least_of(3), P.least_of(9), P.least_of(30)), (3, 5, 10))
+        self.assertIn("at most 2 from any one outlet and 6 in any one section", P.pick_system(2, 6, 20, 6))
+        self.assertTrue(P.pick_system(2, 6, 20, 6, "No sport.").endswith("the reply is still JSON only):\nNo sport."))
+        # without it: each section's feeds taking turns, each feed's number at most, each story once
+        a = [{"title": "A1"}, {"title": "A2"}, {"title": "A3"}]
+        b = [{"title": "B1"}, {"title": "a1"}]
+        got = P.plain_sections({"World": [a, b], "Science": [[{"title": "S1"}]]}, ["World", "Science"], 2, 3)
+        self.assertEqual([(s["topic"], [i["title"] for i in s["items"]]) for s in got], [("World", ["A1", "B1", "A2"]), ("Science", ["S1"])])
         self.assertEqual(P.notes_text("a\r\n\r\n\r\nb\x07", 10), "a\n\nb")
         # GZreader's own feeds: the same numbers as the Kindle's
         with open(os.path.join(os.path.dirname(__file__), "..", "..", "plugins", "gzreader.koplugin", "gzreader_daily.lua")) as f:
