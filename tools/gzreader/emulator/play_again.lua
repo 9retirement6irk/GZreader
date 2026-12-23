@@ -75,8 +75,8 @@ end, after = 3 })
 shot("pa-1-cards")
 add({ fn = function(E)
     local t = top()
-    check(E, table.concat(tiles(t), " ") == "game:crazyeights game:gofish game:rummy game:lastcard game:propertysets" and inside(t),
-        "all five cards fit on the same sheet")
+    check(E, table.concat(tiles(t), " ") == "game:crazyeights game:gofish game:rummy game:lastcard game:propertysets game:tripoly" and inside(t),
+        "all six cards fit on the same sheet")
     require("gzreader_gameagain").offer(E.page, { id = 43, kind = "mancala", by = 2, players = { 2 }, invited = { 1 }, state = "playing" })
 end, after = 4 })
 shot("pa-2-offer")

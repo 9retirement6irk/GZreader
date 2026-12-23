@@ -31407,19 +31407,19 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
         ;(function()
             local Again = require("gzreader_gameagain")
-            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets"
-                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets"
-                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets"
-                and table.concat(Again.choices("checkers", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets"
-                and table.concat(Again.choices("propertylane", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets"
-                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets"
-                and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets"
-                and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets"
-                and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets" and table.concat(Again.choices("propertylane", 5), ",") == "bingo,fivedice,categoryrush,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets"
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("checkers", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("propertylane", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly" and table.concat(Again.choices("propertylane", 5), ",") == "bingo,fivedice,categoryrush,crazyeights,gofish,rummy,sharedhive,wordrace,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
                 and table.concat(Again.choices("bingo", 6), ",") == "categoryrush"
                 and table.concat(Again.choices("categoryrush", 7), ",") == "bingo" and table.concat(Again.choices("bingo", 8), ",") == ""
                 and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
-                "Play again: the other games that take that many (with one other: all twenty-two; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes, Property Lane, Crazy Eights, Go Fish, Rummy, Hive Together, Word Search Race, Crossword Together, Mahjong Turns, Last Card, Property Sets; up to five: Bingo, Five Dice, Category Rush, Property Lane, Crazy Eights, Go Fish, Rummy, Hive Together, Word Search Race, Crossword Together, Mahjong Turns, Last Card, Property Sets; up to seven: Bingo, Category Rush; more: Bingo)")
+                "Play again: the other games that take that many (with one other: all twenty-three; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes, Property Lane, Crazy Eights, Go Fish, Rummy, Hive Together, Word Search Race, Crossword Together, Mahjong Turns, Last Card, Property Sets; up to five: Bingo, Five Dice, Category Rush, Property Lane, Crazy Eights, Go Fish, Rummy, Hive Together, Word Search Race, Crossword Together, Mahjong Turns, Last Card, Property Sets; up to seven: Bingo, Category Rush; more: Bingo)")
             check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
                 and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
             local saved = {}
@@ -31448,8 +31448,8 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                     and rows(asked) == "Play again with Maya|Words|Puzzles|✓ Tables|Cards|Mancala with Maya|Bingo with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Checkers with Maya|Property Lane with Maya|Not now",
                     "Play again starts on the current category and leaves the rematch first")
                 press(asked, "Cards")
-                check(rows(asked) == "Play again with Maya|Words|Puzzles|Tables|✓ Cards|Crazy Eights with Maya|Go Fish with Maya|Rummy with Maya|Last Card with Maya|Property Sets with Maya|Not now",
-                    "Cards shows five alternatives and keeps the same players")
+                check(rows(asked) == "Play again with Maya|Words|Puzzles|Tables|✓ Cards|Crazy Eights with Maya|Go Fish with Maya|Rummy with Maya|Last Card with Maya|Property Sets with Maya|Tripoly with Maya|Not now",
+                    "Cards shows six alternatives and keeps the same players")
                 press(asked, "Tables")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
@@ -31538,7 +31538,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
                 if not drawn5 then missing5[#missing5 + 1] = k end
             end
-            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 22 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 23 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
                 "every game Play again can offer has a picture on its tile, Five Letters and the table games too (none for: " .. table.concat(missing5, ",") .. ")")
         end)()
         -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
@@ -32600,6 +32600,13 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         check(room.setup(9).seats == 6 and room.setup().seats == 2
             and require("gzreader_gameboardscreen").tabOf("propertysets") == 4
             and require("gzreader_gamefriends").MAX.propertysets == 5, "Property Sets on Cards for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("tripoly")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("tripoly") == 4
+            and require("gzreader_gamefriends").MAX.tripoly == 5, "Tripoly on Cards for two to six")
     end)()
     -- Property Lane (the hub's gzhub/tables_propertylane.py): forty spaces round a board; a space is pressed to see its
     -- card and what may be done with it. The hub rolls the dice, so the game here goes by what the hub offers

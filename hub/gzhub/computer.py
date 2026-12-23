@@ -98,6 +98,8 @@ def table_move(k, s, seat=1):
         if s["step"] == "buy" and s["cash"][seat] < tables_propertylane.BOARD[s["pos"][seat]]["price"]:
             return "pass", None
         return s["step"], None
+    if k == "tripoly":
+        return rules.computer(s, seat), None
     if k == "rummy":
         if "drawn" not in s:
             return ("deck" if s["deck"] else "pile"), None
