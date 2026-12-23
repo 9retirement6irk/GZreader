@@ -304,7 +304,8 @@ CREATE TABLE IF NOT EXISTS sticker_packs (
     tint TEXT NOT NULL,
     edge TEXT NOT NULL,
     pos INTEGER NOT NULL,
-    origin TEXT NOT NULL DEFAULT ''
+    origin TEXT NOT NULL DEFAULT '',
+    owner INTEGER REFERENCES users(id) ON DELETE CASCADE  -- (a person's own pack; NULL: the household's)
 );
 CREATE TABLE IF NOT EXISTS stickers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -336,6 +337,7 @@ CREATE TABLE IF NOT EXISTS picture_packs (
     edge TEXT NOT NULL,
     pos INTEGER NOT NULL,
     origin TEXT NOT NULL DEFAULT '',
+    owner INTEGER REFERENCES users(id) ON DELETE CASCADE,  -- (a person's own pack; NULL: the household's)
     UNIQUE (kind, slug)
 );
 CREATE TABLE IF NOT EXISTS pictures (
@@ -365,6 +367,9 @@ CREATE TABLE IF NOT EXISTS picture_groups (
 
 # Columns added after their table was first made: (table, column, its definition), each added when missing.
 COLUMNS = [
+    # (whose a pack is: a person's own, gone with them; NULL, the household's, as every pack was before: gzhub/stickers.py)
+    ("sticker_packs", "owner", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
+    ("picture_packs", "owner", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
     ("devices", "health", "TEXT NOT NULL DEFAULT '{}'"),  # (SCHEMA 11: gzhub/server.py's clean_health)
     ("devices", "backup_every", "TEXT NOT NULL DEFAULT 'off'"),  # (SCHEMA 13: gzhub/backups.py: off, day, week)
     # (a "connect" action's sign-in, sealed for that one Kindle by its person's browser: {service, epk, sealed}; only

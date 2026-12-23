@@ -64,6 +64,7 @@ return {
             { short = "Faster screen drawing on Kindle 2, DX, DX Graphite and Kindle 3", text = "GZreader does less work to prepare each page, menu and small screen update on the 4-bit Kindles. Your flash settings, shades of grey and night mode stay the same." },
             { short = "Hub games on a phone look more like the Kindle board", text = "Games opens with three cards across on a phone. Open a game for a wider board and tap the cross beside its title to go back. Five Letters has tappable keys and a delete key." },
             { short = "Lighter startup and book opening on keyboard Kindles", text = "The Kindle 2, DX, DX Graphite and Kindle 3 skip loading touchscreen keyboard and pen tools when GZreader starts and when you open a book. Physical keys and read aloud work as before." },
+            { short = "Device hub: everyone has a Customization tab for their own stickers, paper, wallpapers and ornaments", text = "On the device hub, members now have the Customization tab too: Stickers, Paper, Wallpapers and Ornaments show only their own packs, which they make and upload to there, and only their Kindles can download (+ Packs, as before). Managers see every pack, a person's own marked with their name, and Whose pack (beside Rename pack) makes a pack someone's own, yours included, or everyone's again. A Kindle takes off a pack it may no longer have at its next check-in. A person's own packs go when they're removed from the hub." },
         },
     },
     {

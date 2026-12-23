@@ -418,9 +418,8 @@ def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
         # (Games: playing in the browser first, the rooms and scores a sub-tab beside it)
         tabs = [("users", "Users", "/"), ("devices", "Devices", "/devices"), ("games", "Games", "/play"), ("ai", "AI", "/ai"),
                 ("activity", "Activity", "/activity")]
-        if user["is_admin"]:
-            # (managers: the packs the hub's Kindles download: stickers, paper, wallpapers and ornaments, one tab with a sub-tab each)
-            tabs.append(("customization", "Customization", "/stickers"))
+        # (the packs Kindles download: stickers, paper, wallpapers and ornaments, a sub-tab each; a member's own, a manager's every one)
+        tabs.append(("customization", "Customization", "/stickers"))
         on = "customization" if tab in CUSTOMIZATION_KEYS else "games" if tab == "play" else tab
         for key, label, path in tabs:
             top += '<a class="tab%s" href="%s%s" title="%s">%s<span class="l">%s</span></a>' % (" on" if on == key else "", escape(config.prefix), path, label, icon(key), label)
@@ -1648,6 +1647,9 @@ STICKERS_STYLE = """
 .stk .tabx.locked { cursor: default; opacity: .75; }
 .stk .tabx.over { outline: 3px dashed var(--terra); outline-offset: -3px; }
 .stk .tabx.new { border-style: dashed; border-top-width: 2px; background: transparent; color: var(--soft); }
+.stk .tabx .whose { display: block; font: 700 11px/1.2 var(--sans, sans-serif); letter-spacing: .03em; color: #6b4a1f; margin-top: 5px; }
+.stk .whosebox { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: #444; }
+.stk .whosebox select { font: 15px var(--serif); border: 1.5px solid #111; border-radius: 9px; padding: 5px 8px; background: #fff; color: #111; }
 .stk .sheet { position: relative; background: #fff; color: #111; border: 2px solid #111; box-shadow: 7px 8px 0 rgba(0,0,0,.28); padding: 14px 20px 30px; min-height: 360px; }
 .stk .sheet::after { content: ""; position: absolute; left: 50%; bottom: -12px; width: 120px; height: 24px; margin-left: -60px; background: rgba(190,190,190,.85); transform: rotate(-1deg); }
 .stk .sheet.drop { outline: 4px dashed var(--terra); outline-offset: -8px; }
@@ -1744,6 +1746,21 @@ PICTURES_WORDS = {
         "note": "The wallpaper packs Kindles joined to this hub can download: pictures to put behind Home and the tabs (Settings → Sleep and wallpaper → Home background → "
                 "Choose a wallpaper, + Packs). Make a pack of your own for your own photos. A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
     },
+}
+# (a manager's pages: whose a pack is)
+OWNERS_NOTE = ("A pack can be one person's own (Whose pack, under its name): then only their Kindles can download it, and only they and the managers see it here. "
+               "The others are everyone's.")
+# What a member's pages say: their own packs, which only their Kindles get.
+MEMBER_NOTES = {
+    "stickers": "Your own sticker packs: only your Kindles can download them (the Stickers window's + Packs tab). The household's packs are a manager's to change. "
+                "A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
+    "papers": "Your own paper packs: pages to draw and write on that only your Kindles can download (the Paper window's + Packs tab, when drawing). "
+              "A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
+    "wallpapers": "Your own wallpaper packs: pictures to put behind Home and the tabs that only your Kindles can download (Settings → Sleep and wallpaper → "
+                  "Home background → Choose a wallpaper, + Packs). A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
+    "ornaments": "Your own ornament packs: things standing on your bookshelves that only your Kindles can download (Settings → Downloads → Appearance → "
+                 "Bookshelf theme → Ornament packs). A photo of one thing works best, on a clear background (a PNG with transparency). "
+                 "A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
 }
 
 
@@ -1878,8 +1895,12 @@ def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error
     return page(config, "Daily paper", "<style>%s%s</style>" % (NOTES_STYLE, style) + custom_tabs(config, "dailypaper") + body, user, csrf, tab="dailypaper")
 
 
-def custom_tabs(config, on):
-    return subtabs(config, on, "Customization", CUSTOMIZATION)
+MANAGERS_ONLY = ("dailypaper",)  # (Customization's sub-tabs a member hasn't: the household's paper)
+
+
+def custom_tabs(config, on, user=None):
+    items = CUSTOMIZATION if user is None or user["is_admin"] else tuple(one for one in CUSTOMIZATION if one[0] not in MANAGERS_ONLY)
+    return subtabs(config, on, "Customization", items)
 
 
 def games_tabs(config, on):
@@ -1897,28 +1918,36 @@ NOTES_STYLE = """
 
 
 def pictures_page(config, user, csrf, kind):
-    """The Papers page (managers): packs of pages as the Stickers page shows packs of stickers. Its script (static/pictures.js) fills it in."""
+    """The Papers page: packs of pages as the Stickers page shows packs of stickers (a manager's every pack, a member's own).
+    Its script (static/pictures.js) fills it in."""
     words = PICTURES_WORDS[kind]
-    head = '<div class="userhead"><h1>Customization</h1></div>%s' % custom_tabs(config, kind)
+    manager = bool(user["is_admin"])
+    head = '<div class="userhead"><h1>Customization</h1></div>%s' % custom_tabs(config, kind, user)
+    note = (words["note"] + " " + OWNERS_NOTE) if manager else MEMBER_NOTES[kind]
     body = ('<style>%s%s%s</style>%s'
             '<p class="note">%s</p>'
-            '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s" data-format="%s">'
+            '<div id="pictures" class="stk pages" data-prefix="%s" data-csrf="%s" data-kind="%s" data-title="%s" data-noun="%s" data-nouns="%s" data-fit="%s" data-format="%s"'
+            ' data-manager="%s">'
             '<p class="note">This page needs JavaScript.</p></div>'
             '<script src="%s/static/inline.js"></script><script src="%s/static/subpacks.js"></script><script src="%s/static/packfile.js"></script><script src="%s/static/pictures.js"></script>'
-            % (STICKERS_STYLE, PICTURES_STYLE, NOTES_STYLE, head, escape(words["note"]), escape(config.prefix), escape(csrf or ""), escape(kind),
-               escape(words["title"]), escape(words["noun"]), escape(words["nouns"]), escape(words["fit"]), escape(words["format"]), escape(config.prefix),
-               escape(config.prefix), escape(config.prefix), escape(config.prefix)))
+            % (STICKERS_STYLE, PICTURES_STYLE, NOTES_STYLE, head, escape(note), escape(config.prefix), escape(csrf or ""), escape(kind),
+               escape(words["title"]), escape(words["noun"]), escape(words["nouns"]), escape(words["fit"]), escape(words["format"]), "1" if manager else "",
+               escape(config.prefix), escape(config.prefix), escape(config.prefix), escape(config.prefix)))
     return page(config, words["title"], body, user, csrf, kind)
 
 
 def stickers_page(config, user, csrf):
-    """The Stickers page (managers): the Kindle's own sticker window, to edit. Its script (static/stickers.js) fills it in."""
+    """The Stickers page: the Kindle's own sticker window, to edit (a manager's every pack, a member's own). Its script
+    (static/stickers.js) fills it in."""
+    manager = bool(user["is_admin"])
+    note = ("The sticker packs Kindles joined to this hub can download (their Stickers window, + Packs). A Kindle keeps the packs it downloaded as they are "
+            "here, from its next check-in. " + OWNERS_NOTE) if manager else MEMBER_NOTES["stickers"]
     body = ('<style>%s%s</style><div class="userhead"><h1>Customization</h1></div>%s'
-            '<p class="note">The sticker packs Kindles joined to this hub can download (their Stickers window, + Packs). A Kindle keeps the packs it downloaded as they are here, from its next check-in.</p>'
-            '<div id="stickers" class="stk" data-prefix="%s" data-csrf="%s"><p class="note">This page needs JavaScript.</p></div>'
+            '<p class="note">%s</p>'
+            '<div id="stickers" class="stk" data-prefix="%s" data-csrf="%s" data-manager="%s"><p class="note">This page needs JavaScript.</p></div>'
             '<script src="%s/static/inline.js"></script><script src="%s/static/subpacks.js"></script><script src="%s/static/packfile.js"></script><script src="%s/static/stickers.js"></script>'
-            % (STICKERS_STYLE, NOTES_STYLE, custom_tabs(config, "stickers"), escape(config.prefix), escape(csrf or ""), escape(config.prefix),
-               escape(config.prefix), escape(config.prefix), escape(config.prefix)))
+            % (STICKERS_STYLE, NOTES_STYLE, custom_tabs(config, "stickers", user), escape(note), escape(config.prefix), escape(csrf or ""), "1" if manager else "",
+               escape(config.prefix), escape(config.prefix), escape(config.prefix), escape(config.prefix)))
     return page(config, "Stickers", body, user, csrf, "stickers")
 def game_page(config, user, csrf, game, events, names, may_change, notice=None, error=None):
     """One game: who plays and how it stands, its board (boards.py: what its events say it looks like), a few facts,
