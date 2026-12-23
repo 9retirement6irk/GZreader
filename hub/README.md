@@ -104,6 +104,14 @@ The file: `packs.json` (`{format: "gzreader-packs", version: 1, made, libraries:
 
 Documents are kept readable in the database and never logged. `checkin` also takes `game_stats` (below).
 
+## Connecting a service yourself
+
+A member's own page lists, for each category, what their Kindles say they're connected to (the check-in's `accounts`) and whether the vault keeps a sign-in for them, with a form for each service in `pages.CONNECT_FIELDS` (the vault's fields; a test keeps them in step with `static/vault.js`). The form isn't a `<form>`: without the script nothing is sent.
+
+- `static/connect.js` seals `{v: 1, service, …fields}` for each of the person's Kindles that sent a public key: ECDH P-256 between a one-time key and the Kindle's public key, HKDF-SHA-256 (salt 32 zero bytes, info `"gzhub-vault-offer-v1" | one-time public key | the Kindle's public key`), AES-256-GCM with the label `gzhub:offer:<device id>:<service>`.
+- `POST /connect {service, offers: [{device, pub, epk, sealed}]}` (the page's CSRF token as `X-CSRF-Token`): only to the person's own Kindles, and only for the public key the hub has for each. Each becomes a `connect` action (`device_actions.payload`: `{service, epk, sealed}`; a waiting one of the same service is replaced). Sent in the check-in's `actions` with the payload; once done, only `{service}` is kept.
+- The Kindle (`gzreader_hubactions.lua`, `gzreader_hubvault.lua`'s `openOffer`) connects with it once Home is on screen and, when it holds the person's vault key, sends it to `POST /api/v1/vault/item` sealed under that key with `replace`.
+
 ## The game server
 
 `gzhub/games.py`. The rules of every game live on the devices; the hub orders events and passes them along. All of these take a device's token, and a device acts for its person.

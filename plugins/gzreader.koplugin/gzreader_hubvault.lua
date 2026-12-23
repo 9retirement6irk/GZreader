@@ -133,10 +133,11 @@ function Vault.shared(priv_hex, their_pub_hex)
 end
 
 -- HKDF-SHA-256 (RFC 5869) with a salt of 32 zero bytes, one block out.
-local function wrapKey(shared, epk_hex, pub_hex)
+local function wrapKey(shared, epk_hex, pub_hex, info)
     local prk = S.hmac(string.rep("\0", 32), shared)
-    return S.hmac(prk, WRAP_INFO .. S.unhex(epk_hex) .. S.unhex(pub_hex) .. "\1")
+    return S.hmac(prk, (info or WRAP_INFO) .. S.unhex(epk_hex) .. S.unhex(pub_hex) .. "\1")
 end
+local OFFER_INFO = "gzhub-vault-offer-v1"
 
 --- A public key's short name, the same as on the hub's Credentials page: AB12-CD34.
 function Vault.fingerprint(pub_hex)
@@ -181,6 +182,30 @@ function Vault.openFeeds(vault_key, person_id, sealed)
     local ok, list = pcall(require("gzreader_json").decode, plain)
     if not ok or type(list) ~= "table" then return nil end
     return list
+end
+
+--- A sign-in a person typed on their own page at the hub (static/connect.js), sealed for this device alone:
+--- `offer` = { service, epk, sealed } (a "connect" action). The sign-in's table ({ v, service, server, … }), or
+--- nil when it isn't for this device's key, or for another service.
+function Vault.openOffer(priv_hex, pub_hex, offer, device_id)
+    if type(offer) ~= "table" or type(offer.service) ~= "string" or not isHex(offer.epk, 65) or type(offer.sealed) ~= "string"
+        or not isHex(pub_hex, 65) then return nil end
+    local shared = Vault.shared(priv_hex, offer.epk)
+    if not shared then return nil end
+    local plain = S.open(wrapKey(shared, offer.epk, pub_hex, OFFER_INFO), offer.sealed, "gzhub:offer:" .. tostring(device_id) .. ":" .. offer.service)
+    if not plain then return nil end
+    local ok, data = pcall(require("gzreader_json").decode, plain)
+    if not ok or type(data) ~= "table" or data.service ~= offer.service then return nil end
+    return data
+end
+
+--- What connect.js does, for tests: { service, epk, sealed } for the device with this public key.
+function Vault.sealOffer(pub_hex, device_id, data)
+    local once_priv, epk = Vault.keypair()
+    local shared = Vault.shared(once_priv, pub_hex)
+    if not shared then return nil end
+    return { service = data.service, epk = epk,
+        sealed = S.seal(wrapKey(shared, epk, pub_hex, OFFER_INFO), require("gzreader_json").encode(data), "gzhub:offer:" .. tostring(device_id) .. ":" .. data.service) }
 end
 
 -- The other side (what the Credentials page does), for tests and for a
