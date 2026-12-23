@@ -237,7 +237,7 @@ Managers have a **Notes** tab at the top, with two sub-tabs: **Stickers** and **
 
   On the Kindle, a pack's Stickers tab shows one sub-pack at a time: its name is a button that opens the list of them (each with how many stickers it has), as Kid Pix's categories do. One inside another is named with the ones it's in, “Animals › Farm”; stickers in no sub-pack are under **Other**. The sub-pack you last opened is the one shown next time. A pack can have up to 100, counting every depth.
 - The cross on a sticker removes it.
-- **Kid Pix** has a tab that can't be changed. Those stickers aren't on the hub: a Kindle gets them from its Memos server, and only when that Memos has them (the Memos fork).
+- **Kid Pix** has a tab that can't be changed. Those stickers aren't on the hub: a Kindle gets them from its Memos server, and only when that Memos has them (the Memos fork with its Kid Pix plugin).
 
 A hub keeps up to 40 packs of up to 1,000 stickers each (512 MB of stickers in all). On a Kindle the packs show in colour on colour screens; SVGs are drawn by KOReader's SVG reader, which knows shapes, paths and gradients but not text or filters, so a fancy SVG may look different there (a PNG always looks the same).
 
