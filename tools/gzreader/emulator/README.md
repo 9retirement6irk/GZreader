@@ -128,6 +128,16 @@ G, D, A, H; Menu on a Kindle 4), a note with two sheets shown and its text
 edited (no drawing screen), and a journal entry made with the 5-way and keys;
 checks in `notes-keys-checks.txt`.
 
+`notes_limit.lua` (scribe, pw3 or kt; `demo/mock_memos.py 18090 --sample
+--pictures 12 1500`: twelve notes with a 1.5 MB picture each): the Notes tab
+when its page's pictures are more than the attachment limit holds (set to 10
+MB here). It opens the tab, lets it settle, and watches it for 20 seconds:
+every picture of the page on the Kindle, each downloaded once, nothing of
+the page removed for the limit, the tab not drawn again while it's left
+alone. (Before the fix: the pictures pushed each other out, and the tab was
+drawn thousands of times.) Checks go to `<out>/notes-limit-checks.txt`. Stop
+the mock before `tests/run.sh`: the suites use its port.
+
 `notes_pages.lua` (pw3 or kt; `demo/mock_memos.py 18090 --sample`): the
 Notes tab's Draw button opens a new note on a page (the text page isn't
 drawn first); Paper → College ruled, a stroke, + New page (on College ruled

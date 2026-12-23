@@ -340,7 +340,7 @@ function NoteSettings._items(plugin)
             text_func = function()
                 return T(_("Attachment storage limit: %1"), prefs.files_mb == 0 and _("no limit") or T(_("%1 MB"), prefs.files_mb))
             end,
-            help_text = _("Attachments and pictures you open are downloaded once and kept. Past this limit, the ones used longest ago are removed (they stay in Memos)."),
+            help_text = _("Attachments and pictures you open are downloaded once and kept. Past this limit, the ones used longest ago are removed (they stay in Memos). The pictures of the notes the Notes tab is showing are kept on top of the limit for as long as it shows them."),
             sub_item_table = files_items,
         }),
         -- (Memos 26.11.3 and later, with its AI set up there)

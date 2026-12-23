@@ -56,6 +56,8 @@ Sign-in: "Authorization: Bearer <token>" (TOKEN below).
 --sample fills it with a few notes (with a picture and a PDF), as in the
 mockup. --many N adds N long notes (a big account: replies over 64 KB). --prefix /api serves the newer layout (no /api/v1) instead. --memos26 is
 Memos 26.10+: /api, with /api/v1 answering 410 Gone, and user stats' tagCounts.
+--pictures N KB adds N notes, the newest, each with one picture of about KB kilobytes (noise, so it
+doesn't pack): more than the Kindle's attachment limit holds, to see what the Notes tab does then.
 --spaces: Memos v0.31's Spaces (Family and Book club; with --sample two notes
 in them). Without it the server is older: no /spaces, and a note with a
 `space` field is refused (400, an unknown field) as gRPC-gateway does.
@@ -1125,6 +1127,19 @@ if "--many" in sys.argv:
     for i in range(int(sys.argv[sys.argv.index("--many") + 1])):
         add(("Journal entry %d. " % (i + 1)) + "Walked the ridge trail and wrote it all down. " * 40
             + "\n\n- [ ] follow up\n\n#journal", ago=timedelta(days=10 + i))
+if "--pictures" in sys.argv:
+    def noise_png(kb):
+        """A gray picture of about `kb` kilobytes: noise, which doesn't pack."""
+        side = max(8, int((kb * 1024) ** 0.5))
+        rows = b"".join(b"\0" + os.urandom(side) for _y in range(side))
+        def chunk(t, d):
+            return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
+    at = sys.argv.index("--pictures")
+    for i in range(int(sys.argv[at + 1])):
+        add("Photo %d from the trip. #photos" % (i + 1), ago=timedelta(seconds=30 + i), attachments=[
+            attachment("big%d" % (i + 1), "photo-%d.png" % (i + 1), "image/png", noise_png(int(sys.argv[at + 2])))])
 srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
 print("mock memos on", srv.server_address[1], flush=True)
 srv.serve_forever()
