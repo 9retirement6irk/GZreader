@@ -88,6 +88,8 @@ On touch Kindles the entry opens in a **window** over what you were looking at, 
 
 With an [AI key](Setup-Page-and-Connections#ai), a drawing's top bar has **✦**. Write a question or a few sums and tap it: the AI writes a short answer back in handwriting, under your writing. The eraser takes an answer off. On a ruled paper the answer sits on the paper's lines. On any paper but a blank one (a planner page, a PDF you're writing on), a picture of the whole page goes along with your writing, with the paper's name, so the AI can see what the page's headings and boxes are for. That picture includes everything on the page.
 
+If you erase a question and write a new one in its place, ✦ asks the new one. Erase an answer and ✦ asks its question again. If the Kindle is busy saving the drawing the question waits its turn, and if Wi-Fi doesn't come the box says so; tap ✦ to try again.
+
 ## Saving
 
 Notes and drawings are saved as you go, a few seconds after each pause. **Saving…** shows while one is sent to Memos. Drawing keeps the device awake.
