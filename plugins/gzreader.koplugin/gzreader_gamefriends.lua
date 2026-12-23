@@ -18,13 +18,19 @@ Drawn as cards by gzreader_gamefriendsscreen.lua.
   seats less you: Word Tiles 3, Mancala 1, Mosaic 1, Bingo 7, Hangman 3, Battleship 1), then the hub makes
   the game with them asked (`invite`): it waits for them to say yes, and
   each sees the invite among their games and on the board.
-- Someone without a Kindle (the owner, 2026-12-20: "if someone doesnt have a
+- People without a Kindle (the owner, 2026-12-20: "if someone doesnt have a
   kindle you could create a qr code or link for them to join from the hub
-  where they dont have to login"): a name, asked as a guest of yours
-  (`Friends.asGuests`: the hub's /api/v1/games/<id>/guest), and a QR code of
-  their link (`Friends.showLink`) to open the hub's guest page in a phone's
-  browser. The link is shown, never kept or logged. Play again with them
-  asks them again (gzreader_gameagain.lua): their page follows.
+  where they dont have to login"; then "could the invite link be short and
+  the user(s) just type in a code to join the game"): New game with friends
+  keeps seats for them, and the hub gives the game a code
+  (`Friends.makeCode`: /api/v1/games/<id>/code). The code screen
+  (`Friends.showCode`) shows the hub's short /join address, the six digits
+  and a QR code of both: each types the code, then their own name, in any
+  browser, and plays as a guest of yours. Show code (Your games) makes
+  another while seats are free. Play again with them asks them again
+  (gzreader_gameagain.lua): their page follows. A guest asked again from
+  another phone: QR code on the invite (`Friends.guestLink`), a link of
+  their own. Codes and links are shown, never kept or logged.
 
 Several games of a kind at once: the hub has always kept every game a
 person is in; the device kept one ("Continue your online game"). Now
@@ -88,7 +94,8 @@ function Friends.sort(games, me, kind)
                 turn = tonumber(g.turn), updated = tonumber(g.updated) or 0, state = g.state,
                 glance = type(g.glance) == "table" and g.glance or nil, pace = tonumber(g.pace), late = g.late == true,
                 result = type(g.result) == "table" and g.result or nil,
-                challenge = type(g.challenge) == "table" and g.challenge or nil }
+                challenge = type(g.challenge) == "table" and g.challenge or nil,
+                seats = tonumber(g.seats), code = g.code == true }
             if g.state == "over" then
                 if mine then out.done[#out.done + 1] = item end
             elseif asked and not mine then
@@ -101,7 +108,8 @@ function Friends.sort(games, me, kind)
                 -- (yours to play once someone's there: nobody's joined yet, it waits on them)
                 local alone = #item.players < 2
                 if item.turn == me and not alone then out.yours[#out.yours + 1] = item else out.theirs[#out.theirs + 1] = item end
-                if item.by == me and #item.invited > 0 then out.sent[#out.sent + 1] = item end
+                -- (sent: your invites, and your code for people without a Kindle while it works and a seat is free)
+                if (item.by == me and #item.invited > 0) or item.code then out.sent[#out.sent + 1] = item end
             end
         end
     end
@@ -314,33 +322,31 @@ end
 --- Make game `kind` with `ids` asked to it (`pace`: days a turn may take, Word Tiles), and `guests` (names: people
 --- without a Kindle, each asked as a guest of yours with a link): on_open(room) once it's made (your table, waiting
 --- for them), then each guest's QR code.
-function Friends.invite(plugin, kind, ids, on_open, pace, guests)
-    guests = guests or {}
+function Friends.invite(plugin, kind, ids, on_open, pace, extra)
+    extra = extra or 0
     local spec = Screen().HUB_GAMES[kind]
     local Room = require(spec.room)
     HG().people(plugin, function(_names, me)
-        local body = { kind = kind, invite = #ids > 0 and ids or nil, setup = Room.setup(#ids + #guests + 1, Friends.PACE_KINDS[kind] and pace or nil),
+        local body = { kind = kind, invite = #ids > 0 and ids or nil, setup = Room.setup(#ids + extra + 1, Friends.PACE_KINDS[kind] and pace or nil),
             turn = Room.TURNS and me or nil }
         HG().request(plugin, "POST", "/api/v1/games", body, function(code, data)
             if code ~= 200 or type(data.game) ~= "table" then
                 return say(code == 400 and _("That's more people than this game takes.") or HG().whyText(type(data) == "table" and data.error or nil))
             end
             local id = tonumber(data.game.id)
-            Log.info("friends: a game made,", #ids, "asked,", #guests, "without a Kindle")
+            Log.info("friends: a game made,", #ids, "asked,", extra, "seats for people without a Kindle")
             Friends.note(plugin, { invites_sent = 1 })
-            Friends.asGuests(plugin, id, guests, function(links)
-                HG().open(plugin, Room, id, false, function(room)
-                    on_open(room)
-                    Friends.showLinks(plugin, kind, links)
-                end)
+            HG().open(plugin, Room, id, false, function(room)
+                on_open(room)
+                if extra > 0 then Friends.makeCode(plugin, { id = id, kind = kind }) end
             end)
         end)
     end)
 end
 
----------------------------------------------------------------- someone without a Kindle
+---------------------------------------------------------------- people without a Kindle
 
---- A guest's link, whole: the hub's outside address when it has one, else the one this Kindle reaches it at.
+--- A link from the hub, whole: the hub's outside address when it has one, else the one this Kindle reaches it at.
 function Friends.linkOf(plugin, data)
     if type(data.url) == "string" and data.url:match("^https?://") then return data.url end
     local st = plugin.store.hub
@@ -348,24 +354,43 @@ function Friends.linkOf(plugin, data)
     return server .. tostring(data.path or "")
 end
 
---- Ask each of `names` (people without a Kindle) to game `id` as a guest of yours: done({ { name, link } }) (in the
---- same order, those the hub took; it says why for the others).
-function Friends.asGuests(plugin, id, names, done)
-    local links, i = {}, 0
-    local function nextOne()
-        i = i + 1
-        if i > #names then return done(links) end
-        HG().request(plugin, "POST", "/api/v1/games/" .. id .. "/guest", { name = names[i] }, function(code, data)
-            if code == 200 and type(data) == "table" and type(data.path) == "string" then
-                links[#links + 1] = { name = names[i], link = Friends.linkOf(plugin, data) }
-            else
-                say(code == 409 and type(data) == "table" and data.error == "full" and _("There's no seat left in that game.")
-                    or HG().whyText(type(data) == "table" and data.error or nil))
-            end
-            nextOne()
-        end)
-    end
-    nextOne()
+--- Where people without a Kindle type a code: the hub's /join page, as it's shown (no "https://").
+function Friends.joinAddress(plugin, data)
+    local whole = type(data.address) == "string" and data.address:match("^https?://") and data.address
+        or Friends.linkOf(plugin, { path = "/join" })
+    return (whole:gsub("^https://", ""))
+end
+
+--- A code for game `g` ({ id, kind }) that people without a Kindle type on the hub's /join page: its screen.
+function Friends.makeCode(plugin, g)
+    -- (a field in the body: an empty table would go as a JSON list, which the hub refuses)
+    HG().request(plugin, "POST", "/api/v1/games/" .. g.id .. "/code", { new = true }, function(code, data)
+        if code ~= 200 or type(data) ~= "table" or type(data.code) ~= "string" then
+            return say(code == 409 and type(data) == "table" and data.error == "full" and _("There's no seat left in that game.")
+                or HG().whyText(type(data) == "table" and data.error or nil))
+        end
+        Log.info("friends: a code made,", tonumber(data.left) or 0, "seats free")
+        Friends.showCode(plugin, g.kind, data)
+    end)
+end
+
+--- The code screen: the short address, the code, and a QR code with both (a phone scans it; the code's typed in).
+function Friends.showCode(plugin, kind, data)
+    local left = tonumber(data.left) or 1
+    local screen = require("gzreader_pairscreen"):new{
+        title = T(_("%1 with people without a Kindle"), Screen().gameName(kind)),
+        instructions = (left == 1 and _("1 seat is free.") or T(_("%1 seats are free."), left)) .. " "
+            .. _("They scan this with a phone, or type the address and the code in any browser, then their name. No account needed. The code works for a day, and their phone must reach your hub."),
+        url = Friends.linkOf(plugin, data),
+        address = Friends.joinAddress(plugin, data),
+        address_intro = _("Or in a browser, go to"),
+        pin = data.code,
+        pin_label = _("Code %1"),
+        button_text = _("Done"),
+        footer = _("Press Back when they've joined."),
+    }
+    UIManager:show(screen)
+    return screen
 end
 
 --- A guest's link again (a new one: the old ones still work), for game `g`'s guest `who`: its QR code.
@@ -373,35 +398,33 @@ function Friends.guestLink(plugin, g, who)
     HG().request(plugin, "POST", "/api/v1/games/" .. g.id .. "/guest", { who = who }, function(code, data)
         if code ~= 200 or type(data) ~= "table" or type(data.path) ~= "string" then return say(HG().whyText(type(data) == "table" and data.error or nil)) end
         Log.info("friends: a guest's link shown again")
-        Friends.showLinks(plugin, g.kind, { { name = HG().name(who), link = Friends.linkOf(plugin, data) } })
+        -- (their name as the hub says it: one who joined with a code may be newer than the names this Kindle has)
+        local name = HG().names[tonumber(who) or -1] or (type(data.guest) == "table" and type(data.guest.name) == "string" and data.guest.name) or HG().name(who)
+        Friends.showLink(plugin, g.kind, name, Friends.linkOf(plugin, data))
     end)
 end
 
---- Each guest's link as a QR code, one after another (a phone scans it; the address under it for one that can't).
-function Friends.showLinks(plugin, kind, links, i)
-    i = i or 1
-    local l = links and links[i]
-    if not l then return end
+--- A guest's own link as a QR code (a phone scans it; the address under it for one that can't).
+function Friends.showLink(plugin, kind, name, link)
     local screen = require("gzreader_pairscreen"):new{
-        title = T(_("%1 can play on a phone"), l.name),
+        title = T(_("%1 can play on a phone"), name),
         instructions = T(_("Scan this with a phone or tablet. %1 plays %2 in its browser, without an account; the link opens only their games on your hub."),
-            l.name, Screen().gameName(kind)),
-        url = l.link,
+            name, Screen().gameName(kind)),
+        url = link,
         address_note = _("Their phone must reach your hub: on this Wi-Fi, or anywhere if your hub is on the internet. No camera? Send them this address:"),
         button_text = _("Done"),
         footer = _("Press Back when they've scanned it."),
-        on_cancel = function() Friends.showLinks(plugin, kind, links, i + 1) end,
     }
     UIManager:show(screen)
     return screen
 end
 
---- New game with friends: who (rows to tick; `chosen`: { [id] = true } to start with; Someone without a Kindle…
---- adds a name, asked as a guest with a link), then the hub makes it with them asked. on_open(room).
+--- New game with friends: who (rows to tick; `chosen`: { [id] = true } to start with; People without a Kindle: a
+--- tap for one more seat, for a code they type), then the hub makes it with them asked. on_open(room).
 function Friends.newGame(plugin, kind, chosen, on_open)
     local ButtonDialog = require("ui/widget/buttondialog")
     chosen = chosen or {}
-    local guests = {}
+    local extra = 0
     local max = Friends.MAX[kind] or 1
     local pace = Friends.PACE_KINDS[kind] and Friends.PACE_DEFAULT or nil
     -- (a Kindle handed to a guest asks no guests of its own)
@@ -417,7 +440,7 @@ function Friends.newGame(plugin, kind, chosen, on_open)
         local d
         local function show()
             if d then UIManager:close(d) end
-            local n = #guests
+            local n = extra
             for _k, on in pairs(chosen) do if on then n = n + 1 end end
             local rows = {}
             for _i, p in ipairs(list) do
@@ -427,24 +450,18 @@ function Friends.newGame(plugin, kind, chosen, on_open)
                     show()
                 end } }
             end
-            -- (people without a Kindle: ticked as they're added, a tap takes one off)
-            for i, name in ipairs(guests) do
-                rows[#rows + 1] = { { text = "\u{2611} " .. T(_("%1 · no Kindle"), name), callback = function()
-                    table.remove(guests, i)
-                    show()
-                end } }
-            end
             if may_ask_guests then
-                rows[#rows + 1] = { { text = _("Someone without a Kindle…"), enabled = n < max, callback = function()
-                    Friends.askGuestName(function(name)
-                        if name then guests[#guests + 1] = name end
+                -- (seats for people without a Kindle, who join with a code: a tap for one more, and back to none)
+                rows[#rows + 1] = { { text = extra == 0 and _("People without a Kindle: none") or T(_("People without a Kindle: %1"), extra),
+                    enabled = extra > 0 or n < max, callback = function()
+                        extra = n < max and extra + 1 or 0
                         show()
-                    end)
-                end } }
+                    end } }
             end
             local names, labels = {}, {}
             for _i, p in ipairs(list) do if chosen[p.id] then names[#names + 1] = p.id; labels[#labels + 1] = p.name end end
-            for _i, name in ipairs(guests) do labels[#labels + 1] = name end
+            if extra == 1 then labels[#labels + 1] = _("someone without a Kindle")
+            elseif extra > 1 then labels[#labels + 1] = T(_("%1 people without a Kindle"), extra) end
             local everyone = #labels <= 1 and (labels[1] or "") or T(_("%1 and %2"), table.concat(labels, ", ", 1, #labels - 1), labels[#labels])
             if Friends.PACE_KINDS[kind] then
                 -- (a turn within: a day, 3 days, a week, or no limit; a tap for the next)
@@ -459,7 +476,7 @@ function Friends.newGame(plugin, kind, chosen, on_open)
                 { text = _("Cancel"), callback = function() UIManager:close(d) end },
                 { text = n > 0 and T(_("Invite %1"), everyone) or _("Choose who to invite"), enabled = n > 0, callback = function()
                     UIManager:close(d)
-                    Friends.invite(plugin, kind, names, on_open, pace, guests)
+                    Friends.invite(plugin, kind, names, on_open, pace, extra)
                 end },
             }
             d = ButtonDialog:new{ title = T(_("New %1 game with friends\nUp to %2 · %3 chosen"), Screen().gameName(kind), max, n), title_align = "center", buttons = rows }
@@ -468,30 +485,6 @@ function Friends.newGame(plugin, kind, chosen, on_open)
         end
         show()
     end)
-end
-
---- The name of someone without a Kindle (as the hub will call them, a guest of yours): done(name) or done(nil).
-function Friends.askGuestName(done)
-    local InputDialog = require("ui/widget/inputdialog")
-    local input
-    input = InputDialog:new{
-        title = _("Someone without a Kindle"),
-        description = _("They play in a phone's or computer's browser, with a link from a QR code: no account, and nothing of your hub but their games. Their name, as you'd like it shown:"),
-        input = "",
-        input_hint = _("Their name"),
-        buttons = { {
-            { text = _("Cancel"), id = "close", callback = function() UIManager:close(input); done(nil) end },
-            { text = _("Add"), is_enter_default = true, callback = function()
-                local name = HG().cleanGuest(input:getInputText())
-                if not name then return end
-                UIManager:close(input)
-                done(name)
-            end },
-        } },
-    }
-    UIManager:show(input)
-    input:onShowKeyboard()
-    return input
 end
 
 --- Your games on the hub (of `kind`, or all), as cards: gzreader_gamefriendsscreen.lua.

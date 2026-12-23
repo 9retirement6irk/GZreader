@@ -166,6 +166,9 @@ class Hub:
         self.oidc = auth.Oidc(self.config) if self.config.oidc else None
         self.logins = auth.Attempts(limit=5, wait=60)
         self.codes = auth.Attempts(limit=10, wait=60)
+        # (wrong codes typed on the /join page: from one address, and from everywhere; gzhub/play.py)
+        self.join_tries = auth.Attempts(limit=8, wait=300)
+        self.join_tries_all = auth.Attempts(limit=40, wait=600)
         self.games = games.Games(self.db)
         self.daily = daily.Daily(self.db)
         self.stickers = stickers.Library(self.db)
@@ -394,6 +397,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             # (a guest without a Kindle, with a link: no account, only their games; gzhub/play.py)
             from . import play
             return play.guest(self, path, get)
+        if path == "/join" or path.startswith("/join/") or (path == "/static/join.js" and get):
+            # (people without a Kindle joining a game with a code; gzhub/play.py)
+            from . import play
+            return play.join(self, path, get)
         if path == "/setup":
             return self.first_run()
         if path == "/login":
@@ -1989,7 +1996,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 # (playing again: they're asked to the game after that one already; it's that one they answer)
                 return self.json(409, {"error": why, "game": g.next_of(data.get("after"), me)})
             return self.json(200, {"game": game}) if game else refuse(why)
-        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest)?", path)
+        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code)?", path)
         if not match:
             return self.json(404, {"error": "not_found"})
         game_id, part = int(match.group(1)), match.group(2)
@@ -2012,6 +2019,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if part == "/guest" and not get:
             # a guest without a Kindle asked to the game, and a link for them to play on the hub's page (gzhub/play.py)
             return self.guest_link(me, game, data.get("name"), data.get("who"))
+        if part == "/code" and not get:
+            # a code for people without a Kindle to join it with on the hub's /join page (gzhub/play.py)
+            return self.game_code(me, game)
         if part == "/skip" and not get:
             game, why = g.skip(game_id, me)
             return self.json(200, {"game": game}) if game else refuse(why)
@@ -2074,6 +2084,24 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.note("guest_link", "%s asked %s to %s with a link to play on the hub's page." % (self.who(me), self.who(guest), title), me, guest)
         return self.json(200, {"guest": {"id": guest, "name": self.who(guest)}, "path": path,
                                "url": self.hub.config.url(path) if self.hub.config.base_url else None})
+
+    def game_code(self, me, game):
+        """A code for people without a Kindle to join `game` with (gzhub/games.py's make_code): {code, path (/join#
+        the code, for a QR code), address and url (the same, whole, when the hub knows its outside address), left
+        (seats), expires}. The code goes back here once; only a SHA-256 of it is kept, and it isn't logged."""
+        from . import play  # (the games the hub's pages play)
+        if game["kind"] not in play.KIND_RULES:
+            return self.json(404, {"error": "not_found"})
+        made, why = self.hub.games.make_code(game["id"], me)
+        if why:
+            return self.json(404 if why == "not_found" else 409, {"error": why})
+        title = play.KIND_RULES[game["kind"]].TITLE
+        self.note("game_code", "%s made a code for people without a Kindle to join their %s game." % (self.who(me), title), me, me)
+        config = self.hub.config
+        path = "/join#" + made["code"]
+        return self.json(200, {"code": made["code"], "path": path, "left": made["left"], "expires": made["expires"],
+                               "address": config.url("/join") if config.base_url else None,
+                               "url": config.url(path) if config.base_url else None})
 
     def bearer_device(self, path=None):
         """The device a request comes from: signed (GZH1, every GZreader from this one on; the token itself isn't sent),

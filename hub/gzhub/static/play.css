@@ -411,9 +411,16 @@ body:has(.gbback) { overflow: hidden; }
 /* the end of a game with people: Play again, another game, an invite to the one made after it (play.js drawAgain) */
 .play .again h2 { margin: 0 0 10px; }
 .play .again .note { margin: 0 0 6px; }
-/* someone without a Kindle: a link of their own (play.js drawGuestInvite) */
-.play .guestinvite input[type=text] { width: 100%; max-width: 560px; }
-.play .guestinvite form input[type=text] { flex: 1 1 200px; width: auto; }
+/* people without a Kindle: the game's code, and where to type it (play.js drawGuestInvite; the /join page, join.js) */
+.play .guestinvite p { margin: 0 0 6px; }
+.play .joinaddr { font-weight: 700; font-size: 20px; word-break: break-all; }
+.play .joincode { font-weight: 700; font-size: 40px; letter-spacing: .08em; font-variant-numeric: tabular-nums; margin: 4px 0 10px !important; }
+.play .joincard label { display: block; margin: 0 0 8px; font-weight: 600; }
+.play .joincard form .tools input[type=text] { flex: 1 1 180px; width: auto; font-size: 20px; }
+.play .joincard input.joincodein { letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.play .joincard .joingame { font-weight: 700; font-size: 18px; margin: 0 0 4px; }
+.play .joincard > button.plain { margin-top: 10px; }
+.play .joinmine .tools { align-items: center; margin: 0 0 8px; }
 /* a guest's page: whose guest, and their games when there's more than one */
 .play .guesthead { margin: -6px 0 14px; }
 .play .guesthead .note { margin: 0 0 8px; }

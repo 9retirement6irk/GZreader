@@ -29862,72 +29862,84 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             check(#src == 6 and gm:find("self.new_label or _(\"NEW GAME\")", 1, true) and gm:find("function GameMenu.gamePicture(", 1, true),
                 "each of the six games asks at its end and at New game on a finished game; the sheet has a heading of its own and each game's picture (" .. table.concat(src, ",") .. ")")
         end)()
-        -- someone without a Kindle (gzreader_gamefriends.lua): asked as a guest with a link, shown as a QR code, never logged
+        -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
+        -- /join page (or scan), each then a guest of yours; codes and links shown, never logged
         ;(function()
             local GF = require("gzreader_gamefriends")
             local saved = {}
-            for _i, m in ipairs({ "ui/widget/buttondialog", "ui/widget/inputdialog", "gzreader_pairscreen", "gzreader_mancalascreen" }) do saved[m] = package.loaded[m] end
-            local asked, typed, shown = nil, nil, {}
+            for _i, m in ipairs({ "ui/widget/buttondialog", "gzreader_pairscreen", "gzreader_mancalascreen" }) do saved[m] = package.loaded[m] end
+            local asked, shown = nil, {}
             package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) asked = o; return o end }
-            package.loaded["ui/widget/inputdialog"] = { new = function(_s, o)
-                typed = o
-                o.getInputText = function() return "  Grandma " end
-                o.onShowKeyboard = function() end
-                return o
-            end }
             package.loaded["gzreader_pairscreen"] = { new = function(_s, o) shown[#shown + 1] = o; return o end }
             local ok_guest, err_guest = pcall(function()
                 local function rows(o) local t = {}; for _i, r in ipairs(o and o.buttons or {}) do for _j, b in ipairs(r) do t[#t + 1] = b.text end end; return table.concat(t, "|") end
                 local function press(o, text) for _i, r in ipairs(o and o.buttons or {}) do for _j, b in ipairs(r) do if b.text == text then return b.callback() end end end end
+                local function curl(args)
+                    local pp = io.popen("curl -s " .. args); local out = pp:read("*a"); pp:close()
+                    return require("gzreader_json").decode(out) or {}
+                end
                 local room
                 GF.newGame(will, "mancala", nil, function(r) room = r end)
                 local first = rows(asked)
-                press(asked, "Someone without a Kindle\u{2026}")
-                press(typed, "Add")
-                local second = rows(asked)
-                check(first:find("Someone without a Kindle\u{2026}", 1, true) and second:find("\u{2611} Grandma · no Kindle", 1, true) and second:find("Invite Grandma", 1, true)
-                    and typed.title == "Someone without a Kindle",
-                    "New game with friends: Someone without a Kindle… asks their name; they're ticked, and Invite names them (" .. second .. ")")
-                press(asked, "Invite Grandma")
-                local qr = shown[1]
-                local token = qr and qr.url and qr.url:match("/play/guest#([%w_%-]+)$")
-                local _cg, game = HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. (room and room.id or 0))
-                local guest = game and game.game and game.game.invited and game.game.invited[1]
-                check(room and token and qr.url == SERVER .. "/play/guest#" .. token and #room.players == 1 and guest
-                    and qr.title == "Grandma can play on a phone" and qr.button_text == "Done" and qr.address_note:find("No camera?", 1, true),
-                    "Invite: a game of Mancala with Grandma asked as a guest, and her link as a QR code (" .. tostring(qr and qr.title) .. ")")
-                -- her link opens her game on the hub's guest page (no account), and nothing else
-                local function as_guest(path, link)
-                    local pp = io.popen("curl -s -H 'X-GZ-Guest-Link: " .. link .. "' '" .. SERVER .. path .. "'"); local out = pp:read("*a"); pp:close()
-                    return require("gzreader_json").decode(out) or {}
-                end
-                local mine = as_guest("/play/guest/api/games", token)
-                check(mine.current == room.id and mine.name == "Grandma" and as_guest("/play/guest/api/games", string.rep("x", 32)).error == "no_link",
-                    "her link opens her game on the hub's guest page; another doesn't")
-                -- the QR code again (Your games: an invite to a guest): a new link, the first still good
+                press(asked, "People without a Kindle: none")
+                local one = rows(asked)
+                press(asked, "People without a Kindle: 1")
+                local back_none = rows(asked)
+                press(asked, "People without a Kindle: none")
+                check(first:find("People without a Kindle: none", 1, true) and one:find("People without a Kindle: 1", 1, true) and one:find("Invite someone without a Kindle", 1, true)
+                    and back_none:find("People without a Kindle: none", 1, true) and rows(asked):find("Invite someone without a Kindle", 1, true),
+                    "New game with friends: People without a Kindle, a tap for one more (Mancala: one) and back to none; Invite says so (" .. one .. ")")
+                press(asked, "Invite someone without a Kindle")
+                local code_screen = shown[1]
+                local first_code = code_screen and code_screen.pin
+                check(room and first_code and first_code:match("^%d%d%d%d%d%d$") and code_screen.url == SERVER .. "/join#" .. first_code and code_screen.address == SERVER .. "/join"
+                    and code_screen.pin_label == "Code %1" and code_screen.address_intro == "Or in a browser, go to" and code_screen.title == "Mancala with people without a Kindle"
+                    and code_screen.instructions:find("^1 seat is free%.") and #room.players == 1,
+                    "Invite: a game of Mancala with a seat free, and its code: the address, the six digits, a QR code of both (" .. tostring(code_screen and code_screen.title) .. ")")
+                -- Your games: the game, while its code works and its seat is free (Show code: another code; the first still works)
+                local list = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games"))
+                local sorted = GF.sort(list and list.games, list and tonumber(list.me))
+                local has_code = false
+                for _i, g in ipairs(sorted.sent) do if g.id == room.id and g.code then has_code = true end end
+                GF.makeCode(will, { id = room.id, kind = "mancala" })
+                local code2 = shown[2] and shown[2].pin
+                check(has_code and code2 and code2 ~= first_code, "Your games: the game with a code that works (Show code makes another)")
+                -- a phone: the code, then a name; she's in, with her own link (the hub's /join page asks the same)
+                local need = curl("-H 'Content-Type: application/json' -d '{\"code\":\"" .. first_code .. "\"}' '" .. SERVER .. "/join/api'")
+                local joined = curl("-H 'Content-Type: application/json' -d '{\"code\":\"" .. first_code .. "\",\"name\":\"Grandma\"}' '" .. SERVER .. "/join/api'")
+                local token = joined.token
+                local hers = token and curl("-H 'X-GZ-Guest-Link: " .. token .. "' '" .. SERVER .. "/play/guest/api/games'") or {}
+                local got = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. room.id))
+                local guest = got and got.game and got.game.players and got.game.players[2]
+                check(need.need_name == true and need.title == "Mancala" and joined.joined == true and joined.game == room.id and hers.current == room.id and hers.name == "Grandma" and guest,
+                    "her phone: the code (a name's asked), her name: she's in Will's Mancala, on her own link")
+                -- her link's QR code from a Kindle (a phone she hasn't used): a new link; hers still works
                 GF.guestLink(will, { id = room.id, kind = "mancala" }, guest)
-                local again = shown[2]
-                local token2 = again and again.url and again.url:match("#([%w_%-]+)$")
-                check(token2 and token2 ~= token and as_guest("/play/guest/api/games", token2).current == room.id and as_guest("/play/guest/api/games", token).current == room.id,
-                    "her QR code again: a new link; the first still opens her game")
+                local her_qr = shown[3]
+                local token2 = her_qr and her_qr.url and her_qr.url:match("/play/guest#([%w_%-]+)$")
+                check(token2 and token2 ~= token and her_qr.title == "Grandma (will's guest) can play on a phone"
+                    and curl("-H 'X-GZ-Guest-Link: " .. token2 .. "' '" .. SERVER .. "/play/guest/api/games'").current == room.id,
+                    "her own link as a QR code again: a new one that opens her game (" .. tostring(her_qr and her_qr.title) .. ")")
                 require("gzreader_log").flush()
                 local lf = io.open(WORK .. "/gzreader.log", "rb")
                 local lt = lf and lf:read("*a") or ""
                 if lf then lf:close() end
-                check(not lt:find(token, 1, true) and not lt:find(token2, 1, true) and lt:find("friends: a game made, 0 asked, 1 without a Kindle", 1, true),
-                    "the links aren't in the log: how many guests, not who")
+                check(not lt:find(first_code, 1, true) and not lt:find(code2, 1, true) and not lt:find(token2, 1, true)
+                    and lt:find("friends: a game made, 0 asked, 1 seats for people without a Kindle", 1, true) and lt:find("friends: a code made, 1 seats free", 1, true),
+                    "the codes and links aren't in the log: how many seats, not the code")
                 -- a Kindle handed to a guest asks none of its own
                 HG.setGuest(will, "Zoë")
                 asked = nil
                 GF.newGame(will, "mancala", nil, function() end)
                 local as_zoe = rows(asked)
                 HG.setGuest(will, nil)
-                check(asked and not as_zoe:find("without a Kindle", 1, true), "a Kindle handed to a guest: no Someone without a Kindle…")
+                check(asked and not as_zoe:find("without a Kindle", 1, true), "a Kindle handed to a guest: no People without a Kindle")
                 local fsrc = io.open(PLUGIN .. "/gzreader_gamefriendsscreen.lua"):read("*a")
-                check(fsrc:find('d.qr = { label = self:text(_("QR code"), bold) }', 1, true) and fsrc:find('if what == "qr" then GF().guestLink(self.plugin, g, who); return true end', 1, true),
-                    "Your games: an invite to someone without a Kindle has QR code beside Cancel invite")
+                check(fsrc:find('if g.code then keys[#keys + 1] = { id = "code", text = _("Show code")', 1, true) and fsrc:find('if what == "code" then GF().makeCode(self.plugin, g); return true end', 1, true)
+                    and fsrc:find('if guest then keys[#keys + 1] = { id = "qr", text = _("QR code")', 1, true),
+                    "Your games: Show code on a game with a working code, QR code on an invite to a guest")
             end)
-            check(ok_guest, "someone without a Kindle ran: " .. tostring(err_guest))
+            check(ok_guest, "people without a Kindle ran: " .. tostring(err_guest))
             for m, v in pairs(saved) do package.loaded[m] = v end
         end)()
     end

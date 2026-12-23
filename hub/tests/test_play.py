@@ -317,6 +317,145 @@ class GuestLinks(PlayCase):
         self.assertEqual(self.will.ask("/play/api/%d/guest" % gids[1], {"name": "guest 3"})[0], 200)
 
 
+class GameCodes(PlayCase):
+    """People without a Kindle join with a game's code (from a Kindle, or a person's page) and their own name, on the
+    /join page; each is then a guest with a link of their own, which their browser keeps; wrong codes are counted."""
+
+    def join(self, data, forwarded=None):
+        headers = {"Content-Type": "application/json"}
+        if forwarded:
+            headers["X-Forwarded-For"] = forwarded
+        status, text, _h = Client(self.port, self.hub.config.prefix).request("POST", "/join/api", body=data, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def guest(self, link, method, path, data=None):
+        headers = {"X-GZ-Guest-Link": link}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        status, text, _h = Client(self.port, self.hub.config.prefix).request(method, path, body=data, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def test_a_code_from_a_kindle(self):
+        _s, enrolled = self.enrol()
+        token = enrolled["token"]
+        kindle = Client(self.port, self.hub.config.prefix)
+        gid = kindle.api("/api/v1/games", {"kind": "mancala", "setup": {"rules": 1, "seats": 2}, "turn": self.will_id}, token)[1]["game"]["id"]
+        # a player makes it, not someone else
+        self.assertEqual(self.maya.ask("/play/api/%d/code" % gid, {})[0], 404)
+        status, made = kindle.api("/api/v1/games/%d/code" % gid, {}, token)
+        self.assertEqual(status, 200)
+        code = made["code"]
+        self.assertTrue(re.fullmatch(r"[0-9]{6}", code))
+        self.assertEqual((made["path"], made["address"], made["url"], made["left"]), ("/join#" + code, None, None, 1))
+        self.assertGreater(made["expires"], time.time() + 23 * 3600)
+        # (kept only as a SHA-256)
+        self.assertEqual([r["code_hash"] for r in self.hub.db.all("SELECT code_hash FROM game_codes")], [self.hub.games.code_hash(code)])
+        # Will's Kindle's list says the game has a code that works (its Show code), while a seat is free
+        def listed():
+            _st, text, _hd = kindle.request("GET", "/api/v1/games", headers={"Authorization": "Bearer " + token})
+            return {x["id"]: x for x in json.loads(text)["games"]}[gid]
+        self.assertTrue(listed()["code"])
+        # the page, before signing in, and its script
+        out = Client(self.port, self.hub.config.prefix)
+        status, page, headers = out.get("/join")
+        self.assertEqual(status, 200)
+        self.assertIn('id="join"', page)
+        self.assertIn("/static/join.js", page)
+        self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+        self.assertEqual(out.get("/static/join.js")[0], 200)
+        self.assertEqual(out.get("/join/api")[0], 404)
+        # a wrong code; the right one (as typed: spaces, a phone's other digits): which game, and a name wanted
+        wrong = "%06d" % ((int(code) + 1) % 1000000)
+        status, said = self.join({"code": wrong})
+        self.assertEqual((status, said["error"]), (404, "bad_code"))
+        self.assertIn("isn't right", said["why"])
+        self.assertEqual(self.join({"code": "abc"})[1]["error"], "bad_code")
+        typed = code[:3] + " " + "".join(chr(0xFF10 + int(d)) for d in code[3:])
+        status, said = self.join({"code": typed, "known": []})
+        self.assertEqual((status, said), (200, {"need_name": True, "title": "Mancala", "host": "will", "left": 1}))
+        self.assertEqual(self.join({"code": code, "name": " \t "})[1]["error"], "bad_request")
+        # Grandma's name: she's in, with a link of her own
+        status, joined = self.join({"code": code, "name": "Grandma", "known": ["x" * 32]})
+        self.assertEqual((status, joined["joined"], joined["game"], joined["title"], joined["host"]), (200, True, gid, "Mancala", "will"))
+        link = joined["token"]
+        grandma = self.hub.games.game(gid)["players"][1]
+        self.assertEqual((self.hub.games.game(gid)["players"], self.hub.games.game(gid)["invited"]), ([self.will_id, grandma], []))
+        self.assertEqual(self.join({"code": code, "name": "Grandpa"}), (409, {"error": "full", "why": "That game is full."}))
+        self.assertNotIn("code", listed())
+        status, mine = self.guest(link, "GET", "/play/guest/api/games")
+        self.assertEqual((status, mine["name"], mine["host"], mine["current"]), (200, "Grandma", "will", gid))
+        # her browser again, with the code: the same Grandma, back to her game (no name asked)
+        status, again = self.join({"code": code, "known": ["x" * 32, link]})
+        self.assertEqual((status, again["token"], again["game"]), (200, link, gid))
+        # a guest makes no codes; the Kindle sees her as a player; nothing of the code in the log
+        self.assertEqual(self.guest(link, "POST", "/play/guest/api/%d/code" % gid, {})[0], 404)
+        self.assertEqual(self.hub.db.user(grandma)["display_name"], "Grandma (will's guest)")
+        self.assertNotIn(code, "\n".join(self.log))
+        self.assertNotIn(link, "\n".join(self.log))
+        said = [r["text"] for r in self.hub.db.activity()]
+        self.assertIn("will made a code for people without a Kindle to join their Mancala game.", said)
+        self.assertIn("Grandma (will's guest) joined will's Mancala game with a code.", said)
+        # the game ends (Will gives up on his page): a code can't be made for it then
+        self.assertEqual(self.will.ask("/play/api/%d/resign" % gid, {"after": self.hub.games.game(gid)["seq"]})[0], 200)
+        self.assertEqual(kindle.api("/api/v1/games/%d/code" % gid, {}, token), (409, {"error": "over"}))
+        # a code that has run its time
+        gid2 = kindle.api("/api/v1/games", {"kind": "mancala", "setup": {"rules": 1, "seats": 2}, "turn": self.will_id}, token)[1]["game"]["id"]
+        old = kindle.api("/api/v1/games/%d/code" % gid2, {}, token)[1]["code"]
+        self.hub.db.run("UPDATE game_codes SET expires = ? WHERE code_hash = ?", (int(time.time()) - 1, self.hub.games.code_hash(old)))
+        self.assertEqual(self.join({"code": old})[1]["error"], "bad_code")
+
+    def test_codes_from_a_persons_page(self):
+        gid = self.will.ask("/play/api/start", {"kind": "wordtiles", "seats": 3})[1]["id"]
+        self.assertTrue(self.will.ask("/play/api/%d" % gid)[1]["can_invite_guest"])
+        # (the page's token is needed, as for any change)
+        bare = Browser(self.port, self.hub.config.prefix, "wrong")
+        bare.cookie = self.will.cookie
+        self.assertEqual(bare.ask("/play/api/%d/code" % gid, {})[0], 403)
+        status, made = self.will.ask("/play/api/%d/code" % gid, {})
+        self.assertEqual((status, made["left"]), (200, 2))
+        code = made["code"]
+        # two people type it, then a third finds it full
+        status, pat = self.join({"code": code, "name": "Pat"})
+        status2, jo = self.join({"code": code, "name": "Jo"})
+        self.assertEqual((status, status2, pat["game"], jo["game"]), (200, 200, gid, gid))
+        self.assertEqual(len(self.hub.games.game(gid)["players"]), 3)
+        self.assertEqual(self.join({"code": code, "name": "Sam"})[1]["error"], "full")
+        self.assertFalse(self.will.ask("/play/api/%d" % gid)[1]["can_invite_guest"])
+        # another game of Will's: a name alone never makes someone his guest Pat; Pat's own browser does
+        gid2 = self.will.ask("/play/api/start", {"kind": "mancala"})[1]["id"]
+        code2 = self.will.ask("/play/api/%d/code" % gid2, {})[1]["code"]
+        status, said = self.join({"code": code2, "name": "pat"})
+        self.assertEqual((status, said["error"]), (409, "name_taken"))
+        self.assertIn("by that name", said["why"])
+        status, back = self.join({"code": code2, "known": [pat["token"]]})
+        self.assertEqual((status, back["token"], self.hub.games.game(gid2)["players"][1]), (200, pat["token"], self.hub.games.game(gid)["players"][1]))
+        # a guest of someone else's isn't Maya's: Pat's browser is asked a name for Maya's game
+        gid3 = self.maya.ask("/play/api/start", {"kind": "mancala"})[1]["id"]
+        code3 = self.maya.ask("/play/api/%d/code" % gid3, {})[1]["code"]
+        status, said = self.join({"code": code3, "known": [pat["token"]]})
+        self.assertEqual((status, said.get("need_name"), said.get("host")), (200, True, "Maya"))
+        # eight guests at most for each person
+        for n in range(6):
+            self.hub.db.guest_for(self.will_id, "guest %d" % n)
+        gid4 = self.will.ask("/play/api/start", {"kind": "bingo"})[1]["id"]
+        code4 = self.will.ask("/play/api/%d/code" % gid4, {})[1]["code"]
+        self.assertEqual(self.join({"code": code4, "name": "Ninth"})[1]["error"], "too_many_guests")
+
+    def test_wrong_codes_wait(self):
+        gid = self.will.ask("/play/api/start", {"kind": "bingo"})[1]["id"]
+        code = self.will.ask("/play/api/%d/code" % gid, {})[1]["code"]
+        wrong = "%06d" % ((int(code) + 1) % 1000000)
+        for _i in range(8):
+            self.assertEqual(self.join({"code": wrong}, "203.0.113.5")[0], 404)
+        # from there, even the right code waits; from elsewhere it's fine
+        self.assertEqual(self.join({"code": code, "name": "Lee"}, "203.0.113.5"), (429, {"error": "too_many_tries", "why": "Too many wrong codes. Wait a few minutes, then try again."}))
+        self.assertEqual(self.join({"code": code, "name": "Lee"}, "203.0.113.6")[0], 200)
+        # too many from everywhere: everyone waits
+        for n in range(32):
+            self.join({"code": wrong}, "198.51.100.%d" % (n // 4 + 1))
+        self.assertEqual(self.join({"code": code, "name": "Kim"}, "192.0.2.77")[0], 429)
+
+
 class MancalaRules(unittest.TestCase):
     def test_against_the_kindles_rules(self):
         """Random games, sown here and by gzreader_mancala.lua: the same board after every move."""

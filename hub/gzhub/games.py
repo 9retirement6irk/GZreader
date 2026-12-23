@@ -58,6 +58,12 @@ shared and puts it in order:
   is all the guest needs on the hub's guest page (gzhub/play.py): it opens the
   games that guest plays in or is asked to (`guest_games`), nothing else of
   the hub, and keeps them from being forgotten while they play.
+- a code to join (`make_code`, `join_by_code`): six digits a player gives to
+  people without a Kindle, typed with their own name on the hub's /join page,
+  each then a new guest of that player with a link of their own, until the
+  game's seats are taken. A browser that already holds a link of a guest of
+  that player joins as that guest; a name alone is never let in as someone's
+  existing guest (`name_taken`).
 - friends: `people` says, for the person asking, how many games each other
   person has finished with them (`together`), how many of those the one
   asking won and lost against them (`wins`, `losses`: from the game's
@@ -107,6 +113,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 
 NAME = re.compile(r"[a-z0-9_-]{1,24}")
 TEXT_LIMIT = 500          # a message
@@ -715,8 +722,11 @@ class Games:
         return bool(game) and (user_id in game["players"] or game["open"] or user_id in game["invited"])
 
     def mine(self, user_id):
-        """The games a person is in, and the open rooms anyone may join: those going on, and those that ended lately."""
-        since = int(time.time()) - KEEP_OVER
+        """The games a person is in, and the open rooms anyone may join: those going on, and those that ended lately.
+        `code`: true on one they made a code for that still works (people without a Kindle can still join it)."""
+        now = int(time.time())
+        since = now - KEEP_OVER
+        coded = {r["game_id"] for r in self.db.all("SELECT DISTINCT game_id FROM game_codes WHERE by_user = ? AND expires >= ?", (user_id, now))}
         rows = self.db.all(
             "SELECT DISTINCT id FROM games LEFT JOIN game_players p ON p.game_id = id AND p.user_id = ? "
             "LEFT JOIN game_invites i ON i.game_id = id AND i.user_id = ? "
@@ -732,6 +742,8 @@ class Games:
                 game["challenge"] = {"game": setup.get("game"), "title": clean_text(setup.get("title"), 80),
                                      "results": sorted(self.results_of(game["id"]))}
             del game["setup"]
+            if game["id"] in coded and game["state"] != "over" and len(game["players"]) + len(game["invited"]) < game["seats"]:
+                game["code"] = True
             out.append(game)
         return out
 
@@ -981,6 +993,99 @@ class Games:
             "AND (state != 'over' OR updated_at >= ?) ORDER BY updated_at DESC, id DESC LIMIT 20",
             (guest_id, guest_id, CHALLENGE, since))
         return [self.game(row["id"]) for row in rows]
+
+    # ------------------------------------------------------------ a code to join a game (people without a Kindle)
+    CODE_HOURS = 24  # how long a code works (while its game has a seat free)
+    KNOWN_LINKS = 8  # guest links a browser may offer at once (the /join page keeps the ones it was given)
+
+    @staticmethod
+    def clean_game_code(text):
+        """A typed code: its six digits (spaces, dashes and other forms of the digits are fine), or None."""
+        if not isinstance(text, str) or len(text) > 40:
+            return None
+        digits = "".join(ch for ch in unicodedata.normalize("NFKC", text) if ch in "0123456789")
+        return digits if len(digits) == 6 else None
+
+    @staticmethod
+    def code_hash(code):
+        return hashlib.sha256(("game code " + code).encode()).hexdigest()
+
+    def make_code(self, game_id, by_user):
+        """A code for people without a Kindle to join game `game_id` with, on the hub's /join page: six digits, kept
+        only as a SHA-256, that work for CODE_HOURS while the game has a seat free (a game may have several). Made by
+        one of its players, not a guest. Returns ({code, expires, left}, None) or (None, why)."""
+        with self.db.lock:
+            game = self.game(game_id)
+            if not game or game["kind"] == CHALLENGE or by_user not in game["players"]:
+                return None, "not_found"
+            if game["state"] == "over":
+                return None, "over"
+            if self.db.is_guest(by_user):
+                return None, "not_yours"  # (a guest doesn't ask guests of their own)
+            left = game["seats"] - len(game["players"]) - len(game["invited"])
+            if left <= 0:
+                return None, "full"
+            now = int(time.time())
+            self.db.run("DELETE FROM game_codes WHERE expires < ?", (now,))
+            for _try in range(50):
+                code = "%06d" % secrets.randbelow(10 ** 6)
+                if not self.db.one("SELECT 1 FROM game_codes WHERE code_hash = ?", (self.code_hash(code),)):
+                    expires = now + self.CODE_HOURS * 3600
+                    self.db.run("INSERT INTO game_codes (code_hash, game_id, by_user, created_at, expires) VALUES (?, ?, ?, ?, ?)",
+                                (self.code_hash(code), game_id, by_user, now, expires))
+                    return {"code": code, "expires": expires, "left": left}, None
+            return None, "busy"
+
+    def join_by_code(self, code, name=None, known=(), kinds=None):
+        """Someone without a Kindle joins a game with its code (the hub's /join page), as a guest of whoever made the
+        code: the guest of theirs this browser already is (a link in `known`, the ones the browser keeps), or else a
+        new one called `name`. A name alone never makes someone an existing guest: that guest's link does.
+        Returns ({game, host, guest, token}, None), where `token` is the guest's link (a new one for a new guest); or
+        ({game, host}, "need_name") when a name is wanted; or (None, why): bad_code (also for a game whose kind isn't
+        in `kinds`, when given), over, full, name_taken, too_many_guests, bad_request."""
+        code = self.clean_game_code(code)
+        if not code:
+            return None, "bad_code"
+        now = int(time.time())
+        with self.db.lock:
+            row = self.db.one("SELECT * FROM game_codes WHERE code_hash = ? AND expires >= ?", (self.code_hash(code), now))
+            game = self.game(row["game_id"]) if row else None
+            if not game or (kinds is not None and game["kind"] not in kinds):
+                return None, "bad_code"
+            host = row["by_user"]
+            info = {"game": game, "host": host}
+            guest = token = None
+            for secret in list(known if isinstance(known, (list, tuple)) else ())[:self.KNOWN_LINKS]:
+                link = self.link_of(secret) if isinstance(secret, str) else None
+                if link and self.db.one("SELECT 1 FROM guests WHERE user_id = ? AND host = ?", (link["guest_id"], host)):
+                    guest, token = link["guest_id"], secret
+                    break
+            if guest is not None and guest in game["players"]:
+                return dict(info, guest=guest, token=token), None
+            if game["state"] == "over":
+                return None, "over"
+            asked = guest is not None and guest in game["invited"]
+            if not asked and len(game["players"]) + len(game["invited"]) >= game["seats"]:
+                return None, "full"
+            if guest is None:
+                if name is None:
+                    return info, "need_name"
+                name = clean_text(name, self.GUEST_NAME)
+                if not name:
+                    return None, "bad_request"
+                if self.db.one("SELECT 1 FROM guests WHERE host = ? AND name = ? COLLATE NOCASE AND last_used >= ?",
+                               (host, name, now - self.db.GUEST_DAYS * 86400)):
+                    return None, "name_taken"
+                guest = self.db.guest_for(host, name)
+                if guest is None:
+                    return None, "too_many_guests"
+                token = self.make_link(guest, game["id"], host)
+            if not asked:
+                self.db.run("INSERT INTO game_invites (game_id, user_id, invited_by, at) VALUES (?, ?, ?, ?)", (game["id"], guest, host, now))
+            game, why = self.join(game["id"], guest)
+            if why:
+                return None, why
+            return dict(info, game=game, guest=guest, token=token), None
 
     # ------------------------------------------------------------ challenges
     def results_of(self, game_id):

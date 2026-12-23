@@ -71,6 +71,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - On a colour Kindle a quick panel tile that is on is a rounded accent box with a pale wash inside; labels pass the wash as `bgcolor`.
 - A bar across the top (printing, downloads) lies over the top row; it lowers only small windows, never a full-screen page.
 - The games record a Kindle shares with the hub packs Lua tables: an empty list comes back to the hub as an empty dict (`{}`). Hub code reading a list that can be empty (a set's `entries`, Mahjong's `moves`, Triangles' `drawn`) must take `{}` as `[]`.
+- The other way, a Kindle's request body that is an empty table goes as a JSON list (`[]`), and the hub's device API refuses it (`400 bad_request`). Send a field: `{ no = true }`, `{ new = true }`.
 - The record a Kindle shares has no `levels` (gzreader_hubsync.lua's `GAME_KEYS`): a level chosen on the hub goes in the set or game it makes, not in `games.levels`.
 
 **Rules that came out of merged work**
