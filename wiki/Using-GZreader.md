@@ -58,7 +58,7 @@ Use the 5-way: move with the arrows, **Press** to choose. Go down from the botto
 - **Tap the right side** for the next page, the left for the previous one. **Swipe up** for the page browser.
 - **Hold a book** for its menu.
 - On the Kindle Touch, the quick panel's **Listen** reads the book aloud.
-- On the Scribe, the pen taps like a finger and draws in notes.
+- On the Scribe, the pen taps like a finger and draws in notes. If a second touch has only one coordinate, GZreader waits for both coordinates before treating it as a second finger.
 
 A short tour of the quick panel runs after the setup guide. To see it again: Settings → General → Setup Guide.
 
