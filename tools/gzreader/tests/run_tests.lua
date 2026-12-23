@@ -18207,6 +18207,56 @@ print("Notes (Memos v0.31)")
                 check(type(mask) == "cdata" and once == again and deeper ~= again and rawequal(b._shade_mask, mask) and b._shade_gen == 2
                     and not dsrc:find("_shade_seen", 1, true),
                     "drawing: the shader deepens a pixel once in a stroke (the same piece drawn again: nothing), again in the next; one byte mask kept from stroke to stroke, no table of pixels")
+                -- Rebuild just the middle of a line. Include pixels outside
+                -- the cleared area in the comparison (including PNG colours).
+                do
+                    local canvas = { x = 4, y = 7, w = W, h = H }
+                    local area = { x0 = 12, y0 = 12, x1 = 20, y1 = 18 }
+                    local function page(kind)
+                        local d = drawing(true)
+                        d.canvas = canvas
+                        d.sketch = SketchC.new{ canvas = canvas, per_unit = 1 }
+                        local st = { kind = kind, width = 1, color = "#1971c2", points = { { 5, 15 }, { 35, 15 } } }
+                        d.sketch.strokes = {st}
+                        local function fill(bb, x, y, w, h, colour)
+                            for yy = y, y + h - 1 do for xx = x, x + w - 1 do
+                                if xx >= 0 and xx < W and yy >= 0 and yy < H then
+                                    local i = yy * bb.stride
+                                    if bb.n then
+                                        i = i + xx * bb.n
+                                        bb.data[i + bb.o.r] = colour and colour.r or 255
+                                        bb.data[i + bb.o.g] = colour and colour.g or 255
+                                        bb.data[i + bb.o.b] = colour and colour.b or 255
+                                    else
+                                        bb.data[i + xx] = colour == BBs.COLOR_BLACK and 0 or 255
+                                    end
+                                end
+                            end end
+                        end
+                        d.ink_bb.paintRect = fill
+                        d.canvas_bb.paintRect, d.canvas_bb.paintRectRGB32 = function(bb, x, y, w, h) fill(bb, x, y, w, h) end, fill
+                        d.tint_bb.paintRectRGB32 = fill
+                        fill(d.ink_bb, 0, 0, W, H)
+                        fill(d.canvas_bb, 0, 0, W, H)
+                        fill(d.tint_bb, 0, 0, W, H, DS.rgb32(require("gzreader_drawing").INK))
+                        for _, seg in ipairs(DS.strokeSegments(d.sketch, st)) do d:ink(seg) end
+                        return d
+                    end
+                    local sh = page("shader")
+                    local before = snapshot(sh)
+                    local visited = sh._gray_visited
+                    local ok = sh:repaintArea(area, true)
+                    check(ok and snapshot(sh) == before and sh._gray_visited - visited <= 48,
+                        "a shader returns after a partial repaint, with no extra shade outside it")
+                    local solid = page(nil)
+                    -- A later red mark outside the area must stay over the crossing blue line.
+                    local red = DS.rgb32("#e03131")
+                    solid.canvas_bb:paintRectRGB32(30, 15, 1, 1, red)
+                    solid.tint_bb:paintRectRGB32(30, 15, 1, 1, red)
+                    before = snapshot(solid)
+                    check(solid:repaintArea(area, true) and snapshot(solid) == before,
+                        "repainting a crossing line leaves later ink outside the area alone, also in the PNG")
+                end
                 -- (after 255 strokes the mask is cleared and counts from 1 again)
                 b._shade_gen = 255
                 draw(b, { 10, 6, 34, 22, 5, "#1971c2", SH.gray, nil, s3 })
