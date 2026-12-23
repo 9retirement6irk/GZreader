@@ -220,6 +220,13 @@
     [[46, 25], [63, 44]].forEach(function (h) { svg("circle", { cx: h[0], cy: h[1], r: 2.8, fill: "#c92a2a" }, g); });
     [[30, 52], [46, 43]].forEach(function (h) { svg("circle", { cx: h[0], cy: h[1], r: 1.4, fill: "#fff" }, g); });
   };
+  PIC.fivedice = function (g) {
+    var pips = { 1: [[0, 0]], 3: [[-1, -1], [0, 0], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
+    [[22, 18, 5, "#fff"], [54, 10, 6, "#ffe066"], [40, 44, 3, "#fff"]].forEach(function (d) {
+      svg("rect", { x: d[0], y: d[1], width: 26, height: 26, rx: 5, fill: d[3], stroke: "#111", "stroke-width": 1.4 }, g);
+      pips[d[2]].forEach(function (q) { svg("circle", { cx: d[0] + 13 + q[0] * 7, cy: d[1] + 13 + q[1] * 7, r: 2.4, fill: "#111" }, g); });
+    });
+  };
   function picture(kind, cls) {
     var s = svg("svg", { viewBox: "0 0 100 80", "class": cls || "gbpic", "aria-hidden": "true", focusable: "false" });
     (PIC[kind] || function () {})(svg("g", {}, s));
@@ -715,6 +722,7 @@
       go.appendChild(el("span", null, first.my_turn ? "Your turn" : "Continue"));
       box.appendChild(go);
     }
+    if (c.what) box.appendChild(el("p", "gbwhat", c.what));
     section(box, key ? "New game" : "With people");
     if (c.off) box.appendChild(el("p", "note", "This game is turned off on this hub."));
     else {
@@ -738,7 +746,7 @@
       people.addEventListener("click", function () { openInvite(c); });
       tiles.appendChild(people);
       box.appendChild(tiles);
-      if (key) box.appendChild(el("p", "note", "Against the computer: on your Kindle."));
+      if (key && !c.table) box.appendChild(el("p", "note", "Against the computer: on your Kindle."));
     }
     section(box, "On your hub");
     var list = el("ul", "gbrooms");
@@ -1162,6 +1170,110 @@
     return bar;
   }
 
+  // ------------------------------------------------------------ a table the hub referees (gzhub/tables.py)
+  // One drawing for every such game: the hub says what's on the table for this player (`areas`: dice, a score sheet,
+  // text…) and what they may do (an area's `act`s, the `buttons`); the page draws it and sends back what was tapped,
+  // with the table's number as it was seen (`rev`). What the player has picked for a button that asks (the dice kept
+  // for Roll again) is kept here while the table hasn't moved on.
+  var tablePick = { rev: -1, id: null, set: {} };
+  function tableSend(t, act, pick) {
+    var body = { act: act, rev: t.rev };
+    if (pick) body.pick = pick;
+    send("/act", body);
+  }
+  function picked(t, area) {
+    if (tablePick.rev !== t.rev || tablePick.id !== area.id) {
+      tablePick = { rev: t.rev, id: area.id, set: {} };
+      (area.dice || []).forEach(function (d, i) { if (d.held) tablePick.set[i] = true; });
+    }
+    return tablePick.set;
+  }
+  var PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+  function dieFace(v) {
+    var face = el("span", "tdface");
+    for (var i = 0; i < 9; i++) face.appendChild(el("i", (PIPS[v] || []).indexOf(i) >= 0 ? "on" : null));
+    return face;
+  }
+  var AREAS = {};
+  AREAS.dice = function (t, a, board) {
+    var row = el("div", "tdice");
+    var keep = a.pick ? picked(t, a) : {};
+    a.dice.forEach(function (d, i) {
+      var b = el(a.pick ? "button" : "span", "tdie" + (d.v ? "" : " blank") + ((a.pick ? keep[i] : d.held) ? " held" : ""));
+      b.setAttribute("data-die", i);
+      b.appendChild(dieFace(d.v));
+      if (a.pick) {
+        b.type = "button";
+        b.setAttribute("aria-pressed", keep[i] ? "true" : "false");
+        b.setAttribute("aria-label", "A " + d.v + (keep[i] ? ", kept" : ", to roll again"));
+        b.addEventListener("click", function () { if (keep[i]) delete keep[i]; else keep[i] = true; draw(); });
+        b.appendChild(el("small", null, keep[i] ? "Kept" : ""));
+      } else b.setAttribute("aria-label", d.v ? "A " + d.v : "A die not rolled yet");
+      row.appendChild(b);
+    });
+    board.appendChild(row);
+    if (a.pick) board.appendChild(el("p", "note", "Tap the dice to keep. The others are rolled again."));
+  };
+  AREAS.sheet = function (t, a, board) {
+    var wrap = el("div", "tsheetwrap");
+    var table = el("table", "tsheet");
+    var head = el("tr");
+    head.appendChild(el("th"));
+    a.cols.forEach(function (c) { head.appendChild(el("th", (c.me ? "me" : "") + (c.turn ? " turn" : ""), c.me ? "You" : c.t)); });
+    table.appendChild(head);
+    a.rows.forEach(function (r) {
+      var tr = el("tr", (r.bold ? "bold" : "") + (r.rule ? " rule" : ""));
+      tr.appendChild(el("th", null, r.t));
+      r.cells.forEach(function (c, i) {
+        var td = el("td", a.cols[i] && a.cols[i].me ? "me" : null);
+        if (c.act) {
+          var b = el("button", "tscore", c.t);
+          b.type = "button";
+          b.setAttribute("data-act", c.act);
+          b.setAttribute("aria-label", r.t + ": score " + c.t);
+          b.addEventListener("click", function () { tableSend(t, c.act); });
+          td.appendChild(b);
+        } else td.textContent = c.t;
+        tr.appendChild(td);
+      });
+      table.appendChild(tr);
+    });
+    wrap.appendChild(table);
+    board.appendChild(wrap);
+  };
+  AREAS.text = function (t, a, board) { board.appendChild(el("p", "note", a.t)); };
+  function tableBoard(s, board) {
+    var t = s.table;
+    board.classList.add("ttable");
+    if (t.note && t.state !== "lobby") board.appendChild(el("p", "tnote", t.note));
+    (t.areas || []).forEach(function (a) { (AREAS[a.type] || function () {})(t, a, board); });
+  }
+  function tableButtons(t, tools) {
+    (t.buttons || []).forEach(function (b) {
+      var key = el("button", b.main ? null : "plain", b.label);
+      key.type = "button";
+      key.setAttribute("data-act", b.id);
+      key.addEventListener("click", function () {
+        var pick = null;
+        if (b.pick) {
+          var area = (t.areas || []).filter(function (a) { return a.id === b.pick; })[0];
+          pick = area && area.pick ? Object.keys(picked(t, area)).map(Number) : [];
+        }
+        tableSend(t, b.id, pick);
+      });
+      tools.appendChild(key);
+    });
+    if (t.rules) {
+      var how = el("button", "plain", "Rules");
+      how.type = "button";
+      how.addEventListener("click", function () {
+        var box = sheet(t.title + ": the rules", null);
+        t.rules.split("\n\n").forEach(function (para) { box.appendChild(el("p", "trules", para)); });
+      });
+      tools.appendChild(how);
+    }
+  }
+
   function draw() {
     clear(root);
     var head = el("div", "userhead");
@@ -1182,9 +1294,10 @@
     card.appendChild(line);
     var board = el("div", "playboard");
     board.setAttribute("data-board", state.kind);
-    (BOARDS[state.kind] || function () {})(state, board);
+    (BOARDS[state.kind] || (state.table ? tableBoard : function () {}))(state, board);
     card.appendChild(board);
     var tools = el("div", "tools");
+    if (state.table) tableButtons(state.table, tools);
     if (state.can_join) {
       var j = el("button", null, state.asked || guestLink !== null ? "Play" : "Join this game");
       j.addEventListener("click", function () {

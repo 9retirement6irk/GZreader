@@ -273,6 +273,33 @@
 .gbsheet .gbrooms a { color: inherit; font-weight: 700; text-decoration: none; }
 .gbsheet .gbturn { color: #1c6fc4; font-weight: 700; font-size: 14px; }
 .gbsheet .gbroomtail { display: flex; align-items: center; gap: 10px; flex: none; }
+/* a table the hub referees (play.js's tableBoard): dice, a score sheet */
+.play .ttable .tnote { margin: 0 0 10px; font-size: 15px; color: var(--soft, #6b5a4e); }
+.play .tdice { display: flex; justify-content: center; gap: clamp(6px, 2.4vw, 14px); margin: 4px 0 10px; }
+.play .tdie { --d: clamp(44px, 15cqw, 68px); position: relative; width: var(--d); height: var(--d); min-width: 0; min-height: 0; padding: 0; margin: 0 0 18px; border: 2px solid #111;
+  border-radius: 12px; background: #fffdf8; box-shadow: 2px 3px 0 #8a7a63; display: inline-flex; align-items: center; justify-content: center; }
+.play button.tdie { cursor: pointer; }
+.play .tdie.blank { background: #efe9dc; border-style: dashed; box-shadow: none; }
+.play .tdie.held { background: #ffe066; transform: translateY(6px); box-shadow: none; }
+.play .tdie small { position: absolute; left: 0; right: 0; bottom: -20px; font: 700 12px/1 system-ui, sans-serif; color: #111; text-align: center; text-transform: none; letter-spacing: 0; }
+.play .tdface { display: grid; grid-template-columns: repeat(3, 1fr); width: 66%; height: 66%; gap: 8%; }
+.play .tdface i { border-radius: 50%; }
+.play .tdface i.on { background: #111; }
+.play .tsheetwrap { overflow-x: auto; }
+.play table.tsheet { width: auto; min-width: min(100%, 320px); margin: 0 auto 6px; border-collapse: collapse; }
+.play table.tsheet th, .play table.tsheet td { font: inherit; font-size: 15px; padding: 5px 10px; border-bottom: 1px solid rgba(127, 127, 127, .3); text-align: center; white-space: nowrap; }
+.play table.tsheet th:first-child { text-align: left; font-weight: 600; }
+.play table.tsheet tr:first-child th { font-weight: 700; border-bottom: 2px solid #111; }
+.play table.tsheet th.turn { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.play table.tsheet td.me, .play table.tsheet th.me { background: rgba(255, 224, 102, .28); }
+.play table.tsheet tr.rule th, .play table.tsheet tr.rule td { border-top: 2px solid #111; }
+.play table.tsheet tr.bold th, .play table.tsheet tr.bold td { font-weight: 700; font-size: 17px; }
+.play table.tsheet td:has(.tscore) { padding: 2px 4px; }
+.play .tscore { min-width: 48px; min-height: 32px; margin: 0; padding: 2px 8px; font: inherit; font-weight: 700; color: #1c5fa8; background: #fff; border: 2px dashed #1c7ed6; border-radius: 8px;
+  box-shadow: none; cursor: pointer; }
+.play .tscore:hover, .play .tscore:focus-visible { background: #e7f1fb; border-style: solid; }
+.gbsheet .gbwhat { margin: 0 0 4px; font-size: 15px; }
+.gbsheet .trules { margin: 0 0 12px; font-size: 15px; line-height: 1.45; }
 /* a challenge's results (play.js's challengeDraw) */
 .play .chres h2, .play .chleft h2 { margin: 0 0 6px; }
 .play .playboard.chdone { pointer-events: none; }

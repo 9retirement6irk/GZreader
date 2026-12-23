@@ -240,6 +240,14 @@ CREATE TABLE IF NOT EXISTS game_codes (
     created_at INTEGER NOT NULL,
     expires INTEGER NOT NULL
 );
+-- a table game the hub referees (gzhub/tables.py): the table itself, unseen (the dice, the deck, every hand), and a
+-- number that goes up with each move
+CREATE TABLE IF NOT EXISTS table_states (
+    game_id INTEGER PRIMARY KEY REFERENCES games(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    rev INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 -- a challenge played on the hub's page (gzhub/challenges.py): each player's own copy of its puzzle, as far as they've
 -- got, the time of their first move and the helps taken
 CREATE TABLE IF NOT EXISTS challenge_plays (

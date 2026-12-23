@@ -358,8 +358,23 @@ def challenge_html(game, events, names):
                ('<p class="note">Still to play: %s.</p>' % escape(", ".join(name_of(names, p) for p in waiting))) if waiting and game["state"] != "over" else ""))
 
 
+# ---------------------------------------------------------------- a table the hub referees (gzhub/tables.py)
+def table_html(game, events, names):
+    """The scores once it's over. (While it's on, the table is the players': the hub's Play page draws it for each.)"""
+    result = game.get("result") if isinstance(game.get("result"), dict) else {}
+    scores = result.get("scores") if isinstance(result.get("scores"), dict) else {}
+    rows = sorted(((v, k) for k, v in scores.items() if isinstance(v, (int, float)) and not isinstance(v, bool) and str(k).isdigit()), key=lambda r: -r[0])
+    if not rows:
+        return ""
+    return '<table class="gboard results" data-board="table"><tr><th>Who</th><th>Score</th></tr>%s</table>' % "".join(
+        "<tr><td>%s</td><td>%s</td></tr>" % (escape(name_of(names, int(k))), escape(str(v))) for v, k in rows)
+
+
 BOARDS = {"wordtiles": wordtiles_html, "battleship": battleship_html, "hangman": hangman_html, "bingo": bingo_html,
           "mancala": mancala_html, "challenge": challenge_html, "wordguess": wordguess_html}
+from .games import TABLE_KINDS  # noqa: E402
+for _kind in TABLE_KINDS:
+    BOARDS[_kind] = table_html
 
 
 def board_html(game, events, names):

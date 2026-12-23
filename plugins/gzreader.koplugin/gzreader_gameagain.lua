@@ -40,7 +40,12 @@ local function Friends() return require("gzreader_gamefriends") end
 
 local Again = {
     --- the games played with people, in the order they're offered
-    KINDS = { "wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess" },
+    KINDS = (function()
+        local kinds = { "wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess" }
+        -- (the tables the hub referees, after the others: gzreader_tablegames.lua)
+        for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do kinds[#kinds + 1] = kind end
+        return kinds
+    end)(),
     FOLLOW = 600, -- seconds a finished game's table listens for a game after it
     DELAY = 1.5,  -- seconds after the end before asking (the last move is seen first)
     SEEN = 40,    -- finished games remembered as asked about
@@ -62,7 +67,7 @@ function Again.note(kind)
     if kind == "battleship" then return _("Sink the fleet") end
     if kind == "bingo" then return _("First to a line") end
     if kind == "wordguess" then return _("Guess each other's word") end
-    return nil
+    return require("gzreader_tablegames").note(kind)
 end
 
 --- The others in a game: its players but `me`, in seat order (pure).

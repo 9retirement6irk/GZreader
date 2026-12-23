@@ -999,6 +999,8 @@ end
 
 --- A puzzle's name, for the history.
 function Board.kindName(kind)
+    local table_game = require("gzreader_tablegames").title(kind)
+    if table_game then return table_game end
     if kind == "scramble" then return _("Word scramble") end
     if kind == "bingo" then return _("Bingo") end
     if kind == "mosaic" then return _("Mosaic") end

@@ -179,6 +179,7 @@ function HG.whyText(why)
     if why == "rules_newer" then return _("This game was started by a newer GZreader. Update GZreader to join it.") end
     if why == "rules_older" then return _("This game was started by an older GZreader. Ask who started it to update, or start one of your own.") end
     if why == "hub_older" then return _("Your hub needs updating to play this game: it's kept there what each player hides. Update the hub, then start again.") end
+    if why == "hub_no_tables" then return _("Your hub needs updating to play this game: the hub keeps its rules and its table. Update the hub, then start again.") end
     if why == "full" then return _("This game is full.") end
     if why == "not_found" then return _("This game has closed.") end
     if why == "too_many" then return _("You have too many games going on the hub. Finish one first.") end

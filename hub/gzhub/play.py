@@ -20,7 +20,7 @@ the same people (a guest: the same game), or an invite to the game someone made 
 """
 import re
 
-from . import challenges, gameboard, solo
+from . import challenges, gameboard, solo, tables
 from . import games as hubgames  # (not `games`: that's a person's record in the puzzles' functions here)
 
 KIND_RULES = {}
@@ -1998,6 +1998,40 @@ BONUS_SQUARES.update(_boards.BONUS)
 
 
 # ---------------------------------------------------------------- the pages and what their script asks for
+# ---------------------------------------------------------------- the tables the hub referees (gzhub/tables.py)
+class Table:
+    """A table game as this page's games are asked about theirs. Its rules aren't played again from the events here:
+    the hub has the table (tables.py), and the page draws what tables.view says, as a Kindle does."""
+    TABLE, TURNS, RULES = True, False, 1
+
+    def __init__(self, rules):
+        self.rules = rules
+        self.KIND, self.TITLE, self.SEATS, self.SEAT_CHOICES = rules.KIND, rules.TITLE, rules.MAX, tuple(rules.SEAT_CHOICES)
+
+    def setup(self, seats=None):
+        return self.rules.setup(seats)
+
+    def view(self, game, events, me, names, hub=None):
+        table = tables.view(hub, game, me)
+        playing = table["state"] == "playing" and table["me"] is not None
+        return {"table": table, "status": table["status"], "my_turn": table["my_turn"],
+                "lines": [{"seq": i, "text": text} for i, text in enumerate(table.get("said") or [])],
+                "may_resign": playing and not any(s["me"] and s["out"] for s in table["seats"]),
+                "over": table["state"] == "over"}
+
+    @staticmethod
+    def follow(game, events, me):
+        return None
+
+    @staticmethod
+    def quiet(event):
+        return True
+
+
+for _rules in tables.GAMES.values():
+    KIND_RULES[_rules.KIND] = Table(_rules)
+
+
 ROOM_PATH = re.compile(r"/play/api/(\d+)(?:/([a-z]+))?")
 GUEST_PATH = re.compile(r"/play/guest/api/(\d+)(?:/([a-z]+))?")
 PAGE_PATH = re.compile(r"/play/(\d+)")
@@ -2035,6 +2069,8 @@ WHY = {
     "too_many_tries": "Too many wrong codes. Wait a few minutes, then try again.",
     "busy": "The hub couldn't make a code just now. Try again.",
 }
+for _why, _said in tables.WHY.items():
+    WHY.setdefault(_why, _said)  # (what a table's rules refuse, where the games before didn't say it already)
 FILES = {"/static/play.js": ("play.js", "text/javascript; charset=utf-8"), "/static/join.js": ("join.js", "text/javascript; charset=utf-8")}
 
 
@@ -2088,7 +2124,9 @@ def post(g, game, me, event):
 
 
 def extra(hub, kind):
-    """What a kind's rules need besides the game: Word Tiles, the word list."""
+    """What a kind's rules need besides the game: Word Tiles, the word list; a table the hub referees, the hub."""
+    if getattr(kind, "TABLE", False):
+        return {"hub": hub}
     return {"words": game_words(hub)} if getattr(kind, "NEEDS_WORDS", False) else {}
 
 
@@ -2115,7 +2153,7 @@ def glance(hub, game_id, me):
 
 
 # (the games offered again at the end, in a Kindle's order: gzreader_gameagain.lua's KINDS)
-AGAIN_ORDER = ("wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess")
+AGAIN_ORDER = ("wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess") + hubgames.TABLE_KINDS
 CLOSED = "This game was closed on the hub. Nobody wins."  # (as gzreader_wordguessroom.lua says it)
 
 
@@ -2523,6 +2561,14 @@ def room(handler, game, part, get, me, data, guest=False, manager=False):
             return refusal(handler, why)
         hub.log("play: game %d's pace set to %d seconds on the hub's page" % (game_id, every))
         return handler.json(200, room_state(hub, changed, me, guest, manager))
+    if part and not get and getattr(kind, "TABLE", False):
+        # (a table the hub referees: what the player did goes to its rules, which put the event on the list themselves)
+        if part not in ("act", "resign"):
+            return refusal(handler, "not_found")
+        _table, why = tables.act(hub, game_id, me, {"act": "resign"} if part == "resign" else data)
+        if why:
+            return refusal(handler, why, None if why == "not_found" else 409)
+        return handler.json(200, room_state(hub, g.game(game_id), me, guest, manager))
     if part and not get:
         events = all_events(g, game_id, game["seq"], me)
         after = number(data.get("after"))

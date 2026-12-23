@@ -501,10 +501,10 @@ function GameMenu.pick(o)
 end
 
 --- Each game's colour on its tile (a colour screen): Mancala's board, Battleship's ship, Bingo's counters and ball.
-GameMenu.GAME_COLOURS = { mancala = "wood", battleship = "cloud", bingo = "red" }
+GameMenu.GAME_COLOURS = { mancala = "wood", battleship = "cloud", bingo = "red", wordguess = "here" }
 
 --- A game's picture on its tile, 34 units square at (x, y): Word Tiles' and Mosaic's own tiles, Hangman's gallows,
---- a Mancala board, a ship on the sea, a Bingo card with a ball. `tint`: a colour for what's filled (nil on a grey
+--- a Mancala board, a ship on the sea, a Bingo card with a ball, Five Letters' rows of boxes, a table game's own. `tint`: a colour for what's filled (nil on a grey
 --- screen: black, with white in it); `texts(str, face, fg)`: a TextWidget kept by the sheet (Word Tiles' letters).
 function GameMenu.gamePicture(bb, kind, x, y, u, ink, tint, texts)
     local Tint = require("gzreader_tint")
@@ -566,6 +566,21 @@ function GameMenu.gamePicture(bb, kind, x, y, u, ink, tint, texts)
         end
         disc(28, 8, 5.5, tint or ink)
         disc(28, 8, 3, white)
+    elseif kind == "wordguess" then
+        -- three rows of five letter boxes: two guesses with more letters placed each time, and the word found
+        local c, gap = px(6), px(0.8)
+        local thin = math.max(1, math.floor(t / 2))
+        local placed = { [0] = { [1] = true }, [1] = { [1] = true, [3] = true, [4] = true } }
+        for row = 0, 2 do
+            for col = 0, 4 do
+                local cx, cy = x + px(0.4) + col * (c + gap), y + px(5) + row * (c + px(2.6))
+                if row == 2 or placed[row][col] then Tint.box(bb, cx, cy, c, c, tint, ink, 0)
+                else bb:paintBorder(cx, cy, c, c, thin, ink) end
+            end
+        end
+    elseif require("gzreader_tablegames").is(kind) then
+        -- (a table the hub referees: its card's own picture)
+        require("gzreader_tablescreen").picture(bb, x + px(1), y + px(1), px(32), kind)
     end
 end
 

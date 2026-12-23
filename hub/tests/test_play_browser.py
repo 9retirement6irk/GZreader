@@ -161,7 +161,7 @@ def main():
         # the end of a game with people: each page asks; Will plays again, and Maya's page, following, asks her
         w.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
         m.wait_for_selector(".again button[data-again=mancala]", timeout=30000)
-        check(w.locator(".again button").count() == 7 and "With Maya" in w.locator(".again .note").inner_text(),
+        check(w.locator(".again button").count() == 8 and "With Maya" in w.locator(".again .note").inner_text(),
               "Will's page asks: Play again, or another game for two")
         if SHOTS:
             w.screenshot(path=os.path.join(SHOTS, "play-again-desktop.png"), full_page=True)
@@ -883,6 +883,92 @@ def main():
               and m.locator(".chleft button").count() == 0, "Maya's page: she won, and under the results what her table came to (cleared: no empty table): %r" % m.locator(".chleft").inner_text()[:50])
         fits(m, "A Mahjong challenge's results")
         shot(m, "play-challenge-mahjong-results-phone")
+
+        step_is("Five Dice")
+        # A table the hub referees: Will starts Five Dice from its card, Maya joins on her phone; the dice are the hub's;
+        # each page draws what the hub says is on the table for its player
+        import random
+        from gzhub import tables, tables_fivedice
+        hub.table_rng = random.Random(7)
+        w.goto(base + "/play#fivedice")
+        w.wait_for_selector(".gbsheet button[data-kind=fivedice][data-seats='2']")
+        check(tables.GAMES["fivedice"].WHAT in w.locator(".gbsheet .gbwhat").inner_text() and "computer" not in w.locator(".gbsheet").inner_text().lower()
+              and w.locator(".gbsheet button[data-kind=fivedice]").count() == 3, "its card says what the game is, with open games for 2, 3 or 4")
+        w.click(".gbsheet button[data-kind=fivedice][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None and not u.endswith("/play/%d" % gid))
+        dice_id = int(w.url.rsplit("/", 1)[1])
+        w.wait_for_selector(".playboard.ttable")
+        check("Waiting for 1 more to join" in w.locator(".status").inner_text() and w.locator(".tdie").count() == 0, "its lobby: " + w.locator(".status").inner_text())
+        m.goto(base + "/play#fivedice")
+        m.wait_for_selector(".gbsheet a[data-room='%d']" % dice_id)
+        m.locator(".gbsheet a[data-room='%d']" % dice_id).tap()
+        m.wait_for_selector("text=Join this game")
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector(".tdie")
+        check(m.locator(".status").inner_text() == "will's turn." and m.locator(".tdie").count() == 5 and m.locator("button.tdie").count() == 0
+              and m.locator(".tscore").count() == 0 and m.locator("button[data-act=roll]").count() == 0, "Maya's phone: the table, Will to roll; nothing for her to press")
+        # Will's page hears she joined and offers the roll; he rolls, keeps two dice, rolls the rest again
+        w.wait_for_selector("button[data-act=roll]")
+        check(w.locator(".status").inner_text() == "Your turn: roll the dice." and w.locator(".tdie.blank").count() == 5, "Will's turn: five dice not rolled yet")
+        w.click("button[data-act=roll]")
+        w.wait_for_selector("button.tdie")
+        first = [len(d.locator("i.on").all()) for d in w.locator(".tdie").all()]
+        check(all(1 <= v <= 6 for v in first) and w.locator(".tscore").count() == 13 and "Roll again (2 left)" in w.locator("button[data-act=roll]").inner_text(),
+              "rolled: five dice, a score offered in each of the thirteen boxes: %r" % first)
+        w.click(".tdie[data-die='1']")
+        w.click(".tdie[data-die='4']")
+        check(w.locator(".tdie.held").count() == 2 and w.locator(".tdie[data-die='1']").get_attribute("aria-pressed") == "true", "two dice kept")
+        shot(w, "play-fivedice-desktop")
+        w.click("button[data-act=roll]")
+        w.wait_for_function("() => /1 left/.test((document.querySelector('button[data-act=roll]') || {}).textContent || '')")
+        second = [len(d.locator("i.on").all()) for d in w.locator(".tdie").all()]
+        check(second[1] == first[1] and second[4] == first[4] and w.locator(".tdie.held").count() == 2, "the kept dice stayed: %r then %r" % (first, second))
+        # (the page says what a box would score: the hub's sum)
+        check(w.locator("button[data-act='score:chance']").inner_text() == str(sum(second)), "Chance offers the dice's total")
+        w.click("button[data-act='score:chance']")
+        w.wait_for_function("() => /Maya's turn/.test((document.querySelector('.status') || {}).textContent || '')")
+        check(w.locator(".tscore").count() == 0 and w.locator("button[data-act=roll]").count() == 0 and "You scored %d in Chance." % sum(second) in w.locator(".tnote").inner_text(),
+              "scored: Maya's turn, nothing more for Will to press")
+        # Maya's phone moves on by itself: her turn; she rolls and fills a box; the sheet fits her phone
+        m.wait_for_selector("button[data-act=roll]", timeout=30000)
+        check("will scored %d in Chance." % sum(second) in m.locator(".tnote").inner_text(), "her page says what he did")
+        m.locator("button[data-act=roll]").tap()
+        m.wait_for_selector(".tscore")
+        fits(m, "Five Dice")
+        shot(m, "play-fivedice-phone")
+        m.locator(".tdie[data-die='0']").tap()
+        check(m.locator(".tdie.held small").inner_text().lower() == "kept", "a die kept on the phone says so")
+        m.locator(".tscore").first.tap()
+        m.wait_for_function("() => /will's turn/.test((document.querySelector('.status') || {}).textContent || '')")
+        # the rules, in a sheet
+        m.locator(".tools button", has_text="Rules").tap()
+        m.wait_for_selector(".gbsheet .trules")
+        check(m.locator(".gbsheet .trules").count() == 5 and "FULL HOUSE" in m.locator(".gbsheet").inner_text(), "the rules open in a sheet")
+        m.keyboard.press("Escape")
+        # the rest by the rules themselves (a roll and the first box each turn); the very last box on Maya's phone
+        while True:
+            state, _rev, seats = tables.load(hub.db, dice_id)
+            turn = seats[state["turn"]]
+            if turn == maya_id and len(state["cards"][0]) == 13 and len(state["cards"][1]) == 12:
+                break
+            view = tables.act(hub, dice_id, turn, {"act": "roll"})[0]
+            act = [c["act"] for a in view["areas"] if a["type"] == "sheet" for r in a["rows"] for c in r["cells"] if c.get("act")][0]
+            tables.act(hub, dice_id, turn, {"act": act})
+        m.wait_for_selector("button[data-act=roll]", timeout=30000)
+        m.locator("button[data-act=roll]").tap()
+        m.wait_for_selector(".tscore")
+        check(m.locator(".tscore").count() == 1, "one box left to fill")
+        m.locator(".tscore").tap()
+        m.wait_for_selector(".again")
+        fits(m, "Five Dice at the end")
+        w.wait_for_selector(".again", timeout=30000)
+        totals = [tables_fivedice.total_of(c) for c in tables.load(hub.db, dice_id)[0]["cards"]]
+        said = w.locator(".status").inner_text()
+        check((said.startswith("You won!") if totals[0] > totals[1] else said.startswith("Maya won.") if totals[1] > totals[0] else said.startswith("It's a tie."))
+              and "will %d · Maya %d" % tuple(totals) in said and w.locator("tr.bold td").all_inner_texts() == [str(t) for t in totals],
+              "the end: who won, and the totals on the sheet: %r %r" % (said, totals))
+        check(w.locator(".again button").first.inner_text().lower().startswith("play again"), "and it asks to play again")
+        shot(w, "play-fivedice-over-desktop")
 
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share

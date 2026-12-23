@@ -32,7 +32,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import auth, backups, daily, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers, webapp
+from . import auth, backups, daily, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers, tables, webapp
 from .config import Config
 from . import aigateway
 from . import dailypaper
@@ -739,8 +739,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         return self.reply(200, pages.devices_page(self.hub.config, user, session["csrf"], devices, show, extra=extra))
 
     # ------------------------------------------------------------ games (the portal)
-    GAME_NAMES = {"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "hangman": "Hangman",
-                  "battleship": "Battleship", "wordguess": "Five Letters", "challenge": "Challenge"}
+    GAME_NAMES = dict({"bingo": "Bingo", "mancala": "Mancala", "wordtiles": "Word Tiles", "mosaic": "Mosaic", "hangman": "Hangman",
+                       "battleship": "Battleship", "wordguess": "Five Letters", "challenge": "Challenge"},
+                      **{kind: rules.TITLE for kind, rules in tables.GAMES.items()})
 
     def games_page(self, user, session, status=200, notice=None, error=None):
         """The Games tab: the games (a manager: everyone's), what happened in them lately, everyone's totals, and for a
@@ -2059,13 +2060,17 @@ class RequestHandler(BaseHTTPRequestHandler):
             if get:
                 # (`may_close`: this person may close it from Your games: the maker's, or a manager's)
                 return self.json(200, {"me": me, "games": [dict(game, may_close=g.may_close(game, me, manager)) for game in g.mine(me)]})
-            game, why = g.create(me, data.get("kind"), data.get("players"), data.get("setup"), data.get("turn"), data.get("open") is True,
+            asked, turn = data.get("setup"), data.get("turn")
+            if isinstance(data.get("kind"), str) and tables.is_table(data["kind"]):
+                # (a table the hub referees: its rules are the hub's, and the first turn is whoever they say)
+                asked, turn = tables.setup_for(data["kind"], asked), None
+            game, why = g.create(me, data.get("kind"), data.get("players"), asked, turn, data.get("open") is True,
                                  data.get("invite"), after=data.get("after"))
             if why == "next_taken":
                 # (playing again: they're asked to the game after that one already; it's that one they answer)
                 return self.json(409, {"error": why, "game": g.next_of(data.get("after"), me)})
             return self.json(200, {"game": game}) if game else refuse(why)
-        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code|/settings|/close)?", path)
+        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code|/settings|/close|/table)?", path)
         if not match:
             return self.json(404, {"error": "not_found"})
         game_id, part = int(match.group(1)), match.group(2)
@@ -2079,12 +2084,27 @@ class RequestHandler(BaseHTTPRequestHandler):
             game = g.settle(game_id) or game  # (one that's run its time ends when looked at)
         if part is None and get:
             return self.json(200, {"me": me, "game": dict(game, my_keep=g.keep_of(game_id, me), may_close=g.may_close(game, me, manager))})
+        if tables.is_table(game["kind"]) and not get and part in ("/events", "/draw", "/glance", "/skip"):
+            # (a table the hub referees: a device says what its player did at /table, and puts nothing on the list itself)
+            return self.json(409, {"error": "hub_referees"})
+        if part == "/table":
+            # a table the hub referees (gzhub/tables.py): the table as this player sees it, and what they did at it
+            if not tables.is_table(game["kind"]):
+                return self.json(404, {"error": "not_found"})
+            if get:
+                return self.json(200, {"me": me, "table": tables.view(self.hub, game, me)})
+            table, why = tables.act(self.hub, game_id, me, data)
+            if table is None:
+                return self.json(404 if why == "not_found" else 409, {"error": why, "why": tables.WHY.get(why)})
+            return self.json(200, {"me": me, "table": table})
         if part == "/close" and not get:
             # (Your games on a Kindle: the game's maker, or a manager, closes it: over for everyone, nobody winning)
             closed, why = self.close_game(me, game, manager, "a Kindle")
             return self.json(200, {"game": closed}) if closed else refuse(why)
         if part == "/join" and not get:
             game, why = g.join(game_id, me)
+            if game and tables.is_table(game["kind"]):
+                game = tables.begin(self.hub, game)[0]  # (the last seat taken: the hub deals)
             return self.json(200, {"game": game}) if game else refuse(why)
         if part == "/glance" and not get:
             ok, why = g.set_glance(game_id, me, data.get("glance"))

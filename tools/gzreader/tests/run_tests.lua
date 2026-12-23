@@ -30847,12 +30847,13 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
         ;(function()
             local Again = require("gzreader_gameagain")
-            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess"
-                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo"
-                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo" and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo"
-                and table.concat(Again.choices("bingo", 4), ",") == "" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo"
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice"
+                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice" and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice"
+                and table.concat(Again.choices("bingo", 4), ",") == "fivedice" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice"
+                and table.concat(Again.choices("fivedice", 5), ",") == "bingo" and table.concat(Again.choices("bingo", 6), ",") == ""
                 and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
-                "Play again: the other games that take that many (with one other: all seven; two or three: Word Tiles, Hangman, Bingo; more: Bingo)")
+                "Play again: the other games that take that many (with one other: all eight; two or three: Word Tiles, Hangman, Bingo, Five Dice; up to five: Bingo, Five Dice; more: Bingo)")
             check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
                 and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
             local saved = {}
@@ -30878,7 +30879,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 UI.scheduled[timer] = nil
                 timer()
                 check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
-                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Not now",
+                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Not now",
                     "it asks: Play again, another game with Maya (each game for two), or Not now (" .. tostring(asked and asked.title) .. ")")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
@@ -30958,6 +30959,17 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             local gm = io.open(PLUGIN .. "/gzreader_gamemenu.lua"):read("*a")
             check(#src == 6 and gm:find("self.new_label or _(\"NEW GAME\")", 1, true) and gm:find("function GameMenu.gamePicture(", 1, true),
                 "each of the six games asks at its end and at New game on a finished game; the sheet has a heading of its own and each game's picture (" .. table.concat(src, ",") .. ")")
+            -- (every game the sheet can offer has a picture for its tile: Five Letters had none; a table the hub referees
+            -- has its card's own, drawn by its screen)
+            local missing5, ts5 = {}, io.open(PLUGIN .. "/gzreader_tablescreen.lua"):read("*a")
+            for _i, k in ipairs(require("gzreader_gameagain").KINDS) do
+                local drawn5
+                if require("gzreader_tablegames").is(k) then drawn5 = ts5:match("function Screen_%.picture.-kind == \"" .. k .. "\"") ~= nil
+                else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
+                if not drawn5 then missing5[#missing5 + 1] = k end
+            end
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 8 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+                "every game Play again can offer has a picture on its tile, Five Letters and Five Dice too (none for: " .. table.concat(missing5, ",") .. ")")
         end)()
         -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
         -- /join page (or scan), each then a guest of yours; codes and links shown, never logged
@@ -31253,6 +31265,144 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         check(wlog:find("five letters with people: a word chosen in game " .. fw.id, 1, true) and wlog:find("five letters with people: a guess in game " .. fw.id, 1, true)
             and not wlog:find("CRANE", 1, true) and not wlog:find("ROBOT", 1, true) and not wlog:find("BOOTH", 1, true),
             "the log has the game's number: never a word chosen or guessed")
+    end
+    -- a table the hub referees (gzreader_tablegames.lua; the hub's gzhub/tables.py): Five Dice between two Kindles.
+    -- The rules and the dice are the hub's: each Kindle gets the table as its player sees it and says what was pressed
+    do
+        local Tables, GF5 = require("gzreader_tablegames"), require("gzreader_gamefriends")
+        local Room5 = Tables.room("fivedice")
+        check(require("gzreader_table_fivedice") == Room5 and Room5.KIND == "fivedice" and Room5.TABLE == true and Room5.setup().table == nil
+            and Room5.setup().seats == 2 and Room5.setup(3).seats == 3 and Room5.setup(9).seats == 6 and Tables.title("fivedice") == "Five Dice"
+            and GF5.MAX.fivedice == 5 and GF5.MAX.mancala == 1 and GF5.MAX.chess == nil,
+            "Five Dice is a table game: its room by name, a table for two to six (the rules' number is the hub's to say), five friends asked at most")
+        -- (the rules are the hub's: a game with rules newer than any this Kindle heard of opens all the same; a hub from
+        -- before these games, which made the game without a table, is said to need updating)
+        local newer5, why_newer5 = Room5.new({ id = 3, by = 1, players = { 1, 2 }, setup = { table = 7, seats = 2 }, tables = true, state = "playing" }, 1)
+        local old5, why_old5 = Room5.new({ id = 3, by = 1, players = { 1 }, setup = { seats = 2 }, keeps = true, state = "playing" }, 1)
+        check(newer5 and newer5.id == 3 and why_newer5 == nil and old5 == nil and why_old5 == "hub_no_tables"
+            and require("gzreader_hubgames").whyText("hub_no_tables"):find("Your hub needs updating", 1, true) == 1,
+            "a table with newer rules opens; a hub that doesn't referee tables is said to need updating")
+        local GS5 = require("gzreader_gameboardscreen")
+        check(GS5.HUB_GAMES.fivedice.screen == "gzreader_tablescreen" and GS5.tabOf("fivedice") == 3 and GS5.gameName("fivedice") == "Five Dice"
+            and GS5.standing(will, "fivedice") == "none" and require("gzreader_gameboard").kindName("fivedice") == "Five Dice"
+            and require("gzreader_gameagain").note("fivedice") == "Roll for the best boxes",
+            "it has a card on the board's Tables tab, and nothing of it is kept on the Kindle")
+        local rw, rm
+        -- (what the Kindle logs of a table, kept to look at afterwards)
+        local Log5, logged5 = require("gzreader_log"), {}
+        local info5 = Log5.info
+        Log5.info = function(...)
+            local parts5 = {}
+            for i5 = 1, select("#", ...) do parts5[#parts5 + 1] = tostring((select(i5, ...))) end
+            logged5[#logged5 + 1] = table.concat(parts5, " ")
+        end
+        Room5.start(will, function(r) rw = r end, 2)
+        local lobby5
+        Tables.fetch(will, rw, function(v) lobby5 = v end)
+        check(rw and lobby5 and lobby5.state == "lobby" and lobby5.rev == 0 and lobby5.status:find("Waiting for 1 more to join", 1, true) and #lobby5.buttons == 0
+            and Room5.kept(will).id == rw.id, "Will starts a table for two: its lobby waits for one more (" .. tostring(lobby5 and lobby5.status) .. ")")
+        local early
+        Tables.act(will, rw, "roll", nil, function(said5) early = said5 end)
+        check(early == "The game hasn't started yet.", "nothing rolls before it's begun")
+        Room5.open(maya, rw.id, true, function(r) rm = r end)
+        Tables.fetch(will, rw, function() end)
+        Tables.fetch(maya, rm, function() end)
+        local vw, vm = rw.view, rm.view
+        check(vw.state == "playing" and vw.my_turn == true and vw.status == "Your turn: roll the dice." and vw.buttons[1].id == "roll" and vw.buttons[1].pick == "dice"
+            and vm.my_turn == false and vm.status == "will's turn." and #vm.buttons == 0 and vm.seats[2].me == true and vm.seats[1].turn == true,
+            "Maya joins and the table begins: Will to roll, nothing for Maya to press")
+        local n1, n2
+        Tables.act(maya, rm, "roll", nil, function(said5) n1 = said5 end)
+        Tables.act(will, rw, "roll", nil, function(said5) n2 = said5 end)
+        local dice, rolled = {}, true
+        for i, die5 in ipairs(rw.view.areas[1].dice) do dice[i] = die5.v; if die5.v < 1 or die5.v > 6 then rolled = false end end
+        check(n1 == "It isn't your turn." and n2 == "" and #dice == 5 and rolled and rw.view.areas[1].pick == true and rw.view.note == "You rolled " .. table.concat(dice, " ") .. ".",
+            "only Will rolls: five of the hub's dice, his to keep or roll again (" .. tostring(rw.view.note) .. ")")
+        -- (a second press on the table as it was: nothing rolls twice)
+        local rev = rw.view.rev
+        rw.view.rev = rev - 1
+        local stale5
+        Tables.act(will, rw, "roll", { 0 }, function(said5) stale5 = said5 end)
+        rw.view.rev = rev
+        Tables.fetch(will, rw, function() end)
+        check(stale5 == "The table moved on. Have another look." and rw.view.rev == rev, "a press on the table as it was is refused, and nothing changed")
+        -- he keeps the first and third and rolls the rest
+        Tables.act(will, rw, "roll", { 0, 2 }, function(said5) n2 = said5 end)
+        local again5 = rw.view.areas[1].dice
+        check(n2 == "" and again5[1].v == dice[1] and again5[3].v == dice[3] and again5[1].held == true and again5[2].held == false and again5[3].held == true
+            and rw.view.buttons[1].label == "Roll again (1 left)", "the dice he kept stay, and the others are rolled again")
+        -- Chance takes the lot: the turn is Maya's, and her Kindle sees what he did
+        local sum = 0
+        for _i, die5 in ipairs(again5) do sum = sum + die5.v end
+        Tables.act(will, rw, "score:chance", nil, function(said5) n2 = said5 end)
+        Tables.fetch(maya, rm, function() end)
+        check(n2 == "" and rw.view.my_turn == false and rw.view.seats[1].text == tostring(sum) and rm.view.my_turn == true
+            and rm.view.note == "will scored " .. sum .. " in Chance." and rm.view.status == "Your turn: roll the dice.",
+            "Chance scores the dice's total; it's Maya's turn, and her table says what he did")
+        local listed5 = select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games"))
+        local line
+        for _i, g in ipairs(listed5.games or {}) do if g.id == rw.id then line = GF5.scoresText(g, maya_id) end end
+        check(line == "will " .. sum .. " · Maya 0", "Your games says how it stands in the hub's own words (" .. tostring(line) .. ")")
+        -- the rest of the game: a roll and the first box each turn
+        local function first_box(view)
+            for _i, a in ipairs(view.areas) do
+                if a.type == "sheet" then
+                    for _j, row in ipairs(a.rows) do for _k, c in ipairs(row.cells) do if type(c.act) == "string" then return c.act end end end
+                end
+            end
+        end
+        local turns = 0
+        while turns < 30 and rw.view.state ~= "over" do
+            turns = turns + 1
+            local dev, room = will, rw
+            if not rw.view.my_turn then dev, room = maya, rm end
+            Tables.fetch(dev, room, function() end)
+            Tables.act(dev, room, "roll", nil, function() end)
+            Tables.act(dev, room, first_box(room.view), nil, function() end)
+            Tables.fetch(will, rw, function() end)
+        end
+        Tables.fetch(maya, rm, function() end)
+        local over5 = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. rw.id))
+        local winner5 = tonumber(over5.game.result.winner)
+        check(turns == 25 and rw.view.state == "over" and over5.game.state == "over" and #rw.view.buttons == 0 and first_box(rw.view) == nil
+            and ((winner5 == me and rw.view.winner == 0 and rm.view.winner == 0) or (winner5 == maya_id and rw.view.winner == 1 and rm.view.winner == 1) or winner5 == 0),
+            "thirteen boxes each and it's over at the hub, with nothing left to press (" .. tostring(rw.view.status) .. ")")
+        -- whoever won has it in their board's history, once
+        local wdev5, wroom5 = will, rw
+        if winner5 == maya_id then wdev5, wroom5 = maya, rm end
+        if winner5 ~= 0 then
+            local before5 = #wdev5.store.games.history
+            Tables.record(wdev5, wroom5)
+            Tables.record(wdev5, wroom5)
+            local line5 = wdev5.store.games.history[1]
+            check(#wdev5.store.games.history == before5 + 1 and line5.k == "fivedice" and line5.s == "against " .. (wdev5 == will and "Maya" or "will")
+                and wdev5.store.games.stats.fivedice_hub_wins == 1, "the winner's history has the game, once: Five Dice against the other")
+        end
+        Room5.keep(will, rw)
+        check(Room5.kept(will) == nil, "a finished table isn't kept for coming back to")
+        -- the log: the table by its game's number, when it began and ended, what was pressed and what was refused;
+        -- nobody's name, and nothing of the dice
+        Log5.info = info5
+        local all5 = "\n" .. table.concat(logged5, "\n") .. "\n"
+        local game5 = "\ntables: game " .. rw.id .. " "
+        check(all5:find(game5 .. "(fivedice) is lobby at 0 layout 1\n", 1, true) and all5:find(game5 .. "(fivedice) is playing at ", 1, true)
+            and all5:find(game5 .. "(fivedice) is over at ", 1, true) and all5:find(game5 .. "did roll now at 2\n", 1, true)
+            and all5:find(game5 .. "couldn't roll at 0 : 409 not_started\n", 1, true) and all5:find(game5 .. "did score:", 1, true)
+            and not all5:find("Maya", 1, true) and not all5:find("will", 1, true) and not all5:find("rolled", 1, true),
+            "the log says when a table began and ended and what was pressed, by the game's number: no names, no dice")
+        -- what the screen makes of a table, without drawing it
+        local TS = require("gzreader_tablescreen")
+        local parts, whose = TS.seatsText({ seats = { { name = "will", me = true, text = "63" }, { name = "Maya", turn = true, text = "48", out = true } } })
+        check(parts[1] == "You 63" and parts[2] == "Maya 48 (gave up)" and whose == 2, "the seats in a line: you, the others, whose turn")
+        check(#TS.lines({ status = "A", note = "B", state = "playing" }) == 2 and #TS.lines({ status = "A", note = "B", state = "lobby" }) == 1, "the status, and what just happened once it's begun")
+        local targets = { { x = 0, y = 0, w = 10, h = 10 }, { x = 20, y = 0, w = 10, h = 10 }, { x = 0, y = 30, w = 10, h = 10 }, { x = 22, y = 60, w = 10, h = 10 } }
+        check(TS.nearest(targets, 1, "e") == 2 and TS.nearest(targets, 1, "s") == 3 and TS.nearest(targets, 1, "w") == nil and TS.nearest(targets, 2, "s") == 4
+            and TS.nearest(targets, 4, "n") == 2 and TS.nearest(targets, nil, "e") == 1, "the 5-way goes to the nearest thing that way, or stays")
+        local fit = TS.share({ { want = 100, min = 60 }, { want = 400, min = 200 } }, 510, 10)
+        local tight = TS.share({ { want = 100, min = 60 }, { want = 400, min = 200 } }, 390, 10)
+        local none5 = TS.share({ { want = 100, min = 60 }, { want = 400, min = 200 } }, 200, 10)
+        check(fit[1] == 100 and fit[2] == 400 and tight[1] == 80 and tight[2] == 300 and none5[1] == 60 and none5[2] == 200,
+            "the areas share the room: what each wants when it fits, shrunk in proportion when it doesn't, never under its least")
     end
     -- closing a game from Your games (gzreader_gamefriends.lua): whoever started it, or a manager of the hub; the
     -- hub says which games those are, asks nothing itself, and ends the game for everyone with nobody winning

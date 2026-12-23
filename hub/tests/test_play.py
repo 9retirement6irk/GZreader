@@ -492,6 +492,296 @@ class ChallengesOnThePage(PlayCase):
             self.assertEqual(([k_ for k_ in record if k_ in challenges.GAMES], record.get("play") or {}), ([], {}))
 
 
+class Tables(PlayCase):
+    """The table games the hub referees (gzhub/tables.py): the rules are the hub's, a Kindle and the page each get the
+    table as their player sees it and say what the player did. Five Dice (gzhub/tables_fivedice.py)."""
+
+    def kindle(self, who=None):
+        """A Kindle of `who` (Will's by default): ask(path) reads, ask(path, data) posts, as the device's API."""
+        token = self.enrol(code=self.new_code(who) if who else None)[1]["token"]
+        client = Client(self.port, self.hub.config.prefix)
+
+        def ask(path, data=None):
+            if data is not None:
+                return client.api(path, data, token)
+            status, text, _h = client.request("GET", path, headers={"Authorization": "Bearer " + token})
+            return status, json.loads(text)
+        return ask
+
+    def acts(self, table):
+        return [c["act"] for a in table["areas"] if a["type"] == "sheet" for row in a["rows"] for c in row["cells"] if c.get("act")]
+
+    def test_what_five_dice_score(self):
+        from gzhub import tables_fivedice as fd
+        for box, dice, want in (("ones", [1, 1, 3, 4, 1], 3), ("sixes", [6, 6, 6, 6, 6], 30), ("fours", [1, 2, 3, 5, 6], 0),
+                                ("three", [2, 2, 2, 5, 6], 17), ("three", [2, 2, 3, 5, 6], 0), ("four", [4, 4, 4, 4, 1], 17), ("four", [4, 4, 4, 1, 1], 0),
+                                ("house", [3, 3, 5, 5, 5], 25), ("house", [3, 3, 3, 3, 5], 0), ("house", [5, 5, 5, 5, 5], 0),
+                                ("small", [1, 2, 3, 4, 4], 30), ("small", [3, 4, 5, 6, 1], 30), ("small", [1, 2, 3, 5, 6], 0),
+                                ("large", [1, 2, 3, 4, 5], 40), ("large", [6, 5, 4, 3, 2], 40), ("large", [1, 2, 3, 4, 6], 0),
+                                ("five", [2, 2, 2, 2, 2], 50), ("five", [2, 2, 2, 2, 3], 0), ("chance", [1, 2, 3, 4, 6], 16)):
+            self.assertEqual(fd.score(box, dice), want, (box, dice))
+        # the 35 more comes at 63 in the first six boxes
+        card = {"ones": 3, "twos": 6, "threes": 9, "fours": 12, "fives": 15, "sixes": 18, "chance": 20}
+        self.assertEqual((fd.upper_sum(card), fd.total_of(card), fd.total_of(dict(card, ones=2))), (63, 118, 82))
+
+    def test_games_played_to_the_end_by_the_rules(self):
+        """Many games played through with whatever the table offers, by chance: every one ends, with every box of
+        everyone still playing filled once, and the winner is whoever has the most."""
+        from gzhub import tables, tables_fivedice as fd
+        rules, rng = tables.GAMES["fivedice"], random.Random(11)
+        for _game in range(150):
+            n = rng.randint(2, 6)
+            state = rules.new(n, rules.setup(n), rng)
+            names = ["p%d" % i for i in range(n)]
+            steps = 0
+            while rules.result(state) is None and "gave_up" not in state:
+                seat = rules.turn(state)
+                view = rules.view(state, seat, names)
+                acts = self.acts(view)
+                for other in range(n):
+                    if other != seat:
+                        theirs = rules.view(state, other, names)
+                        self.assertEqual((self.acts(theirs), theirs["buttons"]), ([], []), "only whoever's turn it is can do anything")
+                        self.assertRaises(tables.Refused, rules.act, state, other, "roll", None, rng)
+                if rng.random() < 0.01 and n - len(state.get("out", [])) > 1:
+                    rules.resign(state, seat)
+                elif view["buttons"] and (not acts or rng.random() < 0.6):
+                    self.assertEqual(view["buttons"][0]["id"], "roll")
+                    keep = [i for i in range(5) if rng.random() < 0.5][:4] if state["rolls"] else None
+                    before = list(state["dice"])
+                    rules.act(state, seat, "roll", keep, rng)
+                    self.assertTrue(all(state["dice"][i] == before[i] for i in keep or []) and all(1 <= v <= 6 for v in state["dice"]), "kept dice stay")
+                else:
+                    self.assertEqual(len(acts), len(rules.left(state, seat)))
+                    rules.act(state, seat, rng.choice(acts), None, rng)
+                steps += 1
+                self.assertTrue(steps < 13 * 6 * 4 + 20, "it ends")
+            playing = [s for s in range(n) if s not in state.get("out", [])]
+            if "gave_up" not in state:
+                result = rules.result(state)
+                self.assertTrue(all(sorted(state["cards"][s]) == sorted(fd.BOXES) for s in playing))
+                best = max(result["scores"][s] for s in playing)
+                self.assertEqual(result["winner"], ([s for s in playing if result["scores"][s] == best] + [None])[0] if [result["scores"][s] for s in playing].count(best) == 1 else None)
+
+    def test_a_game_on_a_kindle_and_the_page(self):
+        from unittest import mock
+        from gzhub import tables
+        self.hub.table_rng = random.Random(5)
+        kindle = self.kindle()
+        # Will starts an open game for two on his Kindle: it waits in its lobby
+        status, made = kindle("/api/v1/games", {"kind": "fivedice", "open": True, "setup": tables.GAMES["fivedice"].setup(2)})
+        self.assertEqual(status, 200, made)
+        gid = made["game"]["id"]
+        lobby = kindle("/api/v1/games/%d/table" % gid)[1]["table"]
+        self.assertEqual((lobby["state"], lobby["status"], lobby["buttons"], lobby["v"], lobby["rev"]),
+                         ("lobby", "Waiting for 1 more to join. Anyone on the hub can join from their Kindle or the hub's page.", [], 1, 0))
+        # (the hub says it referees tables: a Kindle told nothing of them by an older hub says the hub needs updating)
+        self.assertEqual((made["game"]["tables"], made["game"]["setup"]), (True, {"table": 1, "seats": 2}))
+        self.assertEqual(kindle("/api/v1/games/%d/table" % gid, {"act": "roll"}), (409, {"error": "not_started", "why": tables.WHY["not_started"]}))
+        self.assertEqual(kindle("/api/v1/games/%d/table" % gid, {"act": "start"})[1]["error"], "too_few")
+        # a table isn't any game: a Mancala has none
+        other = kindle("/api/v1/games", {"kind": "mancala", "setup": {"rules": 1, "seats": 2}, "turn": self.will_id})[1]["game"]["id"]
+        self.assertEqual(kindle("/api/v1/games/%d/table" % other)[0], 404)
+        # the rules are the hub's: whatever a Kindle says of them, the setup is the hub's own; and a Kindle puts nothing
+        # on a table's list itself, a win least of all. Maya's Kindle joins that one: the last seat, so the hub deals
+        odd = kindle("/api/v1/games", {"kind": "fivedice", "open": True, "setup": {"table": 9, "seats": 40, "hands": True, "every": 5}, "turn": self.will_id})[1]["game"]
+        self.assertEqual((odd["setup"], odd["turn"], odd["seats"]), ({"table": 1, "seats": 2}, None, 2))
+        for part, body in (("events", {"kind": "move", "after": odd["seq"], "body": {}, "over": {"winner": self.will_id}}),
+                           ("glance", {"glance": {"text": "x"}}), ("draw", {}), ("skip", {})):
+            self.assertEqual(kindle("/api/v1/games/%d/%s" % (odd["id"], part), body), (409, {"error": "hub_referees"}), part)
+        hers = self.kindle(self.maya)
+        status, joined = hers("/api/v1/games/%d/join" % odd["id"], {})
+        self.assertEqual((status, joined["game"]["turn"], joined["game"]["state"], tables.load(self.hub.db, odd["id"])[1]), (200, self.will_id, "playing", 1))
+        self.assertEqual(hers("/api/v1/games/%d/table" % odd["id"])[1]["table"]["status"], "will's turn.")
+        self.assertEqual(self.will.ask("/play/api/%d/move" % odd["id"], {"after": 0})[0], 404)  # (the page's games' own moves aren't a table's)
+        self.assertEqual(kindle("/api/v1/games/%d/close" % odd["id"], {})[0], 200)
+        # Maya sees the first on her board and joins on the page: the seats are taken, so it begins, Will first
+        card = next(c for c in self.maya.ask("/play/api/board")[1]["games"] if c["kind"] == "fivedice")
+        self.assertEqual((card["tab"], card["title"], card["table"], card["badge"], [r["can_join"] for r in card["rooms"]], card["seat_choices"]),
+                         ("tables", "Five Dice", True, "Open game", [True], [2, 3, 4]))
+        status, state = self.maya.ask("/play/api/%d/join" % gid, {})
+        table = state["table"]
+        self.assertEqual((status, table["state"], table["status"], table["me"], table["my_turn"], [s["name"] for s in table["seats"]], state["may_resign"]),
+                         (200, "playing", "will's turn.", 1, False, ["will", "Maya"], True))
+        game = self.hub.games.game(gid)
+        self.assertEqual((game["turn"], game["state"], self.hub.games.events(gid)[-1]["kind"]), (self.will_id, "playing", "table"))
+        self.assertEqual(self.hub.games.summary(self.will_id)["your_turn"], 2)  # (this one, and the Mancala he started)
+        # Will rolls on his Kindle: five dice, two rolls left; then keeps two and rolls the others
+        his = kindle("/api/v1/games/%d/table" % gid)[1]["table"]
+        self.assertEqual((his["status"], [b["id"] for b in his["buttons"]], his["areas"][0]["pick"], self.acts(his)), ("Your turn: roll the dice.", ["roll"], False, []))
+        status, rolled = kindle("/api/v1/games/%d/table" % gid, {"act": "roll", "rev": his["rev"]})
+        his = rolled["table"]
+        dice = [d["v"] for d in his["areas"][0]["dice"]]
+        self.assertTrue(status == 200 and all(1 <= v <= 6 for v in dice) and his["areas"][0]["pick"] and len(self.acts(his)) == 13, his)
+        # (a view says the newest layout its own areas need, so a Kindle that knows only this one plays on when others come;
+        # an area of a kind the hub has no number for would be the newest there is)
+        self.assertEqual((his["v"], sorted(set(a["type"] for a in his["areas"])), tables.VIEW, sorted(tables.AREA_V)), (1, ["dice", "sheet"], 1, ["dice", "sheet", "text"]))
+        with mock.patch.object(tables, "VIEW", 3), mock.patch.dict(tables.AREA_V, {"dice": 2}):
+            self.assertEqual(kindle("/api/v1/games/%d/table" % gid)[1]["table"]["v"], 2)
+        with mock.patch.object(tables, "VIEW", 3), mock.patch.dict(tables.AREA_V, clear=True):
+            self.assertEqual(kindle("/api/v1/games/%d/table" % gid)[1]["table"]["v"], 3)
+        self.assertEqual((his["status"], his["buttons"][0]["label"], his["note"]),
+                         ("Your turn: keep the dice you like and roll again (2 left), or fill a box.", "Roll again (2 left)", "You rolled %s." % " ".join(map(str, dice))))
+        # (a move on the table as it was, a double tap: refused, and nothing rolls twice)
+        self.assertEqual(kindle("/api/v1/games/%d/table" % gid, {"act": "roll", "rev": his["rev"] - 1, "pick": []})[1]["error"], "stale")
+        # (Maya can't move, and sees no dice to keep or boxes to fill; she sees what Will rolled)
+        hers = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((self.maya.ask("/play/api/%d/act" % gid, {"act": "roll", "rev": hers["table"]["rev"]})[1]["error"], self.acts(hers["table"]), hers["table"]["buttons"],
+                          hers["table"]["note"], hers["table"]["status"], [d["v"] for d in hers["table"]["areas"][0]["dice"]]),
+                         ("not_your_turn", [], [], "will rolled %s." % " ".join(map(str, dice)), "will's turn: 2 rolls left.", dice))
+        again = kindle("/api/v1/games/%d/table" % gid, {"act": "roll", "rev": his["rev"], "pick": [0, 3]})[1]["table"]
+        kept = [d["v"] for d in again["areas"][0]["dice"]]
+        self.assertEqual((kept[0], kept[3], [d["held"] for d in again["areas"][0]["dice"]]), (dice[0], dice[3], [True, False, False, True, False]))
+        self.assertEqual(kindle("/api/v1/games/%d/table" % gid, {"act": "roll", "rev": again["rev"], "pick": [0, 1, 2, 3, 4]})[1]["error"], "bad_move")  # (nothing left to roll)
+        # he fills Chance: the turn is Maya's, and the hub's list of the game says what he did
+        from gzhub import tables_fivedice as fd
+        done = kindle("/api/v1/games/%d/table" % gid, {"act": "score:chance", "rev": again["rev"]})[1]["table"]
+        self.assertEqual((done["status"], done["my_turn"], done["seats"][0]["text"], done["note"]), ("Maya's turn.", False, str(sum(kept)), "You scored %d in Chance." % sum(kept)))
+        self.assertEqual(kindle("/api/v1/games/%d/table" % gid, {"act": "score:chance", "rev": done["rev"]})[1]["error"], "not_your_turn")
+        game = self.hub.games.game(gid)
+        self.assertEqual((game["turn"], game["glance"]["text"], self.hub.games.events(gid)[-1]["body"]["t"]),
+                         (self.maya_id, "will %d · Maya 0" % sum(kept), "scored %d in Chance" % sum(kept)))
+        # the rest of the game, a roll and the first box each turn: Will on his Kindle, Maya on the page
+        for _turn in range(25):
+            game = self.hub.games.game(gid)
+            if game["turn"] == self.will_id:
+                view = kindle("/api/v1/games/%d/table" % gid, {"act": "roll"})[1]["table"]
+                view = kindle("/api/v1/games/%d/table" % gid, {"act": self.acts(view)[0], "rev": view["rev"]})[1]["table"]
+            else:
+                view = self.maya.ask("/play/api/%d/act" % gid, {"act": "roll"})[1]["table"]
+                self.assertEqual(self.maya.ask("/play/api/%d/act" % gid, {"act": "score:chance" if "score:chance" not in self.acts(view) else "score:nothing"})[1]["error"], "bad_move")
+                view = self.maya.ask("/play/api/%d/act" % gid, {"act": self.acts(view)[0], "rev": view["rev"]})[1]["table"]
+        over = self.hub.games.game(gid)
+        totals = [fd.total_of(c) for c in tables.load(self.hub.db, gid)[0]["cards"]]
+        winner = 0 if totals[0] == totals[1] else (self.will_id, self.maya_id)[totals[1] > totals[0]]
+        self.assertEqual((over["state"], over["turn"], over["result"]), ("over", None, {"winner": winner, "scores": {str(self.will_id): totals[0], str(self.maya_id): totals[1]}}))
+        self.assertEqual(over["glance"], {"text": "will %d · Maya %d" % tuple(totals), "winner": winner})
+        last = kindle("/api/v1/games/%d/table" % gid)[1]["table"]
+        want = "It's a tie." if not winner else "You won!" if winner == self.will_id else "Maya won."
+        self.assertEqual((last["state"], last["status"], last["buttons"], self.acts(last), last["my_turn"]),
+                         ("over", "%s will %d · Maya %d" % (want, totals[0], totals[1]), [], [], False))
+        self.assertEqual(kindle("/api/v1/games/%d/table" % gid, {"act": "roll"})[1]["error"], "over")
+        # the page asks to play again, Five Dice first; and the portal's page of the game has the scores
+        again = self.maya.ask("/play/api/%d" % gid)[1]["again"]
+        self.assertEqual((again["kinds"][0], again["with"]), ({"kind": "fivedice", "title": "Five Dice"}, ["will"]))
+        page = self.web.get("/games/%d" % gid)[1]
+        self.assertTrue('data-board="table"' in page and "scored %d in Chance." % sum(kept) in page and "The game began." in page, "the portal's page of a table")
+        status, nxt = self.maya.ask("/play/api/%d/again" % gid, {"kind": "fivedice"})
+        self.assertEqual((status, nxt["table"]["state"], nxt["table"]["status"]), (200, "lobby", "Waiting for will to answer."))
+
+    def test_starting_sooner_giving_up_and_closing(self):
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "sam", "password": "sam's long password", "password2": "sam's long password"})
+        sam = Client(self.port, self.hub.config.prefix)
+        sam.post("/login", {"username": "sam", "password": "sam's long password"})
+        sam = self.browser(sam)
+        sam_id = self.hub.db.user_by_name("sam")["id"]
+        # Will asks Maya and Sam: a table for three; Maya says yes, Sam hasn't answered
+        gid = self.will.ask("/play/api/start", {"kind": "fivedice", "invite": [self.maya_id, sam_id]})[1]["id"]
+        self.assertEqual(self.hub.games.game(gid)["seats"], 3)
+        self.assertEqual(self.will.ask("/play/api/%d" % gid)[1]["table"]["status"], "Waiting for Maya and sam to answer.")
+        hers = self.maya.ask("/play/api/%d/join" % gid, {})[1]["table"]
+        self.assertEqual((hers["state"], hers["status"], hers["buttons"]), ("lobby", "Waiting for sam to answer. will can start it sooner.", []))
+        his = self.will.ask("/play/api/%d" % gid)[1]["table"]
+        self.assertEqual((his["status"], his["buttons"]), ("Waiting for sam to answer. Or start now with the two of you.", [{"id": "start", "label": "Start with 2", "main": True}]))
+        # only whoever made it starts it sooner; then it's a table for two, and Sam isn't asked any more
+        self.assertEqual(self.maya.ask("/play/api/%d/act" % gid, {"act": "start"})[1]["error"], "not_maker")
+        started = self.will.ask("/play/api/%d/act" % gid, {"act": "start"})[1]
+        game = self.hub.games.game(gid)
+        self.assertEqual((started["table"]["state"], game["seats"], game["invited"], game["players"], started["table"]["status"]),
+                         ("playing", 2, [], [self.will_id, self.maya_id], "Your turn: roll the dice."))
+        self.assertEqual((sam.ask("/play/api/%d" % gid)[0], self.will.ask("/play/api/%d/act" % gid, {"act": "start"})[1]["error"]), (404, "started"))
+        # with two, giving up is the other's win
+        over = self.maya.ask("/play/api/%d/resign" % gid, {})[1]
+        self.assertEqual((over["state"], over["table"]["status"][:9], self.hub.games.game(gid)["result"]["winner"]), ("over", "will won.", self.will_id))
+        # with three, the game goes on without whoever gave up: their turn is passed over
+        gid = self.will.ask("/play/api/start", {"kind": "fivedice", "invite": [self.maya_id, sam_id]})[1]["id"]
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        table = sam.ask("/play/api/%d/join" % gid, {})[1]["table"]
+        self.assertEqual((table["state"], table["status"], len(table["seats"])), ("playing", "will's turn.", 3))
+        table = self.maya.ask("/play/api/%d/resign" % gid, {})[1]
+        self.assertEqual((table["state"], table["may_resign"], [s["out"] for s in table["table"]["seats"]], table["table"]["note"]), ("playing", False, [False, True, False], "You gave up."))
+        self.assertEqual(self.maya.ask("/play/api/%d/resign" % gid, {})[1]["error"], "out")
+        view = self.will.ask("/play/api/%d/act" % gid, {"act": "roll"})[1]["table"]
+        view = self.will.ask("/play/api/%d/act" % gid, {"act": self.acts(view)[0]})[1]["table"]
+        self.assertEqual((view["status"], self.hub.games.game(gid)["turn"]), ("sam's turn.", sam_id))
+        # a manager closes it: nobody wins, and the table says so
+        closed = self.will.ask("/play/api/%d/close" % gid, {})[1]
+        # (with the scores as they stood)
+        self.assertEqual((closed["state"], closed["status"]), ("over", closed["table"]["status"]))
+        self.assertRegex(closed["status"], r"^This game was closed on the hub\. Nobody wins\. will \d+ · Maya 0 · sam 0$")
+        # the household can turn it off like any game, and a turn limit doesn't make a table's turn one to skip
+        self.web.post("/games/settings", {"csrf": self.web.csrf(), "on_mancala": "1", "pace": "1"})
+        self.assertEqual(self.will.ask("/play/api/start", {"kind": "fivedice"})[1]["error"], "kind_off")
+        self.web.post("/games/settings", {"csrf": self.web.csrf(), "on_fivedice": "1", "pace": "1"})
+        gid = self.will.ask("/play/api/start", {"kind": "fivedice"})[1]["id"]
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        self.hub.db.run("UPDATE games SET updated_at = updated_at - 3 * 86400 WHERE id = ?", (gid,))
+        self.assertEqual((self.hub.games.game(gid)["late"], self.hub.games.skip(gid, self.maya_id)), (False, (None, "not_late")))
+
+    def test_someone_without_a_kindle_at_the_table(self):
+        """A guest with a link plays a table like anyone: the hub referees, so their page needs nothing more."""
+        self.hub.table_rng = random.Random(7)
+
+        def guest(link, path, data=None):
+            headers = {"X-GZ-Guest-Link": link}
+            if data is not None:
+                headers["Content-Type"] = "application/json"
+            status, text, _h = Client(self.port, self.hub.config.prefix).request("POST" if data is not None else "GET", path, body=data, headers=headers)
+            return status, (json.loads(text) if text.startswith("{") else text)
+
+        status, lobby = self.will.ask("/play/api/start", {"kind": "fivedice", "extra": 1})
+        gid = lobby["id"]
+        self.assertEqual((status, lobby["table"]["status"]), (200, "Waiting for 1 more with the game's code."))
+        made = self.will.ask("/play/api/%d/guest" % gid, {"name": "Pat"})[1]
+        link = made["path"].split("#", 1)[1]
+        self.assertEqual(self.will.ask("/play/api/%d" % gid)[1]["table"]["status"], "Waiting for Pat (will's guest) to answer.")
+        status, joined = guest(link, "/play/guest/api/%d/join" % gid, {})
+        table = joined["table"]
+        self.assertEqual((status, table["state"], table["me"], table["status"], [s["name"] for s in table["seats"]]),
+                         (200, "playing", 1, "will's turn.", ["will", "Pat (will's guest)"]))
+        # Will's turn, then Pat's: a roll and a box each, hers from her link's page
+        view = self.will.ask("/play/api/%d/act" % gid, {"act": "roll"})[1]["table"]
+        self.assertEqual(guest(link, "/play/guest/api/%d/act" % gid, {"act": "roll"})[1]["error"], "not_your_turn")
+        self.will.ask("/play/api/%d/act" % gid, {"act": self.acts(view)[0], "rev": view["rev"]})
+        status, hers = guest(link, "/play/guest/api/%d/act" % gid, {"act": "roll"})
+        self.assertEqual((status, hers["table"]["my_turn"], len(self.acts(hers["table"])), hers["table"]["note"][:11]), (200, True, 13, "You rolled "))
+        status, hers = guest(link, "/play/guest/api/%d/act" % gid, {"act": "score:chance", "rev": hers["table"]["rev"]})
+        self.assertEqual((status, hers["table"]["status"], hers["table"]["seats"][1]["text"] != "0"), (200, "will's turn.", True))
+        # she gives up: Will wins, and her page is asked to play again like his
+        status, over = guest(link, "/play/guest/api/%d/resign" % gid, {})
+        self.assertEqual((status, over["state"], over["table"]["status"][:9], over["again"]["kinds"][0]["kind"]), (200, "over", "will won.", "fivedice"))
+
+    def test_a_move_is_whole_or_not_at_all(self):
+        """Something going wrong after the rules said yes leaves the table as it was: nothing rolled, nobody uninvited."""
+        from unittest import mock
+        from gzhub import games as hubgames, tables
+        self.hub.table_rng = random.Random(3)
+        gid = self.will.ask("/play/api/start", {"kind": "fivedice", "invite": [self.maya_id]})[1]["id"]
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        before = tables.load(self.hub.db, gid)
+        seq = self.hub.games.game(gid)["seq"]
+        with mock.patch.object(hubgames, "MAX_EVENTS", seq):
+            status, why = self.will.ask("/play/api/%d/act" % gid, {"act": "roll"})
+        self.assertEqual((status, why["error"], why["why"]), (409, "too_long", tables.WHY["too_long"]))
+        self.assertEqual((tables.load(self.hub.db, gid), self.hub.games.game(gid)["seq"], self.hub.db.conn.in_transaction), (before, seq, False))
+        # (and it plays on once there's room)
+        self.assertEqual(self.will.ask("/play/api/%d/act" % gid, {"act": "roll"})[1]["table"]["rev"], before[1] + 1)
+        # a table started sooner that can't be dealt: whoever was asked is asked still
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "sam", "password": "sam's long password", "password2": "sam's long password"})
+        sam_id = self.hub.db.user_by_name("sam")["id"]
+        gid = self.will.ask("/play/api/start", {"kind": "fivedice", "invite": [self.maya_id, sam_id]})[1]["id"]
+        self.maya.ask("/play/api/%d/join" % gid, {})
+        real = self.hub.games.add_event
+
+        def no_table(game_id, user_id, after, kind, body, **more):
+            return (None, "full") if kind == "table" else real(game_id, user_id, after, kind, body, **more)
+        with mock.patch.object(self.hub.games, "add_event", no_table):
+            status, why = self.will.ask("/play/api/%d/act" % gid, {"act": "start"})
+        game = self.hub.games.game(gid)
+        self.assertEqual((status, why["error"], game["invited"], game["seats"], tables.load(self.hub.db, gid)), (409, "too_long", [sam_id], 3, None))
+        self.assertEqual(self.will.ask("/play/api/%d/act" % gid, {"act": "start"})[1]["table"]["state"], "playing")
+
+
 class GuestLinks(PlayCase):
     """Someone without a Kindle: asked to a game with a link (from a Kindle, or a person's page), played on the guest
     page with no account; the link opens their games and nothing else, and is kept only as its SHA-256."""
@@ -619,7 +909,7 @@ class GuestLinks(PlayCase):
         # a whole Word Tiles game isn't needed: Will gives up; his page offers Play again, or another game for two
         self.will.ask("/play/api/%d/resign" % gid, {"after": self.hub.games.game(gid)["seq"]})
         mine = self.will.ask("/play/api/%d" % gid)[1]["again"]
-        self.assertEqual([k["kind"] for k in mine["kinds"]], ["wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess"])
+        self.assertEqual([k["kind"] for k in mine["kinds"]], ["wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo", "wordguess", "fivedice"])
         status, next_game = self.will.ask("/play/api/%d/again" % gid, {"kind": "battleship"})
         self.assertEqual((status, next_game["kind"], self.hub.games.game(next_game["id"])["invited"]), (200, "battleship", [self.hub.games.game(gid)["players"][1]]))
         # Pat, on her page, is asked; she presses Play again at the same moment: it's Will's game she's asked to
@@ -1699,7 +1989,7 @@ class BoardGames(PlayCase):
     def test_the_board(self):
         b, cards = self.board()
         self.assertEqual([c["kind"] for c in b["games"]], gameboard.GAMES)
-        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", 3)])
+        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", 4)])
         self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["maze"]["note"], cards["mancala"]["note"]), ("none", "Choose a theme", None, None))
         self.assertEqual((b["going"], b["trophies"]["won"], b["trophies"]["of"], b["trophies"]["next"]["title"]), ([], 0, 54, "Ten down"))
         self.assertEqual((len(b["week"]["days"]), b["week"]["run"], b["friends"]), (7, 0, {"waiting": 0, "invites": 0, "open": 0, "names": []}))

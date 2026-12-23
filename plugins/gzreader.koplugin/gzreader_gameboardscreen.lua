@@ -54,6 +54,8 @@ end
 --- (a word game's theme).
 function Screen_.standing(plugin, kind)
     local B = Board()
+    -- (a table the hub referees, gzreader_tablegames.lua: the hub has the game; nothing of it is kept here)
+    if require("gzreader_tablegames").is(kind) then return "none" end
     if kind == "bingo" then
         local ok, b = pcall(function() return require("gzreader_bingo").state(plugin) end)
         if not ok then return "none" end
@@ -145,6 +147,8 @@ Screen_.TABLES = {
 --- Every game on the board, in its order.
 Screen_.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups",
     "hive", "square", "pattern", "triangles" }
+-- (the tables the hub referees, after the others: gzreader_tablegames.lua)
+for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.GAMES[#Screen_.GAMES + 1] = kind end
 -- (eighteen, under three tabs: Screen_.inTab)
 -- The games are shown a kind at a time, under three tabs (the owner chose this over pages, 2026-12-15): Words,
 -- Puzzles, Tables. A tab's games lie three across. Over the tabs, "Keep playing": the games that are going.
@@ -162,6 +166,7 @@ Screen_.TAB_OF = {
     maze = "puzzles", sudoku = "puzzles", mosaic = "puzzles", mahjong = "puzzles", pattern = "puzzles", triangles = "puzzles",
     bingo = "tables", mancala = "tables", battleship = "tables",
 }
+for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.TAB_OF[kind] = "tables" end
 Screen_.KEEP = 2 -- (how many games "Keep playing" shows)
 Screen_.tab_at = 1 -- (the tab showing: kept while GZreader runs, so coming back from a game shows the same one)
 
@@ -215,6 +220,8 @@ function Screen_.gameName(kind)
     if kind == "pattern" then return _("Pattern Tiles") end
     if kind == "triangles" then return _("Triangles") end
     if kind == "challenge" then return _("Challenge") end
+    local table_game = require("gzreader_tablegames").title(kind)
+    if table_game then return table_game end
     return PzScreen().tabLabel(kind)
 end
 
@@ -599,6 +606,10 @@ Screen_.HUB_GAMES = {
     -- (the same puzzle for friends, each on their own Kindle: gzreader_challenge.lua; no card of its own)
     challenge = { room = "gzreader_challenge", screen = "gzreader_challenge", title = _("Challenge") },
 }
+-- (the tables the hub referees: a room module each, made by gzreader_tablegames.lua, and one screen for them all)
+for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do
+    Screen_.HUB_GAMES[kind] = { room = "gzreader_table_" .. kind, screen = "gzreader_tablescreen", title = require("gzreader_tablegames").title(kind) }
+end
 
 --- What a game's "on your own" new game says: against the computer, or just a new one.
 function Screen_.aloneText(kind)
@@ -766,11 +777,18 @@ end
 function Screen_.cardMenu(plugin, kind, page)
     local how, theme = Screen_.standing(plugin, kind)
     local spec = Screen_.HUB_GAMES[kind]
+    local Tables = require("gzreader_tablegames")
+    if Tables.is(kind) and not require("gzreader_hubgames").available(plugin) then
+        -- (played on the hub only: without one in reach there's nothing to open)
+        local note = require("ui/widget/infomessage"):new{ text = Tables.needsHub(kind) }
+        UIManager:show(note)
+        return note
+    end
     return Screen_.gameMenu(plugin, kind, {
         how = how, theme = theme,
         continue = (how == "started" or how == "chosen") and function() page:continue(kind) end or nil,
         pick = Board().WORD_GAMES[kind] and function() page:pickTheme(kind) end or nil,
-        alone = function() page:newGame(kind, true) end,
+        alone = not Tables.is(kind) and function() page:newGame(kind, true) end or nil,
         -- (a challenge or today's word closed: the board's counts may have moved)
         after_challenge = function() if not page.closed then page:rebuild(); page:checkNotices() end end,
         room = spec and function(room)
@@ -1169,7 +1187,9 @@ local function pageClass()
     function Page:picture(bb, kind, x, y, d)
         local black = Blitbuffer.COLOR_BLACK
         local thin = math.max(1, math.floor(d / 120))
-        if kind == "words" then
+        if require("gzreader_tablegames").is(kind) then
+            require("gzreader_tablescreen").picture(bb, x, y, d, kind)
+        elseif kind == "words" then
             local rows = { "GAMEBO", "RTWORD", "AXPUZL", "SEARCH", "ZLEFUN", "MQBOOK" }
             local c = math.floor(d / 6)
             for r, line in ipairs(rows) do
