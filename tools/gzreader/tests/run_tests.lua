@@ -16717,7 +16717,7 @@ print("Notes (Memos v0.31)")
         check(#after.attachments == 1 and after.attachments[1].filename == d4.filename, "…and on the note in Memos")
         local esrc2 = io.open(PLUGIN .. "/gzreader_noteeditor.lua"):read("*a")
         local nsrc3 = io.open(PLUGIN .. "/gzreader_notes.lua"):read("*a")
-        check(nsrc3:find("open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and opts.draw))", 1, true)
+        check(nsrc3:find("open_drawing = ((memo ~= nil and Notes.ownDrawings(memo)[1] ~= nil) or (memo == nil and opts and (opts.draw or opts.markup_pages)))", 1, true)
             and esrc2:find("e.drawing_first = opts.open_drawing and e:canDraw() or nil", 1, true)
             and esrc2:find("if e.drawing_first then e:openDrawing() end", 1, true)
             and esrc2:find("if not self.drawing_first and not self.draw_first and not offered then self:keyboardSoon() end", 1, true),
