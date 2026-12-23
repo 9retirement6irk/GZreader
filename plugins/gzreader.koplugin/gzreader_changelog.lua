@@ -10,6 +10,7 @@ return {
         version = "next",
         changes = {
             { short = "ZenOS 4.4.2 brings improved sorting and optional vivid colours", text = "Sort by author first or last name, book count or progress. On supported colour screens try Settings → Display and light → Color → Vivid colors. This update also fixes reader status bar and font picker issues." },
+            { short = "BookOrbit can find your magazine library automatically", text = "With a BookOrbit API key, a library refresh picks up a single library marked Files are magazine issues. Your manual choice stays in place until you choose Automatic under Books → Magazines." },
         },
     },
     {
