@@ -388,7 +388,9 @@ Choose **Cards → Last Card**. The host chooses the theme and presses **Start**
 
 Use **AI theme** to generate a title and four suit names from a short description. A Kindle uses your configured AI provider. The web page uses the browser’s built-in language model when available, and also accepts names entered by hand. Review the names before sharing. When you approve a set as host, the hub saves it to your [card themes](#card-themes). Large numbers identify the cards, with the effect above the suit name.
 
-- Match the **suit or number** on the single card in the middle. Tap an outlined card in your hand to cover it. In portrait on Kindle, a check marks each playable card. Tap **Card effects** to review special cards. Your card sets the match for the next player. Matching both works like any other play.
+On the Rally table, your hand sits at the bottom. Each opponent’s badge shows how many cards they hold. Arrows around the piles show the direction of play. When **Draw** is available, you can also tap the face-down pile. On readers, very large hands switch to a compact grid.
+
+- Match the **suit or number** on the single card in the middle. Tap an outlined card in your hand to cover it. In portrait on Kindle, a check marks each playable card. Open **Rules** to see the **Card effects** list. Your card sets the match for the next player. Matching both works like any other play.
 - A **1** skips the next player. A **3** reverses direction and acts as a skip with two players. A **5** gives the next player two cards. A **7** always fits and lets you call the next suit.
 - When nothing fits, draw once. Play the drawn card if it fits. Otherwise the turn passes. Old discards refill the stock.
 - First out wins. After 120 turns or if everyone has to pass, fewest cards wins. Equal leaders tie.

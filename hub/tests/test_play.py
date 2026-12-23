@@ -1733,6 +1733,7 @@ class Tables(PlayCase):
             self.assertEqual(s["turn"], next_seat)
             self.assertEqual(len(s["hands"][1]), 3 if card == 16 else 1)
             self.assertEqual(bool(s.get("backwards")), card == 8)
+            self.assertEqual(g.view(s, 0, ["A", "B", "C"])["areas"][0]["backwards"], card == 8)
 
     def test_property_actions(self):
         from gzhub import tables
