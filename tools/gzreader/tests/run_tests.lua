@@ -14415,6 +14415,81 @@ print("Notes (Memos v0.31)")
             check(same_size and worst <= 2, "tilt: the same size and picture as before (" .. cases .. " cases, at most " .. worst .. " levels apart)")
         end)()
 
+        -- …and where the four pixels around a point are the same (a note's paper, its margin and shadow: most of it)
+        -- that one is copied: exactly the picture the blend gives, grey and in colour. (The owner's Scribe Colorsoft:
+        -- the tilt was most of drawing a note in colour.)
+        ;(function()
+            local ffi = require("ffi")
+            local bit = require("bit")
+            local BB = package.loaded["ffi/blitbuffer"]
+            local RGB = 77
+            local function bb(bw, bh, bpp)
+                bpp = bpp or 1
+                local t = { w = bw, h = bh, bpp = bpp, stride = bw * bpp, data = ffi.new("uint8_t[?]", bw * bh * bpp) }
+                t.getWidth = function(x) return x.w end
+                t.getHeight = function(x) return x.h end
+                t.getType = function(x) return x.bpp == 4 and RGB or 1 end
+                return t
+            end
+            rawset(BB, "new", function(bw, bh, ty) return bb(bw, bh, ty == RGB and 4 or 1) end)
+            rawset(BB, "TYPE_BB8", 1)
+            rawset(BB, "TYPE_BBRGB32", RGB)
+            local function plain(src, deg) -- (the whole-number blend of every pixel, nothing copied)
+                local rad = math.rad(deg)
+                local ca, sa = math.cos(rad), math.sin(rad)
+                local sw, sh, bpp = src.w, src.h, src.bpp
+                local dw = math.ceil(math.abs(sw * ca) + math.abs(sh * sa))
+                local dh = math.ceil(math.abs(sw * sa) + math.abs(sh * ca))
+                local dst, sbytes, ss = bb(dw, dh, bpp), src.data, src.stride
+                local ONE = 65536
+                local dfx, dfy = math.floor(ca * ONE + 0.5), math.floor(-sa * ONE + 0.5)
+                for y = 0, dh - 1 do
+                    local ry = y - dh / 2
+                    local fx = math.floor((sa * ry - ca * dw / 2 + sw / 2) * ONE + 0.5)
+                    local fy = math.floor((ca * ry + sa * dw / 2 + sh / 2) * ONE + 0.5)
+                    for x = 0, dw - 1 do
+                        for c = 0, bpp - 1 do
+                            local level = 255
+                            if fx >= 0 and fy >= 0 and fx <= (sw - 1) * ONE - 1 and fy <= (sh - 1) * ONE - 1 then
+                                local i = bit.rshift(fy, 16) * ss + bit.rshift(fx, 16) * bpp + c
+                                local tx, ty = bit.rshift(bit.band(fx, 0xffff), 8), bit.rshift(bit.band(fy, 0xffff), 8)
+                                local top = sbytes[i] * 256 + (sbytes[i + bpp] - sbytes[i]) * tx
+                                local bot = sbytes[i + ss] * 256 + (sbytes[i + ss + bpp] - sbytes[i + ss]) * tx
+                                level = bit.rshift(top * 256 + (bot - top) * ty + 32768, 16)
+                            end
+                            dst.data[y * dst.stride + x * bpp + c] = level
+                        end
+                        fx, fy = fx + dfx, fy + dfy
+                    end
+                end
+                return dst
+            end
+            local worst, cases, same_size = 0, 0, true
+            for _i, bpp in ipairs({ 1, 4 }) do
+                for _j, size in ipairs({ { 37, 23 }, { 64, 50 }, { 5, 5 } }) do
+                    for _k, deg in ipairs({ -2.4, -1.1, 0, 0.7, 2.6 }) do
+                        local src = bb(size[1], size[2], bpp)
+                        for k = 0, size[1] * size[2] * bpp - 1 do
+                            local px = math.floor(k / bpp)
+                            local x, y = px % size[1], math.floor(px / size[1])
+                            local edge = x < 2 or y < 2 or x >= size[1] - 2 or y >= size[2] - 2
+                            local patch = x >= 6 and y >= 6 and x < 26 and y < 18 -- (one colour, as a note's paper)
+                            src.data[k] = edge and 255 or patch and ((k % bpp) * 40 + 60) or (k * 37 + y * 11) % 256
+                        end
+                        local rot, ref = Sticky.rotate(src, deg), plain(src, deg)
+                        same_size = same_size and rot.w == ref.w and rot.h == ref.h and rot.bpp == bpp
+                        for k = 0, ref.w * ref.h * bpp - 1 do worst = math.max(worst, math.abs(rot.data[k] - ref.data[k])) end
+                        cases = cases + 1
+                    end
+                end
+            end
+            rawset(BB, "new", nil)
+            rawset(BB, "TYPE_BB8", nil)
+            rawset(BB, "TYPE_BBRGB32", nil)
+            check(same_size and worst == 0, "tilt: where the four pixels are the same that one is copied: exactly the blend's picture, grey and in colour ("
+                .. cases .. " cases, at most " .. worst .. " apart)")
+        end)()
+
         -- a big picture (a phone's photo) is shrunk once for a sticky note: its small copy is kept and read after that
         ;(function()
             local lfs = require("libs/libkoreader-lfs")
@@ -16594,6 +16669,75 @@ print("Notes (Memos v0.31)")
                 SI.compactNote = real_compact
                 check(h1 == 123 and h2 == 123 and h3 == 123 and h4 == 123 and made == 3,
                     "columns: a note is measured once for a width and kept; again when its words change (" .. made .. ")")
+                -- measured without its picture decoded or fetched, a long one from its start: on the owner's Scribe
+                -- Colorsoft a tap on the scroll bar took 3.7 s, nearly all of it the notes above measured one by one
+                -- (the emulator's notes_measure_profile.lua: each note as tall as drawn, and the same pixels)
+                check(csrc:find("dimen = { w = w, h = full_h }, measure = true }", 1, true)
+                    and csrc:find('pic = path and lfs.attributes(path, "mode") == "file" and Notes.pictureRoom(path, inner_w, math.floor(body_h * 0.55)) or nil', 1, true)
+                    and csrc:find("pic = pic or not self.measure and Notes.drawingWidget(", 1, true)
+                    and csrc:find("words, preview = start, start_text", 1, true)
+                    and csrc:find("if sh - (tonumber(start.line_height_px) or sh) > text_h then", 1, true),
+                    "columns: a note measured without its picture decoded or fetched; a long one from its start, measured and drawn")
+                check(Notes.textStart("abcdef", 4) == "abcd" and Notes.textStart("ab", 4) == "ab" and Notes.textStart("abc\195\169", 4) == "abc"
+                    and Notes.textStart("\195\169\195\169\195\169", 3) == "\195\169",
+                    "a long note's start: cut between characters, never inside one")
+                -- (the frame needs the real ui/size, which isn't loaded here: the emulator measured pictures and drawings
+                -- as tall as drawn; here, no file: no room, and how the room is made)
+                check(Notes.pictureRoom(WORK .. "/no-such.png", 200, 600) == nil
+                    and csrc:find("local w, h = Sticky.fitSize(pw, ph, max_w, max_h, grow)", 1, true)
+                    and csrc:find("return { getSize = function() return Geom:new{ w = w + 2 * b, h = h + 2 * b } end, free = function() end }", 1, true)
+                    and csrc:find("Notes.pictureRoom(path, inner_w - 2 * Size.border.thin,", 1, true),
+                    "measuring: a picture's room from its file's size (read from its first bytes), shrunk or grown as it's drawn, in its frame")
+                -- measured ahead: after the drawing ahead, the notes not measured yet, a few a turn while the board is still
+                local UIMb, LayB = require("ui/uimanager"), require("gzreader_layout")
+                local kept = { UIMb.scheduleIn, Notes.onTop, Notes.board, Notes.paperHeight, Notes.MEASURE_TURN, Notes.aheadSpecs, LayB.memTotalKB, Notes.heights }
+                local timers = {}
+                UIMb.scheduleIn = function(_u, sec, fn) timers[#timers + 1] = { s = sec, fn = fn } end
+                local function turnOne() local t = table.remove(timers, 1); if t then t.fn() end; return t end
+                Notes.onTop = function() return true end
+                LayB.memTotalKB = function() return 512 * 1024 end
+                Notes.aheadSpecs = function() return {} end -- (nothing to draw ahead: straight to measuring)
+                Notes.heights = {}
+                local measured = {}
+                Notes.paperHeight = function(_b, note, w, fh)
+                    measured[#measured + 1] = note.name
+                    Notes.heights[Notes.heightKey(note, w, fh)] = 100
+                    return 100
+                end
+                local ahead_items = {}
+                for k = 1, 6 do ahead_items[k] = { memo = { name = "memos/m" .. k, content = "ahead " .. k, tags = {} } } end
+                ahead_items[4] = { text = "Loading…" } -- (not a note)
+                Notes.heights[Notes.heightKey(ahead_items[2].memo, 300, 400)] = 90 -- (measured already)
+                local mb = { item_table = ahead_items, _gz_ahead = { kind = "columns", cell_w = 300, full = 400 } }
+                Notes.board = mb
+                Notes.MEASURE_TURN = 0 -- (a note a turn)
+                Notes.drawAhead(mb)
+                turnOne() -- (drawing ahead: nothing to draw)
+                check(#measured == 0 and #timers == 1 and timers[1].s == Notes.AHEAD_GAP, "measured ahead: once the drawing ahead is done, after a pause")
+                turnOne()
+                local first = table.concat(measured, " ")
+                turnOne()
+                check(first == "memos/m1" and table.concat(measured, " ") == "memos/m1 memos/m3" and #timers == 1,
+                    "…a note a turn (a turn's time up), not one measured already (" .. table.concat(measured, " ") .. ")")
+                Notes.drawAhead(mb) -- (the board drawn again: a scroll)
+                local measured_before = #measured
+                turnOne() -- (the older run's turn)
+                check(#measured == measured_before and #timers == 1, "…a newer draw of the board ends the older one's")
+                turnOne() -- (the newer run: nothing to draw, then measuring)
+                Notes.onTop = function() return false end
+                turnOne()
+                check(#measured == measured_before and #timers == 0, "…nothing while a window is over the board")
+                Notes.onTop = function() return true end
+                Notes.drawAhead(mb)
+                turnOne()
+                Notes.MEASURE_TURN = 60 -- (time for all of them)
+                turnOne()
+                check(table.concat(measured, " ") == "memos/m1 memos/m3 memos/m5 memos/m6" and #timers == 0,
+                    "…the rest in one turn when there's time (not a line that isn't a note), then it's done")
+                mb._gz_ahead = { kind = "compact", per = 6, cell_w = 300, cell_h = 200 }
+                check(Notes.measureAhead(mb, Notes.ahead_run) == false and #timers == 0, "measured ahead: only the columns (touch Kindles)")
+                UIMb.scheduleIn, Notes.onTop, Notes.board, Notes.paperHeight, Notes.MEASURE_TURN = kept[1], kept[2], kept[3], kept[4], kept[5]
+                Notes.aheadSpecs, LayB.memTotalKB, Notes.heights = kept[6], kept[7], kept[8]
             end
             local drawn = 0
             local b = setmetatable({ _gz_y = 0, _gz_scroll = { rows = 3, cols = 2, cell_h = 300, view_h = 900, max_y = 2100 },
