@@ -1,0 +1,29 @@
+send_notification:
+  fields:
+    message:
+      required: true
+      example: "Dinner's ready!"
+      selector:
+        text:
+          multiline: true
+    title:
+      example: "Dinner"
+      selector:
+        text:
+    timeout:
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: seconds
+          mode: box
+    device_id:
+      selector:
+        device:
+          multiple: true
+          filter:
+            integration: gzreader
+    everyone:
+      default: false
+      selector:
+        boolean:

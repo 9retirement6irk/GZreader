@@ -914,7 +914,7 @@ def devices_summary(devices, now=None):
     return out
 
 
-def devices_page(config, user, csrf, devices, show="all", now=None):
+def devices_page(config, user, csrf, devices, show="all", now=None, extra=""):
     """The Devices tab: every Kindle on the hub (a manager: everyone's; a member: their own) and how each is: when it
     last checked in, its battery and storage, its GZreader version, its key, its backup, what it's been asked to do,
     and anything that wants a look. `show`: "all", "look" (those that want one), "quiet" (not seen today)."""
@@ -1001,7 +1001,7 @@ def devices_page(config, user, csrf, devices, show="all", now=None):
             '<p class="note">A Kindle tells the hub how it is when it checks in: when its Wi-Fi comes up and while it\'s in use. '
             '"On now" means it checked in within the last 10 minutes; a Kindle that\'s asleep or has Wi-Fi off shows when it was last seen. '
             'Open a Kindle to rename it, ask it to update, restart or back up, or remove it.</p>'
-            % (escape(config.prefix), ("?show=" + show) if show != "all" else "", cards, chips, listing))
+            % (escape(config.prefix), ("?show=" + show) if show != "all" else "", cards, chips, listing)) + extra  # (managers: the Home Assistant card)
     return page(config, "Devices", body, user, csrf, "devices")
 
 
