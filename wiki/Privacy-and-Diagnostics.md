@@ -9,7 +9,7 @@ Passwords, tokens and your Wi‑Fi network's name stay on the device and are nev
 
 When GZreader restarts by itself to finish installing an update, that isn't reported as a crash. A crash report has the end of the crash log as GZreader left it, without the lines of the start after it.
 
-Reports have GZreader's version, the device model and lines of the log, which can name a book or file. Each device is named by a random ID, not its serial number.
+Reports have GZreader's version, the device model and lines of the log, which can name a book or file. The reader filters common sign-in headers, cookies and API keys from reports, including older log lines. Review a saved log before sharing it publicly. Each device is named by a random ID, not its serial number.
 
 ## Diagnostic log
 

@@ -384,7 +384,7 @@ function R.start(plugin)
         R.event("Previous run ended unexpectedly",
             string.format("Last seen %s, %s.\n\nEnd of the previous log:\n%s\n\nEnd of crash.log:\n%s",
                 os.date("%Y-%m-%d %H:%M:%S", tonumber(t)), tostring(what),
-                tail(DataStorage:getDataDir() .. "/gzreader.log.prev", 40), crash),
+                Log.redact(tail(DataStorage:getDataDir() .. "/gzreader.log.prev", 40)), crash),
             { "unclean" }, true)
     end
     os.remove(DataStorage:getDataDir() .. "/gzreader.log.prev")
