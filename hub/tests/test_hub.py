@@ -6,6 +6,7 @@ Kindle would make them.
     python3 hub/tests/test_hub.py
 """
 import base64
+import datetime
 import hashlib
 import html
 import http.client
@@ -2392,6 +2393,56 @@ class GameServer(HubCase):
         self.assertEqual(sorted(hands[str(will)]), sorted(mine["items"][2:] + played["items"]))
         self.assertEqual(sorted(hands[str(maya)]), sorted(maya_draw["items"][2:] + swapped["items"]))
         self.assertEqual(self.call("maya", path + "/events?after=999")[1]["hands"], hands)
+
+    def test_todays_word(self):
+        """One Five Letters word a day for everyone on the hub; a result each (the first stands); who played, never the word, on the Games page."""
+        import re as _re
+        from gzhub import daily as daily_mod
+        will, maya = self.ids["will"], self.ids["maya"]
+        d = self.hub.daily
+        # the hub's words are the Kindle's own list
+        lua = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "plugins", "gzreader.koplugin", "gzreader_wordguess.lua"), encoding="utf-8").read()
+        kindle = _re.search(r"G\.WORDS = \[\[\n(.*?)\]\]", lua, _re.S).group(1).split()
+        self.assertEqual(sorted(daily_mod.WORDS), sorted(kindle))
+        self.assertTrue(all(len(w) == 5 and w.isalpha() and w.isupper() for w in daily_mod.WORDS))
+        # a word a day, none again until all have come; the same for everyone asking; another hub key, another order
+        days = [(datetime.date(2026, 12, 16) + datetime.timedelta(days=i)).isoformat() for i in range(len(set(daily_mod.WORDS)))]
+        words = [d.word(day) for day in days]
+        self.assertEqual(len(set(words)), len(words))
+        self.assertEqual(d.word(days[0]), d.word(days[0]))
+        other = daily_mod.Daily(self.hub.db)
+        other.key = lambda: "another hub's key"
+        self.assertNotEqual([other.word(day) for day in days[:20]], words[:20])
+        self.assertEqual(d.day(time.mktime((2026, 12, 16, 23, 59, 0, 0, 0, -1))), "2026-12-16")
+        self.assertEqual(d.day_before("2027-01-01"), "2026-12-31")
+        # from two Kindles: the same day and word
+        status, mine = self.call("will", "/api/v1/daily/wordguess")
+        theirs = self.call("maya", "/api/v1/daily/wordguess")[1]
+        today = d.day()
+        self.assertEqual((status, mine["day"], mine["word"], mine["tries"], mine["results"], mine["me"]), (200, today, d.word(today), 6, [], will))
+        self.assertEqual((theirs["day"], theirs["word"], theirs["me"]), (today, mine["word"], maya))
+        # a result each: the first stands; the fewest guesses first, then a word not found
+        got = self.call("will", "/api/v1/daily/wordguess", {"day": today, "tries": 4, "won": True})
+        self.assertEqual(got, (200, {"day": today, "me": will, "results": [{"id": will, "name": "will", "tries": 4, "won": True}]}))
+        self.call("will", "/api/v1/daily/wordguess", {"day": today, "tries": 2, "won": True})
+        self.call("maya", "/api/v1/daily/wordguess", {"day": today, "tries": 6, "won": False})
+        results = self.call("maya", "/api/v1/daily/wordguess")[1]["results"]
+        self.assertEqual([(r["id"], r["tries"], r["won"]) for r in results], [(will, 4, True), (maya, 6, False)])
+        # yesterday's still counts (finished after midnight); another day, or nonsense, doesn't
+        self.assertEqual(self.call("maya", "/api/v1/daily/wordguess", {"day": d.day_before(today), "tries": 3, "won": True})[0], 200)
+        self.assertEqual(self.call("maya", "/api/v1/daily/wordguess", {"day": "2020-01-01", "tries": 3, "won": True}), (409, {"error": "wrong_day"}))
+        for bad in ({"day": today, "tries": 0, "won": True}, {"day": today, "tries": 7, "won": True}, {"day": today, "tries": "3", "won": True},
+                    {"day": today, "tries": 3, "won": 1}, {"tries": 3, "won": True}):
+            self.assertEqual(self.call("will", "/api/v1/daily/wordguess", bad), (400, {"error": "bad_request"}))
+        self.assertEqual(d.put(will, today, 3, True, now=time.time() + 3 * 86400), (None, "wrong_day"))
+        # the Games page: who played and how; never the word
+        page = self.web.get("/games")[1]
+        self.assertIn('id="daily-word"', page)
+        self.assertIn('<li data-daily="%d"><b>will</b><span>4 of 6</span></li>' % will, page)
+        self.assertIn("<span>not found</span>", page)
+        self.assertNotIn(mine["word"], _re.sub(r"<[^>]+>", " ", page).upper().split())
+        # nothing of it in the hub's activity
+        self.assertFalse([row for row in self.hub.db.all("SELECT text FROM activity") if mine["word"].lower() in row["text"].lower().split()])
 
     def test_challenges(self):
         """The same puzzle for everyone asked: a result each (once), and the hub ranks them when everyone's done."""

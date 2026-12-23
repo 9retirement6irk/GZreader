@@ -263,7 +263,7 @@ function Sheet:build()
 end
 
 -- a tile's picture, 34 units square at (x, y): the Kindle (on your own), two people (with friends), a door (open game),
--- a stopwatch (a challenge)
+-- a stopwatch (a challenge), a calendar's leaf (today's word)
 local function picture(bb, id, x, y, u, ink, tint)
     local Tint = require("gzreader_tint")
     local t = math.max(2, math.floor(u * 2.5))
@@ -296,6 +296,14 @@ local function picture(bb, id, x, y, u, ink, tint)
         GC.disc(bb, cx, cy, math.floor(8 * u), white)
         bb:paintRect(cx - math.floor(t / 2), cy - math.floor(6.5 * u), t, math.floor(6.5 * u) + math.floor(t / 2), ink)
         bb:paintRect(cx, cy - math.floor(t / 2), math.floor(4.5 * u), t, ink)
+    elseif id == "daily" then
+        -- a calendar's leaf: its rings, a band across the top, and a letter tile on it
+        box(4, 6, 26, 25, 3, true)
+        bb:paintRect(x + px(4), y + px(6), px(26), px(7), ink)
+        bb:paintRect(x + px(10), y + px(2), t, px(7), ink)
+        bb:paintRect(x + px(23), y + px(2), t, px(7), ink)
+        bb:paintRect(x + px(11), y + px(16), px(12), px(11), white)
+        bb:paintBorder(x + px(11), y + px(16), px(12), px(11), math.max(1, math.floor(t / 2)), ink)
     else -- on your own: against this Kindle
         box(5, 8, 24, 19, 4, true)
         bb:paintRect(math.floor(x + 8 * u), math.floor(y + 11 * u), math.floor(18 * u), math.floor(13 * u), white)
@@ -304,7 +312,7 @@ local function picture(bb, id, x, y, u, ink, tint)
     end
 end
 
-GameMenu.TILE_COLOURS = { alone = "sky", friends = "here", open = "warm", challenge = "storm" }
+GameMenu.TILE_COLOURS = { alone = "sky", friends = "here", open = "warm", challenge = "storm", daily = "here" }
 
 function Sheet:paintTo(bb, x, y)
     local Tint = require("gzreader_tint")
