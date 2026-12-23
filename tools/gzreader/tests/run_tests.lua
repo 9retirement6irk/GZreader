@@ -28897,6 +28897,32 @@ print("Bingo's Ready and call time: everyone's Ready starts the calling; whoever
         local news = BR.apply(r, { events = { { seq = 1, by = 2, kind = "ready", body = { ready = true } } }, invited = {} })
         check(news[1] and news[1].text == "P2 is ready." and BR.lines(r).earlier == "Ready: P2 · Not yet: you",
             "another's Ready: said, and the line follows (the one asked said no: gone from it)")
+        -- Start anyway (the owner, 2026-12-21: "Yes start anyway for bingo"): whoever made the room, once they're ready
+        -- themselves, with two or more in it and someone still to press Ready or to answer
+        local sa1 = BR.new({ id = 12, by = 1, players = { 1, 2 }, invited = { 3 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        local sa2 = BR.new({ id = 12, by = 1, players = { 1, 2 }, invited = { 3 }, state = "playing", hub_seed = 42, setup = setup }, 2)
+        local before_ready = BR.mayStart(sa1)
+        BR.apply(sa1, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } } } })
+        BR.apply(sa2, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } }, { seq = 2, by = 2, kind = "ready", body = { ready = true } } } })
+        local sa_open, sa_label = BR.callButton(sa1)
+        check(before_ready == false and BR.mayStart(sa1) and sa_open == true and sa_label == "Start anyway" and BR.notYet(sa1) == "P2, P3 (asked)"
+            and BR.lines(sa1).hint == "Or press Start anyway: a ball every 8 seconds.",
+            "whoever made the room, ready, with someone to wait for: the button turns to Start anyway, and says who it won't wait for")
+        check(not BR.mayStart(sa2) and select(2, BR.callButton(sa2)) == "You're ready" and BR.lines(sa2).hint == "Once everyone's ready: a ball every 8 seconds.",
+            "nobody else in the room is offered it")
+        local alone = BR.new({ id = 13, by = 1, players = { 1 }, invited = { 2 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        BR.apply(alone, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } } } })
+        local settled = BR.new({ id = 14, by = 1, players = { 1, 2 }, state = "playing", hub_seed = 42, setup = setup }, 1)
+        BR.apply(settled, { events = { { seq = 1, by = 1, kind = "ready", body = { ready = true } }, { seq = 2, by = 2, kind = "ready", body = { ready = true } } } })
+        check(not BR.mayStart(alone) and select(2, BR.callButton(alone)) == "You're ready" and not BR.mayStart(settled) and select(2, BR.callButton(settled)) == "You're ready",
+            "not alone in the room, and not when everyone's ready and nobody's asked (the hub starts that by itself)")
+        -- the hub says who started it, then the first ball: told to the others, and the button is the hub's pace again
+        local start_news = { events = { { seq = 3, by = 1, kind = "start", body = { anyway = true } }, { seq = 4, by = 1, kind = "draw", body = { items = { 9 }, left = 74 } } } }
+        local told2 = BR.apply(sa2, start_news)
+        start_news.events[1].seq, start_news.events[2].seq = 2, 3
+        local told1 = BR.apply(sa1, start_news)
+        check(told2[1] and told2[1].text == "P1 started the calling." and #sa2.calls == 1 and #told1 == 0 and #sa1.calls == 1 and not BR.mayStart(sa1)
+            and select(2, BR.callButton(sa1)) == "A ball every 8 seconds", "started anyway: the others are told who started it; the first ball is called and the hub calls on")
         -- a big room (Bingo takes twelve: eleven friends and you): the ready are counted, and of those it waits on
         -- the first three are named, you first
         local big = BR.new({ id = 9, by = 1, players = { 1, 2, 3, 4, 5, 6, 7 }, invited = { 8, 9, 10, 11, 12 }, state = "playing", hub_seed = 42, setup = setup }, 3)
@@ -30557,6 +30583,30 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     check(#paced.calls == 2 and socket.gettime() - t0 < 6, "…and the next ball comes from the hub by itself, to a device waiting for news")
     local end_code, end_data = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. paced.id .. "/events", { kind = "end", body = { winner = me }, over = { winner = me } })
     check(end_code == 200, "(that room ended, out of the way: " .. tostring(end_code) .. " " .. require("gzreader_json").encode(end_data or {}) .. ")")
+    -- Start anyway on the hub: Will's room, Will ready, Maya in it but not ready. Only Will can; the hub calls the first ball
+    do
+        local sa, sa_m
+        Room.start(will, function(r) sa = r end)
+        Room.readyUp(will, sa, function() end)
+        Room.open(maya, sa and sa.id or 0, true, function(r) sa_m = r end)
+        Room.apply(sa, select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. sa.id .. "/events?after=0")))
+        Room.apply(sa_m, select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. sa.id .. "/events?after=0")))
+        local sa_open, sa_label = Room.callButton(sa)
+        check(Room.mayStart(sa) and sa_open and sa_label == "Start anyway" and Room.notYet(sa) == "Maya" and not Room.mayStart(sa_m)
+            and select(2, Room.callButton(sa_m)) == "Ready", "Will ready, Maya in the room and not: his button is Start anyway, hers Ready")
+        local hers_note, his_note = "unasked", nil
+        Room.startAnyway(maya, sa_m, function(note) hers_note = note end)
+        local refused = select(2, HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. sa.id .. "/start", { anyway = true }))
+        Room.startAnyway(will, sa, function(note) his_note = note end)
+        local told = Room.apply(sa_m, select(2, HG.raw(SERVER, maya.store.hub.token, "GET", "/api/v1/games/" .. sa.id .. "/events?after=" .. sa_m.seq)))
+        Room.apply(sa, select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. sa.id .. "/events?after=" .. sa.seq)))
+        check(hers_note == nil and refused.error == "not_maker" and his_note == "" and #sa.calls == 1 and #sa_m.calls == 1 and told[1] and told[1].text == "will started the calling."
+            and not Room.mayStart(sa) and tostring(select(2, Room.callButton(sa))):find("A ball every", 1, true) ~= nil,
+            "only Will starts it: the hub calls the first ball for both, and Maya's hall says who started the calling")
+        -- (closed, out of the way of the rooms below; the body as Your online games sends it: an empty table isn't one)
+        local shut = HG.raw(SERVER, will.store.hub.token, "POST", "/api/v1/games/" .. sa.id .. "/close", { close = true })
+        check(shut == 200, "(that room closed, out of the way: " .. tostring(shut) .. ")")
+    end
     Room.EVERY = nil -- (the rest: a room as an older GZreader makes it, called by hand, ball by ball)
 
     -- Will starts a room; the hub's seed and deck

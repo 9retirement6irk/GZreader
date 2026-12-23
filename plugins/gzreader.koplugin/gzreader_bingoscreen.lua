@@ -314,6 +314,27 @@ local function pageClass()
         if self.room then
             local r = self.room
             if not Room().callButton(r) then return true end -- (a room the hub calls by itself: only to begin)
+            if Room().mayStart(r) then
+                -- (Start anyway, whoever made the room: asked first, naming who it won't wait for)
+                local ConfirmBox = require("ui/widget/confirmbox")
+                UIManager:show(ConfirmBox:new{
+                    text = T(_("Start calling now, without waiting for %1?\n\nWhoever was asked can still come in after it starts."), Room().notYet(r)),
+                    ok_text = _("Start calling"),
+                    cancel_text = _("Wait"),
+                    ok_callback = function()
+                        if self.closed then return end
+                        self.note = _("Starting…")
+                        self:redraw()
+                        Room().startAnyway(self.plugin, r, function(note)
+                            if self.closed then return end
+                            if note then self.note = note end
+                            self:fetch()
+                            self:redraw()
+                        end)
+                    end,
+                })
+                return true
+            end
             if r.readying and r.every and #r.calls == 0 then
                 -- (Ready: the hub calls the first ball once everyone is)
                 self.note = _("Telling the others…")

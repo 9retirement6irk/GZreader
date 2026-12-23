@@ -1825,6 +1825,18 @@
         row.appendChild(go);
         readyBox.appendChild(row);
       }
+      if (s.can_start) {
+        // (Start anyway: whoever made the room, once they're ready, begins the calling without the ones it waits on)
+        var any = el("button", "plain", "Start anyway");
+        any.setAttribute("data-start", "anyway");
+        any.addEventListener("click", function () {
+          if (window.confirm("Start calling now, without waiting for " + who(s.waiting) + "?")) send("/start", {});
+        });
+        var anyRow = el("div", "tools");
+        anyRow.appendChild(any);
+        readyBox.appendChild(anyRow);
+        readyBox.appendChild(el("p", "note", "Whoever was asked can still come in after it starts."));
+      }
       board.appendChild(readyBox);
     }
     // the room's maker: how often a ball comes, before and while it's on

@@ -2610,6 +2610,42 @@ class GameServer(HubCase):
         for bad in ({"deck": {"size": 75}, "ready": True}, {"deck": {"size": 75}, "every": 8, "ready": "yes"}, {"deck": {"size": 75}, "every": 8, "ready": False}):
             self.assertEqual(self.call("will", "/api/v1/games", {"kind": "bingo", "setup": bad}), (400, {"error": "bad_setup"}), bad)
 
+    def test_the_maker_starts_the_calling_anyway(self):
+        """Bingo's Start anyway (the owner, 2026-12-21: "Yes start anyway for bingo"): whoever made a room with Ready
+        starts the calling without waiting for someone who hasn't pressed Ready or hasn't answered; two in the room at
+        least; nobody else can; once only. Whoever was asked can still come in."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        g = self.hub.games
+        setup = {"rules": 1, "deck": {"size": 75}, "every": 3, "ready": True}
+        kinds = lambda gid: [(e["kind"], e["by"]) for e in self.call("will", "/api/v1/games/%d/events" % gid)[1]["events"]]
+        room = self.call("will", "/api/v1/games", {"kind": "bingo", "invite": [maya, sam], "setup": setup})[1]["game"]
+        path = "/api/v1/games/%d" % room["id"]
+        self.call("will", path + "/events", {"kind": "ready", "body": {"ready": True}})
+        # alone in the room: not yet
+        self.assertEqual(self.call("will", path + "/start", {"anyway": True}), (409, {"error": "too_few"}))
+        # Maya comes in and doesn't press Ready; Sam hasn't answered: only whoever made the room starts it
+        self.call("maya", path + "/join", {"join": True})
+        self.assertEqual(self.call("maya", path + "/start", {"anyway": True}), (409, {"error": "not_maker"}))
+        self.assertEqual(self.call("sam", path + "/start", {"anyway": True})[0], 404)
+        self.assertIsNone(g.last_draw(room["id"]))
+        status, started = self.call("will", path + "/start", {"anyway": True})
+        self.assertEqual((status, started["game"]["invited"], started["game"]["players"]), (200, [sam], [will, maya]))
+        self.assertEqual(kinds(room["id"])[-2:], [("start", will), ("draw", will)])
+        self.assertEqual(self.call("will", path + "/events?after=0")[1]["events"][-2]["body"], {"anyway": True})
+        # once only; and the hub calls on by itself, at the room's pace
+        self.assertEqual(self.call("will", path + "/start", {"anyway": True}), (409, {"error": "started"}))
+        self.assertEqual(g.auto(room["id"], now=g.last_draw(room["id"]) + 3), 3)
+        # Sam, asked before it began, still comes in, and has every ball called so far
+        self.assertEqual(self.call("sam", path + "/join", {"join": True})[0], 200)
+        self.assertEqual(len([e for e in self.call("sam", path + "/events?after=0")[1]["events"] if e["kind"] == "draw"]), 2)
+        # nobody but the hub says a game was started: a device's own `start` event is refused
+        self.assertEqual(self.call("maya", path + "/events", {"kind": "start", "body": {"anyway": True}})[1]["error"], "bad_kind")
+        # a room without Ready has no Start anyway (anyone calls its first ball); a game that's over neither
+        plain = self.call("will", "/api/v1/games", {"kind": "bingo", "players": [maya], "setup": {"rules": 1, "deck": {"size": 75}, "every": 3}})[1]["game"]
+        self.assertEqual(self.call("will", "/api/v1/games/%d/start" % plain["id"], {"anyway": True}), (409, {"error": "no_ready"}))
+        self.call("will", path + "/close", {})
+        self.assertEqual(self.call("will", path + "/start", {"anyway": True}), (409, {"error": "over"}))
+
     def test_the_maker_sets_the_call_time(self):
         """The game's maker changes how often the hub draws (Bingo's call time: the owner, 2026-12-21, "the host of the
         game can set the call time"), before it starts and while it's on; nobody else can."""

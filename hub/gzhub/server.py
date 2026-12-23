@@ -2070,7 +2070,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 # (playing again: they're asked to the game after that one already; it's that one they answer)
                 return self.json(409, {"error": why, "game": g.next_of(data.get("after"), me)})
             return self.json(200, {"game": game}) if game else refuse(why)
-        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code|/settings|/close|/table)?", path)
+        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code|/settings|/close|/table|/start)?", path)
         if not match:
             return self.json(404, {"error": "not_found"})
         game_id, part = int(match.group(1)), match.group(2)
@@ -2097,6 +2097,13 @@ class RequestHandler(BaseHTTPRequestHandler):
             if table is None:
                 return self.json(404 if why == "not_found" else 409, {"error": why, "why": tables.WHY.get(why)})
             return self.json(200, {"me": me, "table": table})
+        if part == "/start" and not get:
+            # (Bingo's Start anyway: whoever made a room with Ready starts the calling without waiting for everyone)
+            started, why = g.start_anyway(game_id, me)
+            if not started:
+                return self.json(404 if why == "not_found" else 409, {"error": why})
+            self.hub.log("games: game %d's calling started by whoever made it, without waiting" % game_id)
+            return self.json(200, {"game": started})
         if part == "/close" and not get:
             # (Your games on a Kindle: the game's maker, or a manager, closes it: over for everyone, nobody winning)
             closed, why = self.close_game(me, game, manager, "a Kindle")
