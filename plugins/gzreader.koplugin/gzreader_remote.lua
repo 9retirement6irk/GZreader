@@ -258,6 +258,25 @@ function R.beat(status)
         writeFile(R.dir() .. "/heartbeat", line)
         R.kept_status, R.kept_at = status, now
     end
+    -- A normal close, kept for this process's watchdog alone: when GZreader restarts (an update installed), the next
+    -- run beats before the watchdog looks, and removes this run's live beat, so the heartbeat files would say "run".
+    if status == "exit" and myPid() then writeFile(R.exitPath(myPid()), line) end
+end
+
+--- Where process `pid` says it closed normally (gzreader_watchdog.lua reads and removes it).
+function R.exitPath(pid) return R.dir() .. "/exit." .. tostring(pid) end
+
+--- Remove the "closed normally" marks older than an hour (their watchdog has gone; normally it removes its own).
+function R.forgetExits(dir, now)
+    now = now or os.time()
+    pcall(function()
+        for name in lfs.dir(dir) do
+            if name:match("^exit%.%d+$") then
+                local t = tonumber((readFile(dir .. "/" .. name) or ""):match("^(%d+)"))
+                if not t or now - t > 3600 then os.remove(dir .. "/" .. name) end
+            end
+        end
+    end)
 end
 
 --- The newest beat a previous run left (the kept one or a live one, if this
@@ -283,17 +302,35 @@ end
 
 ---------------------------------------------------------------- watchdog
 
+--- The watchdog that's running (its command line, NULs between the words), or nil.
 local function watchdogRunning()
     local pid = tonumber((readFile(R.dir() .. "/watchdog.pid") or ""):match("(%d+)"))
-    if not pid then return false end
+    if not pid then return nil end
     local cmd = readFile("/proc/" .. pid .. "/cmdline") or ""
-    return cmd:find("gzreader_watchdog", 1, true) ~= nil
+    return cmd:find("gzreader_watchdog", 1, true) and cmd or nil
+end
+R.watchdogRunning = watchdogRunning
+
+--- Whether a watchdog's command line (`cmd`) watches process `pid`.
+function R.watches(cmd, pid)
+    for word in (cmd or ""):gmatch("[^%z]+") do if word == tostring(pid) then return true end end
+    return false
 end
 
-function R.startWatchdog(plugin_path)
-    if watchdogRunning() then return end
+R.WATCHDOG_RETRY, R.WATCHDOG_TRIES = 20, 9
+
+function R.startWatchdog(plugin_path, tries)
     local pid = (readFile("/proc/self/stat") or ""):match("^(%d+)")
     if not pid then return end
+    local running = R.watchdogRunning()
+    if running then
+        -- (the previous run's watchdog, still sending its last report after a restart: it stops within a minute,
+        -- then this run's starts; before, this run went unwatched until the next start)
+        if not R.watches(running, pid) and (tries or 0) < R.WATCHDOG_TRIES then
+            UIManager:scheduleIn(R.WATCHDOG_RETRY, function() R.startWatchdog(plugin_path, (tries or 0) + 1) end)
+        end
+        return
+    end
     local Audiobook = require("gzreader_audiobook")
     local script = (plugin_path or "plugins/gzreader.koplugin") .. "/gzreader_watchdog.lua"
     local q = function(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
@@ -330,6 +367,7 @@ function R.start(plugin)
     local dir = R.dir()
     -- how did the previous run end?
     local prev = R.previousBeat(dir)
+    R.forgetExits(dir)
     local t, status, what = (prev or ""):match("^(%d+) (%a+) ?(.*)$")
     local version = R.version()
     writeFile(dir .. "/config", R.feedUrl(version) .. "\n" .. R.device .. "\n")
