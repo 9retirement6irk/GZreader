@@ -212,8 +212,7 @@ local function apply_reader_top_status_bar()
         if not Device:hasBattery() then return nil end
         local powerd = Device:getPowerDevice()
         local batt_lvl = powerd:getCapacity()
-        local batt_symbol = powerd:getBatterySymbol(
-            powerd:isCharged(), powerd:isCharging(), batt_lvl)
+        local batt_symbol = powerd:getBatterySymbolForDisplay(batt_lvl)
         local color = batt_lvl >= 50 and colors.battery_high
             or batt_lvl >= 20 and colors.battery_mid or colors.battery_low
         return BD.wrap(batt_symbol), batt_lvl, color
@@ -232,9 +231,8 @@ local function apply_reader_top_status_bar()
     end
 
     local function getBatteryPercentItem()
-        local symbol, level = getBatteryState()
-        if not symbol then return nil end
-        return level .. "%", nil
+        if not Device:hasBattery() then return nil end
+        return Device:getPowerDevice():getCapacity() .. "%", nil
     end
 
     local function getTimeItem()
