@@ -17334,7 +17334,7 @@ print("Notes (Memos v0.31)")
                 "drawing: draw and hold for clean shapes, on unless turned off in the Shapes panel")
             -- the Scribe's pen mode and the partial repaint (penmode_test.lua and emulator/pen_mode.lua, partial_repaint.lua check them working)
             check(dsrcs:find('self.pen_fast = self.has_pen and require("gzreader_penmode").supported(Device)', 1, true) ~= nil
-                and dsrcs:find('fast = PenMode.ink(Screen, rects)', 1, true) ~= nil
+                and dsrcs:find('fast, live = PenMode.ink(Screen, rects, self._live_preview)', 1, true) ~= nil
                 and dsrcs:find('if self.pen_fast and require("gzreader_penmode").on then', 1, true) ~= nil
                 and dsrcs:find('self:settleSoon(DrawScreen.SETTLE)', 1, true) ~= nil
                 and dsrcs:find('local again = self:settleWait()', 1, true) ~= nil
@@ -17596,6 +17596,22 @@ print("Notes (Memos v0.31)")
             local n_dirty = #dirty
             local refused = d:eraseShown(area, screen)
             check(refused == true and #dirty == n_dirty + 1 and d._settle == nil, "…pen mode refused just then: shown the ordinary way")
+            d.pen_fast, d._settle, PM.queued = true, nil, false
+            PM.ink = function() return true, true end
+            check(d:eraseShown(area, screen) and d._settle == nil, "live colour erasing needs no second region refresh")
+            PM.on = true
+            d._shown = { undo = sk:canUndo(), redo = sk:canRedo() }
+            d.colourCleanup = function() return true end
+            local function finish(live)
+                d._stroke_area = { x0 = 100, y0 = 120, x1 = 180, y1 = 190, colour = true }
+                d._stroke_grey, d._stroke_live = true, live
+                d:apply({ stroke_done = true, segments = {}, taps = {} })
+            end
+            local prior = planned
+            finish(true)
+            check(planned == prior and not d._settle.x0 and not d._stroke_live, "live colour ink skips the second pass at pen lift")
+            finish(false)
+            check(planned == prior + 1 and d._settle.x0 == 100 and d._settle.colour, "a fallback during the stroke keeps the colour cleanup")
             DS.eraseShown = real_shown
             UIMe.setDirty, UIMe.scheduleIn, UIMe.unschedule = real.dirty, real.sched, real.unsched
             PM.ink, PM.queued, PM.on = real.ink, real.queued, real.on
@@ -18118,6 +18134,16 @@ print("Notes (Memos v0.31)")
                     { 10, 6, 34, 22, 5, "#1971c2", SH.gray, nil, s1 },
                     { 30, 24, 46, 34, 5, "#1971c2", SH.gray, nil, s1 }, -- (partly off the page)
                 }
+                do
+                    local usual, direct_live = drawing(false), drawing(true)
+                    usual._live_preview, direct_live._live_preview = true, true
+                    for _, seg in ipairs(segs) do draw(usual, seg); draw(direct_live, seg) end
+                    local same = snapshot(usual) == snapshot(direct_live)
+                    for y = 0, H - 1 do for x = 0, W - 1 do
+                        if pixel(direct_live.screen, x, y) ~= pixel(direct_live.canvas_bb, x, y) then same = false end
+                    end end
+                    check(same, "live highlighter, pencil and shader show the composited page pixels during drawing")
+                end
                 local a, b = drawing(false), drawing(true)
                 local before = snapshot(b)
                 local all_same = true
