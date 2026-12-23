@@ -7,6 +7,7 @@ events again and must see the same board: what's played in a browser is what the
 
     python3 hub/tests/test_play.py
 """
+import hashlib
 import json
 import os
 import random
@@ -15,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -159,6 +161,160 @@ class TheTab(PlayCase):
         sam.post("/login", {"username": "sam", "password": "sam's long password"})
         sam = self.browser(sam)
         self.assertEqual(sam.ask("/play/api/%d" % game["id"])[0], 404)
+
+
+class GuestLinks(PlayCase):
+    """Someone without a Kindle: asked to a game with a link (from a Kindle, or a person's page), played on the guest
+    page with no account; the link opens their games and nothing else, and is kept only as its SHA-256."""
+
+    def guest(self, link, method, path, data=None):
+        headers = {"X-GZ-Guest-Link": link}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        status, text, _h = Client(self.port, self.hub.config.prefix).request(method, path, body=data, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def test_a_guest_from_a_kindle(self):
+        _s, enrolled = self.enrol()
+        token = enrolled["token"]
+        kindle = Client(self.port, self.hub.config.prefix)
+        made = kindle.api("/api/v1/games", {"kind": "mancala", "setup": {"rules": 1, "seats": 2}, "turn": self.will_id}, token)[1]["game"]
+        gid = made["id"]
+        # only a player asks a guest, by a name
+        self.assertEqual(self.maya.ask("/play/api/%d/guest" % gid, {"name": "Grandma"})[0], 404)
+        self.assertEqual(kindle.api("/api/v1/games/%d/guest" % gid, {"name": " \t"}, token), (400, {"error": "bad_request"}))
+        status, asked = kindle.api("/api/v1/games/%d/guest" % gid, {"name": "Grandma"}, token)
+        self.assertEqual(status, 200)
+        link = asked["path"].split("#", 1)[1]
+        guest = asked["guest"]["id"]
+        self.assertTrue(asked["path"].startswith("/play/guest#") and len(link) >= 30 and asked["url"] is None)
+        self.assertEqual((asked["guest"]["name"], self.hub.games.game(gid)["invited"]), ("Grandma (will's guest)", [guest]))
+        # the game's two seats are taken (Will, and Grandma asked): no one else; the same guest again: another good link
+        self.assertEqual(kindle.api("/api/v1/games/%d/guest" % gid, {"name": "Grandpa"}, token), (409, {"error": "full"}))
+        status, again = kindle.api("/api/v1/games/%d/guest" % gid, {"who": guest}, token)
+        second = again["path"].split("#", 1)[1]
+        self.assertEqual((status, again["guest"]["id"]), (200, guest))
+        self.assertNotEqual(second, link)
+        # the guest's page: no account, nothing of the link in it; its script, before signing in
+        out = Client(self.port, self.hub.config.prefix)
+        status, page, headers = out.get("/play/guest")
+        self.assertEqual(status, 200)
+        self.assertIn('data-guest="1"', page)
+        self.assertNotIn(link, page)
+        self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+        self.assertEqual(out.get("/static/play.js")[0], 200)
+        # without the link, or with another: nothing; with it: their game, theirs to answer
+        self.assertEqual(out.get("/play/guest/api/games")[0], 404)
+        self.assertEqual(self.guest("x" * 32, "GET", "/play/guest/api/games")[1]["error"], "no_link")
+        status, mine = self.guest(link, "GET", "/play/guest/api/games")
+        self.assertEqual((status, mine["current"], mine["name"], mine["host"]), (200, gid, "Grandma", "will"))
+        self.assertEqual([(g["id"], g["asked"], g["with"]) for g in mine["games"]], [(gid, True, ["will"])])
+        view = self.guest(second, "GET", "/play/guest/api/%d" % gid)[1]
+        self.assertEqual((view["can_join"], view["asked"], view["by"], view["again"]), (True, True, "will", None))
+        # nothing else of the hub: another game (even an open one), the board, the people, a person's pages, making links
+        other = self.will.ask("/play/api/start", {"kind": "mancala"})[1]["id"]
+        self.assertEqual(self.guest(link, "GET", "/play/guest/api/%d" % other)[0], 404)
+        self.assertEqual(self.guest(link, "POST", "/play/guest/api/%d/join" % other, {})[0], 404)
+        self.assertEqual(self.guest(link, "POST", "/play/guest/api/%d/guest" % gid, {"name": "Grandpa"})[0], 404)
+        self.assertEqual(self.guest(link, "GET", "/play/api/board")[0], 303)
+        self.assertEqual(self.guest(link, "GET", "/play/guest/api/board")[0], 404)
+        self.assertEqual(self.guest(link, "GET", "/api/v1/people")[0], 401)
+        # Grandma plays: she says yes, Will sows (his Kindle), she sows on her page; then she gives up
+        status, joined = self.guest(link, "POST", "/play/guest/api/%d/join" % gid, {})
+        self.assertEqual((status, joined["can_join"], [p["id"] for p in joined["players"]]), (200, False, [self.will_id, guest]))
+        self.assertEqual(kindle.api("/api/v1/games/%d/events" % gid, {"kind": "move", "after": 1, "body": {"pit": 2}, "turn": guest}, token)[0], 200)
+        state = self.guest(link, "GET", "/play/guest/api/%d" % gid)[1]
+        self.assertTrue(state["my_turn"])
+        status, after = self.guest(link, "POST", "/play/guest/api/%d/move" % gid, {"after": state["seq"], "pit": state["moves"][0]})
+        self.assertEqual((status, self.events(gid)[-1]["by"]), (200, guest))
+        status, gave = self.guest(link, "POST", "/play/guest/api/%d/resign" % gid, {"after": after["seq"]})
+        self.assertEqual((status, gave["over"]), (200, True))
+        # the end: Play again, the same game only (a guest)
+        self.assertEqual([k["kind"] for k in gave["again"]["kinds"]], ["mancala"])
+        self.assertEqual((gave["again"]["with"], gave["again"].get("next")), (["will"], None))
+        self.assertEqual(self.guest(link, "POST", "/play/guest/api/%d/again" % gid, {"kind": "wordtiles"})[1]["error"], "not_again")
+        # Will plays again from his Kindle (gzreader_gameagain.lua): her page, following the finished game, hears of it
+        heard = {}
+
+        def follow():
+            heard["view"] = self.guest(link, "GET", "/play/guest/api/%d?follow=1&wait=10" % gid)[1]
+        waiter = threading.Thread(target=follow)
+        waiter.start()
+        time.sleep(0.5)
+        status, rematch = kindle.api("/api/v1/games", {"kind": "mancala", "invite": [guest], "setup": {"rules": 1, "seats": 2}, "turn": self.will_id, "after": gid}, token)
+        waiter.join(15)
+        nid = rematch["game"]["id"]
+        self.assertEqual(heard["view"]["again"]["next"], {"id": nid, "kind": "mancala", "title": "Mancala", "by": "will", "mine": False, "asked": True,
+                                                         "playing": False, "over": False})
+        # she says yes on her page: the new game is hers too, and her list puts it first
+        self.assertEqual(self.guest(link, "POST", "/play/guest/api/%d/join" % nid, {})[0], 200)
+        self.assertEqual(self.guest(second, "GET", "/play/guest/api/games")[1]["current"], nid)
+        # her own Play again, after that one: Will is asked
+        self.guest(link, "POST", "/play/guest/api/%d/resign" % nid, {"after": self.hub.games.game(nid)["seq"]})
+        status, hers = self.guest(link, "POST", "/play/guest/api/%d/again" % nid, {"kind": "mancala"})
+        third = self.hub.games.game(hers["id"])
+        self.assertEqual((status, third["by"], third["invited"], self.hub.games.next_of(nid, self.will_id)["id"]), (200, guest, [self.will_id], hers["id"]))
+        # what the link holds is kept only as its SHA-256, and never logged
+        with open(self.hub.config.db_path, "rb") as f:
+            kept = f.read()
+        self.assertNotIn(link.encode(), kept)
+        self.assertEqual(self.hub.db.one("SELECT COUNT(*) AS n FROM guest_links WHERE token_hash = ?", (hashlib.sha256(link.encode()).hexdigest(),))["n"], 1)
+        self.assertNotIn(link, "\n".join(self.log))
+        said = [row["text"] for row in self.hub.db.all("SELECT text FROM activity ORDER BY id")]
+        self.assertIn("will asked Grandma (will's guest) to Mancala with a link to play on the hub's page.", said)
+        self.assertIn("Grandma (will's guest) opened their link to play on the hub's page.", said)
+        # a guest isn't a person of the household, and doesn't ask guests of their own (a Kindle handed to them)
+        self.assertTrue(self.hub.db.is_guest(guest))
+
+    def test_a_guest_from_a_persons_page(self):
+        gid = self.will.ask("/play/api/start", {"kind": "wordtiles", "seats": 2})[1]["id"]
+        state = self.will.ask("/play/api/%d" % gid)[1]
+        self.assertTrue(state["can_invite_guest"])
+        theirs = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((theirs["can_invite_guest"], theirs["can_join"]), (False, True))  # (not playing in it; it's open)
+        # (the page's token is needed, as for any change)
+        bare = Browser(self.port, self.hub.config.prefix, "wrong")
+        bare.cookie = self.will.cookie
+        self.assertEqual(bare.ask("/play/api/%d/guest" % gid, {"name": "Pat"})[0], 403)
+        status, made = self.will.ask("/play/api/%d/guest" % gid, {"name": "Pat"})
+        self.assertEqual(status, 200)
+        state = self.will.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((state["invited"], state["can_invite_guest"]), ([{"name": "Pat (will's guest)", "me": False}], False))
+        # the seat is kept for her: Will's page says whom it waits for, and Maya can't take it
+        self.assertEqual(state["status"], "Waiting for Pat (will's guest) to join.")
+        theirs = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((theirs["can_join"], theirs["status"]), (False, "You're watching this game."))
+        self.assertEqual(self.maya.ask("/play/api/%d/join" % gid, {})[0], 409)
+        link = made["path"].split("#", 1)[1]
+        self.assertEqual(self.guest(link, "POST", "/play/guest/api/%d/join" % gid, {})[0], 200)
+        # a whole Word Tiles game isn't needed: Will gives up; his page offers Play again, or another game for two
+        self.will.ask("/play/api/%d/resign" % gid, {"after": self.hub.games.game(gid)["seq"]})
+        mine = self.will.ask("/play/api/%d" % gid)[1]["again"]
+        self.assertEqual([k["kind"] for k in mine["kinds"]], ["wordtiles", "mancala", "mosaic", "hangman", "battleship", "bingo"])
+        status, next_game = self.will.ask("/play/api/%d/again" % gid, {"kind": "battleship"})
+        self.assertEqual((status, next_game["kind"], self.hub.games.game(next_game["id"])["invited"]), (200, "battleship", [self.hub.games.game(gid)["players"][1]]))
+        # Pat, on her page, is asked; she presses Play again at the same moment: it's Will's game she's asked to
+        theirs = self.guest(link, "GET", "/play/guest/api/%d" % gid)[1]["again"]["next"]
+        self.assertEqual((theirs["kind"], theirs["asked"], theirs["by"]), ("battleship", True, "will"))
+        self.assertEqual(self.guest(link, "POST", "/play/guest/api/%d/again" % gid, {"kind": "wordtiles"})[1]["error"], "next_taken")
+        # No thanks: it's gone from her page
+        self.assertEqual(self.guest(link, "POST", "/play/guest/api/%d/decline" % next_game["id"], {})[0], 200)
+        self.assertNotIn(next_game["id"], [g["id"] for g in self.guest(link, "GET", "/play/guest/api/games")[1]["games"]])
+        # a game for three with one asked by a link: one seat still anyone's
+        gid = self.will.ask("/play/api/start", {"kind": "wordtiles", "seats": 3})[1]["id"]
+        self.assertEqual(self.will.ask("/play/api/%d/guest" % gid, {"name": "Jo"})[0], 200)
+        self.assertEqual(self.will.ask("/play/api/%d" % gid)[1]["status"],
+                         "Waiting for Jo (will's guest) to join, and 1 more player: anyone on the hub can join from their Kindle or this page.")
+        self.assertTrue(self.maya.ask("/play/api/%d" % gid)[1]["can_join"])
+
+    def test_how_many_guests(self):
+        gids = [self.will.ask("/play/api/start", {"kind": "bingo"})[1]["id"] for _i in range(2)]
+        for n in range(8):
+            self.assertEqual(self.will.ask("/play/api/%d/guest" % gids[0], {"name": "Guest %d" % n})[0], 200)
+        status, why = self.will.ask("/play/api/%d/guest" % gids[1], {"name": "One more"})
+        self.assertEqual((status, why["error"]), (409, "too_many_guests"))
+        # the same name is the same guest: still fine
+        self.assertEqual(self.will.ask("/play/api/%d/guest" % gids[1], {"name": "guest 3"})[0], 200)
 
 
 class MancalaRules(unittest.TestCase):

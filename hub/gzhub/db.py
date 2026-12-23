@@ -220,6 +220,18 @@ CREATE TABLE IF NOT EXISTS game_next (
     by_user INTEGER,
     at INTEGER NOT NULL
 );
+-- a guest without a Kindle, asked to a game with a link to play on the hub's pages (gzhub/games.py's guest links,
+-- gzhub/play.py's guest page): what the link holds is kept only as its SHA-256, as a device's token is. The link is
+-- the guest's: it opens the games they play in or are asked to, and goes when they're forgotten (30 days unplayed)
+CREATE TABLE IF NOT EXISTS guest_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    guest_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    game_id INTEGER REFERENCES games(id) ON DELETE SET NULL,
+    by_user INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    used_at INTEGER
+);
 -- a person's daily paper (gzhub/paper.py): JSON, and a number that goes up with each change
 CREATE TABLE IF NOT EXISTS papers (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

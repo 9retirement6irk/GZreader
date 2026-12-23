@@ -28,6 +28,7 @@ local PairScreen = InputContainer:extend{
     on_cancel = nil,
     address = nil, -- typed into a browser (with `pin`)
     pin = nil,     -- 6 digits
+    address_note = nil, -- (without `pin`) what's said above the address, in place of "Same Wi-Fi as this Kindle…"
 }
 
 local function spacedPin(pin) return pin:sub(1, 3) .. " " .. pin:sub(4) end
@@ -83,7 +84,7 @@ function PairScreen:init()
         table.insert(group, gap)
     else
         table.insert(group, TextBoxWidget:new{
-            text = _("Same Wi-Fi as this Kindle. No camera? Open this address:") .. "\n" .. self.url,
+            text = (self.address_note or _("Same Wi-Fi as this Kindle. No camera? Open this address:")) .. "\n" .. self.url,
             face = Font:getFace("smallinfofont", 16),
             width = text_w,
             alignment = "center",

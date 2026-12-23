@@ -308,6 +308,9 @@ On a phone, the board shows three cards across. Open a game to use the full widt
   - **Mosaic**: tap tiles of one colour on a tray or in the middle, then one of your rows (the ones they fit are outlined) or the floor.
   - **Word Tiles**: tap a tile on your rack, then a square (a blank asks which letter); tap a tile you laid to take it back. **Play** sends the turn; **Swap…** and **Pass** as on a Kindle. Words are checked against GZreader's own word list, which the hub downloads from GZreader's site the first time (as it does the dictionary).
   - **Give up** ends the game, as on a Kindle.
+  - **At the end**, the page asks as a Kindle does: **Play again**, or another game for as many people. If someone asks first, their invite comes up there: **Play** or **No thanks**.
+  - **Someone without a Kindle?** While your game has a seat free, type their name and **Make a link**. **Copy the link** (or **Share…** on a phone) and send it to them. They open it on a phone or a computer and play in its browser, with no account. Their phone must be able to reach your hub.
+- **A guest's page** (the link): their game, **Play** or **No thanks** to the invite, and the board as anyone's; nothing else of your hub. If they have more than one game going, buttons at the top switch between them. At the end it asks **Play again** (the same game), and when you play again with them their page follows into the new game. The link keeps working for their next games until they haven't played for 30 days.
 - A win in the browser counts as one with people on the hub, in the Games tab's stats.
 - Not on the hub yet: challenges (the same puzzle for friends, fastest wins) are made and played on Kindles.
 

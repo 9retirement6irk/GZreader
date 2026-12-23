@@ -45,6 +45,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - Never run `keeps.py --update` on a branch: add your file's line by hand.
 - A hub port of a Kindle game is checked against the Kindle's own code with luajit (`hub/tests/puzzles_side.lua`, `solo_side.lua`): the same seed must make the same puzzle, and the record played on the hub must be what a Kindle's `Sync` and `Board` make of it.
 - Playwright's `goto` to the same page with another `#…` is a hashchange, not a load: a page that reads the hash at load needs a `hashchange` listener too.
+- **Playwright's `wait_for_url` with a pattern** is already met when the page is on a matching address (`/play/*` while on `/play/12`): to wait for the next game's page, pass a function that checks the address changed.
 - The emulator's pw3 and scribe have no sound (`GZ_PLAYER_ANY=1` in `music_player_tabs.lua`); its Home can still be drawing a few seconds after start and paint over a page shown too early.
 - Flaky: the Word Tiles hub checks ("Will plays nil for nil"); the CPU budgets on a fast runner until #643 is merged; `gameboard_test.lua`'s "a word with all seven letters: the All seven trophy; the game has begun", when that second's hive is one its pangram alone finishes (Brilliant: the game is done, not begun). Rerun the job.
 
@@ -65,6 +66,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - New tests at the very end of `run_tests.lua` keep a PR out of the test build (every PR adds there). Put them beside the tests of the same feature.
 - A page that should show in every View must not ask which View is chosen (`View.applies` did, and the House board showed only in the Bookshelf view).
 - Notes' board draws columns on touch devices and rows of pages on Kindles with keys; keep both when changing it.
+- A secret a web page needs from its link goes after the `#` (the hub's guest page): browsers don't send it, so it's in no server's or proxy's log and no Referer. The page sends it in a header (`X-GZ-Guest-Link`), and the hub keeps only its SHA-256.
 - A game's watcher (`HG.watch`) stops by itself once the hub says the game is over, and Wi-Fi holds are kept by name (`hub game <id>`): two watchers of one game share one hold, and the first to stop drops it. To go on listening after the end (Play again's `follow`, `gzreader_gameagain.lua`), stop the table's watcher and start a new one each round.
 - On a colour Kindle a quick panel tile that is on is a rounded accent box with a pale wash inside; labels pass the wash as `bgcolor`.
 - A bar across the top (printing, downloads) lies over the top row; it lowers only small windows, never a full-screen page.

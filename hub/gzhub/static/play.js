@@ -7,6 +7,10 @@
   var prefix = root.getAttribute("data-prefix") || "", csrf = root.getAttribute("data-csrf") || "";
   var gameId = root.getAttribute("data-game"), soloKind = root.getAttribute("data-solo");
   var state = null, busy = false, polling = 0, note = "";
+  // A guest without a Kindle (gzhub/play.py's guest page): what their link holds is after the #, which a browser never
+  // sends in an address; it goes with each request instead. They see only their own games.
+  var guestLink = root.getAttribute("data-guest") ? decodeURIComponent((location.hash || "").replace(/^#/, "")) : null;
+  var guestInfo = null, guestMade = null, followSince = 0;
 
   function el(tag, cls, text) {
     var e = document.createElement(tag);
@@ -17,10 +21,15 @@
   function clear(e) { while (e.firstChild) e.removeChild(e.firstChild); }
 
   function ask(method, path, body) {
-    var opts = { method: method, credentials: "same-origin", headers: {} };
+    var opts = { method: method, credentials: guestLink !== null ? "omit" : "same-origin", headers: {} };
+    if (guestLink !== null) {
+      // (a guest's: the same questions, asked of the guest's part of the hub, with the link)
+      opts.headers["X-GZ-Guest-Link"] = guestLink;
+      path = path.replace(/^\/play\/api\//, "/play/guest/api/");
+    }
     if (body) {
       opts.headers["Content-Type"] = "application/json";
-      opts.headers["X-CSRF-Token"] = csrf;
+      if (guestLink === null) opts.headers["X-CSRF-Token"] = csrf;
       opts.body = JSON.stringify(body);
     }
     return fetch(prefix + path, opts).then(function (r) {
@@ -647,6 +656,7 @@
 
   // ------------------------------------------------------------ one game
   function load() {
+    followSince = 0;
     ask("GET", "/play/api/" + gameId).then(function (r) {
       if (!r.ok) { clear(root); root.appendChild(el("p", "flash err", (r.data && r.data.why) || "Couldn't load the game.")); return; }
       state = r.data;
@@ -655,10 +665,50 @@
     });
   }
 
+  // ------------------------------------------------------------ a guest without a Kindle
+  // Their games (those they play in or are asked to), the one that wants them first; then that game as anyone's.
+  function guestStart(id) {
+    if (!guestLink) {
+      clear(root);
+      root.appendChild(el("p", "flash err", "This page needs the whole link you were sent: the part after the # is missing."));
+      return;
+    }
+    ask("GET", "/play/api/games").then(function (r) {
+      if (!r.ok) { clear(root); root.appendChild(el("p", "flash err", (r.data && r.data.why) || "Couldn't reach the hub.")); return; }
+      guestInfo = r.data;
+      gameId = String(id || r.data.current);
+      load();
+    });
+  }
+
+  // Another game on this page: a guest's in place (their link is the page's), anyone else's at its own address.
+  function openGame(id) {
+    if (guestLink !== null) { polling++; state = null; note = ""; guestStart(id); window.scrollTo(0, 0); return; }
+    location.href = prefix + "/play/" + id;
+  }
+
+  // After the end: wait for a game made after it (as a Kindle's table does), half an hour at most; then draw again.
+  function follow(mine) {
+    var a = state && state.again;
+    if (!a || (a.next && !a.next.over)) return;
+    if (!followSince) followSince = Date.now();
+    if (Date.now() - followSince > 30 * 60 * 1000) return;
+    ask("GET", "/play/api/" + gameId + "?follow=1&wait=25").then(function (r) {
+      if (mine !== polling) return;
+      if (r.ok) {
+        if (r.data.again && r.data.again.next) { state = r.data; draw(); return; }
+        follow(mine);
+      } else {
+        setTimeout(function () { if (mine === polling) follow(mine); }, 5000);
+      }
+    }, function () { setTimeout(function () { if (mine === polling) follow(mine); }, 5000); });
+  }
+
   // Wait for the next event (the hub holds the question up to 25 seconds), then draw again.
   function poll() {
     var mine = ++polling;
-    if (!state || state.state === "over") return;
+    if (state && state.state === "over") return follow(mine);
+    if (!state) return;
     ask("GET", "/play/api/" + gameId + "?after=" + state.seq + "&wait=25").then(function (r) {
       if (mine !== polling) return;
       if (r.ok) {
@@ -687,19 +737,165 @@
   }
 
   function status() {
+    if (state.can_join && (state.asked || guestLink !== null)) return state.by + " asks you to play " + state.title + ".";
     if (state.can_join) return "You can join this game.";
     return state.status || "";
+  }
+
+  // Join a game (yours to answer), then show it.
+  function joinGame(id) {
+    if (busy) return;
+    busy = true;
+    ask("POST", "/play/api/" + id + "/join", {}).then(function (r) {
+      busy = false;
+      if (r.ok) { openGame(id); return; }
+      note = (r.data && r.data.why) || "That didn't work.";
+      draw();
+    });
+  }
+
+  // Say no to a game you're asked to; then what's left (a guest: their next game).
+  function declineGame(id) {
+    if (busy) return;
+    busy = true;
+    ask("POST", "/play/api/" + id + "/decline", {}).then(function (r) {
+      busy = false;
+      if (!r.ok) { note = (r.data && r.data.why) || "That didn't work."; draw(); return; }
+      if (String(id) !== String(gameId)) { note = "You said no."; ask("GET", "/play/api/" + gameId).then(function (s) { if (s.ok) state = s.data; draw(); }); return; }
+      if (guestLink !== null) { polling++; guestStart(); return; }
+      location.href = prefix + "/play";
+    });
+  }
+
+  // Play again (or another game) with the same people, after this one; someone asked first: their game, drawn.
+  function playAgain(kind) {
+    if (busy) return;
+    busy = true;
+    ask("POST", "/play/api/" + gameId + "/again", { kind: kind }).then(function (r) {
+      busy = false;
+      if (r.ok) { openGame(r.data.id); return; }
+      note = r.data && r.data.error === "next_taken" ? "" : (r.data && r.data.why) || "That didn't work.";
+      ask("GET", "/play/api/" + gameId).then(function (s) { if (s.ok) state = s.data; draw(); poll(); });
+    });
+  }
+
+  // The end of a game with people (state.again): an invite to the game made after it, that game, or Play again.
+  function drawAgain() {
+    var a = state.again, nx = a.next, end = el("div", "card pad again");
+    if (!nx && !a.kinds.length) return null;
+    var tools = el("div", "tools playkinds");
+    if (nx && nx.asked && !nx.over) {
+      end.appendChild(el("h2", null, nx.kind === state.kind ? nx.by + " wants to play again" : nx.by + " asks you to play " + nx.title));
+      var play = el("button", null, "Play");
+      play.addEventListener("click", function () { joinGame(nx.id); });
+      var no = el("button", "plain", "No thanks");
+      no.addEventListener("click", function () { declineGame(nx.id); });
+      tools.appendChild(play);
+      tools.appendChild(no);
+    } else if (nx && (nx.playing || nx.mine) && !nx.over) {
+      end.appendChild(el("h2", null, nx.mine ? "You asked to play " + nx.title + " again" : "You're playing " + nx.title + " again"));
+      var go = el("button", null, "Open it");
+      go.addEventListener("click", function () { openGame(nx.id); });
+      tools.appendChild(go);
+    } else {
+      end.appendChild(el("h2", null, "Play again?"));
+      a.kinds.forEach(function (k) {
+        var b = el("button", k.kind === state.kind ? null : "plain", k.kind === state.kind ? "Play again" : k.title);
+        b.setAttribute("data-again", k.kind);
+        b.addEventListener("click", function () { playAgain(k.kind); });
+        tools.appendChild(b);
+      });
+      end.appendChild(el("p", "note", "With " + a["with"].join(" and ") + (a.kinds.length > 1 ? ": the same game, or another for as many." : ".")));
+    }
+    end.appendChild(tools);
+    return end;
+  }
+
+  // Someone without a Kindle: a link of their own to play this game in a browser, made here (not by a guest).
+  function drawGuestInvite() {
+    var box = el("div", "card pad guestinvite");
+    box.appendChild(el("h2", null, "Someone without a Kindle?"));
+    if (guestMade && guestMade.game === state.id) {
+      box.appendChild(el("p", null, guestMade.name + " can play from this link, on a phone or a computer, without an account. Send it to them:"));
+      var link = el("input");
+      link.type = "text";
+      link.readOnly = true;
+      link.value = guestMade.url;
+      link.setAttribute("aria-label", "Their link");
+      link.addEventListener("focus", function () { link.select(); });
+      box.appendChild(link);
+      var tools = el("div", "tools");
+      var copy = el("button", null, "Copy the link");
+      copy.addEventListener("click", function () {
+        var done = function () { copy.textContent = "Copied"; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(guestMade.url).then(done, function () { link.select(); });
+        else { link.select(); try { document.execCommand("copy"); done(); } catch (e) { /* (selected: they can copy it) */ } }
+      });
+      tools.appendChild(copy);
+      if (navigator.share) {
+        var share = el("button", "plain", "Share…");
+        share.addEventListener("click", function () { navigator.share({ title: state.title, text: "Play " + state.title + " with me", url: guestMade.url }).catch(function () {}); });
+        tools.appendChild(share);
+      }
+      box.appendChild(tools);
+      box.appendChild(el("p", "note", "Their phone or computer must reach this hub. The link opens only their games here."));
+      return box;
+    }
+    box.appendChild(el("p", "note", "Make them a link to play this game in a browser, without an account."));
+    var form = el("form", "tools");
+    var name = el("input");
+    name.type = "text";
+    name.maxLength = 30;
+    name.placeholder = "Their name";
+    name.setAttribute("aria-label", "Their name");
+    var make = el("button", null, "Make a link");
+    form.appendChild(name);
+    form.appendChild(make);
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var who = name.value.trim();
+      if (!who || busy) return;
+      busy = true;
+      ask("POST", "/play/api/" + gameId + "/guest", { name: who }).then(function (r) {
+        busy = false;
+        if (!r.ok) { note = (r.data && r.data.why) || "That didn't work."; draw(); return; }
+        guestMade = { game: state.id, name: who, url: r.data.url || (location.origin + prefix + r.data.path) };
+        ask("GET", "/play/api/" + gameId).then(function (s) { if (s.ok) state = s.data; note = ""; draw(); });
+      });
+    });
+    box.appendChild(form);
+    return box;
+  }
+
+  // A guest's games, when there's more than one going: a strip to switch between them.
+  function guestStrip() {
+    var bar = el("div", "guesthead");
+    bar.appendChild(el("p", "note", "Hello " + guestInfo.name + ". You're playing as " + guestInfo.host + "'s guest."));
+    var going = guestInfo.games.filter(function (x) { return x.state !== "over" || String(x.id) === String(gameId); });
+    if (going.length > 1) {
+      var list = el("div", "tools guestgames");
+      going.forEach(function (x) {
+        var b = el("button", String(x.id) === String(gameId) ? null : "plain", x.title + (x.asked ? " · asked" : x.my_turn ? " · your turn" : ""));
+        b.addEventListener("click", function () { if (String(x.id) !== String(gameId)) openGame(x.id); });
+        list.appendChild(b);
+      });
+      bar.appendChild(list);
+    }
+    return bar;
   }
 
   function draw() {
     clear(root);
     var head = el("div", "userhead");
-    var back = el("a", "iconbtn", "×");
-    back.href = prefix + "/play";
-    back.setAttribute("aria-label", "Back to Games");
-    head.appendChild(back);
+    if (guestLink === null) {
+      var back = el("a", "iconbtn", "×");
+      back.href = prefix + "/play";
+      back.setAttribute("aria-label", "Back to Games");
+      head.appendChild(back);
+    }
     head.appendChild(el("h1", null, state.title));
     root.appendChild(head);
+    if (guestLink !== null && guestInfo) root.appendChild(guestStrip());
     if (note) { var n = el("p", "flash err", note); n.setAttribute("role", "alert"); root.appendChild(n); }
     var card = el("div", "card pad playcard");
     var line = el("p", "status" + (state.my_turn ? " go" : ""), status());
@@ -712,7 +908,7 @@
     card.appendChild(board);
     var tools = el("div", "tools");
     if (state.can_join) {
-      var j = el("button", null, "Join this game");
+      var j = el("button", null, state.asked || guestLink !== null ? "Play" : "Join this game");
       j.addEventListener("click", function () {
         if (busy) return;
         busy = true;
@@ -723,6 +919,11 @@
         });
       });
       tools.appendChild(j);
+      if (state.asked) {
+        var nope = el("button", "plain", "No thanks");
+        nope.addEventListener("click", function () { declineGame(gameId); });
+        tools.appendChild(nope);
+      }
     }
     if (state.may_resign) {
       var g = el("button", "plain", "Give up");
@@ -733,10 +934,14 @@
     }
     if (tools.firstChild) card.appendChild(tools);
     root.appendChild(card);
+    var end = state.again && drawAgain();
+    if (end) root.appendChild(end);
+    if (state.can_invite_guest || (guestMade && guestMade.game === state.id)) root.appendChild(drawGuestInvite());
     var who = el("div", "card pad");
     who.appendChild(el("h2", null, "Playing"));
     var ul = el("ul", "rooms");
     state.players.forEach(function (p) { ul.appendChild(el("li", null, p.me ? p.name + " (you)" : p.name)); });
+    (state.invited || []).forEach(function (p) { ul.appendChild(el("li", "asked", p.me ? p.name + " (you: asked)" : p.name + " (asked)")); });
     who.appendChild(ul);
     if (state.lines && state.lines.length) {
       who.appendChild(el("h3", null, "What happened"));
@@ -2065,5 +2270,5 @@
     tools.appendChild(h);
   };
 
-  if (soloKind) soloLoad(); else if (gameId) load(); else showBoard();
+  if (guestLink !== null) guestStart(); else if (soloKind) soloLoad(); else if (gameId) load(); else showBoard();
 })();
