@@ -45,7 +45,17 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local Screen = Device.screen
-local function S(px) return Screen:scaleBySize(px) end
+-- Give the board the same proportions as the 526-wide prototype on a
+-- large portrait screen. Keep compact screens and landscape usable.
+local function boardScale()
+    local w, h = Screen:getWidth(), Screen:getHeight()
+    if type(w) ~= "number" or type(h) ~= "number" then return 1 end
+    return math.max(1, math.min(w / Screen:scaleBySize(526), h / Screen:scaleBySize(690), 1.6))
+end
+local function S(px) return Screen:scaleBySize(px * boardScale()) end
+local function face(size)
+    return Font:getFace("cfont", math.floor(size * boardScale() + 0.5))
+end
 
 local View = {
     ART = "v1",
@@ -76,7 +86,7 @@ local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 function View.textWidth(str, size, bold, max)
     local ok, w = pcall(function()
         local TextWidget = require("ui/widget/textwidget")
-        local tw = TextWidget:new{ text = tostring(str or ""), face = Font:getFace("cfont", size), bold = bold, max_width = max }
+        local tw = TextWidget:new{ text = tostring(str or ""), face = face(size), bold = bold, max_width = max }
         local width = tw:getSize().w
         tw:free()
         return width
@@ -107,7 +117,7 @@ end
 --- wider than the card shares out between them.
 function View.sceneSize(n, pw, ph, gap, s)
     s = s or S
-    local want = math.max(s(28), math.min(s(64), math.floor(ph * 0.32)))
+    local want = math.min(s(32), math.floor(ph * 0.36))
     return math.min(want, math.floor((pw - s(18) - math.max(0, n - 1) * gap) / math.max(1, n)))
 end
 
@@ -872,7 +882,7 @@ end
 function View.bentoLayout(model, w, h, s)
     s = s or S
     if not model or w < s(240) or h < s(180) then return { fits = false, pages = {} } end
-    local pad, gap = s(12), s(8)
+    local pad, gap = s(14), s(10)
     local inner_w = w - 2 * pad
     local top, bottom = s(8), h - s(8)
     local L = { w = w, h = h, mode = model.mode, pages = {}, fits = true }
@@ -957,16 +967,19 @@ function View.bentoLayout(model, w, h, s)
     local has_scents = model.scents ~= nil
     -- (what goes under the two bands: the Scents card and the notes; the bands share the rest of the
     -- screen, so a tall screen (a Scribe) is filled rather than left empty under them)
-    local scents_reserve = has_scents and (s(56) + gap) or 0
+    local band_gap = h >= s(510) and s(24) or gap
+    local scent_h = h >= s(510) and s(64) or s(56)
+    local scents_reserve = has_scents and (scent_h + band_gap) or 0
     local notes_reserve = #(model.notes or {}) * (s(28) + s(4))
     -- (and the gap under the last band, when something comes after it)
-    local after_gap = (has_scents or notes_reserve > 0) and gap or 0
+    local after_gap = notes_reserve > 0 and gap or 0
     local free_h = bottom - y - scents_reserve - notes_reserve - after_gap
 
-    -- 1. Hero band (with rooms under it: a little under half of what's free; alone: what's free,
-    -- up to a size the dial and the small cards look right at)
+    -- Reserve room for three switches when possible. The thermostat
+    -- and quick cards share the larger band on a tall portrait screen.
     if has_hero then
-        local hero_h = has_rooms and math.max(s(160), math.floor((free_h - gap) * 0.45))
+        local available = free_h - band_gap
+        local hero_h = has_rooms and math.max(s(160), math.min(math.floor(available * 0.56), available - s(164)))
             or clamp(free_h, s(160), s(420))
         need(hero_h)
         if model.climate_hero and #(model.mini or {}) > 0 then
@@ -996,7 +1009,7 @@ function View.bentoLayout(model, w, h, s)
             end
             hero_h = band_h
         end
-        y = y + hero_h + gap
+        y = y + hero_h + ((has_rooms or has_scents) and band_gap or gap)
     end
 
     -- 2. Middle band: Featured room + Other rooms
@@ -1004,7 +1017,7 @@ function View.bentoLayout(model, w, h, s)
         -- (all that's left above the Scents card and the notes)
         local mid_h = math.max(s(124), bottom - y - scents_reserve - notes_reserve - after_gap)
         need(mid_h)
-        local per_card = math.max(2, math.floor((mid_h - s(36)) / s(42)))
+        local per_card = math.max(2, math.floor((mid_h - s(30) - s(4) + s(6)) / (s(36) + s(6))))
         local first_batch, extra = {}, {}
         for i, rm in ipairs(model.other_rooms or {}) do
             if i <= per_card then first_batch[#first_batch + 1] = rm
@@ -1018,7 +1031,7 @@ function View.bentoLayout(model, w, h, s)
         else
             put({ kind = "rooms_card", x = pad, y = y, w = inner_w, h = mid_h, rooms = first_batch })
         end
-        y = y + mid_h + gap
+        y = y + mid_h + (has_scents and band_gap or gap)
 
         -- Spill remaining rooms onto page 2+ cleanly
         local pos = 1
@@ -1036,7 +1049,7 @@ function View.bentoLayout(model, w, h, s)
 
     -- 3. Bottom band: Scents ONLY
     if has_scents then
-        local sh = s(56)
+        local sh = scent_h
         need(sh)
         put({ kind = "scents", x = pad, y = y, w = inner_w, h = sh, data = model.scents })
         y = y + sh + gap
@@ -1098,6 +1111,14 @@ local function buildHeaderZones(c, s, addZone, take)
     for _i, k in ipairs(keys) do addZone(k[1], k[2], btn_y, k[3], btn_h, take(), k[4]) end
 end
 
+-- The dial and the two keys share their geometry with their touch targets.
+local function climateLayout(x, y, w, h, s)
+    local pad = s(11)
+    local button = clamp(math.floor(h * 0.22), s(28), s(40))
+    local dial = math.min(s(96), h - s(58), w - pad * 2 - button - s(12))
+    return button, x + w - pad - button, dial, x + pad, y + math.floor((h - dial) / 2)
+end
+
 --- Pure interactive hit zones for a page's cards (in page-local coords).
 --- Used by View.build (5-way layout, shortcuts, Hot widgets) and Page:paintTo.
 function View.zones(cards, tab, house, s, shortcuts)
@@ -1128,12 +1149,7 @@ function View.zones(cards, tab, house, s, shortcuts)
         elseif c.kind == "climate_hero" then
             local d = c.data
             local e = d.device
-            local pad = s(11)
-            local btn_d = clamp(math.floor(ph * 0.2), s(26), s(38))
-            local bx = px + pw - pad - btn_d
-            local dial_d = math.min(ph - s(58), pw - pad * 2 - btn_d - s(12))
-            local dx = px + pad
-            local dy = py + math.floor((ph - dial_d) / 2)
+            local btn_d, bx, dial_d, dx, dy = climateLayout(px, py, pw, ph, s)
             addZone(d.row, dx, dy, dial_d, dial_d, take(), "dial", c)
             local unit = tabUnit(tab)
             local mid_y = py + math.floor(ph / 2)
@@ -1170,7 +1186,7 @@ function View.zones(cards, tab, house, s, shortcuts)
                 addZone({
                     text = devLabel(tab, house, l1),
                     callback = function() if tab and tab.run then tab:run(l1, l1.state == "on" and "off" or "on") end end,
-                }, px + pad, iy, pw - 2 * pad - l2_w, s(26), nil, "l1", c)
+                }, px + pad, iy, pw - 2 * pad - l2_w - s(6), s(26), nil, "l1", c)
                 if d.l2 then
                     local lx = px + pw - pad - l2_w - s(6)
                     addZone(d.l2_row, lx, iy + s(4), l2_w, s(20), nil, "l2", c)
@@ -1207,7 +1223,7 @@ function View.zones(cards, tab, house, s, shortcuts)
             for idx, rm in ipairs(c.rooms or {}) do
                 if ry + rh <= py + ph - s(4) then
                     local tw = rm.all_entry and s(46) or 0
-                    addZone(rm.room_entry, px + pad, ry, pw - 2 * pad - tw - s(4), rh, idx == 1 and take() or nil, "room" .. idx, c)
+                    addZone(rm.room_entry, px + pad, ry, pw - 2 * pad - tw - s(8), rh, idx == 1 and take() or nil, "room" .. idx, c)
                     if rm.all_entry then
                         local tx = px + pw - pad - tw - s(6)
                         addZone(rm.all_entry, tx - s(2), ry, tw + s(8), rh, nil, "toggle" .. idx, c)
@@ -1300,78 +1316,47 @@ local function paintCard(bb, x, y, w, h, fill, border_col, r)
     end
 end
 
----------------------------------------------------------------- the control desk's look
--- (the owner's mockups, 2026-12-16: the widget board's cards, each holding a physical control,
--- drawn with hard outlines and solid offset shadows so they hold on e-ink: no soft shading)
-
---- How far a card's or a key's hard shadow is set off.
-function View.shadow(s) return (s or S)(3) end
-
---- A board card: a hard shadow down and to the right, the card, a black outline.
+-- Flat cards and switches stay legible without colour on monochrome devices.
 local function deskCard(bb, x, y, w, h, fill, r, rgb)
-    r = r or S(12)
-    local o = View.shadow()
-    bb:paintRoundedRect(x + o, y + o, w, h, Shop().draw.gray(0.4), r)
-    paintBox(bb, x, y, w, h, fill or Blitbuffer.COLOR_WHITE, r, rgb)
-    bb:paintBorder(x, y, w, h, math.max(2, S(2)), Blitbuffer.COLOR_BLACK, r)
+    r = r or S(14)
+    paintBox(bb, x, y, w, h, fill, r, rgb)
+    bb:paintBorder(x, y, w, h, math.max(1, S(1)), Shop().draw.gray(0.48), r)
 end
 
---- A raised key (a scene, + and −, Play): a white cap with its edge showing under it; `round`: a
---- round one; `dark`: on a black card (a grey edge); `rgb`: the cap in a colour.
 local function paintKey(bb, x, y, w, h, opts)
-    opts = opts or {}
-    local D = Shop().draw
-    local r = opts.round and math.floor(math.min(w, h) / 2) or math.min(S(7), math.floor(h / 3))
-    local lift = math.max(2, math.min(S(3), math.floor(h / 6)))
-    local ch = h - lift
-    bb:paintRoundedRect(x, y + lift, w, ch, opts.dark and D.gray(0.45) or Blitbuffer.COLOR_BLACK, r)
-    paintBox(bb, x, y, w, ch, opts.off and D.gray(0.35) or Blitbuffer.COLOR_WHITE, r, opts.rgb)
-    bb:paintBorder(x, y, w, ch, math.max(1, S(1.5)), Blitbuffer.COLOR_BLACK, r)
-    return x + math.floor(w / 2), y + math.floor(ch / 2)
+    local r = math.floor(math.min(w, h) / 2)
+    paintCard(bb, x, y, w, h, opts.off and Shop().draw.gray(0.35) or Blitbuffer.COLOR_WHITE,
+        not opts.dark and Blitbuffer.COLOR_BLACK or nil, r)
+    return x + math.floor(w / 2), y + math.floor(h / 2)
 end
 
---- A rocker switch, upright: the half that's pressed in is black (the top when on).
-local function paintRocker(bb, x, y, w, h, on, rgb)
-    local r = math.min(S(5), math.floor(w / 4))
-    local o = math.max(1, S(2))
-    bb:paintRoundedRect(x + o, y + o, w, h, Shop().draw.gray(0.4), r)
-    bb:paintRoundedRect(x, y, w, h, Blitbuffer.COLOR_WHITE, r)
-    local half = math.floor(h / 2)
-    local py = on and y or (y + h - half)
-    paintBox(bb, x, py, w, half, Blitbuffer.COLOR_BLACK, r, on and rgb or nil)
-    bb:paintRect(x, y + half - math.max(1, S(1)), w, math.max(1, S(1.5)), Blitbuffer.COLOR_BLACK)
-    bb:paintBorder(x, y, w, h, math.max(1, S(1.5)), Blitbuffer.COLOR_BLACK, r)
+local function paintSwitch(bb, x, y, w, h, on, rgb)
+    local r = math.floor(h / 2)
+    local ink = Blitbuffer.COLOR_BLACK
+    paintBox(bb, x, y, w, h, on and ink or Shop().draw.gray(0.12), r, rgb)
+    bb:paintBorder(x, y, w, h, math.max(1, S(1.5)), ink, r)
+    local cx = on and x + w - r or x + r
+    bb:paintCircle(cx, y + r, r - S(2), ink)
+    bb:paintCircle(cx, y + r, r - S(3), Blitbuffer.COLOR_WHITE)
 end
 
---- Where a fader's knob sits (pure): the knob's left edge for `frac` (0 to 1) along a track at x, w wide.
-function View.faderKnob(x, w, frac, knob_w)
-    frac = math.max(0, math.min(1, tonumber(frac) or 0))
-    return x + math.floor((w - knob_w) * frac + 0.5)
+function View.brightnessSteps(percent)
+    return clamp(math.floor((percent or 0) / 20), 0, 5)
 end
 
---- A fader lying across: a slot with `stops` marks, filled up to the knob (in `rgb` on a colour screen).
-local function paintFader(bb, x, y, w, h, frac, stops, rgb)
-    local D = Shop().draw
-    frac = math.max(0, math.min(1, tonumber(frac) or 0))
-    bb:paintRoundedRect(x, y, w, h, Blitbuffer.COLOR_WHITE, S(4))
-    for i = 1, (stops or 5) - 1 do
-        local mx = x + math.floor(w * i / (stops or 5))
-        bb:paintRect(mx, y + S(2), math.max(1, S(1)), h - S(4), D.gray(0.3))
+local function paintSteps(bb, x, y, sw, h, percent, rgb)
+    local filled = View.brightnessSteps(percent)
+    for i = 1, 5 do
+        local sx = x + (i - 1) * (sw + S(4))
+        paintBox(bb, sx, y, sw, h, i <= filled and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE,
+            S(2), i <= filled and rgb or nil)
+        bb:paintBorder(sx, y, sw, h, math.max(1, S(1)), Blitbuffer.COLOR_BLACK, S(2))
     end
-    bb:paintBorder(x, y, w, h, math.max(1, S(1.5)), Blitbuffer.COLOR_BLACK, S(4))
-    local slot_h = math.max(3, S(4))
-    local sy = y + math.floor((h - slot_h) / 2)
-    local kw = math.max(S(18), h)
-    local kx = View.faderKnob(x + S(3), w - S(6), frac, kw)
-    bb:paintRect(x + S(5), sy, w - S(10), slot_h, D.gray(0.75))
-    if kx > x + S(5) then paintBox(bb, x + S(5), sy, kx - x - S(5), slot_h, Blitbuffer.COLOR_BLACK, 0, rgb) end
-    local cx, cy = paintKey(bb, kx, y - S(3), kw, h + S(8), {})
-    bb:paintRect(cx - math.max(1, S(1)), cy - S(3), math.max(1, S(1.5)), S(6), Blitbuffer.COLOR_BLACK)
 end
 
 local function paintText(bb, str, size, x, y, opts)
     local D = Shop().draw
-    return D.text(bb, tostring(str or ""), Font:getFace("cfont", size), x, y, opts)
+    return D.text(bb, tostring(str or ""), face(size), x, y, opts)
 end
 
 local function paintPill(bb, menu, x, y, w, h, label, bg, fg, border, letter)
@@ -1457,24 +1442,31 @@ function Page:paintClimateHero(bb, ox, oy, c)
 
     -- (the mode at the right, as wide as it needs up to half the card; the name gets the rest)
     local mode_w = View.textWidth(mode_str, 12, true, math.floor(pw / 2))
-    paintText(bb, mode_str, 12, px + pw - pad - mode_w, py + pad, { bold = true, color = accent or Blitbuffer.COLOR_WHITE, max_width = math.floor(pw / 2) })
-    paintText(bb, devLabel(self.tab, self.house, e), 12, px + pad, py + pad, { color = Shop().draw.gray(0.25), max_width = math.max(S(20), pw - 2 * pad - mode_w - S(8)) })
+    bb:paintBorder(px + pw - pad - mode_w - S(7), py + pad, mode_w + S(10), S(20),
+        math.max(1, S(1)), Shop().draw.gray(0.65), S(4))
+    paintText(bb, mode_str, 12, px + pw - pad - mode_w - S(2), py + pad + S(2), { bold = true, color = accent or Blitbuffer.COLOR_WHITE, max_width = math.floor(pw / 2) })
+    paintText(bb, devLabel(self.tab, self.house, e), 12, px + pad, py + pad, { color = Shop().draw.gray(0.25), max_width = math.max(S(20), pw - 2 * pad - mode_w - S(12)) })
 
-    local btn_d = clamp(math.floor(ph * 0.2), S(26), S(38))
-    local bx = px + pw - pad - btn_d
-    local dial_d = math.min(ph - S(58), pw - pad * 2 - btn_d - S(12))
-    local dx = px + pad
-    local dy = py + math.floor((ph - dial_d) / 2)
-
+    local btn_d, bx, dial_d, dx, dy = climateLayout(px, py, pw, ph, S)
     local fit = View.fitting(e, self.colour)
-    local img = art(fit, dial_d, dial_d)
-    if img then
-        bb:alphablitFrom(img, dx, dy, 0, 0, img:getWidth(), img:getHeight())
-    else
-        bb:paintCircle(dx + math.floor(dial_d / 2), dy + math.floor(dial_d / 2), math.floor(dial_d / 2) - 2, Blitbuffer.COLOR_WHITE)
-    end
+    local cx, cy = dx + math.floor(dial_d / 2), dy + math.floor(dial_d / 2)
+    local radius = math.floor(dial_d / 2)
+    bb:paintCircle(cx, cy, radius, Shop().draw.gray(0.86))
+    bb:paintCircle(cx, cy, radius - S(2), Blitbuffer.COLOR_BLACK)
+    local ticks = self.colour and accent_hex or "#ffffff"
+    local img = art({ key = "bento-ring-" .. ticks:sub(2), svg = function()
+        local marks = {}
+        for i = 0, 23 do
+            local angle = math.pi * i / 12
+            local x, y = math.cos(angle), math.sin(angle)
+            marks[#marks + 1] = line(114 + x * 87, 114 + y * 87, 114 + x * 104, 114 + y * 104, ticks, 10)
+        end
+        return '<svg xmlns="http://www.w3.org/2000/svg" width="228" height="228" viewBox="0 0 228 228">' .. table.concat(marks) .. '</svg>'
+    end }, dial_d, dial_d)
+    if img then bb:alphablitFrom(img, dx, dy, 0, 0, img:getWidth(), img:getHeight()) end
     if fit.text then
-        paintText(bb, fit.text, 17, dx + math.floor(dial_d / 2), dy + math.floor(dial_d / 2), { center = true, middle = true, bold = true })
+        paintText(bb, fit.text, 19, cx, cy, { center = true, middle = true, bold = true,
+            color = Blitbuffer.COLOR_WHITE, max_width = math.floor(dial_d * 0.67) })
     end
     if cz.dial and cz.dial.letter then Shop().draw.badge(bb, self.menu, cz.dial.letter, dx, dy, S(16)) end
 
@@ -1482,9 +1474,9 @@ function Page:paintClimateHero(bb, ox, oy, c)
     local function stepBtn(dir, by, label)
         local t = Ha.nextTarget(e, dir, unit)
         local can = e.target ~= nil and t ~= e.target
-        -- (a round raised key; greyed when it can go no further)
-        local cx, cy = paintKey(bb, bx, by, btn_d, btn_d, { round = true, dark = true, off = not can })
-        paintText(bb, label, 16, cx, cy, { center = true, middle = true, bold = true, color = Blitbuffer.COLOR_BLACK })
+        -- (a round key; greyed when it can go no further)
+        local kx, ky = paintKey(bb, bx, by, btn_d, btn_d, { dark = true, off = not can })
+        paintText(bb, label, 17, kx, ky, { center = true, middle = true, bold = true, color = Blitbuffer.COLOR_BLACK })
     end
     local mid_y = py + math.floor(ph / 2)
     stepBtn(1, mid_y - btn_d - S(4), "+")
@@ -1496,6 +1488,27 @@ function Page:paintClimateHero(bb, ox, oy, c)
     if d.humidity then
         paintText(bb, T(_("%1 RH"), d.humidity), 12, px + pw - pad - S(52), fy, { color = Shop().draw.gray(0.25), max_width = S(52) })
     end
+end
+
+-- Match a few common scene names. Keep an initial for custom scenes
+-- rather than giving an unknown action a misleading symbol.
+local sceneIcons = {
+    morning = '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>',
+    reading = '<path d="M4 20Q4 17 7 17H20M7 2H20V22H7Q4 22 4 19V5Q4 2 7 2Z"/>',
+    dinner = '<path d="M6 2v8a3 3 0 0 0 6 0V2M9 2v20M18 2v20M15 2v7h3"/>',
+    goodnight = '<path d="M21 13A9 9 0 1 1 11 3A7 7 0 0 0 21 13Z"/>',
+    movie = '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M10 9l5 3-5 3Z"/>',
+    leaving = '<path d="M11 4H4V20H11M9 12H22M16 6l6 6-6 6"/>',
+}
+
+local function sceneIcon(label, size)
+    local key = label:lower():gsub("%s", "")
+    if key == "night" or key == "bedtime" then key = "goodnight" end
+    if not sceneIcons[key] then return end
+    return art({ key = "bento-scene-" .. key, svg = function()
+        return '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#111111" stroke-width="2">'
+            .. sceneIcons[key] .. '</svg>'
+    end }, size, size)
 end
 
 function Page:paintMiniCard(bb, ox, oy, c)
@@ -1514,10 +1527,16 @@ function Page:paintMiniCard(bb, ox, oy, c)
         local sy = py + math.floor((ph - cd) / 2) + S(2)
         for i, sr in ipairs(scenes) do
             local cx = sx + (i - 1) * (cd + gap)
-            -- (a raised key for each scene, its first letter on the cap)
             local kx, ky = paintKey(bb, cx, sy, cd, cd, {})
-            local ch = tostring(sr.text or ""):sub(1, 1):upper()
-            paintText(bb, ch, cd >= S(44) and 18 or 12, kx, ky, { center = true, middle = true, bold = true })
+            local label = tostring(sr.text or "")
+            local icon = sceneIcon(label, math.floor(cd * 0.58))
+            if icon then
+                bb:alphablitFrom(icon, kx - math.floor(icon:getWidth() / 2), ky - math.floor(icon:getHeight() / 2),
+                    0, 0, icon:getWidth(), icon:getHeight())
+            else
+                local ch = label:match("^.[\128-\191]*") or ""
+                paintText(bb, ch:upper(), 12, kx, ky, { center = true, middle = true, bold = true })
+            end
         end
         if scenes[1] then
             paintText(bb, scenes[1].text or "", 11, px + S(9), py + ph - S(18), { color = D.gray(0.65), max_width = pw - S(18) })
@@ -1544,12 +1563,12 @@ function Page:paintMiniCard(bb, ox, oy, c)
     if dot then bb:paintCircle(px + pw - S(12), py + S(13), S(4), dot) end
 
     -- (the drawing grows with the card: a Scribe's tall cards aren't left empty)
-    local art_s = math.max(S(16), math.min(ph - S(34), math.floor(pw * 0.45), S(160)))
+    local art_s = math.max(S(16), math.min(ph - S(34), math.floor(pw * 0.36), S(44)))
     local fit = View.fitting(e, self.colour)
     local img = art(fit, art_s, art_s)
-    if img then bb:alphablitFrom(img, px + S(8), py + ph - art_s - S(6), 0, 0, img:getWidth(), img:getHeight()) end
+    if img then bb:alphablitFrom(img, px + S(8), py + math.floor((ph - art_s + S(18)) / 2), 0, 0, img:getWidth(), img:getHeight()) end
     local st = HA().stateText(e) or ""
-    paintText(bb, st, 12, px + S(12) + art_s, py + ph - S(22), { bold = true, max_width = pw - art_s - S(18) })
+    paintText(bb, st, 12, px + S(12) + art_s, py + math.floor(ph / 2) + S(9), { middle = true, bold = true, max_width = pw - art_s - S(18) })
     if cz.card and cz.card.letter then D.badge(bb, self.menu, cz.card.letter, px - S(3), py - S(3), S(16)) end
 end
 
@@ -1589,7 +1608,8 @@ function Page:paintFeaturedRoom(bb, ox, oy, c)
         paintCard(bb, px + pad, iy, pw - 2 * pad, bh, Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_BLACK, S(8))
         local l1 = d.l1
         local l1_on = l1.state == "on"
-        local l1_txt = devLabel(self.tab, self.house, l1) .. " · " .. (Ha.stateText(l1) or "")
+        local status = l1_on and l1.dim and l1.bri and (l1.bri .. "%") or Ha.stateText(l1)
+        local l1_txt = devLabel(self.tab, self.house, l1) .. " · " .. (status or "")
         local l2_w = d.l2 and View.pillWidth(devLabel(self.tab, self.house, d.l2), pw - 2 * pad, S) or 0
         paintText(bb, l1_txt, 12, px + pad + S(8), iy + S(6), { bold = true, max_width = pw - 2 * pad - l2_w - S(16) })
 
@@ -1604,11 +1624,11 @@ function Page:paintFeaturedRoom(bb, ox, oy, c)
 
         if l1.dim then
             local bar_y = iy + bh - S(18)
-            -- (a fader across the five places a tap sets: 20% to 100%)
+            -- (five segments aligned with the tap targets: 20% to 100%)
             local sw = math.floor((pw - 2 * pad - S(16) - 4 * S(4)) / 5)
             local cur_bri = l1_on and (l1.bri or 100) or 0
             local seg_col = self.colour and colourOf(l1.rgb or View.WARM_BULB) or nil
-            paintFader(bb, px + pad + S(8), bar_y - S(2), 5 * sw + 4 * S(4), S(13), cur_bri / 100, 5, seg_col)
+            paintSteps(bb, px + pad + S(8), bar_y - S(2), sw, S(13), cur_bri, seg_col)
         end
         iy = iy + bh + S(6)
     end
@@ -1636,10 +1656,15 @@ end
 function Page:paintRoomsCard(bb, ox, oy, c)
     local D = Shop().draw
     local px, py, pw, ph = ox + c.x, oy + c.y, c.w, c.h
-    deskCard(bb, px, py, pw, ph, D.gray(0.08))
+    paintCard(bb, px, py, pw, ph, D.gray(0.08), nil, S(14))
     local pad = S(10)
     paintText(bb, _("Rooms"), 13, px + pad, py + S(8), { bold = true, max_width = pw - 2 * pad })
 
+    local hint = _("Tap name or switch")
+    local hint_w = View.textWidth(hint, 11)
+    if hint_w + View.textWidth(_("Rooms"), 13, true) + S(30) <= pw then
+        paintText(bb, hint, 11, px + pw - pad - hint_w, py + S(9), { color = D.gray(0.65) })
+    end
     local ry = py + S(30)
     local rh = S(36)
     for _i, rm in ipairs(c.rooms or {}) do
@@ -1655,9 +1680,7 @@ function Page:paintRoomsCard(bb, ox, oy, c)
                 local tx = px + pw - pad - tw - S(6)
                 local ty = ry + S(7)
                 local col = self.colour and on and colourOf(View.WARM_BULB) or nil
-                -- (a rocker switch for the room's lights: its top half pressed in when they're on)
-                local rw, rhh = S(22), rh - S(8)
-                paintRocker(bb, tx + math.floor((tw - rw) / 2), ty - S(3), rw, rhh, on, col)
+                paintSwitch(bb, tx, ty, tw, S(22), on, col)
             end
         end
         ry = ry + rh + S(6)
@@ -1739,11 +1762,22 @@ function Page:paintRoomEntity(bb, ox, oy, c)
     end
 
     local art_s = math.min(S(50), ph - S(26))
-    local fit = View.fitting(e, self.colour)
-    local img = art(fit, art_s, art_s)
-    if img then bb:alphablitFrom(img, px + pw - pad - art_s, py + pad, 0, 0, img:getWidth(), img:getHeight()) end
-    if fit.text then
-        paintText(bb, fit.text, 12, px + pw - pad - math.floor(art_s / 2), py + pad + math.floor(art_s / 2), { center = true, middle = true, bold = true })
+    if c.kind == "dimmer" then
+        -- Keep the switch above the five brightness targets.
+        local on = e.state == "on"
+        local x, y = px + pw - pad - S(36), py + pad
+        paintCard(bb, x, y, S(36), S(38), Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_BLACK, S(7))
+        local dot = self.colour and on and colourOf(e.rgb or View.WARM_BULB) or nil
+        bb:paintCircle(x + S(18), y + S(9), S(5), Blitbuffer.COLOR_BLACK)
+        bb:paintCircle(x + S(18), y + S(9), S(4), dot or (on and Blitbuffer.COLOR_BLACK or D.gray(0.12)))
+        paintCard(bb, x + S(10), y + S(17), S(16), S(16), on and Blitbuffer.COLOR_BLACK or D.gray(0.16), Blitbuffer.COLOR_BLACK, S(2))
+    else
+        local fit = View.fitting(e, self.colour)
+        local img = art(fit, art_s, art_s)
+        if img then bb:alphablitFrom(img, px + pw - pad - art_s, py + pad, 0, 0, img:getWidth(), img:getHeight()) end
+        if fit.text then
+            paintText(bb, fit.text, 12, px + pw - pad - math.floor(art_s / 2), py + pad + math.floor(art_s / 2), { center = true, middle = true, bold = true })
+        end
     end
 
     paintText(bb, devLabel(self.tab, self.house, e), 13, px + pad, py + pad, { bold = true, max_width = pw - art_s - S(26) })
@@ -1754,9 +1788,9 @@ function Page:paintRoomEntity(bb, ox, oy, c)
         local cur_bri = on and (e.bri or 100) or 0
         local seg_col = self.colour and colourOf(e.rgb or View.WARM_BULB) or nil
         local bar_y = py + pad + S(44)
-        -- (a fader across the five places a tap sets: 20% to 100%)
+        -- (five segments aligned with the tap targets: 20% to 100%)
         local sw = math.floor((pw - 2 * pad - 4 * S(4)) / 5)
-        paintFader(bb, px + pad, bar_y - S(1), 5 * sw + 4 * S(4), S(14), cur_bri / 100, 5, seg_col)
+        paintSteps(bb, px + pad, bar_y - S(1), sw, S(14), cur_bri, seg_col)
         if e.col then
             local cy = py + ph - pad - S(11)
             local cr = S(9)

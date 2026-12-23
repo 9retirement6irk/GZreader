@@ -1,7 +1,5 @@
 The **House** tab shows your [Home Assistant](https://www.home-assistant.io) rooms, so you can switch lights, thermostats, locks, garage doors, speakers, TVs and scenes from your e-reader. GZreader talks to Home Assistant directly over your Wi‑Fi. Not on the Kindle 2 and DX (no Wi‑Fi).
 
-<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/pw-house.png" alt="The House tab on a Paperwhite" width="300">
-
 The Kindle keeps a copy for the next visit. Changes are saved immediately. When nothing changes, the saved time is updated every ten minutes while the tab refreshes.
 
 ## Turning it on
@@ -23,7 +21,7 @@ Use an **administrator's** token to see your rooms. Another user's token still w
 
 In every view (Bookshelf, the lists or covers) the tab is a **Tactile Bento** board titled **Home Assistant**, combining widget-board cards with skeuomorphic controls:
 
-<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/pw-house-wall.png" alt="The House tab on a Paperwhite" width="300">
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/scribe-house-board.png" alt="House board on an emulated Scribe with colour enabled" width="300">
 
 - **Header**: **Home Assistant** with indoor temperature, lights on, and entry security at a glance, plus **Edit** and **Refresh** buttons.
 - **Climate hero & quick cards**: a black thermostat dial card with direct **−** / **+** buttons alongside 2×2 mini skeuomorphic cards for **Front door** (deadbolt), **Garage** (panelled door), **Porch** (wall toggle), and **Scenes** (quick circular buttons).
@@ -31,7 +29,7 @@ In every view (Bookshelf, the lists or covers) the tab is a **Tactile Bento** bo
 - **Scents**: a card at the foot showing your active fragrance and low-stock count (when Fragrance Cards are installed in Home Assistant).
 - On a colour screen: a lit room or porch card is tinted warm; bulb indicators show the bulb's colour; a locked door or shut garage is green and an unlocked or open one red (amber while jammed); the thermostat's arc is orange while heating and blue while cooling.
 
-Tap **Edit** (or hold the board) to show or hide individual **Board cards** or **Rooms and devices** directly from the House tab. The controls on the cards look like the things they are: a rocker switch for each room's lights, a fader across for a dimmer (tap along it to set 20% to 100%), and raised keys for scenes, the thermostat's **+** / **−** and a speaker's Play and volume.
+Tap **Edit** (or hold the board) to show or hide individual **Board cards** or **Rooms and devices** directly from the House tab. Tap the switch beside a room to turn its lights on or off. On a dimmer, tap one of the five segments to set 20%, 40%, 60%, 80% or 100% brightness. The thermostat's round **+** and **−** buttons change its target temperature. Scene buttons show a symbol or the first letter of the scene name.
 
 ### The featured room follows you
 
