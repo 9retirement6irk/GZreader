@@ -331,6 +331,20 @@ print("== looked at again while something transfers: the Kindle's own Wi-Fi serv
     PS.watchSchedule, PS.watching, PS.again = nil, nil, 0
 end)()
 
+print("== a driver asked through iw (the Paperwhite 3): on and off, nothing to give back")
+;(function()
+    local real_get, real_set = stub.get, stub.set
+    stub.get = function() if fail_get then return nil, fail_get end; return state end -- (no `how`: iw has none)
+    reset("on")
+    PS.hold("download")
+    check(sets[1] == false and state == "off" and PS.restore == true and PS.how == nil, "a download turns it off")
+    check((lines[1] or "") == "wifi: power saving off while transferring (download)", "the log has no driver's numbers then")
+    PS.release("download")
+    check(sets[2] == true and hows[2] == false and state == "on" and PS.restore == false, "and back on after it, with a plain \"on\"")
+    check((lines[2] or "") == "wifi: power saving back on", "which the log says once it reads on")
+    stub.get, stub.set = real_get, real_set
+end)()
+
 print("== left off by the last run (an update's restart, a crash): the next run puts it back")
 ;(function()
     local due = {}
