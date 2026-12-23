@@ -27,8 +27,9 @@ What it saves:
 - Laid out for the Kindle: of a picture the feed or page offers in several sizes, the smallest that fills the
   Kindle's screen width; with pictures on, the AI's order opens with a story that has a picture.
 
-What the household says (Customization → Daily paper, clean_settings): the order for everyone's paper (each Kindle's
-own, the AI editor's, mixed, newest first or by section), stories to lead with (mentioning given words, or from the
+What the household says (Customization → Daily paper, clean_settings): its sources (which of GZreader's own feeds are
+in everyone's paper, whatever a Kindle ticked: a Kindle's own ticks are for a paper it makes itself; and its own feeds,
+each on or off), the order for everyone's paper (each Kindle's own, the AI editor's, mixed, newest first or by section), stories to lead with (mentioning given words, or from the
 household's own feeds) or leave out, how old a story may be, and what the hub's AI is asked (notes for the editor;
 the summaries' length, style and notes). An edition carries `house` for the Kindle's Daily.arrange (house_view).
 
@@ -77,8 +78,8 @@ OWN_TOPIC = "Your feeds"
 MAX_LIST = 48          # feeds in a person's list (GZreader's own and theirs)
 MAX_HOUSEHOLD = 12     # the household's own feeds (Customization → Daily paper), added to everyone's
 
-# GZreader's own feeds' addresses (gzreader_daily.lua's DEFAULT_FEEDS; a test keeps them the same), for a preview of a
-# paper whose Kindle hasn't sent its list yet, and the household's preview.
+# GZreader's own feeds' addresses (gzreader_daily.lua's DEFAULT_FEEDS; a test keeps them the same): the household's
+# sources (Customization → Daily paper → Sources), in everyone's paper made here.
 DEFAULT_URLS = {
     "bbc-world": "https://feeds.bbci.co.uk/news/world/rss.xml", "npr-news": "https://feeds.npr.org/1001/rss.xml",
     "ars": "https://feeds.arstechnica.com/arstechnica/index", "bbc-tech": "https://feeds.bbci.co.uk/news/technology/rss.xml",
@@ -806,13 +807,18 @@ def clean_settings(raw):
         c = clean_feeds([f])
         if c:
             c[0]["topic"] = c[0]["topic"] or "Around here"
+            c[0]["on"] = f.get("on") is not False
             feeds.append(c[0])
+    # (the household's sources: each of GZreader's own feeds on or off, as it comes when never set)
+    from . import paper as plain
+    chosen = raw.get("sources") if isinstance(raw.get("sources"), dict) else {}
+    sources = {fid: chosen[fid] if isinstance(chosen.get(fid), bool) else not off for fid, _topic, _name, _site, off in plain.DEFAULT_FEEDS}
     def pick(key, choices, default):
         v = raw.get(key)
         return v if isinstance(v, (str, int)) and not isinstance(v, bool) and v in choices else default
     return {"on": raw.get("on") is not False, "ahead": raw.get("ahead") is not False, "hour": num("hour", 0, 23, WARM_FROM),
             "per_feed": num("per_feed", 1, 10, PER_FEED), "per_section": num("per_section", 3, 16, PER_SECTION),
-            "full": raw.get("full") is not False, "feeds": feeds[:MAX_HOUSEHOLD],
+            "full": raw.get("full") is not False, "feeds": feeds[:MAX_HOUSEHOLD], "sources": sources,
             # (the order and the choice of stories)
             "order": pick("order", ORDERS, "kindle"), "lead_words": words(raw.get("lead_words")),
             "lead_household": raw.get("lead_household") is True, "leave_out": words(raw.get("leave_out")),
@@ -853,9 +859,16 @@ def plain_sections(by_topic, order, per_feed, per_section):
 def house_of(s):
     """What of the household's settings goes into making an edition (an ask's `house`)."""
     return {"order": s["order"], "lead_words": s["lead_words"], "lead_household": s["lead_household"],
-            "household": [f["url"] for f in s["feeds"]], "leave_out": s["leave_out"], "fresh": s["fresh_hours"] * 3600,
+            "household": [f["url"] for f in s["feeds"] if f["on"]], "leave_out": s["leave_out"], "fresh": s["fresh_hours"] * 3600,
             "pick": s["ai_pick"], "ai_good": s["ai_good"], "editor_notes": s["editor_notes"],
             "summary": [s["summary_length"], s["summary_style"], s["summary_notes"]]}
+
+
+def sources_of(s):
+    """GZreader's own feeds the household has on (Customization → Daily paper → Sources), as feeds, in their order."""
+    from . import paper as plain
+    return [{"url": DEFAULT_URLS[fid], "name": name, "topic": topic} for fid, topic, name, _site, _off in plain.DEFAULT_FEEDS
+            if fid in DEFAULT_URLS and s["sources"].get(fid)]
 
 
 def house_view(house, lead):
@@ -1030,16 +1043,18 @@ class Paper:
                     house=house_of(s))
 
     def with_household(self, feeds, s=None):
-        """A person's feeds and the household's own (each address once)."""
+        """A person's paper's feeds: GZreader's own the household has on (the same for everyone: the GZreader feeds a
+        Kindle sends, ticked or not, are for a paper it makes itself), the person's own, and the household's own that
+        are on. Each address once."""
         s = s or self.settings()
-        have = {f["url"] for f in feeds}
-        return feeds + [f for f in s["feeds"] if f["url"] not in have]
-
-    def defaults_of(self, state):
-        """GZreader's own feeds a person's paper has ticked (the hub's Daily paper page's state), as a list of feeds."""
-        from . import paper as plain
-        return [{"url": DEFAULT_URLS[fid], "name": name, "topic": topic} for fid, topic, name, _site, off in plain.DEFAULT_FEEDS
-                if fid in DEFAULT_URLS and plain.default_on(state, fid, off)]
+        ours = set(DEFAULT_URLS.values())
+        out = sources_of(s)
+        have = {f["url"] for f in out}
+        for f in feeds:
+            if f["url"] not in ours and f["url"] not in have:
+                out.append(f)
+                have.add(f["url"])
+        return out + [f for f in s["feeds"] if f["on"] and f["url"] not in have]
 
     # ------------------------------------------------------------ a person's feeds
     def _path(self, user_id):
@@ -1473,7 +1488,8 @@ class Paper:
             ask.update(per_feed=s["per_feed"], per_section=s["per_section"])
             # (made with the household's settings; a change to them makes a new edition. Only the Kindle's ask is kept.)
             made = self.making(s, ask)
-            sig = _id(json.dumps([feeds, day, made], sort_keys=True))
+            # (the household's sources and feeds in it: a change to them makes a new edition)
+            sig = _id(json.dumps([self.with_household(feeds, s), day, made], sort_keys=True))
             job = self.jobs.get(dev["id"])
             start = not job or job["sig"] != sig or (job["done"].is_set() and self.clock() - job["started"] > EDITION_KEEP)
             if start:

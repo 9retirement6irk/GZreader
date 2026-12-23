@@ -1191,6 +1191,10 @@ def paper_form(config, csrf, entry, manager):
         boxes.append('<label class="tick"><input type="checkbox" name="d_%s" value="1"%s> %s <small>%s</small></label>'
                      % (feed_id, " checked" if paper.default_on(state, feed_id, off) else "", escape(name), escape(site)))
     count = ("%d of their own feed%s, sealed." % (own, "" if own == 1 else "s")) if own else "None of their own feeds here."
+    # (when the hub makes the paper, GZreader's own feeds in it are the household's: Customization → Daily paper → Sources)
+    where = ('<a href="%s/dailypaper">Customization → Daily paper</a>' % escape(config.prefix)) if manager else "Customization → Daily paper, by a manager"
+    hub_note = ('<p class="note">The hub makes the paper: GZreader\'s own feeds in it are the household\'s, set under %s. These ticks are for a paper '
+                '%s Kindle makes itself.</p>' % (where, "your" if not manager else "their")) if entry.get("hub_paper") else ""
     own_part = ('<p class="note">%s</p><div data-vault="paper" data-person="%d">%s</div>' % (count, person["id"], locked_html("their own feeds")) if manager
                 else '<p class="note">%s Add or change them on your Kindle.</p>'
                 % ("%d of your own feed%s, kept sealed for your other Kindles (also sent in readable form when your Kindle asks the hub to make an edition)." % (own, "" if own == 1 else "s")
@@ -1198,10 +1202,10 @@ def paper_form(config, csrf, entry, manager):
     return ('<p><a class="button plain" href="%s/paper/%d/preview">%sPreview %s paper</a> <span class="note">as the hub would make it today</span></p>'
             % (escape(config.prefix), person["id"], icon("paper", 18), "your" if not manager else escape(person_name(person)) + "'s")) + (
             '<form method="post" action="%s/paper/%d/save" id="paper-%d">%s'
-            '<p><label class="switch"><input type="checkbox" name="enabled" value="1"%s> <b>Daily paper on</b></label></p>'
+            '<p><label class="switch"><input type="checkbox" name="enabled" value="1"%s> <b>Daily paper on</b></label></p>%s'
             '<div class="ticks">%s</div><p><button>%sSave</button></p></form>'
             '<h3 style="margin-top:22px">%sOwn feeds%s</h3>%s'
-            % (escape(config.prefix), person["id"], person["id"], hidden(csrf), " checked" if state["enabled"] else "", "".join(boxes), icon("check", 18, 2.2),
+            % (escape(config.prefix), person["id"], person["id"], hidden(csrf), " checked" if state["enabled"] else "", hub_note, "".join(boxes), icon("check", 18, 2.2),
                "", "" if rev else ' <span class="note">(not kept here yet: their first Kindle to check in brings its own)</span>', own_part))
 
 
@@ -1963,15 +1967,33 @@ def paper_ai_part(config, s, ai_line):
                escape(order_system(s["ai_good"], True, s["editor_notes"])), escape(summary_system(s["summary_length"], s["summary_style"], s["summary_notes"]))))
 
 
+def paper_sources_part(s, rows):
+    """Customization → Daily paper → Sources: GZreader's own feeds by section, each on or off in everyone's paper made
+    here; then the household's own feeds (`rows`, their form's rows), each on or off. (`switches`: this form has them.)"""
+    boxes, topic_now = [], None
+    for feed_id, topic, name, site_, _off in paper.DEFAULT_FEEDS:
+        if topic != topic_now:
+            boxes.append('<div class="topic">%s</div>' % escape(topic))
+            topic_now = topic
+        boxes.append('<label class="tick"><input type="checkbox" name="src_%s" value="1"%s> %s <small>%s</small></label>'
+                     % (feed_id, " checked" if s["sources"].get(feed_id) else "", escape(name), escape(site_)))
+    return ('<input type="hidden" name="switches" value="1"><h3 style="margin-top:22px">Sources</h3>'
+            '<p class="note">GZreader\'s own feeds in everyone\'s paper made here, by section. A Kindle\'s own ticks count only for a paper it makes itself.</p>'
+            '<div class="ticks">%s</div>'
+            '<h3 style="margin-top:22px">The household\'s own feeds</h3><p class="note">In everyone\'s paper when ticked (local news, say), under their section: '
+            'a new section\'s name makes a new section. Empty a row to take it out.</p>%s' % ("".join(boxes), rows))
+
+
 def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error=None):
     """Customization → Daily paper (managers): the paper the hub makes for every Kindle, for the whole household."""
     flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
     pre = escape(config.prefix)
     hours = "".join('<option value="%d"%s>%02d:00</option>' % (h, " selected" if h == s["hour"] else "", h) for h in range(24))
-    feeds = "".join('<div class="feedrow"><input type="text" name="f_name_%d" value="%s" placeholder="Name" aria-label="Name">'
+    feeds = "".join('<div class="feedrow"><label class="on" title="In everyone\'s paper"><input type="checkbox" name="f_on_%d" value="1"%s '
+                    'aria-label="In everyone\'s paper"></label><input type="text" name="f_name_%d" value="%s" placeholder="Name" aria-label="Name">'
                     '<input type="text" name="f_topic_%d" value="%s" placeholder="Section" aria-label="Section">'
                     '<input type="text" name="f_url_%d" value="%s" placeholder="https://… (the feed\'s address)" aria-label="Address"></div>'
-                    % (i, escape(f.get("name") or ""), i, escape(f.get("topic") or ""), i, escape(f["url"]))
+                    % (i, " checked" if f.get("on", True) else "", i, escape(f.get("name") or ""), i, escape(f.get("topic") or ""), i, escape(f["url"]))
                     for i, f in enumerate(s["feeds"] + [{"url": "", "name": "", "topic": ""}] * 2))
     ai = ("On: the hub writes the AI edition's summaries and puts papers in order (%s)." % escape(ai_paper["model"])) if ai_paper and ai_paper["on"] else \
         ("Off: nothing below is asked of it until it's on." if ai_paper else "The hub's AI isn't set up: each Kindle asks its own AI key, without these settings.")
@@ -1986,14 +2008,15 @@ def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error
             '<span class="note">a story the feed only begins: its own page fetched</span></p>'
             '<p class="nums"><span><input type="text" inputmode="numeric" name="per_feed" value="%d" size="3" aria-label="Stories from each feed"> stories from each feed</span>'
             '<span><input type="text" inputmode="numeric" name="per_section" value="%d" size="3" aria-label="Stories in each section"> stories in each section</span></p>'
-            '%s%s'
-            '<h3 style="margin-top:18px">The household\'s own feeds</h3><p class="note">Added to everyone\'s paper (local news, say), under their section. '
-            'Empty a row to take it out.</p>%s'
+            '%s%s%s'
             '<p><button>%sSave</button> <a class="button plain" href="%s/dailypaper/preview">Preview the household\'s paper</a></p></form></div>'
             % (flash, pre, hidden(csrf), " checked" if s["on"] else "", " checked" if s["ahead"] else "", hours, readers, " checked" if s["full"] else "",
-               s["per_feed"], s["per_section"], paper_order_part(s), paper_ai_part(config, s, ai), feeds, icon("check", 18, 2.2), pre))
-    style = ".nums { display: flex; flex-wrap: wrap; gap: 10px 28px; } .nums input { width: 4em; text-align: center; } .feedrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.4fr); gap: 8px; margin: 0 0 8px; } .feedrow input { width: 100%; }" \
-            " @media (max-width: 640px) { .feedrow { grid-template-columns: 1fr; padding-bottom: 8px; border-bottom: 1px dashed var(--edge); } }" + DAILYPAPER_STYLE
+               s["per_feed"], s["per_section"], paper_sources_part(s, feeds), paper_order_part(s), paper_ai_part(config, s, ai), icon("check", 18, 2.2), pre))
+    style = ".nums { display: flex; flex-wrap: wrap; gap: 10px 28px; } .nums input { width: 4em; text-align: center; }" \
+            " .feedrow { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.4fr); align-items: center; gap: 8px; margin: 0 0 8px; }" \
+            " .feedrow input[type=text] { width: 100%; } .feedrow .on input { width: 20px; height: 20px; margin: 0 4px; accent-color: var(--good); }" \
+            " @media (max-width: 640px) { .feedrow { grid-template-columns: auto minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px dashed var(--edge); }" \
+            " .feedrow input[name^=f_topic], .feedrow input[name^=f_url] { grid-column: 1 / -1; } }" + DAILYPAPER_STYLE
     return page(config, "Daily paper", "<style>%s%s</style>" % (NOTES_STYLE, style) + custom_tabs(config, "dailypaper") + body, user, csrf, tab="dailypaper")
 
 

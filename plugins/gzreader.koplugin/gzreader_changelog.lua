@@ -75,6 +75,7 @@ return {
             { short = "Keep the current Wi-Fi connection safe during sharing", text = "If the Kindle cannot identify its current network, GZreader waits before replacing or forgetting saved networks. A password change for the connection in use is tried again after switching networks." },
             { short = "Auto Wi-Fi reuses the last scan when retrying a saved network", text = "After a dropped connection, Auto keeps Wi-Fi on through the retry and turns it off again after use. When a transfer has finished, the Kindle can restore Wi-Fi power saving before going to sleep." },
             { short = "Bluetooth respects the device you switched to", text = "After turning Wi-Fi off or waking, GZreader checks Bluetooth again before reconnecting audio. If you switched devices or turned Bluetooth off in the meantime, it leaves your choice alone." },
+            { short = "Device hub: the household's sources, each of GZreader's feeds and its own on or off for everyone's paper", text = "On the device hub, Customization → Daily paper → Sources lists GZreader's own feeds by section, each on or off in everyone's paper made on the hub, and each of the household's own feeds has its own switch. A Kindle's own feed ticks count only for a paper it makes itself." },
         },
     },
     {

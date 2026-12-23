@@ -2986,6 +2986,8 @@ class DailyPaperOnHub(HubCase):
                 return self.PNG, "image/png"
             return None, "http_404"
         self.hub.paper.fetch = fetch
+        # (the household's sources: GZreader's own feeds, out of reach here, off unless a test turns them on)
+        self.hub.paper.save(dict(self.hub.paper.settings(), sources={fid: False for fid in self.hub.paper.settings()["sources"]}))
 
     device_of = AiGateway.device_of
     call = AiGateway.call
@@ -3219,7 +3221,8 @@ class DailyPaperOnHub(HubCase):
         self.assertIn("Saved.", html.unescape(text))
         self.assertIn("1 address wasn't one", html.unescape(text))
         st = self.hub.paper.settings()
-        self.assertEqual((st["hour"], st["per_feed"], st["feeds"]), (5, 1, [{"url": "https://local.example.com/rss", "name": "Town News", "topic": "Around here"}]))
+        self.assertEqual((st["hour"], st["per_feed"], st["feeds"]),
+                         (5, 1, [{"url": "https://local.example.com/rss", "name": "Town News", "topic": "Around here", "on": True}]))
         status, ed = self.ask("will")
         self.assertEqual(status, 200)
         self.assertEqual([s["topic"] for s in ed["sections"]], ["World", "Your feeds", "Around here"])
@@ -3244,15 +3247,90 @@ class DailyPaperOnHub(HubCase):
         status, text, _h = self.preview("/paper/%d/preview" % self.ids["maya"], member)
         self.assertEqual(status, 200)
         self.assertIn("Your paper", text)
-        # the household's: GZreader's own feeds (out of reach here) and the household's
+        # the household's: its sources (GZreader's own all off here) and its own feeds
         status, text, _h = self.preview("/dailypaper/preview")
         self.assertIn("Fair on Saturday", text)
-        self.assertIn("Couldn't be reached: BBC News", text)
+        self.assertNotIn("BBC News", text)
         # turned off: Kindles make their own
         self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "hour": "4", "per_feed": "5", "per_section": "8"})
         self.assertEqual(self.call("will", "/api/v1/paper/edition", {"day": time.strftime("%Y-%m-%d"), "feeds": self.FEEDS}), (409, {"error": "off"}))
         self.assertFalse(self.call("will", "/api/v1/checkin", {"paper": {"rev": 0}})[1]["paper"]["edition"])
         self.assertIn("changed the household's daily paper", " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
+
+    def test_the_households_sources(self):
+        from gzhub import dailypaper as D, paper as plain
+        # never set: GZreader's own feeds as they come (three there to tick on)
+        fresh = D.clean_settings({})
+        self.assertEqual(fresh["sources"], {fid: not off for fid, _t, _n, _s, off in plain.DEFAULT_FEEDS})
+        self.assertFalse(fresh["sources"]["hn"])
+        self.assertTrue(fresh["sources"]["bbc-world"])
+        self.assertEqual(D.clean_settings({"sources": {"hn": True, "bbc-world": "yes", "nobody": True}})["sources"]["hn"], True)
+        self.assertEqual(D.clean_settings({"sources": {"bbc-world": "yes"}})["sources"]["bbc-world"], True)   # (not a switch: as it comes)
+        self.assertNotIn("nobody", D.clean_settings({"sources": {"nobody": True}})["sources"])
+        bbc, npr = D.DEFAULT_URLS["bbc-world"], D.DEFAULT_URLS["npr-news"]
+        fetch = self.hub.paper.fetch
+
+        def with_bbc(url, *args):
+            if url in (bbc, npr):
+                self.fetched.append(url)
+                name = "BBC" if url == bbc else "NPR"
+                return ("<rss><channel><title>%s</title><item><title>%s story</title><link>https://%s.example.com/1</link>"
+                        "<description>Something happened.</description></item></channel></rss>" % (name, name, name.lower())).encode(), "application/rss+xml"
+            return fetch(url, *args)
+        self.hub.paper.fetch = with_bbc
+        # the page: Sources by section, each of GZreader's feeds a switch; the household's own feeds each with one
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn("Sources", page)
+        self.assertIn('name="switches" value="1"', page)
+        for part in ('name="src_bbc-world" value="1">', 'name="src_hn" value="1">', '<div class="topic">Good news</div>', 'name="f_on_0" value="1" checked'):
+            self.assertIn(part, page)
+        # BBC on, the rest off; the household's own feed there but off
+        status, text, _h = self.paper_form(switches="1", **{"src_bbc-world": "1"})
+        self.assertIn("Saved.", html.unescape(text))
+        st = self.hub.paper.settings()
+        self.assertEqual([fid for fid, on in st["sources"].items() if on], ["bbc-world"])
+        self.assertEqual(st["feeds"], [{"url": "https://local.example.com/rss", "name": "Town News", "topic": "Around here", "on": False}])
+        self.assertNotIn("local.example.com", " ".join(D.house_of(st)["household"]))
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn('name="src_bbc-world" value="1" checked', page)
+        self.assertIn('name="src_npr-news" value="1">', page)
+        self.assertIn('name="f_on_0" value="1" aria-label', page)
+        # a Kindle that ticked NPR (and not BBC): the household's sources instead; its own feeds kept; the household's feed left out
+        feeds = self.FEEDS + [{"url": npr, "name": "NPR", "topic": "World"}]
+        status, ed = self.ask("will", feeds=feeds)
+        self.assertEqual(status, 200, ed)
+        titles = [i["title"] for s in ed["sections"] for i in s["items"]]
+        self.assertIn("BBC story", titles)
+        self.assertIn("My own post", titles)
+        self.assertNotIn("NPR story", titles)
+        self.assertNotIn("Fair on Saturday", titles)
+        self.assertNotIn(npr, self.fetched)
+        self.assertNotIn("https://local.example.com/rss", self.fetched)
+        self.assertEqual(ed["sections"][0]["topic"], "World")
+        # the household's feed turned on, NPR too: a new edition for the same Kindle with both
+        self.paper_form(switches="1", f_on_0="1", **{"src_bbc-world": "1", "src_npr-news": "1"})
+        status, ed = self.ask("will", feeds=feeds)
+        titles = [i["title"] for s in ed["sections"] for i in s["items"]]
+        for title in ("BBC story", "NPR story", "Fair on Saturday", "My own post"):
+            self.assertIn(title, titles)
+        self.assertEqual([s["topic"] for s in ed["sections"]], ["World", "Your feeds", "Around here"])
+        # a form from a page before the switches: the sources as they were, its feeds on
+        self.paper_form(f_name_0="Town News")
+        st = self.hub.paper.settings()
+        self.assertEqual(sorted(fid for fid, on in st["sources"].items() if on), ["bbc-world", "npr-news"])
+        self.assertTrue(st["feeds"][0]["on"])
+        # the household's preview: its sources
+        status, text, _h = self.preview("/dailypaper/preview?again=1")
+        self.assertIn("BBC story", text)
+        self.assertIn("NPR story", text)
+        # each person's page says GZreader's feeds come from here while the hub makes the paper
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        self.assertIn("GZreader's own feeds in it are the household's", html.unescape(member.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        self.assertIn('href="/dailypaper">Customization → Daily paper</a>', html.unescape(self.web.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        self.paper_form(on="")
+        self.assertNotIn("GZreader's own feeds in it are the household's", html.unescape(member.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        self.assertIn("2 of GZreader's feeds", " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
 
     def paper_form(self, **more):
         """Customization → Daily paper's form as the page sends it (on, the household's feed, the usual numbers)."""
