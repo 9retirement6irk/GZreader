@@ -151,6 +151,16 @@ Documents are kept readable in the database and never logged. `checkin` also tak
 - **Try it**: `POST /ai/test` (managers) asks for one word with the saved key and model; recorded as a request (`what` "test", no Kindle) and shown as "Last tried" on Settings. Who set the key and when are kept in the settings (never the key).
 - **The page**: `GET /ai?period=month|30|all&failed=1`. Managers see the household, members their own use.
 
+## The daily paper
+
+`gzhub/dailypaper.py`. The hub makes each Kindle's daily paper: feeds, whole stories and pictures fetched once for the household (in parallel, kept: a feed 75 minutes, a page 2 days, a picture 3 days), summaries and the order through the AI gateway (a summary once a story, kept 4 days in `paper_summaries`).
+
+- **The feeds**: a Kindle sends the list its paper is made from (`paper.list`: `[{url, name, topic}]`, GZreader's own that are ticked and the person's own) at check-in when it changed, and with each request. Kept in `/data/paper/feeds/<person>.json` (mode 600), not in the database. The check-in answer's `paper.list` is the digest the hub has (null: none) and `paper.edition: true` says the hub makes papers. An address is never logged: its site only.
+- **An edition**: `POST /api/v1/paper/edition {day, tz, feeds, full, pictures, ai, ai_order, good, screen: {w, h, colour}}` → `200` the edition in `gzreader_daily.lua`'s shape (with `made_by: "hub"`; `ai: "hub"`, `summaries` and `ai_order` when the hub's AI did them; a story's picture as `pic: {id, kind}`), or `202 {wait}` while it's being made (a reverse proxy may cut a request after 100 s), `400`, or `502 {error}`. `GET /api/v1/paper/pictures/<id>` serves a picture.
+- **Laid out for the Kindle**: of the sizes a feed offers a picture in (`media:content` widths, `srcset`), the smallest at least two thirds of the screen's width; with pictures on, the AI is asked to open with a story with a picture.
+- **Made ahead**: every 10 minutes the hub looks for people whose local time (their Kindle's `tz`) is between 4 and 5 and who read a paper made here in the last 7 days, and makes theirs once that day, so feeds, pages, pictures and summaries are waiting. Its AI use is counted under the person, with no Kindle ("The hub" on the AI tab).
+- Feeds and pages are read as `gzreader_feeds.lua` and `gzreader_article.lua` read them, in Python.
+
 ## The vault
 
 The vault's script on a manager's Users page (`gzhub/static/vault.js`) does all the encryption in the manager's browser; the hub stores what it's given.

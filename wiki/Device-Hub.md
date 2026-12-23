@@ -209,7 +209,9 @@ What was asked and answered is never kept. The cost comes from the prices on the
 With nothing to set up, a person's devices share:
 
 - **the game board**: games in progress (pick up a crossword on another device), the history and achievements;
-- **the daily paper**: on or off, the feeds and the paper's settings. **Daily paper** on each person's page changes them. Your own feeds are locked like a sign-in.
+- **the daily paper**: on or off, the feeds and the paper's settings. **Daily paper** on each person's page changes them. Your own feeds are locked like a sign-in for the other Kindles.
+
+The hub also **makes the paper** each Kindle reads: see [Made on the hub](Daily-Paper#made-on-the-hub). For that the Kindles send it the feeds, your own included, readable.
 
 Each device brings its changes when it checks in and takes the others'. If you played on two devices in between, nothing is lost.
 
@@ -336,7 +338,8 @@ What a file holds is only packs: nothing about people, Kindles or sign-ins. GZre
 
 - Accounts (a password only as a hash) and the household.
 - Each device's name, model, version, battery, last check-in, storage, memory, firmware, the last warning in its log, and which services it's connected to (never a password or token).
-- Sign-ins and your own feeds, only locked: the hub can't open them.
+- Sign-ins, only locked: the hub can't open them. Your own feeds, locked for the other Kindles, and readable for the paper the hub makes (in `/data/paper/feeds`, one file a person, not in the database).
+- The daily paper's stories, pictures and summaries, for a few days (in `/data/paper` and the database).
 - Each person's game board and paper settings, and the games people are playing together.
 - The sticker packs and their pictures.
 - GZreader's dictionary and the games' word list, as downloaded from GZreader's site (in `/data/dictionary` and `/data/game-words`).

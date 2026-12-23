@@ -44,6 +44,17 @@ The paper's words are a theme on the [game board](Game-Board): start a crossword
 
 Once a day, the first time you see Home after 5 in the morning. With Wi‑Fi on **Auto**, GZreader turns it on for this and off again. On **Off**, press refresh yourself. If the feeds can't be reached, yesterday's paper stays. Fetching it can take a few minutes on an older Kindle; your notes, books and everything else go on loading meanwhile.
 
+## Made on the hub
+
+With a [Device hub](Device-Hub), the hub makes the paper and the Kindle downloads it, ready to read. Nothing to set up: an updated hub does it.
+
+- **Faster**: the hub fetches the feeds, the whole stories and their pictures. Each is fetched once for everyone at home and kept a while, so a second Kindle's paper takes seconds. Between 4 and 5 in the morning (your time) the hub gets it ready ahead.
+- **Pictures for your screen**: when a feed offers a picture in several sizes, the hub picks the one that fits your Kindle.
+- **AI edition, cheaper**: with the [hub's AI](Device-Hub#ai-one-key-for-the-household) on, the hub writes the summaries and the order. A story's summary is written once, whoever's paper it's in, and kept four days. With pictures on, the AI opens the paper with a story that has a photo. With the hub's AI off, your Kindle writes the summaries with its own key as before.
+- **Your choice of feeds**: each person's paper is made from the feeds ticked on their Kindles.
+
+If the hub can't be reached or can't make it, the Kindle makes the paper itself, as below.
+
 ## Without Wi‑Fi
 
 The Kindle 2 and DX get the paper each time they [sync with a computer](Sync-with-a-Computer). Some news sites don't let a web page read their feeds; the sync page names those. There are no pictures or weather this way.
@@ -61,3 +72,5 @@ With a [Device hub](Device-Hub), your feeds and paper settings are the same on a
 ## Privacy
 
 The paper is fetched straight from the feeds' sites. Nothing about what you read is sent anywhere.
+
+With a hub, your Kindles send it the feeds your paper is made from, your own included, addresses and all, and the hub fetches them instead of your Kindle. It keeps them in a file of its own (not in its database or its nightly copies) and never writes an address to its log.

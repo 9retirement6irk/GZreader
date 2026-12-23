@@ -2077,10 +2077,55 @@ end)()
     net.usb = false
     local dsrc3 = io.open(PLUGIN .. "/gzreader_daily.lua"):read("*a")
     check(dsrc3:find("Daily.arrange(edition, Daily.how(plugin))\n        Daily.keep(edition)", 1, true)
-        and dsrc3:find("if not edition then return nil, err end\n        Daily.arrange(edition, how)", 1, true),
+        and dsrc3:find("if not edition then return nil, err end\n        local from_hub = edition.made_by == \"hub\"\n        Daily.arrange(edition, how)", 1, true),
         "a paper fetched, or brought by the sync page, is put in the chosen order")
     if old_ed then Dz.keep(old_ed) else Dz.loaded, Dz.edition = false, nil; os.remove(Dz.cachePath()) end
 end)()
+-- made on the hub (gzhub/dailypaper.py): asked for, waited for, its pictures from the hub; anything wrong and it's made here
+;(function()
+    local ask = Dz.hubAsk({ { url = "https://feeds.example.com/a.xml?key=K", name = "A", topic = "World" } }, os.time(),
+        { full = true, pictures = false, ai = true, how = { style = "mixed", ai = true } })
+    check(ask.day == Dz.day() and ask.feeds[1].url:find("key=K", 1, true) and ask.full == true and ask.pictures == false and ask.ai == true
+        and ask.ai_order == true and ask.good == false and type(ask.tz) == "number" and type(ask.screen) == "table",
+        "the hub is asked with the day, the time zone, the feeds (addresses and all) and how this Kindle wants its paper")
+    local calls, slept = {}, {}
+    local answers = {
+        { 202, { wait = 5 } },
+        { 200, { made_by = "hub", ai = "hub", day = "1999-01-01", sections = { { topic = "World", items = {
+            { title = "Bridge opens", text = "x", pic = { id = "0123456789abcdef", kind = "jpg" } },
+            { title = "Rain", text = "y", pic = { id = "../../etc" } } } } } } },
+    }
+    local function request(method, path, body)
+        calls[#calls + 1] = { method, path, body }
+        local a = table.remove(answers, 1)
+        return a[1], a[2]
+    end
+    local ed, why = Dz.fromHub(ask, request, function(s) slept[#slept + 1] = s end)
+    check(ed and #calls == 2 and slept[1] == 5 and calls[1][1] == "POST" and calls[1][2] == "/api/v1/paper/edition" and calls[1][3] == ask,
+        "the hub says it's still making it: asked again after its wait, then the edition (" .. tostring(why) .. ")")
+    local items = ed and ed.sections[1].items or {}
+    check(ed and ed.day == ask.day and ed.made_by == "hub" and items[1].image == "hub:0123456789abcdef" and items[1].pic == nil
+        and items[2].image == nil and type(ed.failed) == "table",
+        "a story's picture becomes one to fetch from the hub (nothing but an id), the day this Kindle's")
+    local fetchPic = Dz.hubPictures(function(method, path) calls[#calls + 1] = { method, path }; return 200, {}, "\255\216\255 a picture" end)
+    check(fetchPic("hub:0123456789abcdef") == "\255\216\255 a picture" and calls[#calls][1] == "GET" and calls[#calls][2] == "/api/v1/paper/pictures/0123456789abcdef",
+        "its picture is fetched from the hub")
+    ed, why = Dz.fromHub(ask, function() return 502, { error = "unreachable" } end, function() end)
+    check(ed == nil and why == "the hub answered 502: unreachable", "an edition the hub couldn't make: none, and why (" .. tostring(why) .. ")")
+    ed, why = Dz.fromHub(ask, function() return nil, "unreachable" end, function() end)
+    check(ed == nil and why == "unreachable", "the hub out of reach: none")
+    local n = 0
+    ed, why = Dz.fromHub(ask, function() n = n + 1; return 202, { wait = 1 } end, function() end)
+    check(ed == nil and n == Dz.HUB_TRIES and why == "the hub took too long", "never ready: given up after " .. Dz.HUB_TRIES .. " tries")
+    check(Dz.hubCfg({ store = { hub = { server = "https://hub.example.com", id = 3, token = "t" } } }) == nil
+        and Dz.hubCfg({ store = { hub = { server = "https://hub.example.com", id = 3, token = "t", paper_edition = true } } }).id == 3,
+        "made on the hub only when this Kindle's hub said it makes it")
+    local rsrc = read(PLUGIN .. "/gzreader_daily.lua")
+    check(rsrc:find("if not edition then edition, err = Daily.build(feeds, now, Daily.fetch) end", 1, true)
+        and rsrc:find("if full and not from_hub then", 1, true) and rsrc:find('if ai and not (from_hub and edition.ai == "hub") then', 1, true),
+        "the paper is made here when the hub's isn't there; the pages and summaries the hub gave aren't fetched or asked for again")
+end)()
+
 -- the summaries
 local e = edition()
 local asked = {}

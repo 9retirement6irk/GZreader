@@ -1439,7 +1439,12 @@ class DailyPaper(HubCase):
         self.me = self.hub.db.user_by_name("will")["id"]
 
     def checkin(self, token, **body):
-        return Client(self.port).api("/api/v1/checkin", body, token)[1]
+        answer = Client(self.port).api("/api/v1/checkin", body, token)[1]
+        # (the paper made on the hub: tested in DailyPaperOnHub)
+        if isinstance(answer.get("paper"), dict):
+            answer["paper"].pop("list", None)
+            self.assertIs(answer["paper"].pop("edition", None), True)
+        return answer
 
     def form(self, path, client=None, **fields):
         client = client or self.web
@@ -2770,6 +2775,230 @@ class AiGateway(HubCase):
         self.assertIsNone(g.cost("something-else", 10, 10))
         q, _ = A.Gateway.clean({"text": "x", "max_tokens": 999999, "pngs": ["a"] * 20, "history": [{"role": "system", "text": "no"}]})
         self.assertEqual((q["max_tokens"], len(q["pngs"]), q["history"]), (A.MAX_TOKENS, A.MAX_PICTURES, []))
+
+
+class DailyPaperOnHub(HubCase):
+    """The daily paper made on the hub (gzhub/dailypaper.py): the Kindles send their person's feeds, the hub fetches
+    once for the household, lays it out for the Kindle, and summarises through the hub's AI once."""
+
+    RSS = ("<?xml version=\"1.0\"?><rss><channel><title>World Desk</title>"
+           "<item><title>Bridge opens</title><link>https://news.example.com/bridge</link><pubDate>{d}</pubDate>"
+           "<description>A short line.</description>"
+           "<media:content url=\"https://img.example.com/b-240.jpg\" width=\"240\" medium=\"image\"/>"
+           "<media:content url=\"https://img.example.com/b-1200.jpg\" width=\"1200\" medium=\"image\"/></item>"
+           "<item><title>Rain &amp; wind</title><link>https://news.example.com/rain</link><pubDate>{d}</pubDate>"
+           "<description><![CDATA[<p>{long}</p>]]></description></item>"
+           "</channel></rss>")
+    ATOM = ("<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>My blog</title><entry><title>My own post</title>"
+            "<link href=\"https://blog.example.com/post\"/><updated>{d}</updated><content type=\"html\">&lt;p&gt;Hello there.&lt;/p&gt;</content></entry></feed>")
+    PAGE = "<html><head><meta property=\"og:image\" content=\"https://img.example.com/lead.png\"></head><body><nav>Menu</nav><article>%s</article></body></html>" % (
+        "".join("<p>Paragraph %d of the story about the bridge, which opened today after years of work by the town.</p>" % n for n in range(12)))
+    JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64
+    PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.web.post("/people/add", {"csrf": self.web.csrf(), "username": "maya", "display_name": "Maya", "password": "another long password"})
+        self.ids = {name: self.hub.db.user_by_name(name)["id"] for name in ("will", "maya")}
+        self.tokens = {"will": self.device_of("will"), "will2": self.device_of("will"), "maya": self.device_of("maya")}
+        self.service = AiService()
+        self.addCleanup(self.service.stop)
+        self.hub.ai.claude_url = "http://127.0.0.1:%d/v1/messages" % self.service.port
+        self.fetched = []
+        stamp = time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())
+
+        def fetch(url, accept, limit, timeout=30):
+            self.fetched.append(url)
+            if url == "https://feeds.example.com/world.xml":
+                return self.RSS.format(d=stamp, long="Long text. " * 400).encode(), "application/rss+xml"
+            if url == "https://blog.example.com/feed?key=secret-in-address":
+                return self.ATOM.format(d=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())).encode(), "application/atom+xml"
+            if url == "https://news.example.com/bridge":
+                return self.PAGE.encode(), "text/html; charset=utf-8"
+            if url.endswith(".jpg"):
+                return self.JPEG, "image/jpeg"
+            if url.endswith(".png"):
+                return self.PNG, "image/png"
+            return None, "http_404"
+        self.hub.paper.fetch = fetch
+
+    device_of = AiGateway.device_of
+    call = AiGateway.call
+
+    FEEDS = [{"url": "https://feeds.example.com/world.xml", "name": "World Desk", "topic": "World"},
+             {"url": "https://blog.example.com/feed?key=secret-in-address", "name": "My blog", "topic": None},
+             {"url": "https://gone.example.com/rss", "name": "Gone", "topic": "Science"}]
+
+    def ask(self, who, **more):
+        body = {"day": time.strftime("%Y-%m-%d"), "tz": -5 * 3600, "feeds": self.FEEDS, "screen": {"w": 1986, "h": 2648, "colour": True}}
+        body.update(more)
+        for _try in range(30):
+            status, got = self.call(who, "/api/v1/paper/edition", body)
+            if status != 202:
+                return status, got
+            time.sleep(0.2)
+        return status, got
+
+    def test_the_kindles_feeds_kept_by_the_hub(self):
+        will = self.ids["will"]
+        status, got = self.call("will", "/api/v1/checkin", {"paper": {"rev": 0, "list": self.FEEDS}})
+        self.assertEqual(status, 200)
+        self.assertTrue(got["paper"]["edition"])
+        from gzhub import dailypaper
+        self.assertEqual(got["paper"]["list"], dailypaper.digest(self.FEEDS))
+        path = os.path.join(self.hub.config.data_dir, "paper", "feeds", "%d.json" % will)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        with open(path) as kept:
+            self.assertIn("secret-in-address", kept.read())
+        # (not in the database: its nightly copies don't carry them)
+        self.assertFalse([1 for t in self.hub.db.all("SELECT name FROM sqlite_master WHERE type = 'table'")
+                          for r in self.hub.db.all("SELECT * FROM %s" % t["name"]) if "secret-in-address" in json.dumps([str(v) for v in tuple(r)])])
+        # (a check-in without a list leaves it)
+        self.assertEqual(self.call("will", "/api/v1/checkin", {"paper": {"rev": 0}})[1]["paper"]["list"], got["paper"]["list"])
+        # removing the person takes them away
+        self.web.post("/people/%d/remove" % self.ids["maya"], {"csrf": self.web.csrf()})
+        self.call("maya", "/api/v1/checkin", {"paper": {"rev": 0, "list": self.FEEDS}})
+        self.assertFalse(os.path.exists(os.path.join(self.hub.config.data_dir, "paper", "feeds", "%d.json" % self.ids["maya"])))
+
+    def test_an_edition_made_on_the_hub(self):
+        status, ed = self.ask("will")
+        self.assertEqual(status, 200, ed)
+        self.assertEqual(ed["made_by"], "hub")
+        topics = [s["topic"] for s in ed["sections"]]
+        self.assertEqual(topics, ["World", "Your feeds"])
+        self.assertEqual(ed["failed"], ["Gone"])
+        world = ed["sections"][0]["items"]
+        self.assertEqual([i["title"] for i in world], ["Bridge opens", "Rain & wind"])
+        self.assertEqual(world[0]["source"], "World Desk")
+        # the short story's own page, its article only
+        self.assertTrue(world[0]["full"])
+        self.assertIn("Paragraph 11 of the story", world[0]["text"])
+        self.assertNotIn("Menu", world[0]["text"])
+        self.assertEqual(ed["full"], 1)
+        # its picture: of the sizes offered, the one for the Scribe's width, fetched by the hub and served by it
+        self.assertIn("https://img.example.com/b-1200.jpg", self.fetched)
+        self.assertNotIn("https://img.example.com/b-240.jpg", self.fetched)
+        pic = world[0]["pic"]
+        self.assertEqual(pic["kind"], "jpg")
+        self.assertNotIn("pictures", world[0])
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port)
+        conn.request("GET", "/api/v1/paper/pictures/" + pic["id"], headers={"Authorization": "Bearer " + self.tokens["will"]})
+        got = conn.getresponse()
+        self.assertEqual((got.status, got.getheader("Content-Type"), got.read()), (200, "image/jpeg", self.JPEG))
+        conn.close()
+        # (no AI asked: the hub's is off)
+        self.assertNotIn("summaries", ed)
+        self.assertEqual(self.service.seen, [])
+        # a second Kindle of the household: nothing fetched again
+        before = len(self.fetched)
+        status, ed2 = self.ask("maya", screen={"w": 300})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.fetched) - before, 1)   # (the smaller picture, for the small screen: that's all)
+        self.assertIn("https://img.example.com/b-240.jpg", self.fetched[before:])
+        # an address never logged
+        self.assertNotIn("secret-in-address", "\n".join(self.log))
+        # nonsense
+        self.assertEqual(self.call("will", "/api/v1/paper/edition", {"day": "today", "feeds": []})[0], 400)
+        self.assertEqual(self.call("will", "/api/v1/paper/pictures/zz")[0], 404)
+
+    def test_summaries_once_through_the_hubs_ai(self):
+        self.hub.ai.set_key("sk-test")
+        s = self.hub.ai.settings()
+        s.update(on=True)
+        self.hub.ai.save(s)
+        self.service.next = [(200, {"model": "claude-haiku-5-5", "content": [{"type": "text", "text": '{"order":[3,1,2]}'}], "stop_reason": "end_turn",
+                                    "usage": {"input_tokens": 500, "output_tokens": 20}})]
+        summary = "A bridge opened today after years of work by the town, and the first people walked across it."
+        self.service.reply = lambda path, body: {"model": body["model"], "content": [{"type": "text", "text": summary}], "stop_reason": "end_turn",
+                                                 "usage": {"input_tokens": 1500, "output_tokens": 90}}
+        status, ed = self.ask("will", ai=True)
+        self.assertEqual(status, 200, ed)
+        self.assertEqual(ed["ai"], "hub")
+        self.assertEqual(ed["ai_order"][0], {"s": 2, "i": 1})
+        ordering = json.dumps(self.service.seen[0]["body"])
+        self.assertIn("(picture)", ordering)
+        self.assertIn("opens with one of them", ordering)
+        self.assertNotIn("secret-in-address", json.dumps(self.service.seen))
+        summed = [i for s in ed["sections"] for i in s["items"] if i.get("summary")]
+        self.assertEqual(len(summed), 2)   # (the bridge's whole page, and the long rain story; "Hello there." is its own summary)
+        self.assertEqual(summed[0]["summary"], summary)
+        self.assertEqual((ed["summaries"], ed["summaries_asked"]), (2, 2))
+        rows = self.hub.db.all("SELECT what, device_id, user_id FROM ai_usage")
+        self.assertEqual(len(rows), 3)
+        self.assertEqual({r["what"] for r in rows}, {"paper"})
+        self.assertEqual({r["user_id"] for r in rows}, {self.ids["will"]})
+        # Maya's Kindle: the summaries already made aren't asked for again (her own order is)
+        asked = len(self.service.seen)
+        status, ed2 = self.ask("maya", ai=True, good=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.service.seen) - asked, 1)
+        self.assertEqual(ed2["summaries"], 2)
+        self.assertIn("mix the sections", json.dumps(self.service.seen[-1]["body"]))
+        # without the AI edition ticked, none
+        status, ed3 = self.ask("will2")
+        self.assertNotIn("summaries", ed3)
+        # past the person's limit: the paper still comes, without new summaries
+        self.hub.db.run("DELETE FROM paper_summaries")
+        s = self.hub.ai.settings()
+        s["limits"] = {str(self.ids["will"]): 0.000001}
+        self.hub.ai.save(s)
+        status, ed4 = self.ask("will", ai=True, full=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(ed4["summaries"], 0)
+
+    def test_made_ahead_in_the_morning(self):
+        from gzhub import dailypaper
+        self.assertEqual(self.ask("will")[0], 200)
+        now = time.time()
+        tz = (4 * 3600 + 1800 - int(now) % 86400) % 86400
+        tz = tz - 86400 if tz > 43200 else tz
+        kept = self.hub.paper.kept(self.ids["will"])
+        kept["tz"] = tz
+        self.hub.paper._keep(self.ids["will"], kept)
+        self.hub.paper.feeds.clear()
+        self.hub.paper.pages.clear()
+        before = len(self.fetched)
+        self.assertEqual(self.hub.paper.warm(now), 1)
+        self.assertIn("https://feeds.example.com/world.xml", self.fetched[before:])
+        self.assertEqual(self.hub.paper.warm(now), 0)      # (once a day)
+        self.assertEqual(self.hub.paper.warm(now + 3 * 3600), 0)  # (outside the hours)
+        # someone who hasn't read one here in a week: not made
+        kept = self.hub.paper.kept(self.ids["will"])
+        kept.update(read=int(now) - dailypaper.WARM_READERS - 60, warmed=None)
+        self.hub.paper._keep(self.ids["will"], kept)
+        self.assertEqual(self.hub.paper.warm(now), 0)
+
+    def test_units(self):
+        from gzhub import dailypaper as P
+        self.assertEqual(P.date("Tue, 17 Nov 2026 07:05:00 GMT"), 1794899100)
+        self.assertEqual(P.date("2026-11-17T08:05:00+01:00"), 1794899100)
+        self.assertEqual(P.date("Tue, 17 Nov 26 02:05:00 EST"), 1794899100)
+        self.assertIsNone(P.date("yesterday"))
+        self.assertEqual(P.cut("one two three", 100), "one two three")
+        self.assertEqual(P.cut("one two three four", 15), "one two three\u2026")
+        self.assertEqual(P.cut("one two three four", 12), "one two thre\u2026")
+        self.assertEqual(P.text("<p>A &amp; B</p><ul><li>one</li></ul><script>x()</script>"), "A & B\n\n\u2022 one")
+        feed = P.parse(b"<rss><channel><title>T</title><item><title>A</title><guid>https://x.example.com/a</guid>"
+                       b"<description>The text. The post A appeared first on T.</description></item></channel></rss>")
+        self.assertEqual(feed["items"][0]["link"], "https://x.example.com/a")
+        self.assertEqual(feed["items"][0]["text"], "The text.")
+        self.assertIsNone(P.parse(b"<html><body>no</body></html>"))
+        self.assertIsNone(P.extract("<html><body><p>Too short.</p></body></html>"))
+        self.assertEqual(P.choose_picture([("a", 240), ("b", 800), ("c", 1600)], 1000), "b")
+        self.assertEqual(P.choose_picture([("a", 240), ("b", 400)], 1986), "b")
+        self.assertEqual(P.choose_picture([("a", 0)], 600), "a")
+        lst = [(1, 1, "W", {}), (1, 2, "W", {}), (2, 1, "S", {})]
+        self.assertEqual(P.order_from('Sure: {"order": [3, 1]}', lst), [{"s": 2, "i": 1}, {"s": 1, "i": 1}, {"s": 1, "i": 2}])
+        self.assertIsNone(P.order_from("no", lst))
+        self.assertEqual(P.picture_kind(b"RIFF0000WEBP00000000"), "webp")
+        # GZreader's own feeds: the same numbers as the Kindle's
+        with open(os.path.join(os.path.dirname(__file__), "..", "..", "plugins", "gzreader.koplugin", "gzreader_daily.lua")) as f:
+            lua = f.read()
+        for name in ("PER_FEED", "PER_SECTION", "MAX_TEXT", "FULL_ENOUGH", "MAX_FULL", "AI_MAX", "AI_TEXT", "AI_MIN", "AI_SUMMARY", "MAX_PICTURES"):
+            self.assertRegex(lua, r"%s = %s\b" % (name, getattr(P, name) if name not in ("MAX_TEXT",) else 16000))
+        self.assertIn(P.SUMMARY_SYSTEM[:60], lua.replace('"\n    .. "', ""))
 
 
 class SharedState(HubCase):

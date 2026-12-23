@@ -35,6 +35,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from . import auth, backups, daily, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers
 from .config import Config
 from . import aigateway
+from . import dailypaper
 from .db import Database
 
 VERSION = "0.1.0"
@@ -169,6 +170,8 @@ class Hub:
         paper.scrub(self.db)
         self.log = lambda line: print(line, file=sys.stderr, flush=True)
         self.noisy, self.noisy_lock = [], threading.Lock()
+        # (the daily paper made on the hub: gzhub/dailypaper.py)
+        self.paper = dailypaper.Paper(self.db, config, self.ai, lambda line: self.log(line))
 
     NOISY = ("signin_failed", "signin_held", "enrol_failed")  # (kinds a stranger can cause: at most NOISY_MAX in NOISY_SECONDS)
     NOISY_MAX, NOISY_SECONDS = 30, 600
@@ -893,6 +896,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.note("person_removed", "%s removed %s, with their Kindles." % (self.who(user), self.who(person)), user["id"], person_id)
             db.remove_user(person_id)
             self.hub.backups.forget_person(person_id)
+            self.hub.paper.forget(person_id)
             self.hub.log("people: a person was removed, with their devices")
             return self.redirect("/")
         return self.redirect("/users/%d?s=account" % person_id)
@@ -997,6 +1001,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif has_key and sent.get("key") is True and feeds_rev and sent.get("feeds_rev") != feeds_rev:
                 answer["feeds"] = sealed
             answer["feeds_rev"] = feeds_rev
+            # (the person's feeds, addresses and all, for the paper the hub makes: kept in a file of its own)
+            if isinstance(sent.get("list"), list):
+                self.hub.paper.take_feeds(dev["user_id"], sent["list"])
+            answer["list"] = self.hub.paper.kept(dev["user_id"]).get("digest")
+            answer["edition"] = True
             return answer
 
     def backup_delete(self, user, session, backup_id):
@@ -1504,6 +1513,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.api_pictures("ornaments", path)
             if path.startswith("/api/v1/dictionary/"):
                 return self.api_dictionary(path)
+            if path.startswith("/api/v1/paper/pictures/"):
+                data, kind = self.hub.paper.picture_file(path.rsplit("/", 1)[1])
+                if not data:
+                    return self.json(404, {"error": "not_found"})
+                return self.reply(200, data, "image/" + ("jpeg" if kind == "jpg" else kind))
             if path.startswith("/api/v1/backups"):
                 return self.api_backups(dev, path, True, {})
             return self.api_games(dev, path, True, {})
@@ -1526,6 +1540,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             if status == 200:
                 for line in self.hub.ai.alerts(dev["user_id"], self.who(dev["user_id"])):
                     self.note("ai_limit", line, None, dev["user_id"], dev["id"])
+            return self.json(status, answer)
+        if path == "/api/v1/paper/edition":
+            # (the daily paper made on the hub: gzhub/dailypaper.py; the feeds' addresses never logged)
+            status, answer = self.hub.paper.request(dev, data)
             return self.json(status, answer)
         if path == "/api/v1/vault/item":
             return self.api_vault_item(dev, data)
@@ -1841,6 +1859,7 @@ def main():
         return 2
     hub = Hub(config)
     server = hub.serve()
+    hub.paper.start()
     hub.dbbackups.start(lambda name: hub.activity("hub_backup", "A copy of the hub's database was made, as each night (%s)." % name))
     print("gzhub %s%s listening on %s:%d%s" % (VERSION, (" (" + config.build + ")") if config.build else "", config.host, config.port,
                                               (", at " + config.base_url) if config.base_url else ""), file=sys.stderr, flush=True)
