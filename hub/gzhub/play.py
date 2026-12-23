@@ -2998,6 +2998,8 @@ def handle(handler, path, get, user, session):
             return refuse("not_found")
         games, _rev = solo.read(hub.db, me)
         return handler.json(200, solo_view(p, games, lists))
+    if path == "/play/api/people/guest" and not get:
+        return handler.manage_guest(me, data)
     if path == "/play/api/people" and get:
         # (New game with people: everyone on the hub but guests, and this person's own guests; how many a game takes)
         kind = rules(handler.query.get("kind"))

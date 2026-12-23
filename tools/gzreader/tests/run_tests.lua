@@ -31606,6 +31606,17 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 check(not lt:find(first_code, 1, true) and not lt:find(code2, 1, true) and not lt:find(token2, 1, true)
                     and lt:find("friends: a game made, 0 asked, 1 seats for people without a Kindle", 1, true) and lt:find("friends: a code made, 1 seats free", 1, true),
                     "the codes and links aren't in the log: how many seats, not the code")
+                GF.newGame(will, "mancala", nil, function() end)
+                local manage
+                for _i, row in ipairs(asked.buttons) do
+                    if row[1].text:find("Grandma", 1, true) then manage = row[2] end
+                end
+                check(manage and manage.text == "Manage guest", "a host can manage a guest from the game picker")
+                manage.callback()
+                check(rows(asked):find("Remove guest", 1, true), "guest options include removal")
+                press(asked, "New private QR code")
+                check(shown[4] and shown[4].url:find("/play/guest#", 1, true) and shown[4].url ~= her_qr.url,
+                    "a private return QR code without inviting the guest to another game")
                 -- a Kindle handed to a guest asks none of its own
                 HG.setGuest(will, "Zoë")
                 asked = nil

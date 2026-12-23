@@ -135,6 +135,7 @@ return {
             { short = "Game invites refresh more often and appear on the bar at the top", text = "New game invites appear at check-in and every two minutes while awake with Wi-Fi connected. The game board, Friends and Your online games check every 15 seconds. On touch screens, tap Open on the bar to see the invites in Friends. Kindles with keys show a short message. Update the device hub for the frequent checks." },
             { short = "A Cards tab, computer tiles and themes in the game menu", text = "Find Crazy Eights, Go Fish, Rummy, Last Card and Property Sets under Cards. Play again now groups games by category to fit the screen. Choose a computer tile or set a theme before playing. Last Card adds action cards and wild suits. Property Sets now deals private hands with banking, rent and bids." },
             { short = "Last Card has one card in the middle", text = "Match the suit or number of the face-up card. Your play covers it immediately. Sevens still let you call the suit. Play offline on your Kindle or on an updated hub." },
+            { short = "Manage game guests and help them return", text = "In New game with friends or With people on the hub, choose Manage guest to make a private return link or remove your guest. On the original browser, guests can go back to Your games here on the join page." },
         },
     },
     {
