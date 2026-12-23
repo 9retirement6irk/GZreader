@@ -480,6 +480,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.ai_settings(user, session, data)
             if path == "/ai/test" and user["is_admin"]:
                 return self.ai_test(user, session)
+            if path == "/ai/models" and user["is_admin"]:
+                return self.ai_settings(user, session, data, look_up=True)
             match = re.fullmatch(r"/games/(\d+)/(open|shut|settings|close)", path)
             if match:
                 return self.game_action(user, session, int(match.group(1)), match.group(2), data)
@@ -829,12 +831,24 @@ class RequestHandler(BaseHTTPRequestHandler):
         g = self.hub.ai
         s = g.settings()
         people = [{"id": p["id"], "name": pages.person_name(p), "limit": g.limit_of(p["id"], s), "spent": g.spent(p["id"])} for p in self.hub.db.people()]
+        # (the service's models with their prices: looked up in the background when there are none yet, or they're a day old)
+        looking = g.look_up_later(s) or g.looking.locked()
         return self.reply(200, pages.ai_settings_page(self.hub.config, user, session["csrf"], s, people, ready=g.ready(s), key_set=bool(g.key()),
-                                                      key_env=g.key_from_env(), model=g.model(s), spent_all=g.spent_all(), notice=notice, error=error))
+                                                      key_env=g.key_from_env(), model=g.model(s), spent_all=g.spent_all(), notice=notice, error=error,
+                                                      kept=g.models(s), looking=looking))
 
-    def ai_settings(self, user, session, data):
+    @staticmethod
+    def chosen_model(data, name):
+        """A model picker's choice (pages.model_picker): the name typed in its box, else the one picked; "" for the first
+        choice (the hub's model, for the paper's) or "Another model…" with nothing typed."""
+        typed, picked = (data.get(name + "_other") or "").strip(), (data.get(name) or "").strip()
+        return (typed or ("" if picked == "*" else picked))[:80]
+
+    def ai_settings(self, user, session, data, look_up=False):
+        """AI → Settings saved; `look_up` (Look up its models): then the service's models asked for, with the key just saved."""
         g = self.hub.ai
         s = g.settings()
+        was = (s["service"], s["url"], g.key())
 
         def money(key):
             value = (data.get(key) or "").strip().lstrip("$")
@@ -846,9 +860,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         url = (data.get("url") or "").strip()
         if service == "openai" and url and not (url.startswith("https://") or url.startswith("http://")):
             return self.ai_settings_page(user, session, error="The service's address has to start with https:// (or http:// on your own network).")
-        model = (data.get("model_other") or "").strip() or (data.get("model") or "").strip()
-        s.update(on=data.get("on") == "1", service=service, url=url if service == "openai" else "", model=model[:80], limit=money("limit"),
-                 alert=data.get("alert") == "1", paper_on=data.get("paper_on") == "1", paper_model=(data.get("paper_model") or "").strip()[:80])
+        s.update(on=data.get("on") == "1", service=service, url=url if service == "openai" else "", model=self.chosen_model(data, "model"), limit=money("limit"),
+                 alert=data.get("alert") == "1", paper_on=data.get("paper_on") == "1", paper_model=self.chosen_model(data, "paper_model"))
         for p in self.hub.db.people():
             v = (data.get("limit_%d" % p["id"]) or "").strip()
             if v == "" or not money("limit_%d" % p["id"]):
@@ -866,9 +879,20 @@ class RequestHandler(BaseHTTPRequestHandler):
             g.set_key(data["key"].strip(), by=self.who(user))
             self.note("ai_key", "%s set the hub's AI key." % self.who(user), user["id"])
         self.note("ai_settings", "%s changed the hub's AI (%s, %s)." % (self.who(user), "on" if s["on"] else "off", g.name(s)), user["id"])
+        s = g.settings()
+        listed = None
+        if g.key() and (look_up or (s["service"], s["url"], g.key()) != was):
+            # (a new service, address or key: its models now, so the pickers have them; otherwise the page looks them up
+            # in the background when they're a day old)
+            n, why = g.look_up(s)
+            self.hub.log("ai: the service's models were looked up (%s)" % (n if n is not None else "not given"))
+            listed = ("Saved. %d model%s from the service, with %s." % (n, "" if n == 1 else "s", "Anthropic's list prices" if s["service"] == "claude"
+                      else "its prices for %d" % len(g.listed()) if g.listed() else "no prices from it")) if n is not None else None
+            if n is None and look_up:
+                return self.ai_settings_page(user, session, error="Saved, but the service didn't give its models: %s." % why)
         if s["on"] and not g.ready():
             return self.ai_settings_page(user, session, error="Saved, but the hub's AI isn't working yet: it needs a key, a model, and for an online service its address.")
-        return self.ai_settings_page(user, session, notice="Saved. Kindles take it at their next check-in.")
+        return self.ai_settings_page(user, session, notice=listed or "Saved. Kindles take it at their next check-in.")
 
     def ai_test(self, user, session):
         ok, why = self.hub.ai.test(user["id"])
@@ -1034,6 +1058,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "ai_pick": data.get("ai_pick") == "1",
                     "editor_notes": data.get("editor_notes") or "", "summary_length": data.get("summary_length"),
                     "summary_style": data.get("summary_style"), "summary_notes": data.get("summary_notes") or ""})
+            if data.get("paper_model_form") == "1":
+                # (the model the hub's AI writes the paper with: AI → Settings' own, shown on this page too)
+                a = self.hub.ai.settings()
+                if a["paper_model"] != self.chosen_model(data, "paper_model"):
+                    a["paper_model"] = self.chosen_model(data, "paper_model")
+                    self.hub.ai.save(a)
+                    self.note("ai_settings", "%s set the daily paper's AI model (%s)." % (self.who(user), a["paper_model"] or "the hub's own"), user["id"])
             s = P.settings()
             self.note("paper_hub", "%s changed the household's daily paper (made on the hub %s, %d of GZreader's feeds, %d feed%s of its own)."
                       % (self.who(user), "on" if s["on"] else "off", sum(1 for on in s["sources"].values() if on), len(s["feeds"]),
@@ -1064,12 +1095,17 @@ class RequestHandler(BaseHTTPRequestHandler):
         for name in os.listdir(os.path.join(P.dir, "feeds")):
             if re.fullmatch(r"\d+\.json", name) and now - P.kept(int(name[:-5])).get("read", 0) <= dailypaper.WARM_READERS:
                 readers += 1
-        ai = self.hub.ai.paper() if self.hub.ai.ready() else None
+        g = self.hub.ai
+        ai = g.paper() if g.ready() else None
         s, day = P.settings(), P.today(user["id"])
         # (each AI section as written for today: only looked up, nothing asked)
         written = [(n, a, P.ai_section(a, day, None)) for n, a in enumerate(s["ai_sections"])]
+        # (the model it writes the paper with, picked from the service's list as on AI → Settings)
+        a = g.settings()
+        kept = g.models(a) if ai else None
+        models = {"listed": kept["models"] if kept else None, "priced": a["prices"], "chosen": a["paper_model"], "hub": g.model(a)} if ai else None
         return self.reply(200, pages.dailypaper_page(self.hub.config, user, session["csrf"], s, ai, readers, notice, error,
-                                                     written=written, day_text=dailypaper.date_text(day)))
+                                                     written=written, day_text=dailypaper.date_text(day), models=models))
 
     def paper_action(self, user, session, person_id, action, data):
         db = self.hub.db

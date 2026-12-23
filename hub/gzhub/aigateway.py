@@ -19,6 +19,12 @@ hub can proxy requests … show visibility for key usage and cost per device/use
 - The AI page shows it all (owner, 2026-12-18: "can you build that out", the mockup of a better AI tab): what was spent
   against the household's limit and where the month is heading, requests by day, how many worked and why the others
   didn't, spending by day for each person, each person's Kindles, what it was for, and the latest requests.
+- The service's own list of models, with prices (owner, 2026-12-20: "can the hub pull a list of models from the ai
+  connection? with prices?"): Claude's Models API, or an OpenAI-style service's /models. Kept in hub_settings
+  (ai_models) and looked up again after a day. A price comes from the service when it gives one (OpenRouter, Together),
+  else for Claude from Anthropic's list prices below, matched by the model's name; the AI settings page offers the
+  list for the household's model and for the daily paper's own one (owner, the same day: "enable using a separate ai
+  model for generating the daily paper on the hub").
 
 Nothing here is written to the hub's log: not the key, not a question, not an answer.
 """
@@ -26,8 +32,10 @@ Nothing here is written to the hub's log: not the key, not a question, not an an
 import calendar
 import json
 import os
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 CLAUDE_URL = "https://api.anthropic.com/v1/messages"
@@ -46,7 +54,27 @@ PRICES = {
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-opus-5-5": (4.00, 20.00),
+    "claude-fable-5-2": (8.00, 40.00),
 }
+
+# Anthropic's list prices (USD a million tokens: in, out) by the name its Models API gives a model (display_name), from
+# https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-20. Haiku 5.5's are for prompts up to 100,000
+# tokens (a Kindle's are far shorter); past that Anthropic charges $0.50 and $2.50.
+CLAUDE_LIST_PRICES = {
+    "claude fable 5.2": (8.00, 40.00), "claude mythos 5.2": (8.00, 40.00),
+    "claude opus 5.5": (4.00, 20.00), "claude sonnet 5.5": (2.00, 10.00), "claude haiku 5.5": (0.10, 0.50),
+    "claude fable 5.1": (10.00, 50.00), "claude mythos 5.1": (10.00, 50.00), "claude fable 5": (10.00, 50.00), "claude mythos 5": (10.00, 50.00),
+    "claude opus 5": (5.00, 25.00), "claude opus 4.8": (5.00, 25.00), "claude opus 4.7": (5.00, 25.00), "claude opus 4.6": (5.00, 25.00),
+    "claude opus 4.5": (5.00, 25.00), "claude opus 4.1": (15.00, 75.00), "claude opus 4": (15.00, 75.00),
+    "claude sonnet 5": (2.00, 10.00), "claude sonnet 4.6": (3.00, 15.00), "claude sonnet 4.5": (3.00, 15.00), "claude sonnet 4": (3.00, 15.00),
+    "claude haiku 4.5": (1.00, 5.00),
+}
+MODELS_MAX = 1000         # models kept from a service's list
+MODELS_PAGES = 10         # pages of it asked for at most
+MODELS_TIMEOUT = 30       # (s) for each page
+MODELS_KEEP = 86400       # (s) the list is looked up again after this, when the AI settings page is opened
+MODELS_RETRY = 600        # (s) after a look that didn't work, none in the background for this long
+MODELS_BYTES = 16 << 20   # the most of a page read
 
 # What a Kindle says a request is for (its `what`, gzreader_ai.lua's callers), as the AI page names it: the longest
 # beginning that matches.
@@ -70,6 +98,46 @@ def month_start(now=None):
     return calendar.timegm((t.tm_year, t.tm_mon, 1, 0, 0, 0))
 
 
+def _number(v):
+    """A price as a number (the service's text or number), or None."""
+    try:
+        n = float(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n == n and 0 <= n < 1e9 else None
+
+
+def model_row(service, row):
+    """One model from a service's list, as kept: { id, name, price: [in, out] USD a million tokens or None, from:
+    "service" | "list" | None, old: true when the service calls it deprecated }, or None."""
+    if isinstance(row, str):
+        row = {"id": row}
+    if not isinstance(row, dict):
+        return None
+    mid = row.get("id") if isinstance(row.get("id"), str) else row.get("name") if isinstance(row.get("name"), str) else None
+    if not mid or not mid.strip() or len(mid) > 120 or any(ord(c) < 32 for c in mid):
+        return None
+    name = row.get("display_name") if isinstance(row.get("display_name"), str) else row.get("name") if isinstance(row.get("name"), str) else ""
+    name = "" if name == mid else " ".join(name.split())[:120]
+    price, source = None, None
+    pricing = row.get("pricing") if isinstance(row.get("pricing"), dict) else {}
+    if "prompt" in pricing and "completion" in pricing:
+        # (OpenRouter's: USD a token, as text; -1 for a model whose price depends on what it routes to)
+        pin, pout = _number(pricing["prompt"]), _number(pricing["completion"])
+        if pin is not None and pout is not None:
+            price, source = [round(pin * 1e6, 4), round(pout * 1e6, 4)], "service"
+    elif "input" in pricing and "output" in pricing:
+        # (Together's: USD a million tokens)
+        pin, pout = _number(pricing["input"]), _number(pricing["output"])
+        if pin is not None and pout is not None:
+            price, source = [round(pin, 4), round(pout, 4)], "service"
+    if price is None and service == "claude":
+        listed = CLAUDE_LIST_PRICES.get(" ".join((name or "").lower().split()))
+        if listed:
+            price, source = [listed[0], listed[1]], "list"
+    return {"id": mid.strip(), "name": name, "price": price, "from": source, "old": row.get("lifecycle") == "deprecated" or None}
+
+
 class Gateway:
     def __init__(self, db, config, env=None):
         self.db, self.config = db, config
@@ -78,6 +146,9 @@ class Gateway:
         # (tests point these at a stand-in service)
         self.claude_url = CLAUDE_URL
         self.opener = None
+        self.looking = threading.Lock()   # (one look at the service's models at a time)
+        self.failed_at = 0                # (when one last didn't work: not tried again in the background for MODELS_RETRY)
+        self._listed = (None, {})         # (the kept list's prices, by the text they were read from)
 
     # ------------------------------------------------------------------ settings
 
@@ -185,17 +256,146 @@ class Gateway:
             return None
         return {"on": True, "name": self.name(s), "model": self.model(s)}
 
+    # ------------------------------------------------------------------ the service's models
+
+    def models(self, s=None):
+        """The service's list as last looked up, when it's this service's (the same kind and address): { at, models }, or None."""
+        s = s or self.settings()
+        row = self.db.one("SELECT value FROM hub_settings WHERE key = 'ai_models'")
+        try:
+            kept = json.loads(row["value"]) if row else None
+        except ValueError:
+            kept = None
+        if not isinstance(kept, dict) or kept.get("service") != s["service"] or (kept.get("url") or "") != (s["url"] if s["service"] == "openai" else ""):
+            return None
+        models = [m for m in kept.get("models") or [] if isinstance(m, dict) and isinstance(m.get("id"), str)]
+        return {"at": kept.get("at") if isinstance(kept.get("at"), int) else 0, "models": models}
+
+    def listed(self):
+        """{ model: [in, out] } from the service's list (the models it gives a price for)."""
+        row = self.db.one("SELECT value FROM hub_settings WHERE key = 'ai_models'")
+        s = self.settings()
+        text = "%s|%s|%s" % (s["service"], s["url"], row["value"] if row else "")
+        if self._listed[0] != text:
+            prices = {}
+            kept = self.models(s)
+            for m in (kept or {}).get("models") or []:
+                p = m.get("price")
+                if isinstance(p, list) and len(p) == 2 and all(isinstance(x, (int, float)) and x >= 0 for x in p):
+                    prices[m["id"]] = p
+            self._listed = (text, prices)
+        return self._listed[1]
+
+    def get(self, url, headers):
+        """A GET to the service: (status, parsed JSON or {}), or (None, why)."""
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with (self.opener or urllib.request.build_opener()).open(req, timeout=MODELS_TIMEOUT) as r:
+                raw, status = r.read(MODELS_BYTES), r.status
+        except urllib.error.HTTPError as e:
+            raw, status = e.read(65536), e.code
+        except (OSError, ValueError) as e:
+            return None, "timeout" if "timed out" in str(e) else "unreachable"
+        try:
+            return status, json.loads(raw.decode("utf-8", "replace") or "{}")
+        except ValueError:
+            return status, {}
+
+    def fetch_models(self, s=None):
+        """Ask the service for its models (Claude's Models API, an OpenAI-style service's /models, each page of it):
+        (models, None), or (None, why). Doesn't keep them: look_up() does."""
+        s = s or self.settings()
+        key = self.key()
+        if not key:
+            return None, "a key is needed first"
+        if s["service"] == "claude":
+            first = self.claude_url.rsplit("/messages", 1)[0] + "/models"
+            url, headers = first + "?limit=1000", {"x-api-key": key, "anthropic-version": CLAUDE_VERSION}
+        else:
+            base = (s["url"] or OPENAI_URL).rstrip("/")
+            first = (base[:-len("/chat/completions")] if base.endswith("/chat/completions") else base) + "/models"
+            url, headers = first, {"Authorization": "Bearer " + key}
+        host = urllib.parse.urlsplit(first)[:2]
+        models, ids = [], set()
+        for _page in range(MODELS_PAGES):
+            status, data = self.get(url, headers)
+            if status is None:
+                return None, "it took too long" if data == "timeout" else "it couldn't be reached"
+            if status != 200:
+                return None, self.error_text(status, data)
+            rows = data.get("data") if isinstance(data, dict) else data if isinstance(data, list) else None
+            if not isinstance(rows, list) and isinstance(data, dict) and isinstance(data.get("models"), list):
+                rows = data["models"]   # (Ollama's own list)
+            if not isinstance(rows, list):
+                return None, "its answer had no list of models"
+            for row in rows:
+                m = model_row(s["service"], row)
+                if m and m["id"] not in ids and len(models) < MODELS_MAX:
+                    ids.add(m["id"])
+                    models.append(m)
+            following = None
+            if s["service"] == "claude":
+                if isinstance(data, dict) and data.get("has_more") is True and isinstance(data.get("last_id"), str):
+                    following = first + "?limit=1000&after_id=" + urllib.parse.quote(data["last_id"])
+            elif isinstance(data, dict) and isinstance(data.get("links"), dict) and isinstance(data["links"].get("next"), str):
+                # (OpenRouter's next page: only on the service's own address)
+                nxt = urllib.parse.urljoin(url, data["links"]["next"])
+                following = nxt if urllib.parse.urlsplit(nxt)[:2] == host else None
+            if not following or len(models) >= MODELS_MAX:
+                break
+            url = following
+        if s["service"] != "claude":
+            # (Claude lists its newest first; an OpenAI-style list by name)
+            models.sort(key=lambda m: m["id"].lower())
+        return models, None
+
+    def look_up(self, s=None):
+        """Ask the service for its models and keep them: (how many, None), or (None, why). One at a time."""
+        s = s or self.settings()
+        if not self.looking.acquire(blocking=False):
+            return None, "it's being looked up already"
+        try:
+            models, why = self.fetch_models(s)
+            if models is None:
+                self.failed_at = time.time()
+                return None, why
+            self.failed_at = 0
+            kept = {"at": int(time.time()), "service": s["service"], "url": s["url"] if s["service"] == "openai" else "", "models": models}
+            self.db.run("INSERT INTO hub_settings (key, value) VALUES ('ai_models', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        (json.dumps(kept),))
+            return len(models), None
+        finally:
+            self.looking.release()
+
+    def look_up_later(self, s=None):
+        """The service's list, looked up in the background when there's none for it or it's a day old."""
+        s = s or self.settings()
+        kept = self.models(s)
+        if not self.key() or (kept and time.time() - kept["at"] < MODELS_KEEP) or self.looking.locked() or time.time() - self.failed_at < MODELS_RETRY:
+            return False
+        threading.Thread(target=self.look_up, args=(s,), daemon=True).start()
+        return True
+
     # ------------------------------------------------------------------ cost
 
+    def price_of(self, model, s=None):
+        """[in, out] USD a million tokens: the AI page's price (GZreader's own for Claude's newest, or one a manager
+        set), else the one on the service's list; None when neither has one."""
+        for table in ((s or self.settings())["prices"], self.listed()):
+            price = table.get(model)
+            if not price:
+                # (a dated name: claude-haiku-5-5-20261007 is priced as claude-haiku-5-5)
+                for name, p in table.items():
+                    if model.startswith(name + "-"):
+                        price = p
+                        break
+            if price:
+                return price
+        return None
+
     def cost(self, model, tokens_in, tokens_out, s=None):
-        """USD, by the prices on the AI page (None: the model has no price)."""
-        price = (s or self.settings())["prices"].get(model)
-        if not price:
-            # (a dated name: claude-haiku-5-5-20261007 is priced as claude-haiku-5-5)
-            for name, p in (s or self.settings())["prices"].items():
-                if model.startswith(name + "-"):
-                    price = p
-                    break
+        """USD, by the prices on the AI page, or the service's list (None: the model has no price)."""
+        price = self.price_of(model, s)
         if not price:
             return None
         return (tokens_in * price[0] + tokens_out * price[1]) / 1e6

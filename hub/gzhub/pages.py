@@ -587,7 +587,56 @@ def ai_page(config, user, csrf, s, v, period, failed, ready, model, my_limit=Non
     return page(config, "AI", body, user, csrf, tab="ai")
 
 
-def ai_settings_page(config, user, csrf, s, people, ready, key_set, key_env, model, spent_all, notice=None, error=None):
+def price_text(price):
+    """What a million tokens cost, in and out, for a model picker: "$0.10 in, $0.50 out"; "free"; "price not known"."""
+    if not price:
+        return "price not known"
+    if not price[0] and not price[1]:
+        return "free"
+
+    def one(usd):
+        return ("$%.2f" % usd) if usd >= 0.01 and round(usd, 2) == round(usd, 6) else ("$%.4f" % usd).rstrip("0")
+    return "%s in, %s out" % (one(price[0]), one(price[1]))
+
+
+def model_picker(id_, name, label, listed, priced, chosen, same=None):
+    """A model picker (the AI settings' and the Daily paper's): a <select name> of the service's models, each with
+    what a million tokens cost (`listed`: the service's list, [{id, name, price, old}], or None: then the models
+    with a price on the AI page, `priced`), then "Another model…" (value "*") with a box to type one (`name`_other).
+    `same`: the first choice, value "", for "the hub's model" (the paper's picker)."""
+    rows = listed if listed is not None else [{"id": m, "name": "", "price": p} for m, p in sorted(priced.items())]
+    ids = {m["id"] for m in rows}
+    other = bool(chosen) and chosen not in ids
+
+    def option(m):
+        price = m.get("price") or priced.get(m["id"])
+        return '<option value="%s"%s>%s · %s</option>' % (escape(m["id"]), " selected" if m["id"] == chosen else "",
+                                                          escape(m.get("name") or m["id"]), price_text(price))
+    now = "".join(option(m) for m in rows if not m.get("old"))
+    old = "".join(option(m) for m in rows if m.get("old"))
+    return ('<label for="%s" class="sub">%s</label><select id="%s" name="%s">%s%s%s<option value="*"%s>Another model…</option></select>'
+            '<input type="text" name="%s_other" value="%s" placeholder="or type another model\'s name" aria-label="Another model\'s name">'
+            % (id_, escape(label), id_, name, ('<option value=""%s>%s</option>' % (" selected" if not chosen else "", escape(same))) if same is not None else "",
+               now, ('<optgroup label="Older (the service is retiring them)">%s</optgroup>' % old) if old else "",
+               " selected" if other or (not chosen and same is None) else "", name, escape(chosen) if other else ""))
+
+
+def models_line(config, s, kept, key_set, looking):
+    """Under the AI settings' model: where the list came from and when, and a button to look it up again (it saves the form first)."""
+    pre = escape(config.prefix)
+    button = '<button class="ghost" formaction="%s/ai/models">%s</button>' % (pre, "Look up its models again" if kept else "Look up its models")
+    if kept:
+        n, priced = len(kept["models"]), sum(1 for m in kept["models"] if m.get("price"))
+        whose = "Claude" if s["service"] == "claude" else "the service"
+        prices = ("Prices: Anthropic's list prices (December 2026), by each model's name." if s["service"] == "claude"
+                  else "Prices: the service's own, for %d of them." % priced if priced else "The service gives no prices: add them under Prices below.")
+        return '<p class="soft models-line">%d model%s from %s, looked up %s. %s %s</p>' % (n, "" if n == 1 else "s", whose, escape(ago(kept["at"])), prices, button)
+    if not key_set:
+        return '<p class="soft models-line">With a key saved, the hub looks up the service\'s models and their prices.</p>'
+    return '<p class="soft models-line">%s %s</p>' % ("Looking up the service's models: reload in a moment." if looking else "The service's models haven't been looked up.", button)
+
+
+def ai_settings_page(config, user, csrf, s, people, ready, key_set, key_env, model, spent_all, notice=None, error=None, kept=None, looking=False):
     """The hub's AI, set up (managers): on or off, the service, the model, the key, the limits, the prices."""
     pre = escape(config.prefix)
     flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
@@ -595,9 +644,8 @@ def ai_settings_page(config, user, csrf, s, people, ready, key_set, key_env, mod
         k, k, " checked" if s["service"] == k else "", name, note) for k, name, note in (("claude", "Claude", "Anthropic"), ("openai", "OpenAI-style", "OpenAI, or a model you run")))
     known = sorted(s["prices"].items())
     current = s["model"] or (model if s["service"] == "claude" else "")
-    in_list = any(m == current for m, _p in known)
-    options = "".join('<option value="%s"%s>%s · $%.2f in, $%.2f out a million tokens</option>' % (escape(m), " selected" if m == current else "", escape(m), p[0], p[1])
-                      for m, p in known)
+    listed = kept["models"] if kept else None
+    picker = model_picker("ai-model", "model", "Model", listed, s["prices"], current)
     if key_env:
         key = '<div class="ai-key">%s<span class="grow">Set in the hub\'s environment (HUB_AI_KEY): change it there.</span></div>' % icon("locked", 18)
     elif key_set:
@@ -625,37 +673,40 @@ def ai_settings_page(config, user, csrf, s, people, ready, key_set, key_env, mod
             '<label class="toggle"><input type="checkbox" name="on" value="1"%s aria-label="Kindles ask through the hub"><span></span></label></div></section>'
             '<section class="ai-panel"><h2>Service and key</h2><div class="svcs" role="radiogroup" aria-label="Service">%s</div>'
             '<div class="ai-url"><label for="ai-url" class="sub">Its address</label><input type="text" id="ai-url" name="url" value="%s" placeholder="https://api.example.com/v1"></div>'
-            '<label for="ai-model" class="sub">Model</label><select id="ai-model" name="model">%s<option value=""%s>Another model…</option></select>'
-            '<input type="text" name="model_other" value="%s" placeholder="or type another model\'s name" aria-label="Another model\'s name">'
+            '%s%s<p class="soft">Prices are what a million tokens cost, in and out.</p>'
             '<span class="sub">Key</span>%s%s</section>'
             '<section class="ai-panel"><h2>Monthly limits</h2><p class="soft">Past a limit, the Kindles it covers say so until the month (UTC) changes. Empty: no limit.</p>'
             '<div class="ai-limits">%s</div><label class="tick"><input type="checkbox" name="alert" value="1"%s> Note it in Activity when someone, or the household, reaches 80%% of their limit</label></section>'
-            '%s<section class="ai-panel"><h2>Prices</h2><p class="soft">What a million tokens cost, to work out each request\'s cost. Claude\'s are Anthropic\'s list prices from December 2026: check them against your bill.</p>'
+            '%s<section class="ai-panel"><h2>Prices</h2><p class="soft">What a million tokens cost, to work out each request\'s cost. Claude\'s are Anthropic\'s list prices from December 2026: check them against your bill. '
+            'A model on the service\'s list that has a price there needs none here; one set here is used instead.</p>'
             '<div class="wide"><div class="ai-prices"><span class="k">Model</span><span class="k">In</span><span class="k">Out</span>%s</div></div>'
             '<details><summary>+ Add or change a model\'s price</summary><div class="row wrap"><input type="text" name="price_model" placeholder="model">'
             '<input type="text" inputmode="decimal" name="price_in" placeholder="in" size="6"><input type="text" inputmode="decimal" name="price_out" placeholder="out" size="6"></div></details></section>'
             '<div class="row"><button>Save</button><span class="soft">Kindles take it at their next check-in.</span></div></form>'
             '<form method="post" action="%s/ai/test" class="ai-panel row wrap">%s<div class="grow"><b class="lead">Try it</b><div class="soft">Asks the service for one word with the key and model saved, and counts it as a request (a fraction of a cent).</div>%s</div><button class="ghost">Try it</button></form></div>'
-            % (flash, pre, icon("back", 20), pre, hidden(csrf), " checked" if s["on"] else "", services, escape(s["url"]), options,
-               "" if in_list or not current else " selected", "" if in_list else escape(current), key,
+            % (flash, pre, icon("back", 20), pre, hidden(csrf), " checked" if s["on"] else "", services, escape(s["url"]), picker,
+               models_line(config, s, kept, key_set or key_env, looking), key,
                '<p class="note">No key yet.</p>' if not key_set and not key_env else "", limits, " checked" if s["alert"] else "",
-               paper_ai_panel(config, s), prices, pre, hidden(csrf), check_line))
+               paper_ai_panel(config, s, listed, model), prices, pre, hidden(csrf), check_line))
     return page(config, "AI settings", body, user, csrf, tab="ai")
 
 
-def paper_ai_panel(config, s):
+def paper_ai_panel(config, s, listed=None, model=""):
     """The AI settings' Daily paper part: the paper's summaries and order written on the hub (once a story for the
-    household: gzhub/dailypaper.py), and a model of their own."""
+    household: gzhub/dailypaper.py), and a model of their own (`listed`: the service's models; `model`: the hub's)."""
     return ('<section class="ai-panel" id="ai-paper"><div class="row"><div class="grow"><b class="lead">Daily paper summaries</b>'
             '<div class="soft">For the AI edition, the hub writes each story\'s summary once for the household (kept four days) and puts each paper in order, '
             'opening with a story with a picture. Off: no summaries for the paper through the hub\'s AI (a Kindle with its own key still can).</div></div>'
             '<label class="toggle"><input type="checkbox" name="paper_on" value="1"%s aria-label="Daily paper summaries on the hub"><span></span></label></div>'
-            '<label for="ai-paper-model" class="sub">Model for the paper</label>'
-            '<input type="text" id="ai-paper-model" name="paper_model" value="%s" placeholder="empty: the model above">'
-            '<p class="soft">A cheaper model is usually enough for summaries (claude-haiku-5-5, say). '
+            '%s'
+            '<p class="soft">Everything the hub\'s AI writes for the paper uses it: the summaries, the order, the stories it picks and its own sections. '
+            'A cheaper model is usually enough (Claude Haiku, say). '
             'Their cost is on the AI tab under "Daily paper". The order, notes for the editor, the summaries\' length and style, and the paper\'s other settings: '
             '<a href="%s/dailypaper#dp-order">Customization → Daily paper</a>.</p></section>'
-            % (" checked" if s.get("paper_on", True) else "", escape(s.get("paper_model") or ""), escape(config.prefix)))
+            % (" checked" if s.get("paper_on", True) else "",
+               model_picker("ai-paper-model", "paper_model", "Model for the paper", listed, s["prices"], s.get("paper_model") or "",
+                            same="The hub's model%s" % (" (%s)" % model if model else "")),
+               escape(config.prefix)))
 
 
 def _nth(n):
@@ -1997,10 +2048,11 @@ def paper_order_part(s):
                escape(", ".join(s["leave_out"])), _options(PAPER_FRESH, s["fresh_hours"])))
 
 
-def paper_ai_part(config, s, ai_line):
-    """Customization → Daily paper: what the hub's AI is asked for the paper, with the instructions shown as sent."""
+def paper_ai_part(config, s, ai_line, picker=""):
+    """Customization → Daily paper: what the hub's AI is asked for the paper, with the instructions shown as sent;
+    `picker`: the model it writes the paper with (model_picker), when the hub's AI is set up."""
     from .dailypaper import order_system, pick_system, summary_system, MAX_NOTES, MAX_SUMMARY_NOTES
-    return ('<h3 style="margin-top:22px">The AI editor</h3><p class="note">%s <a href="%s/ai/settings#ai-paper">AI settings</a></p>'
+    return ('<h3 style="margin-top:22px">The AI editor</h3><p class="note">%s <a href="%s/ai/settings#ai-paper">AI settings</a></p>%s'
             '<p><label class="switch"><input type="checkbox" name="ai_good" value="1"%s> <b>Good news near the front</b></label> '
             '<span class="note">when the AI editor orders everyone\'s paper (with each Kindle\'s own order, its Story order decides)</span></p>'
             '<label class="f" for="dp-notes">Notes for the editor</label>'
@@ -2017,7 +2069,7 @@ def paper_ai_part(config, s, ai_line):
             '<p class="note">To pick the stories (with each one\'s section, outlet, headline and how it begins; N: what the numbers above give that day):</p><pre>%s</pre>'
             '<p class="note">To put a paper in order (with each story\'s section, headline and how it begins):</p>'
             '<pre>%s</pre><p class="note">For each summary (with the story\'s headline and text):</p><pre>%s</pre></details>'
-            % (escape(ai_line), escape(config.prefix), " checked" if s["ai_good"] else "", MAX_NOTES, escape(s["editor_notes"]),
+            % (escape(ai_line), escape(config.prefix), picker, " checked" if s["ai_good"] else "", MAX_NOTES, escape(s["editor_notes"]),
                _options(PAPER_LENGTHS, s["summary_length"]), _options(PAPER_STYLES, s["summary_style"]), MAX_SUMMARY_NOTES, escape(s["summary_notes"]),
                escape(pick_system(s["per_feed"], s["per_section"], "N", "a third of N (5 at least)", s["editor_notes"])),
                escape(order_system(s["ai_good"], True, s["editor_notes"])), escape(summary_system(s["summary_length"], s["summary_style"], s["summary_notes"]))))
@@ -2086,7 +2138,7 @@ def paper_written_part(config, csrf, s, written, day_text, ai_on=True):
     return '<div class="card dp"><h3>Today\'s AI sections</h3>%s</div>' % "".join(rows)
 
 
-def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error=None, written=None, day_text=""):
+def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error=None, written=None, day_text="", models=None):
     """Customization → Daily paper (managers): the paper the hub makes for every Kindle, for the whole household."""
     flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
     pre = escape(config.prefix)
@@ -2097,8 +2149,12 @@ def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error
                     '<input type="text" name="f_url_%d" value="%s" placeholder="https://… (the feed\'s address)" aria-label="Address"></div>'
                     % (i, " checked" if f.get("on", True) else "", i, escape(f.get("name") or ""), i, escape(f.get("topic") or ""), i, escape(f["url"]))
                     for i, f in enumerate(s["feeds"] + [{"url": "", "name": "", "topic": ""}] * 2))
-    ai = ("On: the hub writes the AI edition's summaries and puts papers in order (%s)." % escape(ai_paper["model"])) if ai_paper and ai_paper["on"] else \
+    ai = ("On: the hub writes the AI edition's summaries and puts papers in order (%s)." % ai_paper["model"]) if ai_paper and ai_paper["on"] else \
         ("Off: nothing below is asked of it until it's on." if ai_paper else "The hub's AI isn't set up: each Kindle asks its own AI key, without these settings.")
+    # (the model it writes the paper with, as on AI → Settings: `models` = {listed, priced, chosen, hub})
+    picker = ('<input type="hidden" name="paper_model_form" value="1"><div class="dp-model">%s</div>' % model_picker(
+        "dp-paper-model", "paper_model", "Model for the paper", models["listed"], models["priced"], models["chosen"],
+        same="The hub's model%s" % (" (%s)" % models["hub"] if models["hub"] else ""))) if ai_paper and models else ""
     body = ('%s<h1 style="margin-bottom:6px">Daily paper</h1><p class="note">The paper each Kindle reads is made on the hub from that person\'s feeds, '
             'with the household\'s below. Each feed, story and picture is fetched once for everyone.</p>'
             '<div class="card dp"><form method="post" action="%s/dailypaper/settings">%s'
@@ -2114,7 +2170,7 @@ def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error
             '<p><button>%sSave</button> <a class="button plain" href="%s/dailypaper/preview">Preview the household\'s paper</a></p></form></div>'
             % (flash, pre, hidden(csrf), " checked" if s["on"] else "", " checked" if s["ahead"] else "", hours, readers, " checked" if s["full"] else "",
                s["per_feed"], s["per_section"], paper_sources_part(s, feeds), paper_ai_sections_part(s, bool(ai_paper and ai_paper["on"])),
-               paper_order_part(s), paper_ai_part(config, s, ai), icon("check", 18, 2.2), pre)) + \
+               paper_order_part(s), paper_ai_part(config, s, ai, picker), icon("check", 18, 2.2), pre)) + \
         paper_written_part(config, csrf, s, written, day_text, bool(ai_paper and ai_paper["on"]))
     style = ".nums { display: flex; flex-wrap: wrap; gap: 10px 28px; } .nums input { width: 4em; text-align: center; }" \
             " .feedrow { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.4fr); align-items: center; gap: 8px; margin: 0 0 8px; }" \
@@ -2123,7 +2179,8 @@ def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error
             " .feedrow input[name^=f_topic], .feedrow input[name^=f_url] { grid-column: 1 / -1; } }" \
             " .airow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 8px; margin: 0 0 12px; } .airow input[type=text], .airow textarea { width: 100%; box-sizing: border-box; }" \
             " .airow textarea { grid-column: 2; font-family: inherit; font-size: 15px; } .airow .on input { width: 20px; height: 20px; margin: 0 4px; accent-color: var(--good); }" \
-            " .written { margin: 0 0 14px; } .written form.inline { display: inline; margin-left: 8px; } .written h4 { margin: 10px 0 2px; }" + DAILYPAPER_STYLE
+            " .written { margin: 0 0 14px; } .written form.inline { display: inline; margin-left: 8px; } .written h4 { margin: 10px 0 2px; }" \
+            " .dp-model { display: grid; gap: 6px; max-width: 560px; margin: 4px 0 12px; } .dp-model select, .dp-model input { width: 100%; box-sizing: border-box; }" + DAILYPAPER_STYLE
     return page(config, "Daily paper", "<style>%s%s</style>" % (NOTES_STYLE, style) + custom_tabs(config, "dailypaper") + body, user, csrf, tab="dailypaper")
 
 
