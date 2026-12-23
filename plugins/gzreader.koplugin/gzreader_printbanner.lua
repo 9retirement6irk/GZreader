@@ -22,7 +22,10 @@ it didn't print, it stays until it's tapped.
 Downloads use the same strip (gzreader_downloadbanner.lua): `button` names
 its key ("Stop", "Hide", "Open"), `on_tap` is a tap anywhere else on it,
 `cancel_text` what it says once its key is tapped, and a finished banner's
-key runs `on_button` (Open) before it goes.
+key runs `on_button` (Open) before it goes. So do Wi-Fi connecting
+(gzreader_wifibar.lua) and GZreader updating (gzreader_update.lua): `no_key`
+draws no key (installing can't be stopped), and a problem given `after` goes
+by itself after that many seconds (a Wi-Fi problem, as ZenOS's own notice did).
 ]]
 
 local Blitbuffer = require("ffi/blitbuffer")
@@ -38,7 +41,7 @@ local function S(n) return Device.screen:scaleBySize(n) end
 
 -- (`modal`: a page opened while it prints goes under the banner, not over it)
 local Banner = InputContainer:extend{ name = "print banner", text = "", frac = nil, on_cancel = nil, done = false, modal = true,
-    button = nil, on_tap = nil, on_button = nil, cancel_text = nil }
+    button = nil, on_tap = nil, on_button = nil, cancel_text = nil, no_key = false }
 
 Banner.HEIGHT = 38 -- (thin: about the height of a page's top row of time, name and battery, which it lies over)
 Banner.KEPT = { tap = true, hold = true, double_tap = true, hold_release = true } -- (a swipe from the top still opens the quick panel)
@@ -160,6 +163,15 @@ function Banner:handleEvent(event)
     return InputContainer.handleEvent(self, event)
 end
 
+--- Does `text` fit on a finished banner beside its key on this screen, without being cut short?
+function Banner.fits(text)
+    local room = Device.screen:getWidth() - S(92) - S(10) - S(14) - S(14)
+    local tw = TextWidget:new{ text = tostring(text or ""), face = Font:getFace("smallinfofontbold", 13) }
+    local w = tw:getSize().w
+    tw:free()
+    return w <= room
+end
+
 function Banner:cancelBox()
     local w = self.dimen.w
     local bw = S(92)
@@ -169,7 +181,7 @@ end
 function Banner:tapped(ges)
     if ges.ges ~= "tap" then return true end
     local x, y, w, h = self:cancelBox()
-    local on_key = ges.pos.x >= x - S(10) and ges.pos.x < x + w + S(10) and ges.pos.y >= y - S(8) and ges.pos.y < y + h + S(8)
+    local on_key = not self.no_key and ges.pos.x >= x - S(10) and ges.pos.x < x + w + S(10) and ges.pos.y >= y - S(8) and ges.pos.y < y + h + S(8)
     if self.done then
         local run = on_key and self.on_button or nil
         UIManager:close(self)
@@ -193,12 +205,13 @@ function Banner:set(text, frac)
     UIManager:setDirty(self, "ui", self.dimen)
 end
 
---- The print ended: `text` says how; `ok`: gone by itself in a few seconds, else when tapped.
+--- The print ended: `text` says how; `ok`: gone by itself in a few seconds, else when tapped
+--- (or after `after` seconds, when given).
 function Banner:finish(text, ok, after)
     self.done, self.ok = true, ok
     self.text, self.frac = text, nil
     UIManager:setDirty(self, "ui", self.dimen)
-    if ok then
+    if ok or after then
         UIManager:scheduleIn(after or Banner.GONE_AFTER, function()
             if not self.closed then UIManager:close(self) end
         end)
@@ -219,9 +232,10 @@ function Banner:paintTo(bb, x, y)
     local col = self.done and not self.ok and Tint.named("warn") or nil
     Tint.box(bb, x, y, d.w, d.h, col, black)
     local bx, by, bw, bh = self:cancelBox()
-    local label = TextWidget:new{ text = self.button or (self.done and _("OK") or _("Cancel")), face = Font:getFace("smallinfofontbold", 12), fgcolor = white }
+    local keyed = not (self.no_key and not self.done) -- (a finished banner has its OK)
+    local label = keyed and TextWidget:new{ text = self.button or (self.done and _("OK") or _("Cancel")), face = Font:getFace("smallinfofontbold", 12), fgcolor = white }
     local words = TextWidget:new{ text = tostring(self.text or ""), face = Font:getFace("smallinfofontbold", 13), fgcolor = white,
-        max_width = d.w - bw - S(10) - S(14) - S(14) }
+        max_width = d.w - (keyed and bw + S(10) or 0) - S(14) - S(14) }
     -- (how far it is: a line along the banner's foot, the whole width)
     local th = math.max(3, S(3))
     words:paintTo(bb, x + S(14), y + math.floor((d.h - th - words:getSize().h) / 2))
@@ -229,9 +243,12 @@ function Banner:paintTo(bb, x, y)
         bb:paintRect(x, y + d.h - th, d.w, th, Blitbuffer.gray(0.65))
         bb:paintRect(x, y + d.h - th, math.floor(d.w * math.max(0, math.min(1, self.frac))), th, white)
     end
-    bb:paintBorder(x + bx, y + by, bw, bh, math.max(1, S(1.5)), white, math.floor(bh / 2))
-    label:paintTo(bb, x + bx + math.floor((bw - label:getSize().w) / 2), y + by + math.floor((bh - label:getSize().h) / 2))
-    label:free(); words:free()
+    if label then
+        bb:paintBorder(x + bx, y + by, bw, bh, math.max(1, S(1.5)), white, math.floor(bh / 2))
+        label:paintTo(bb, x + bx + math.floor((bw - label:getSize().w) / 2), y + by + math.floor((bh - label:getSize().h) / 2))
+        label:free()
+    end
+    words:free()
 end
 
 function Banner:onCloseWidget()

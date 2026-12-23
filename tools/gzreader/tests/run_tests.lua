@@ -21970,6 +21970,392 @@ print("Wi-Fi turned on by GZreader: no scan messages (touch Kindles)")
     local _unused = orig_show
 end)()
 
+print("Connecting to Wi-Fi and updating GZreader: on the bar across the top, as printing and downloads (touch screens)")
+;(function()
+    local WB = require("gzreader_wifibar")
+    local Net = require("gzreader_net")
+    local NM = require("ui/network/manager")
+    local UIM = require("ui/uimanager")
+    local Dev = require("device")
+    local DB = require("gzreader_downloadbanner")
+    local kept = { show = UIM.show, close = UIM.close, stack = UIM._window_stack, touch = Dev.isTouchDevice, kindle = Dev.isKindle,
+        banner = package.loaded["gzreader_printbanner"], alerts = package.loaded["modules/global/patches/connection_alerts"],
+        db_update = DB.update, scheduled = UI.scheduled, nm = {}, net = {},
+        mode = G_reader_settings:readSetting("gzreader_wifi_mode"), switch = Net._switch }
+    local NM_KEYS = { "isConnected", "isWifiOn", "isWifiChanging", "connectivityCheck", "showWifiNotice", "showWifiStarting",
+        "turnOnWifiAndWaitForConnection", "enableWifi", "disableWifi", "pending_connection", "pending_connectivity_check" }
+    for _i, k in ipairs(NM_KEYS) do kept.nm[k] = NM[k] end
+    local NET_KEYS = { "connected", "routeReady", "connecting", "ours" }
+    for _i, k in ipairs(NET_KEYS) do kept.net[k] = Net[k] end
+    UI.scheduled = {}
+    local shown, made = {}, {}
+    UIM._window_stack = {}
+    UIM.show = function(_s, w) shown[#shown + 1] = w end
+    UIM.close = function(_s, w) w.closed = true end
+    package.loaded["gzreader_printbanner"] = {
+        new = function(_s, o)
+            o.set = function(self, tx, fr) self.text, self.frac = tx, fr end
+            o.finish = function(self, tx, good, after) self.done, self.ok, self.text, self.after = true, good, tx, after end
+            made[#made + 1] = o
+            return o
+        end,
+        fits = function(t) return #t <= 60 end,
+    }
+    local updates = 0
+    DB.update = function() updates = updates + 1 end
+    Dev.isTouchDevice = function() return true end
+    Dev.isKindle = function() return true end
+    local conn, changing = false, false
+    NM.isConnected = function() return conn end
+    NM.isWifiChanging = function() return changing end
+    NM.pending_connectivity_check = false
+    -- (the messages shown in the middle of the screen: not the bars)
+    local function messages()
+        local count = 0
+        for _i, w in ipairs(shown) do if not tostring(w.name or ""):match("banner$") then count = count + 1 end end
+        return count
+    end
+    -- (what's due, round after round: a second each; not the long timers)
+    local function rounds(times)
+        for _r = 1, times or 1 do
+            local due = {}
+            for fn, secs in pairs(UI.scheduled) do due[#due + 1] = { fn, secs } end
+            for _i, entry in ipairs(due) do
+                if UI.scheduled[entry[1]] and type(entry[2]) == "number" and entry[2] < 60 then UI.scheduled[entry[1]] = nil; entry[1]() end
+            end
+        end
+    end
+    local function fresh() made, shown = {}, {}; for fn in pairs(UI.scheduled) do UI.scheduled[fn] = nil end end
+
+    check(WB.isMessage({ text = "Scanning for networks…" }) and not WB.isMessage({ text = "x", buttons = {} })
+        and not WB.isMessage({ text = "x", ok_callback = function() end }) and not WB.isMessage({ name = "print banner", text = "x" })
+        and not WB.isMessage({ network_list = {} }), "Wi-Fi bar: only messages go on it (not a question, the list of networks, or another strip)")
+
+    -- GZreader connecting for something you asked for (Net.run): KOReader's message on the bar
+    NM.connectivityCheck = function(_self, iter, _cb, widget)
+        if iter >= 180 then UIM:close(widget); UIM:show({ text = "Error connecting to the network" }) end
+    end
+    local kmsg
+    local r = WB.turnOn(function()
+        kmsg = { text = "Connecting to Wi-Fi…" }
+        UIM:show(kmsg)
+        return kmsg
+    end)
+    local bar1 = made[1]
+    check(r == kmsg and #made == 1 and bar1.name == "wifi banner" and bar1.text == "Connecting to Wi-Fi…" and bar1.button == "Hide" and messages() == 0
+        and kmsg.invisible and WB.state == "connecting" and WB.source == "gz" and WB.catching,
+        "Wi-Fi bar: connecting for something you asked for: \"Connecting to Wi-Fi…\" on the bar, not in the middle of the screen")
+    NM:connectivityCheck(180, nil, kmsg)
+    check(bar1.done and bar1.ok == false and bar1.text == "Error connecting to the network" and bar1.after == WB.PROBLEM_FOR and messages() == 0 and not WB.catching,
+        "Wi-Fi bar: …no connection in the end: said on the bar for a few seconds (the warning colour), not in a message")
+    NM:connectivityCheck(180, nil, {})
+    check(messages() == 1, "Wi-Fi bar: …the check's message when the bar isn't connecting (as before)")
+    fresh()
+    WB.turnOn(function() UIM:show({ text = "Connecting to Wi-Fi…" }) end)
+    local b2 = made[1]
+    updates = 0
+    WB.done()
+    check(b2.closed and WB.state == nil and not WB.catching and updates == 1, "Wi-Fi bar: …connected: the bar goes (a download waiting for its bar gets it)")
+    fresh()
+    WB.turnOn(function() end)
+    made[1].on_cancel()
+    check(made[1].closed and WB.state == nil, "Wi-Fi bar: Hide puts it away")
+
+    -- Net.run on a touch screen
+    Net.connected = function() return false end
+    Net.routeReady = function() return true end
+    Net.connecting = nil
+    NM.isWifiOn = function() return false end
+    NM.turnOnWifiAndWaitForConnection = function(_self, cb) UIM:show({ text = "Connecting to Wi-Fi…" }); conn = true; cb(); return true end
+    NM.disableWifi = function() conn = false end
+    fresh()
+    local asked = 0
+    conn = false
+    Net.run(function() asked = asked + 1 end, { reason = "browsing" })
+    check(asked == 1 and #made == 1 and made[1].closed and messages() == 0, "Wi-Fi bar: Net.run: the bar while it connects, gone once connected, then what you asked for")
+    fresh()
+    conn = false
+    NM.enableWifi = function(_self, cb) conn = true; if cb then cb() end end
+    Net.connecting = nil
+    Net.run(function() asked = asked + 1 end, { quiet = true, reason = "sync" })
+    check(asked == 2 and #made == 0 and messages() == 0, "Wi-Fi bar: a background sync: no bar (no message before either)")
+    fresh()
+    conn = false
+    Net.connecting = nil
+    NM.turnOnWifiAndWaitForConnection = function(_self, _cb) UIM:show({ text = "Connecting to Wi-Fi…" }); return false end
+    Net.run(function() asked = asked + 1 end, { reason = "a download" })
+    check(asked == 2 and #made == 1 and made[1].done and made[1].ok == false and made[1].text == "Error connecting to the network" and messages() == 0,
+        "Wi-Fi bar: Wi-Fi couldn't be turned on: said on the bar (nothing was said before)")
+    fresh()
+    Net.connecting = nil
+    NM.turnOnWifiAndWaitForConnection = function(_self, _cb) UIM:show({ text = "Connecting to Wi-Fi…" }); return {} end
+    Net.run(function() asked = asked + 1 end, { reason = "a download" })
+    local function runDue(secs)
+        local due = {}
+        for fn, when in pairs(UI.scheduled) do if when == secs then due[#due + 1] = fn end end
+        for _i, fn in ipairs(due) do UI.scheduled[fn] = nil; fn() end
+        return #due
+    end
+    runDue(90)
+    check(asked == 2 and made[1].done and made[1].ok == false and Net.connecting == nil, "Wi-Fi bar: no connection after 90 s: said on the bar")
+    -- connected all the same (KOReader dropped its word: a previous attempt was still going)
+    fresh()
+    Net.connecting = nil
+    Net.run(function() asked = asked + 1 end, { reason = "a download" })
+    conn = true
+    rounds(WB.ZEN_SETTLE - 1)
+    local still_up = not made[1].closed
+    rounds(2)
+    check(still_up and made[1].closed and not made[1].done, "Wi-Fi bar: connected, but GZreader's own word never came: gone after a while, no problem said")
+    fresh()
+    conn = false
+    Net.connecting = nil
+    Net.run(function() asked = asked + 1 end, { reason = "a download" })
+    conn = true
+    runDue(90)
+    check(made[1].closed and not made[1].done and asked == 2, "Wi-Fi bar: …and at the 90 s give-up, connected after all: the bar just goes")
+    conn = false
+    fresh()
+    Net.connecting = { function() end }
+    Net.run(function() asked = asked + 1 end, { reason = "browsing" })
+    check(#made == 1 and WB.state == "connecting" and WB.source == "gz" and #Net.connecting == 2,
+        "Wi-Fi bar: something you asked for waits for a background connection: the bar says it's connecting")
+    WB.done()
+    Net.connecting = nil
+
+    -- the quick panel's tile, Settings → Wi-Fi → On
+    Net._switch = function()
+        local t = { text = "Turning on Wi-Fi…" }
+        UIM:show(t)
+        UIM:show({ text = "Scanning for networks…" })
+        UIM:show({ tag = "NetworkMgr", text = "Connecting to network Example…", timeout = 3 })
+        UIM:close(t)
+    end
+    fresh()
+    conn = false
+    Net.setMode("on")
+    local tb = made[1]
+    check(#made == 1 and tb and tb.text == "Connecting to network Example…" and messages() == 0 and WB.source == "koreader" and WB.state == "connecting",
+        "Wi-Fi bar: the quick panel's tile turning Wi-Fi on: KOReader's Turning on, Scanning and Connecting to network on the bar")
+    conn = true
+    rounds(WB.SETTLE + 1)
+    check(tb.closed and WB.state == nil, "Wi-Fi bar: …gone once Wi-Fi is connected (nothing more is said then)")
+    package.loaded["modules/global/patches/connection_alerts"] = { hidden = function() return true end }
+    fresh()
+    conn = false
+    Net.setMode("on")
+    check(#made == 0 and messages() == 0 and not WB.catching, "Wi-Fi bar: ZenOS's Hide connection alerts: nothing for the everyday ones")
+    Net._switch = function() UIM:show({ text = "Connection failed", timeout = 3 }) end
+    fresh()
+    Net.setMode("on")
+    check(#made == 1 and made[1].done and made[1].ok == false and made[1].text == "Connection failed" and made[1].after == WB.PROBLEM_MIN and messages() == 0,
+        "Wi-Fi bar: …a problem still is said, on the bar")
+    local long = "A previous connection attempt is still ongoing, this one will be ignored!"
+    Net._switch = function() UIM:show({ text = long, timeout = 3 }) end
+    fresh()
+    Net.setMode("on")
+    check(#made == 0 and messages() == 1 and shown[1].text == long, "Wi-Fi bar: a message too long for the bar stays where it was (its reason isn't cut off)")
+    package.loaded["modules/global/patches/connection_alerts"] = kept.alerts
+
+    -- ZenOS's notices (its network list, a problem it finds after connecting)
+    local hidden_alerts = false
+    NM.showWifiNotice = function(_self, text, timeout, routine)
+        if routine and hidden_alerts then return end
+        UIM:show({ text = text, toast = true, timeout = timeout or 2, dismissable = true })
+    end
+    NM.showWifiStarting = function(self) self:showWifiNotice("Turning on Wi-Fi…", nil, true) end
+    WB.wrapNotices()
+    local wrapped = NM.showWifiNotice
+    WB.wrapNotices()
+    check(NM.showWifiNotice == wrapped and wrapped == WB._notice and NM.showWifiStarting == WB._starting,
+        "Wi-Fi bar: ZenOS's notices wrapped once (again only when ZenOS puts its own back)")
+    fresh()
+    conn, changing = false, true
+    NM:showWifiStarting()
+    local zb = made[1]
+    check(#made == 1 and zb.text == "Turning on Wi-Fi…" and WB.source == "zenos" and messages() == 0, "Wi-Fi bar: ZenOS turning Wi-Fi on: on the bar")
+    NM:showWifiNotice("Connected to Example", nil, true)
+    check(zb.done and zb.ok and zb.text == "Connected to Example" and zb.after == WB.SAID_FOR and messages() == 0, "Wi-Fi bar: …\"Connected to …\" said for a moment")
+    NM:showWifiNotice("No IP address was assigned.", 8)
+    local pb = made[#made]
+    check(pb ~= zb and zb.closed and pb.done and pb.ok == false and pb.after == 8 and messages() == 0,
+        "Wi-Fi bar: …a problem ZenOS finds next: a bar of its own, for its 8 seconds")
+    NM:showWifiNotice("Wi-Fi connected, but DNS lookup failed. Internet access may be unavailable. Try reconnecting.", 8)
+    check(messages() == 1 and shown[#shown].toast, "Wi-Fi bar: …one too long for the bar: ZenOS's own message, as before")
+    hidden_alerts = true
+    fresh()
+    NM:showWifiStarting()
+    NM:showWifiNotice("Connected to Example", nil, true)
+    check(#made == 0 and messages() == 0, "Wi-Fi bar: ZenOS's Hide connection alerts: no bar for them (no message before either)")
+    hidden_alerts = false
+    fresh()
+    NM:showWifiStarting()
+    conn, changing = true, false
+    rounds(WB.ZEN_SETTLE - 1)
+    local early = made[1].closed
+    rounds(2)
+    check(not early and made[1].closed, "Wi-Fi bar: ZenOS started it and it connected, but ZenOS said nothing more: gone after a while")
+    fresh()
+    NM:showWifiStarting()
+    conn, changing = false, false
+    rounds(WB.IDLE + 1)
+    check(made[1].closed, "Wi-Fi bar: neither connected nor trying any more (turned off meanwhile): gone")
+    Dev.isTouchDevice = function() return false end
+    fresh()
+    NM:showWifiStarting()
+    check(#made == 0 and messages() == 1, "Wi-Fi bar: not on a Kindle with keys (ZenOS's messages as before)")
+    Dev.isTouchDevice = function() return true end
+    -- one strip at a time
+    UIM._window_stack = { { widget = { name = "wifi banner" } } }
+    local w1 = DB.otherStrip()
+    UIM._window_stack = { { widget = { name = "update banner" } } }
+    local w2 = DB.otherStrip()
+    UIM._window_stack = { { widget = { name = "wifi banner", closed = true } } }
+    local w3 = DB.otherStrip()
+    UIM._window_stack = {}
+    check(w1 and w2 and not w3, "download bar: it waits while Wi-Fi's or an update's bar is up too (one strip at a time)")
+    local bnsrc = io.open(PLUGIN .. "/gzreader_printbanner.lua"):read("*a")
+    check(bnsrc:find("local on_key = not self.no_key and", 1, true) and bnsrc:find("local keyed = not (self.no_key and not self.done)", 1, true)
+        and bnsrc:find("if ok or after then", 1, true) and bnsrc:find("function Banner.fits(text)", 1, true),
+        "the banner: no key while installing, a problem given a time goes by itself, and whether a text fits on it")
+    local nsrc = io.open(PLUGIN .. "/gzreader_net.lua"):read("*a")
+    check(nsrc:find("WB.wrapNotices()", 1, true) and nsrc:find("if require(\"device\"):isTouchDevice() then", 1, true),
+        "Wi-Fi bar: ZenOS's notices go to it once its functions are wrapped again (at start, on waking, when the mode changes)")
+
+    -- updating GZreader
+    local Upd = require("gzreader_update")
+    local Awake = require("gzreader_awake")
+    local fu = require("ffi/util")
+    local lfs = require("libs/libkoreader-lfs")
+    local uk = { run = fu.runInSubProcess, done = fu.isSubProcessDone, read = fu.readAllFromFD, term = fu.terminateSubProcess,
+        work = Upd.workDir, apply = Upd.apply, net = package.loaded["gzreader_net"], prog = package.loaded["gzreader_progress"],
+        exec = Awake.exec, idle = Upd.idlePlace, closeBook = Upd.closeBook, state = Upd.state, check = Upd.check,
+        newer = Upd.isNewer, installing = Upd.installing }
+    local windows = 0
+    package.loaded["gzreader_progress"] = { new = function(_c, o) windows = windows + 1; o.show = function() end; o.reportProgress = function() end; return o end,
+        size = function(bytes) return bytes .. " B" end }
+    local w_a, f_a = Upd.barWords({ version = "9.9.9", size = 4096 }, 1024)
+    local w_b, f_b = Upd.barWords({ version = "9.9.9" }, 3000)
+    check(w_a == "Updating to GZreader 9.9.9 \u{00B7} 25% of 4096 B" and f_a == 0.25 and w_b == "Updating to GZreader 9.9.9 \u{00B7} 3000 B so far" and f_b == nil
+        and Upd.barWords({ version = "9.9.9" }, 0) == "Updating to GZreader 9.9.9", "update bar: the version coming, how far, and the size")
+    Awake.exec = function() end
+    local runs = 0
+    package.loaded["gzreader_net"] = { hold = function() end, release = function() end, run = function(fn) runs = runs + 1; fn() end }
+    local sub_done, answer, killed = false, "ok", nil
+    fu.runInSubProcess = function() return 4242, 7 end
+    fu.isSubProcessDone = function() return sub_done end
+    fu.readAllFromFD = function() return answer end
+    fu.terminateSubProcess = function(pid) killed = pid; sub_done = true end
+    Upd.workDir = function() return WORK, false end
+    local applied = 0
+    Upd.apply = function() applied = applied + 1; return true end
+    Upd.closeBook = function() return false end
+    local zip = require("datastorage"):getDataDir() .. "/cache/gzreader-update.zip"
+    local function write(bytes) local fh = io.open(zip, "wb"); fh:write(string.rep("x", bytes)); fh:close() end
+    local function poll() return runDue(1) end
+    local function start(idle)
+        fresh()
+        sub_done, answer, killed, applied = false, "ok", nil, 0
+        Upd.installing = nil
+        Upd.idlePlace = function() return idle end
+        Upd.download({ version = "9.9.9", url = "https://example.com/u.zip", size = 4096 })
+        return made[1]
+    end
+    local ub = start("home")
+    check(windows == 0 and ub and ub.name == "update banner" and ub.button == "Stop" and ub.frac == 0 and ub.text == "Updating to GZreader 9.9.9 \u{00B7} 0% of 4096 B"
+        and Upd.installing == true and Awake.held("update"),
+        "update bar: downloading on a touch screen: the bar with Stop, no window to wait out (the Kindle stays usable), kept awake")
+    write(1024)
+    poll()
+    check(ub.frac == 0.25 and ub.text:find("25% of 4096 B", 1, true), "update bar: …it moves along as it comes")
+    write(4096)
+    sub_done = true
+    poll()
+    local ib, fb = made[2], made[3]
+    check(applied == 1 and ib and ib.text == "Installing GZreader 9.9.9…" and ib.no_key and fb and fb.done and fb.ok
+        and fb.text == "GZreader 9.9.9 installed. Restarting…" and fb.after == 30 and Awake.held("update"),
+        "update bar: downloaded with nothing open: installed at once (no key while installing), said on the bar, kept awake till the restart")
+    Awake.release("update")
+    start(nil)
+    write(4096)
+    sub_done = true
+    poll()
+    local rb = made[#made]
+    check(applied == 0 and rb.text == "GZreader 9.9.9 is ready \u{00B7} it installs at Home" and rb.button == "Install" and not Awake.held("update")
+        and Upd.installing == true, "update bar: downloaded with a book open: not installed under it; ready, with Install; the Kindle may sleep meanwhile")
+    rb.on_tap()
+    runs = 0
+    Upd.run()
+    local rb2 = made[#made]
+    check(rb.closed and runs == 0 and rb2 ~= rb and rb2.button == "Install" and not rb2.closed,
+        "update bar: …put away by a tap, it's back when Updates is tapped; no second update starts")
+    Upd.idlePlace = function() return "home" end
+    runDue(Upd.READY_LOOK)
+    check(applied == 1 and made[#made].text == "GZreader 9.9.9 installed. Restarting…", "update bar: …installed once Home is on screen again")
+    Awake.release("update")
+    start(nil)
+    write(4096)
+    sub_done = true
+    poll()
+    made[#made].on_cancel()
+    check(applied == 1, "update bar: Install on the bar installs at once")
+    Awake.release("update")
+    local sb = start("home")
+    sb.on_cancel()
+    poll()
+    check(killed == 4242 and sb.closed and not Awake.held("update") and Upd.installing == nil and #made == 1 and lfs.attributes(zip, "mode") == nil and applied == 0,
+        "update bar: Stop stops the download (nothing said after it, nothing left behind)")
+    start("home")
+    answer = "err 404"
+    sub_done = true
+    poll()
+    check(made[#made].done and made[#made].ok == false and made[#made].text == "Download failed: err 404" and Upd.installing == nil and not Awake.held("update"),
+        "update bar: a download that failed says so on the bar, and lets go")
+    -- checking
+    Upd.installing = nil
+    Upd.check = function() return nil, "timeout" end
+    fresh()
+    Upd.run()
+    check(made[1] and made[1].text == "Checking for GZreader updates…" and made[1].no_key and made[2] and made[2].done and made[2].ok == false
+        and made[2].text == "Couldn't check for updates: timeout" and messages() == 0, "update bar: checking says so on the bar; a check that failed says why there")
+    Upd.check = function() return { version = "1.0", notes = "" } end
+    Upd.isNewer = function() return false end
+    fresh()
+    Upd.run()
+    check(made[2] and made[2].ok and made[2].after == 4 and made[2].text:match("is up to date%.$") ~= nil, "update bar: up to date, said for a few seconds")
+    Upd.isNewer = function() return true end
+    fresh()
+    Upd.run()
+    check(made[1].closed and #made == 1 and shown[#shown].ok_text == "Update", "update bar: one's there: the question with its notes, as before")
+    -- what's on the screen under the strips
+    local fm = { name = "filemanager" }
+    local st1, st2 = { name = "update banner" }, { name = "download banner" }
+    UIM._window_stack = { { widget = fm }, { widget = st2 }, { widget = { name = "x", toast = true } }, { widget = st1 } }
+    Upd.idlePlace = function()
+        local s = UIM._window_stack
+        for i = #s, 1, -1 do if not s[i].widget.toast then return s[i].widget == fm and "home" or nil end end
+    end
+    local place = Upd.idleUnderStrips()
+    local stk = UIM._window_stack
+    check(place == "home" and #stk == 4 and stk[1].widget == fm and stk[2].widget == st2 and stk[3].widget.toast and stk[4].widget == st1 and Upd.idlePlace() == nil,
+        "update bar: Home under the strips across the top counts as nothing open (and the screen's windows stay as they were)")
+    os.remove(zip)
+    fu.runInSubProcess, fu.isSubProcessDone, fu.readAllFromFD, fu.terminateSubProcess = uk.run, uk.done, uk.read, uk.term
+    Upd.workDir, Upd.apply, Awake.exec, Upd.idlePlace, Upd.closeBook = uk.work, uk.apply, uk.exec, uk.idle, uk.closeBook
+    Upd.state, Upd.check, Upd.isNewer, Upd.installing = uk.state, uk.check, uk.newer, uk.installing
+    Upd._ready, Upd.readyBar, Upd.bar = nil, nil, nil
+    package.loaded["gzreader_net"], package.loaded["gzreader_progress"] = uk.net, uk.prog
+
+    for _i, k in ipairs(NM_KEYS) do NM[k] = kept.nm[k] end
+    for _i, k in ipairs(NET_KEYS) do Net[k] = kept.net[k] end
+    WB.banner, WB.state, WB.source, WB.catching = nil, nil, nil, false
+    UIM.show, UIM.close, UIM._window_stack = kept.show, kept.close, kept.stack
+    Dev.isTouchDevice, Dev.isKindle = kept.touch, kept.kindle
+    package.loaded["gzreader_printbanner"], DB.update, Net._switch = kept.banner, kept.db_update, kept.switch
+    if kept.mode == nil then G_reader_settings:delSetting("gzreader_wifi_mode") else G_reader_settings:saveSetting("gzreader_wifi_mode", kept.mode) end
+    UI.scheduled = kept.scheduled
+end)()
+
 print("A pen pal on a drawing's page (gzreader_drawask.lua): ✦ and the AI writes back under each question")
 ;(function()
     local Ask = require("gzreader_drawask")
