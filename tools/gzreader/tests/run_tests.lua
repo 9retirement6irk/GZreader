@@ -27646,6 +27646,54 @@ print("The device hub: joining with a code, checking in, the name and the update
     hs.at = os.time()
     Hub.checkin(plugin, nil, function(o, w) done, why = o, w end)
     check(done == false and why == "recent", "checked in a moment ago: not again for " .. (Hub.CHECK_EVERY / 60) .. " minutes")
+    -- on waking and at start (owner, 2026-12-18: a Paperwhite "Last seen 7 days ago": only Wi-Fi coming up checked in)
+    ;(function()
+        local Net = require("gzreader_net")
+        local UIM = require("ui/uimanager")
+        local real = { connected = Net.connected, run = Net.run, checkin = Hub.checkin, sched = UIM.scheduleIn, usb = Net.usb, tick = Hub.tick, at = hs.at }
+        local calls, ran, scheduled = {}, {}, {}
+        Hub.checkin = function(_p, opts) calls[#calls + 1] = opts or {} end
+        Net.run = function(fn, opts) ran[#ran + 1] = opts; fn() end
+        UIM.scheduleIn = function(_self, secs, f) scheduled[#scheduled + 1] = { secs, f } end
+        Hub.tick, Net.usb = nil, nil
+        local ok, err = pcall(function()
+            Net.connected = function() return true end
+            Hub.onWake(plugin)
+            check(#calls == 1 and #ran == 0 and #scheduled == 1 and scheduled[1][1] == Hub.CHECK_EVERY,
+                "started or woken with Wi-Fi on: a check-in (when 30 minutes have passed), and one every 30 minutes while awake")
+            Hub.onWake(plugin)
+            check(#scheduled == 1, "…one timer for the run")
+            Net.connected = function() return false end
+            calls, ran = {}, {}
+            hs.at = os.time() - 3600
+            Hub.onWake(plugin)
+            check(#calls == 0 and #ran == 0, "Wi-Fi off and the last check-in an hour ago: Wi-Fi left off")
+            hs.at = os.time() - Hub.STALE_AFTER - 60
+            Hub.onWake(plugin)
+            check(#calls == 1 and #ran == 1 and ran[1].quiet == true, "…over 6 hours ago: Wi-Fi turned on for one, quietly (so not when Wi-Fi is set to Off)")
+            calls, ran = {}, {}
+            hs.at = os.time() + 86400
+            Hub.onWake(plugin)
+            check(#ran == 1, "a clock set back since the last check-in: as good as old")
+            calls = {}
+            scheduled[1][2]()
+            check(#calls == 0 and scheduled[2] and scheduled[2][1] == Hub.CHECK_EVERY, "the 30-minute tick with Wi-Fi off: no check-in, Wi-Fi left off, the next tick kept")
+            Net.connected = function() return true end
+            scheduled[2][2]()
+            check(#calls == 1, "…with Wi-Fi on: a check-in")
+            Net.usb = true
+            calls, ran = {}, {}
+            Hub.onWake(plugin)
+            check(#calls == 0 and #ran == 0, "syncing through a computer: nothing")
+            local f = io.open(PLUGIN .. "/main.lua")
+            local main = f and f:read("*a") or ""
+            if f then f:close() end
+            local _a, n = main:gsub('require%("gzreader_hub"%)%.onWake, self', "")
+            check(n == 2, "main.lua asks at start and on every wake")
+        end)
+        check(ok, "check-ins at start and on waking: " .. tostring(err))
+        Hub.checkin, Net.run, Net.connected, UIM.scheduleIn, Net.usb, Hub.tick, hs.at = real.checkin, real.run, real.connected, real.sched, real.usb, real.tick, real.at
+    end)()
     Hub.checkin(plugin, { force = true }, function(o, w) done, why = o, w end)
     pg = portal(SERVER .. "/")
     check(done == true and pg:find("Notes: Memos · Will · memos.example.com", 1, true) and pg:find("Photos: Immich · Will · photos.example.com", 1, true)

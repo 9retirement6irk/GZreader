@@ -49,6 +49,7 @@ return {
             { short = "Smooth pen strokes on the Scribe", text = "Tap the selected pen again and turn on Smooth pen strokes to round fast curves and taper changes in width. It works with the pen, pencil, marker and fountain pen. The pencil also keeps the same shading when you reopen a drawing." },
             { short = "Steadier pencil shading when the pen leans diagonally", text = "The pencil and marker now follow the actual angle of the pen. Turn the pen around at the same lean and the stroke keeps its width. Existing drawings stay as they were." },
             { short = "Keep shading and nearby colours intact when erasing", text = "Erasing or undoing a line restores the shading underneath it. Redrawing a small area no longer paints over other colours farther along a crossing line." },
+            { short = "Device hub: Kindles check in when they start or wake, and every half hour while awake, not only when Wi-Fi comes on", text = "A Kindle joined to a device hub used to check in only when its Wi-Fi came on, so one left on Home, or kept connected by the Kindle itself, could go days without being seen. It now also checks in every half hour while it's awake with Wi-Fi on, and when it starts or wakes up; if its last check-in is over 6 hours old it turns Wi-Fi on for one (quietly, and not when Wi-Fi is set to Off)." },
         },
     },
     {
