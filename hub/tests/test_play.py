@@ -1670,6 +1670,7 @@ class Tables(PlayCase):
             self.assertEqual(status, 200)
         table = kindle(path)[1]["table"]
         self.assertTrue(table["my_turn"])
+        self.assertEqual(table["areas"][0]["theme"], "Night Sky")
         self.assertEqual(table["areas"][0]["cards"], [{"t": "6", "suit": "Moon"}])
         self.assertEqual([seat["text"] for seat in table["seats"]], ["4", "5"])
 
@@ -3161,10 +3162,12 @@ class Tables(PlayCase):
                          ("Press a place of yours to build or mortgage. Then end your turn.", (["end"], ["mortgage:3"]), ["track", "text"], "Round 1. Until one player is left.",
                           [{"t": "$1440"}, {"t": "$1500"}, {"t": "$1500"}]))
         self.assertEqual((board["spaces"][3], board["spaces"][0]["w"], board["players"], board["marks"], board["mine"], board["turn"], board["dice"], board["focus"], board["last"]),
-                         ({"k": "street", "t": "Ferry Lane", "g": 0, "p": 60, "o": 0, "st": "Yours.", "w": [0], "acts": [{"id": "mortgage:3", "label": "Mortgage (+$30)"}],
+                         ({"k": "street", "t": "Ferry Lane", "g": 0, "p": 60, "base_rent": "$4", "o": 0, "st": "Yours.", "w": [0], "acts": [{"id": "mortgage:3", "label": "Mortgage (+$30)"}],
                            "lines": ["Price $60", "Rent $4, or $8 with the whole set", "With 1 house $20, 2 houses $60", "3 houses $180, 4 houses $320", "With a hotel $450",
                                      "A house costs $50. Mortgage $30", "A set with Mill Lane"]},
                           [1, 2], [{"cash": 1440, "at": 3}, {"cash": 1500, "at": 0}, {"cash": 1500, "at": 0}], ["W", "Ma", "Mo"], 0, 0, [1, 2], 3, [0, 3]))
+        self.assertEqual((board["theme"], board["spaces"][5]["base_rent"], board["spaces"][12]["base_rent"]),
+                         ("Harbour Town", "$25", "4 × dice"))
         self.assertEqual(board["spaces"][9]["lines"][-1], "A set with Quay Street and Anchor Row")
         self.assertEqual((len(board["spaces"]), [space["k"] for space in board["spaces"]].count("street"), board["spaces"][5]["lines"], board["spaces"][12]["lines"][1:3],
                           board["spaces"][4]["lines"], board["spaces"][7]["lines"], board["spaces"][5]["st"], rules.view(state, 1, names)["areas"][0]["spaces"][3]["st"]),

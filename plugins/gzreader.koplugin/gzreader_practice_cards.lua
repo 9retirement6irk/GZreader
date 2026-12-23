@@ -349,8 +349,9 @@ function C.propertysets(P,s,act)
             return "collected "..paid.." rent"
         elseif card==BID then
             s.cash[p],s.cash[other]=s.cash[p]-2,s.cash[other]+2
-            table.insert(s.plots[p],table.remove(s.plots[other],target))
-            return "bought a building"
+            local taken=table.remove(s.plots[other],target)
+            table.insert(s.plots[p],taken)
+            return "bought your "..themes[s.theme][math.floor((taken-1)/3)+1].." "..buildings[(taken-1)%3+1]
         end
         table.insert(s.plots[p],card)
         return "built a "..buildings[(card-1)%3+1]
@@ -457,7 +458,7 @@ function C.propertylane(P,s,act)
     s.scores={"$"..s.players[1].cash,"$"..s.players[2].cash}
     if s.round>15 then P.finish(s,unpack(worth)) end
     local status=s.offer or "Quick game · Round "..math.min(s.round,15).." of 15"
-    local track={type="track",id="board",spaces=spaces,players=s.players,marks={"Y","C"},mine=0,money="$",turn=0,dice=s.dice,focus=s.players[1].at}
+    local track={type="track",id="board",round_label="Round "..math.min(s.round,15).." of 15",spaces=spaces,players=s.players,marks={"Y","C"},mine=0,money="$",turn=0,dice=s.dice,focus=s.players[1].at}
     return P.view(s,status,"15 rounds. Buy sites and earn half the price in rent. Passing the start pays $200. Highest total of cash and sites wins.",
         {track},s.offer and {P.button("buy","Buy"),P.button("pass","Pass")} or {P.button("roll","Roll")})
 end

@@ -349,7 +349,7 @@ Choose **Cards → Last Card**. The host chooses the theme and presses **Start**
 
 Use **AI theme** to generate a title and four suit names from a short description. A Kindle uses your configured AI provider. The web page uses the browser’s built-in language model when available, and also accepts names entered by hand. Review the names before sharing. They apply to this game only.
 
-- Match the **suit or number** on the single card in the middle. Tap an outlined card in your hand to cover it. Your card sets the match for the next player. Matching both works like any other play.
+- Match the **suit or number** on the single card in the middle. Tap an outlined card in your hand to cover it. In portrait on Kindle, a check marks each playable card. Tap **Card effects** to review special cards. Your card sets the match for the next player. Matching both works like any other play.
 - A **1** skips the next player. A **3** reverses direction and acts as a skip with two players. A **5** gives the next player two cards. A **7** always fits and lets you call the next suit.
 - When nothing fits, draw once. Play the drawn card if it fits. Otherwise the turn passes. Old discards refill the stock.
 - First out wins. After 120 turns or if everyone has to pass, fewest cards wins. Equal leaders tie.
@@ -358,7 +358,7 @@ Use **AI theme** to generate a title and four suit names from a short descriptio
 
 Choose **Cards → Property Sets** for two to six. The host picks a theme and presses **Start**. Use **AI theme** to create new district names as in Last Card.
 
-Play one of your four private cards each turn. A replacement comes from the deck. Your buildings, coins and score are public.
+Play one of your four private cards each turn. A replacement comes from the deck. Your buildings, coins and score are public. In portrait on Kindle, each district shows Home, Shop and Park in order. Filled symbols are yours in your column. Small numbers count duplicates. The score is beside each name.
 
 - Build a property for one point. A Home, Shop and Park in the same district earn five extra points. Two different buildings left over in a district earn one extra point per pair.
 - Choose **Bank a card**, then tap any card to turn it into two coins. Each pair of coins is worth one point.
@@ -368,6 +368,8 @@ Play one of your four private cards each turn. A replacement comes from the deck
 Everyone takes twelve turns. Highest score wins. Equal leaders tie. Games already started with the public market finish under their original rules.
 
 ## Property Lane
+
+In portrait on Kindle, when you can buy a property, the centre shows the price and base rent. Check the cash you would have left below the board before choosing **Buy** or **Pass**. Use **Deed** for details of the selected space and **More…** for rules and leaving the game.
 
 On the setup screen, **AI theme** works as in Last Card. Choose a title and four district names. The hub uses those names for streets, stations, utilities, taxes and decks. Choose **Theme** to return to the built-in names. Only names change. Prices, cards and rules stay fixed.
 

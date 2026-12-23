@@ -135,7 +135,7 @@ class LastCard(Themed):
         status = names[s["turn"]] + " to play"
         buttons = []
         top = dict(t=face(s, s["tops"][0]), suit=s["theme"][active_suit(s)])
-        areas = [dict(type="hand", id="discard", cards=[top])]
+        areas = [dict(type="hand", id="discard", cards=[top], theme=s["theme"][0])]
         if seat is not None and seat not in s.get("out", []):
             cards = []
             for c in s["hands"][seat]:
