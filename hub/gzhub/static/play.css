@@ -273,6 +273,16 @@
 .gbsheet .gbrooms a { color: inherit; font-weight: 700; text-decoration: none; }
 .gbsheet .gbturn { color: #1c6fc4; font-weight: 700; font-size: 14px; }
 .gbsheet .gbroomtail { display: flex; align-items: center; gap: 10px; flex: none; }
+/* a challenge's results (play.js's challengeDraw) */
+.play .chres h2, .play .chleft h2 { margin: 0 0 6px; }
+.play .playboard.chdone { pointer-events: none; }
+.play .chleft .playboard.chdone .wordform, .play .chleft .playboard.chdone button.plain { display: none; }
+.play .chtable { width: auto; border-collapse: collapse; margin: 4px 0 10px; }
+.play .chtable td { padding: 6px 20px 6px 0; font: inherit; font-size: 16px; border-bottom: 1px solid rgba(127, 127, 127, .35); }
+.play .chtable tr:last-child td { border-bottom: 0; }
+.play .chtable tr.me td { font-weight: 700; }
+.play .chtable .chplace { width: 2em; padding-right: 6px; color: var(--soft, #6b5a4e); } .play .chtable .chtime { font-variant-numeric: tabular-nums; }
+.play .chtable .chhelp { padding-right: 0; color: var(--soft, #6b5a4e); font-size: 14px; }
 .gbsheet .gbroomclose { font: inherit; font-size: 13px; font-weight: 700; padding: 6px 12px; min-height: 36px; border: 2px solid currentColor; border-radius: 999px; background: transparent; color: inherit; cursor: pointer; }
 .gbsheet .gbroomclose:disabled { opacity: .5; cursor: default; }
 .gbsheet .gblinks { display: flex; justify-content: flex-end; margin-top: 14px; }

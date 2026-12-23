@@ -246,6 +246,7 @@ On a device joined to a hub, the menu of the **Crossword**, **Word search**, **S
 - **Who wins**: once everyone has finished or said no, or after a week, the hub ranks you: finished first, then the fastest. Each help adds 30 seconds. The results say everyone's time; a finished challenge stays in **Your challenges** (in the same menu) for two weeks.
 - **An invite** to a challenge shows with your other invites (Friends on the board): **Play** opens the puzzle, **Not now** says no.
 - A finished challenge counts in your history and achievements like any other puzzle.
+- **In a browser too**: the hub's Play page makes and plays challenges, and it's the same puzzle there as on the Kindles, so one of you can play on a phone or a computer. See [Device hub](Device-Hub).
 - **The board's own games** (Five Letters, Groups of Four, Spelling Hive, Letter Square, Pattern Tiles, Triangles) are dealt the same on every Kindle and played on the game's usual screen; its top line says **Challenge**. Your own game of that kind stays where you left it, and **New game** there deals nothing. Five Letters out of guesses, Groups of Four out of mistakes, or a Letter Square given up counts as **didn't finish**. A Spelling Hive is finished when you reach Brilliant. Hints in Pattern Tiles and Triangles count as help. Spelling Hive and Letter Square need Word Tiles' word list on each Kindle: open the game once first.
 
 ## As a tab

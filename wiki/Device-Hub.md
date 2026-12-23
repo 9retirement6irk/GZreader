@@ -333,7 +333,12 @@ On a phone, the board shows three cards across. Open a game to use the full widt
 - **The join page** (`/join`): the code, then their name. A wrong code says so; after too many wrong codes it asks them to wait a few minutes. The browser remembers them: on the same page later, **Your games here** takes them back to their games, and a new code joins them under the same name without asking it. Another person can't take a name a guest of yours already has.
 - **A guest's page** (where the code or a link takes them): their game, **Play** or **No thanks** to an invite, and the board as anyone's; nothing else of your hub. If they have more than one game going, buttons at the top switch between them. At the end it asks **Play again** (the same game), and when you play again with them their page follows into the new game. The link keeps working for their next games until they haven't played for 30 days.
 - A win in the browser counts as one with people on the hub, in the Games tab's stats.
-- Not on the hub yet: challenges (the same puzzle for friends, fastest wins) are made and played on Kindles.
+- **Challenges** (the same puzzle for each of you, fastest wins) are on the Play page as they are on a Kindle, and a challenge is the same puzzle in both places. A puzzle's card has **Challenge friends…** under **Challenges**: tick who (up to 7 people on your hub) and each of you gets it, on their Kindle or on this page. A crossword, word search or scramble is made from the theme you're playing, so start a game of it first.
+  - The challenges you're in or asked to are listed on the puzzle's card and in **Friends**. One you're asked to says **Answer**: its page asks **Play** or **No thanks**.
+  - A challenge's page is the puzzle itself, your own copy of it: your own game of that kind stays where you left it. The clock starts with your first move, and the page says what counts as help in that puzzle (30 seconds each) and what counts as not finished.
+  - When you finish, the page shows your time, the results so far and who's still to finish, with your finished puzzle under them to look at. It turns to the final results by itself when the last person finishes. Nobody sees the others' times before they've finished their own.
+  - Whoever made a challenge, or a manager, can **Close challenge**, on its page and beside it in the lists.
+  - Spelling Hive and Letter Square are made from GZreader's word lists, which the hub downloads from GZreader's site. A hub that can't get them says so, and those two are then played on Kindles only.
 
 ## The dictionary
 

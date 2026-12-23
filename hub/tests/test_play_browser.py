@@ -726,6 +726,164 @@ def main():
         w.wait_for_function("k => document.querySelector('.gbsheet') && !document.querySelector(k)", arg=key)
         check(hub.games.game(gid)["state"] == "over" and "Friends" in w.locator(".gbsheet h2").inner_text(), "Will closes it from Friends, and the list comes back without it")
 
+        step_is("A challenge")
+        # A challenge from the page: Will challenges Maya to a sudoku from its card; she answers on her phone; each
+        # plays their own copy of the same puzzle; the hub ranks the times
+        from gzhub import challenges
+        w.goto(base + "/play#sudoku")
+        w.wait_for_selector(".gbsheet button[data-challenge=sudoku]")
+        w.click(".gbsheet button[data-challenge=sudoku]")
+        w.wait_for_selector(".gbsheet input[data-person='%d']" % maya_id)
+        check(w.inner_text(".gbsheet .gbstart") == "Choose who to challenge" and w.locator(".gbsheet .gbstart").is_disabled(), "nobody ticked: nothing to send")
+        w.check(".gbsheet input[data-person='%d']" % maya_id)
+        check(w.inner_text(".gbsheet .gbstart") == "Challenge Maya", "Maya ticked: %r" % w.inner_text(".gbsheet .gbstart"))
+        shot(w, "play-challenge-who-desktop")
+        w.click(".gbsheet .gbstart")
+        w.wait_for_url(base + "/play/challenge/*")
+        cid = int(w.url.rsplit("/", 1)[1])
+        w.wait_for_selector(".susq")
+        check(w.locator("h1").inner_text().lower() == "sudoku challenge" and w.locator(".chres").count() == 0 and "fastest wins" in w.locator(".chstatus").inner_text() and w.locator("button[data-new]").count() == 0,
+              "Will's page: the sudoku as a challenge, with no New game and no results yet: %r" % w.locator(".chstatus").inner_text())
+        shot(w, "play-challenge-desktop")
+        # its line on his Sudoku card and in his Friends list, with Close challenge (he made it): as narrow as a phone they still fit
+        w.goto(base + "/play#sudoku")
+        mine = ".gbsheet a[data-challenge-game='%d']" % cid
+        w.wait_for_selector(mine)
+        check(w.locator(mine).inner_text().lower() == "with maya" and w.locator(".gbsheet button[data-close='%d']" % cid).inner_text().lower() == "close challenge",
+              "Will's card lists his challenge, with Close challenge: %r" % w.locator(".gbsheet .gbrooms").inner_text())
+        w.keyboard.press("Escape")
+        w.click(".gbfriendshead")
+        w.wait_for_selector(mine)
+        check(w.locator(mine).inner_text().lower() == "sudoku challenge · with maya", "…and so does Friends, saying what it's of: %r" % w.locator(mine).inner_text())
+        w.set_viewport_size({"width": 390, "height": 844})
+        narrow = w.locator("html").evaluate("e => e.scrollWidth")
+        inside = w.locator(".gbsheet .gbrooms li").evaluate_all("l => l.every(e => e.scrollWidth <= e.clientWidth + 1)")
+        check(narrow <= 391 and inside, "Friends with a challenge and its Close fits a phone: %d" % narrow)
+        shot(w, "play-challenge-friends-narrow")
+        w.set_viewport_size({"width": 1100, "height": 900})
+        w.locator(mine).click()
+        w.wait_for_url(base + "/play/challenge/%d" % cid)
+        w.wait_for_selector(".susq")
+        # Maya: her Sudoku card lists it; its page asks her; Play gives her the same sudoku
+        m.goto(base + "/play#sudoku")
+        m.wait_for_selector(".gbsheet a[data-challenge-game='%d']" % cid)
+        check("will challenges you" in m.locator(".gbsheet a[data-challenge-game='%d']" % cid).inner_text(), "Maya's Sudoku card lists Will's challenge")
+        shot(m, "play-challenge-card-phone")
+        m.locator(".gbsheet a[data-challenge-game='%d']" % cid).tap()
+        m.wait_for_selector("button[data-challenge-play]")
+        check("will challenges you: Sudoku." in m.locator(".chstatus").inner_text() and m.locator(".susq").count() == 0, "its page asks her first: " + m.locator(".chstatus").inner_text())
+        fits(m, "Being asked to a challenge")
+        shot(m, "play-challenge-asked-phone")
+        m.locator("button[data-challenge-play]").tap()
+        m.wait_for_selector(".susq")
+        fits(m, "A sudoku challenge")
+        shot(m, "play-challenge-phone")
+        # (the challenge's sudoku is the one its seed makes on a Kindle: test_play.py compares them)
+        from gzhub import puzzles as hub_puzzles
+        made = hub_puzzles.sudoku("challenge:" + hub.games.game(cid)["setup"]["spec"]["seed"], 34)
+        answer, given = "".join(str(v) for v in made["answer"]), "".join(str(v) for v in made["given"])
+        blanks = [i + 1 for i in range(81) if given[i] == "0"]
+        for page, who in ((w, "Will"), (m, "Maya")):
+            check(page.locator(".susq").evaluate_all("l => l.map(e => e.textContent.trim() || '0').join('')") == given, "the same printed numbers on %s's page" % who)
+
+        def write(page, i):
+            page.click(".susq[data-cell='%d']" % i)
+            page.click(".supad button[data-number='%s']" % answer[i - 1])
+        # (the first and the last number on the page; the ones between straight at the hub, as the page would send them)
+        for page, who in ((m, maya_id), (w, will_id)):
+            write(page, blanks[0])
+            page.wait_for_function("i => (document.querySelector(\".susq[data-cell='\" + i + \"']\") || {}).textContent.trim() !== ''", arg=blanks[0])
+            for i in blanks[1:-1]:
+                challenges.act(hub, hub.games.game(cid), who, "set", {"i": i, "v": int(answer[i - 1])})
+            page.reload()
+            page.wait_for_selector(".susq")
+            if page is m:
+                # (Maya has it checked once: a help, 30 seconds on her time)
+                m.locator(".tools button", has_text="Check").tap()
+                m.wait_for_selector("text=Nothing wrong so far.")
+                check(m.locator(".chres").count() == 0, "still at the puzzle: no results on her page")
+            write(page, blanks[-1])
+            page.wait_for_selector(".chres")
+            if page is m:
+                check("Your time: " in m.locator(".chstatus").inner_text() and "still to finish: will" in m.locator(".chres").inner_text().lower()
+                      and m.locator(".chtable tr").count() == 1 and "1 help" in m.locator(".chtable tr.me").inner_text() and m.locator(".flash").count() == 0,
+                      "Maya has finished: her time with its help, and who's still to finish: %r %r" % (m.locator(".chstatus").inner_text(), m.locator(".chres").inner_text()))
+                # (her sudoku stays under the results as she left it, to look at: nothing on it answers any more)
+                check(m.locator(".chleft .susq").count() == 81 and "Solved!" in m.locator(".chleft").inner_text() and m.locator(".chleft .supad").count() == 0
+                      and m.locator(".chleft .tools button").count() == 0 and m.locator(".chleft .playboard.chdone").count() == 1 and m.locator(".chleft .susq.sel").count() == 0,
+                      "her finished sudoku is under the results, with nothing to press: %r" % m.locator(".chleft").inner_text()[:60])
+                fits(m, "A challenge's results so far")
+                shot(m, "play-challenge-sofar-phone")
+        over = hub.games.game(cid)
+        check(over["state"] == "over" and [(r["who"], r["h"], r["place"]) for r in over["result"]["ranking"]] == [(will_id, 0, 1), (maya_id, 1, 2)] and over["result"]["winner"] == will_id,
+              "both in: the hub has ranked it, Will first (Maya took a help): %r" % (over["result"],))
+        check(w.locator(".chstatus").inner_text() == "You won!" and w.locator(".chtable tr").count() == 2 and w.locator(".chres h2").inner_text().lower() == "results"
+              and w.locator(".chleft .susq").count() == 81, "Will's page says how it came out, with both times: %r" % w.locator(".chres").inner_text())
+        shot(w, "play-challenge-results-desktop")
+        # (Maya's page was waiting on Will: it looks again by itself, and turns to the results where she is on the page)
+        m.evaluate("window.scrollTo(0, 200)")
+        m.wait_for_function("() => (document.querySelector('.chstatus') || {}).textContent === 'will won.'", timeout=40000)
+        check(m.locator(".chtable tr").count() == 2 and m.locator(".chtable tr.me").count() == 1 and m.locator("button[data-close]").count() == 0
+              and m.locator(".chres h2").inner_text().lower() == "results" and m.locator(".chleft .susq").count() == 81,
+              "Maya's page has the results by itself, her own row marked: %r" % m.locator(".chres").inner_text())
+        fits(m, "A challenge's results")
+        # ...and the board has let go of it: nothing waiting on either card
+        w.goto(base + "/play#sudoku")
+        w.wait_for_selector(".gbsheet button[data-challenge=sudoku]")
+        check(w.locator(".gbsheet a[data-challenge-game='%d']" % cid).count() == 0, "a finished challenge isn't listed on the card any more")
+        w.keyboard.press("Escape")
+
+        step_is("A Mahjong challenge")
+        # One the hub deals with the Kindle's own numbers: Maya challenges Will from her phone; the same table for both;
+        # a hint is a help; the table cleared, the cleared table stays to look at
+        m.goto(base + "/play#mahjong")
+        m.wait_for_selector(".gbsheet button[data-challenge=mahjong]")
+        m.locator(".gbsheet button[data-challenge=mahjong]").tap()
+        m.wait_for_selector(".gbsheet input[data-person='%d']" % will_id)
+        m.locator(".gbsheet input[data-person='%d']" % will_id).check()
+        check(m.inner_text(".gbsheet .gbstart") == "Challenge will", "Will ticked on her phone: %r" % m.inner_text(".gbsheet .gbstart"))
+        m.locator(".gbsheet .gbstart").tap()
+        m.wait_for_url(base + "/play/challenge/*")
+        mid = int(m.url.rsplit("/", 1)[1])
+        m.wait_for_selector(".mjt")
+        deal = challenges.mine(hub.db, hub.games.game(mid), maya_id)[0]["record"]["mahjong"]["game"]
+        check(m.locator("h1").inner_text().lower() == "mahjong challenge" and m.locator(".mjt").count() == len(deal["tiles"])
+              and [n for n in m.locator(".playcard .note").all_inner_texts() if tilegames.LAYOUT_NAMES[deal["layout"]] in n] == [tilegames.LAYOUT_NAMES[deal["layout"]]],
+              "Maya's page: the table, on the layout the challenge names (said once): %r" % m.locator(".playcard .note").all_inner_texts())
+        fits(m, "A Mahjong challenge")
+        shot(m, "play-challenge-mahjong-phone")
+        w.goto(base + "/play/challenge/%d" % mid)
+        w.wait_for_selector("button[data-challenge-play]")
+        w.click("button[data-challenge-play]")
+        w.wait_for_selector(".mjt")
+        faces = "l => l.map(e => e.getAttribute('data-tile') + e.textContent).join('|')"
+        check(w.locator(".mjt").evaluate_all(faces) == m.locator(".mjt").evaluate_all(faces), "the same tiles in the same places for both")
+        # (Will takes a hint; then the pairs in the order it was dealt: the first and the last on the page)
+        w.locator(".tools button", has_text="Hint").click()
+        w.wait_for_selector(".mjt.hint")
+        for page, who in ((w, will_id), (m, maya_id)):
+            a, b2 = deal["plan"][0]
+            page.click(".mjt[data-tile='%d']" % a)
+            page.wait_for_selector(".mjt.picked")
+            page.click(".mjt[data-tile='%d']" % b2)
+            page.wait_for_selector(".mjt[data-tile='%d']" % b2, state="detached")
+            for a, b2 in deal["plan"][1:-1]:
+                challenges.act(hub, hub.games.game(mid), who, "take", {"a": a, "b": b2})
+            page.reload()
+            page.wait_for_selector(".mjt")
+            check(page.locator(".mjt").count() == 2, "two tiles left on the table")
+            a, b2 = deal["plan"][-1]
+            page.click(".mjt[data-tile='%d']" % a)
+            page.wait_for_selector(".mjt.picked")
+            page.click(".mjt[data-tile='%d']" % b2)
+            page.wait_for_selector(".chres")
+        over = hub.games.game(mid)
+        check(over["state"] == "over" and [(r["who"], r["h"]) for r in over["result"]["ranking"]] == [(maya_id, 0), (will_id, 1)], "Maya first: Will took a hint: %r" % (over["result"],))
+        check(m.locator(".chstatus").inner_text() == "You won!" and "Cleared!" in m.locator(".chleft").inner_text() and m.locator(".chleft .mjboard").count() == 0
+              and m.locator(".chleft button").count() == 0, "Maya's page: she won, and under the results what her table came to (cleared: no empty table): %r" % m.locator(".chleft").inner_text()[:50])
+        fits(m, "A Mahjong challenge's results")
+        shot(m, "play-challenge-mahjong-results-phone")
+
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))

@@ -15,6 +15,7 @@ local dk = require("dkjson")
 local function list(t) return setmetatable(t, { __jsontype = "array" }) end
 package.loaded["gzreader_json"] = { list = list, encode = dk.encode, decode = dk.decode }
 package.loaded["gzreader_update"] = { idlePlace = function() return true end }
+package.loaded["ui/uimanager"] = {} -- (gzreader_challenge.lua asks for it; making a puzzle shows nothing)
 
 local Pz = require("gzreader_puzzles")
 local Board = require("gzreader_gameboard")
@@ -89,6 +90,57 @@ for _i, c in ipairs(cases) do
         for _j, p in ipairs(g.plan) do plan[#plan + 1] = list({ p[1], p[2] }) end
         local ha, hb = Mahjong.hint(g.tiles, R.pick, g.plan)
         r = { tiles = tiles, plan = plan, hint = list({ ha, hb }) }
+    elseif c.what == "challenge" then
+        -- a challenge's puzzle as a Kindle makes it from the hub's setup (gzreader_challenge.lua's Ch.make): what
+        -- the puzzle is, said so the hub's port (gzhub/challenges.py) can be held against it
+        local Ch = require("gzreader_challenge")
+        -- (GZreader's word lists, as the plugin carries them: Spelling Hive and Letter Square are made from them; with
+        -- c.no_lists, a Kindle that hasn't got them)
+        local W, WT = require("gzreader_gamewords"), require("gzreader_wordtiles")
+        local lists = c.no_lists and "/nonexistent" or (dir .. "/data/games")
+        if W.dir ~= lists then
+            W.dir, WT.words_path = lists, lists .. "/words_en.txt"
+            WT.forgetWords()
+        end
+        local made, why = Ch.make(c.id, c.setup)
+        if not made then
+            r = { why = why }
+        elseif made.mj then
+            local tiles = list({})
+            for _j, t in ipairs(made.mj.tiles) do tiles[#tiles + 1] = list({ t.x, t.y, t.z, t.s, t.n or false }) end
+            r = { kind = made.kind, layout = made.mj.layout, tiles = tiles }
+        elseif made.m then
+            local k = made.m.game
+            r = { kind = made.kind, answer = k.answer or false, cells = k.cells and list(k.cells) or false, pic = k.pic or false }
+            if made.kind == "groups" then
+                r.answer, r.words, r.groups = nil, list(k.words), list({})
+                for _j, g in ipairs(k.groups) do r.groups[#r.groups + 1] = list({ g.title, list(g.words) }) end
+            elseif made.kind == "hive" then
+                r.hive = list({ k.letters, k.total, list(k.words) })
+            elseif made.kind == "square" then
+                r.answer, r.sides = list(k.answer), list(k.sides)
+            end
+            -- (what a Kindle writes in a new challenge's spec of what the deal came to)
+            local sig = Ch.DEALT[made.kind].sig
+            r.sig = sig and sig(k) or false
+        elseif made.set then
+            local pz = onSet(made.set)
+            r = { kind = made.kind, day = made.set.day, title = made.set.title }
+            if made.kind == "sudoku" then r.sudoku = Pz.daySudoku(pz).given
+            elseif made.kind == "maze" then
+                local size = made.set.maze_size
+                r.maze, r.size = list(Pz.dayMaze(pz, size.cols, size.rows).cells), list({ size.cols, size.rows })
+            elseif made.kind == "cross" then
+                local cw, fill = Pz.dayCross(pz)
+                r.cross, r.fill = crossOut(cw), fill
+            elseif made.kind == "words" then
+                local ws = Pz.dayWords(pz)
+                r.words, r.grid = words(ws), ws.grid
+            elseif made.kind == "scramble" then
+                r.scramble = list({})
+                for _j, e in ipairs(Pz.dayScramble(pz).words) do r.scramble[#r.scramble + 1] = list({ e.w, e.cur, e.c or false }) end
+            end
+        end
     elseif c.what == "pattern" then
         r = list(Pattern.make(Pz.rng(c.seed)).cells)
     elseif c.what == "trophies" then

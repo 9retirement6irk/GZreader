@@ -14,7 +14,7 @@ it shows the ones won and how near the next one is from the same totals.
 """
 import time
 
-from . import puzzles, solo, tilegames
+from . import challenges, puzzles, solo, tilegames
 
 GAMES = ["cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship",
          "wordguess", "groups", "hive", "square", "pattern", "triangles"]
@@ -183,6 +183,28 @@ def rooms_of(g, me, names, manager=False):
     return out
 
 
+def challenges_of(g, me, names, manager=False):
+    """The challenges this person is in or asked to, by the puzzle they're of: { kind: [ {id, who, by, invited, my_turn
+    (their go: not finished it yet), done, of, may_close, updated} ] }, those going on."""
+    out = {}
+    for game in g.mine(me):
+        if game["kind"] != "challenge" or game["state"] == "over":
+            continue
+        ch = game.get("challenge") or {}
+        mine, invited = me in game["players"], me in game.get("invited", [])
+        if not (mine or invited):
+            continue
+        results = ch.get("results") or []
+        others = [names.get(p, "someone") for p in game["players"] + game.get("invited", []) if p != me]
+        out.setdefault(ch.get("game"), []).append({
+            "id": game["id"], "who": ", ".join(others) or "nobody yet", "by": names.get(game["by"], "someone"), "invited": invited,
+            "my_turn": mine and me not in results, "done": len(results), "of": len(game["players"]) + len(game.get("invited", [])),
+            "may_close": g.may_close(game, me, manager), "updated": game["updated"]})
+    for rows in out.values():
+        rows.sort(key=lambda r: (not r["invited"], not r["my_turn"], -r["updated"]))
+    return out
+
+
 def board(hub, me, now=None, manager=False):
     """What the page draws (/play/api/board). `manager`: this person manages the hub (they may close anyone's game)."""
     now = int(now if now is not None else time.time())
@@ -191,10 +213,13 @@ def board(hub, me, now=None, manager=False):
     names = {p["id"]: p["name"] for p in g.people()}
     off = set(g.household()["off"])
     rooms = rooms_of(g, me, names, manager)
-    waiting = sum(1 for lst in rooms.values() for r in lst if r["my_turn"])
-    invites = sum(1 for lst in rooms.values() for r in lst if r["invited"])
+    # (challenges: one puzzle for everyone asked, each on their own; on the card of the puzzle they're of)
+    asked_to = challenges_of(g, me, names, manager)
+    waiting = sum(1 for lst in rooms.values() for r in lst if r["my_turn"]) + sum(1 for lst in asked_to.values() for r in lst if r["my_turn"])
+    invites = sum(1 for lst in rooms.values() for r in lst if r["invited"]) + sum(1 for lst in asked_to.values() for r in lst if r["invited"])
     open_ = sum(1 for lst in rooms.values() for r in lst if r["can_join"])
-    invite_names = [NAMES[k] for k in GAMES if any(r["invited"] for r in rooms.get(k, []))]  # (a game with a card of either kind)
+    # (a game with a card of either kind)
+    invite_names = [NAMES[k] for k in GAMES if any(r["invited"] for r in rooms.get(k, [])) or any(r["invited"] for r in asked_to.get(k, []))]
     cards, going = [], []
     for kind in GAMES:
         card = {"kind": kind, "title": NAMES[kind], "tab": TAB_OF[kind]}
@@ -235,6 +260,15 @@ def board(hub, me, now=None, manager=False):
                     card["badge"] = "Your turn"
                 elif any(r["can_join"] for r in theirs):
                     card["badge"] = "Open game"
+        if kind in challenges.GAMES:
+            # (Challenge friends…, unless the household has challenges turned off)
+            theirs = asked_to.get(kind, [])
+            card.update(challenges=theirs, can_challenge="challenge" not in off)
+            if "badge" not in card:
+                if any(r["invited"] for r in theirs):
+                    card["badge"] = "Invite + turn" if any(r["my_turn"] for r in theirs) else "Invite"
+                elif any(r["my_turn"] for r in theirs):
+                    card["badge"] = "Your turn"
         if card["how"] == "started":
             going.append(kind)
         cards.append(card)
