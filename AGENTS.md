@@ -68,7 +68,7 @@ The combine merges every labelled PR onto `main`, oldest first. It settles three
 
 ## 4. Setting up and testing
 
-Tools: `luajit lua-socket lua-check python3 rsync unzip qemu-user-static libc6-armel-cross libgcc-s1-armel-cross`; `pip install playwright radicale && python3 -m playwright install chromium`.
+Tools: `luajit lua-socket lua-sec lua-check python3 rsync unzip qemu-user-static libc6-armel-cross libgcc-s1-armel-cross`; `pip install playwright radicale && python3 -m playwright install chromium`.
 
 ```
 # KOReader's Kindle binaries (once)

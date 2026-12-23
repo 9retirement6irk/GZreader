@@ -22,8 +22,13 @@ local function no() return false end
 local readLine = Nook1.readLine
 
 -- linux/input.h: what the Simple Touch's buttons send (B&N's board file:
--- the page buttons are a TWL4030 keypad, "n" and power GPIO keys)
-local KEY_NEXT, KEY_PREVIOUS = 407, 412
+-- the page buttons are a TWL4030 keypad, "n" and power GPIO keys). Which
+-- button is which is the Nook's own key layout's (firmware 1.2.2,
+-- /system/usr/keylayout/TWL4030_Keypad.kl): 407 RIGHT_NEXTPAGE, 158
+-- RIGHT_PREVPAGE, 412 LEFT_NEXTPAGE, 139 LEFT_PREVPAGE. So each side has a
+-- button forward and a button back; the codes' Linux names (KEY_PREVIOUS,
+-- KEY_BACK, KEY_MENU) say nothing of it.
+local KEY_NEXT, KEY_PREVIOUS, KEY_BACK, KEY_MENU = 407, 412, 158, 139
 
 --- The GlowLight's frontlight: an LED driver channel, 0–255 (shown as 0–100).
 local FL = "/sys/class/leds/lcd-backlight/brightness"
@@ -78,9 +83,9 @@ function NookTouch:init()
     self.input = require("device/input"):new{
         device = self,
         event_map = {
-            [KEY_NEXT] = "RPgFwd", [KEY_PREVIOUS] = "RPgBack",
+            [KEY_NEXT] = "RPgFwd", [KEY_BACK] = "RPgBack",
             -- (the left pair; Settings → Navigation can swap them)
-            [158] = "LPgFwd", [139] = "LPgBack",
+            [KEY_PREVIOUS] = "LPgFwd", [KEY_MENU] = "LPgBack",
             [102] = "Home", [116] = "Power",
         },
     }

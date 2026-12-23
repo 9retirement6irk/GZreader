@@ -6,7 +6,8 @@ You need a rooted Nook ([how](Jailbreaking-and-Rooting#nook-simple-touch)) and a
 
 1. Download the package from the [latest release](https://github.com/9retirement6irk/GZreader/releases/latest) and unzip it. You get a folder, `gzreader`.
 2. Copy it to the Nook: `adb push gzreader /data/gzreader`
-3. Start it: `adb shell sh /data/gzreader/gzreader.sh` (or `su -c "sh /data/gzreader/gzreader.sh"` in a terminal app).
+3. Connect the Nook to Wi‑Fi in its own settings: GZreader uses that connection.
+4. Start it: `adb shell sh /data/gzreader/gzreader.sh` (or `su -c "sh /data/gzreader/gzreader.sh"` in a terminal app).
 
 GZreader keeps its `GZreader` folder on the microSD card if there is one. Quick panel → **Exit to Nook** goes back to the Nook's own software.
 
