@@ -1401,7 +1401,7 @@ class Tables(PlayCase):
         for card, next_seat in ((0, 2), (8, 2), (16, 1), (27, 1)):
             s = g.new(3, {}, rng)
             g.act(s, 0, "startgame", None, rng)
-            s.update(tops=[28, 5], hands=[[card, 13], [15], [14]])
+            s.update(tops=[28], hands=[[card, 13], [15], [14]])
             g.act(s, 0, str(card), None, rng)
             if card == 27:
                 with self.assertRaises(tables.Refused):
@@ -1450,6 +1450,9 @@ class Tables(PlayCase):
                     break
                 seat = s["turn"]
                 v = g.view(s, seat, names)
+                self.assertEqual(len(s["tops"]), 1)
+                self.assertEqual(len(v["areas"][0]["cards"]), 1)
+                self.assertNotIn("act", v["areas"][0]["cards"][0])
                 moves = [c["act"] for a in v["areas"] for c in a.get("cards", []) if "act" in c]
                 moves.extend(b["id"] for b in v["buttons"])
                 g.act(s, seat, rng.choice(moves), None, rng)
@@ -1457,19 +1460,44 @@ class Tables(PlayCase):
             counts = list(map(len, s["hands"]))
             self.assertEqual(g.result(s)["winner"], counts.index(min(counts)) if counts.count(min(counts)) == 1 else None)
 
-    def test_last_card_bridge(self):
+    def test_last_card_one_pile(self):
         from gzhub import tables
         g, rng = tables.GAMES["lastcard"], random.Random(2)
         s = g.new(2, {}, rng)
         g.act(s, 0, "startgame", None, rng)
-        s.update(tops=[0, 5], hands=[[4, 1], [15]])
-        g.act(s, 0, "4", None, rng)
-        self.assertEqual([b["id"] for b in g.view(s, 0, ["A", "B"])["buttons"]], ["left", "right"])
-        self.assertFalse(g.view(s, 1, ["A", "B"])["buttons"])
-        g.act(s, 0, "left", None, rng)
-        self.assertEqual((s["tops"], s["turn"]), ([5, 4], 0))
-        g.act(s, 0, "1", None, rng)
-        self.assertEqual(g.result(s), {"winner": 0})
+        s.update(tops=[4], hands=[[12, 5, 32, 13, 24], [15, 11]], used=[])
+        v = g.view(s, 0, ["A", "B"])
+        self.assertEqual(v["status"], "Match Reef or 2")
+        # Suit, number, both and wild are legal. A double match is still one ordinary play.
+        self.assertEqual([c.get("act") for c in v["areas"][-1]["cards"]], ["12", "5", "32", None, "24"])
+        for invalid in ("left", "right", "13", "draw"):
+            with self.assertRaises(tables.Refused):
+                g.act(s, 0, invalid, None, rng)
+        g.act(s, 0, "32", None, rng)
+        self.assertEqual((s["tops"], s["used"], s["turn"]), ([32], [4], 1))
+        self.assertEqual(g.view(s, 1, ["A", "B"])["buttons"][0]["id"], "draw")
+        s["deck"] = [6]
+        g.act(s, 1, "draw", None, rng)
+        self.assertEqual(s["turn"], 1)
+        g.act(s, 1, "6", None, rng)
+        self.assertEqual(g.glance(s, []), "Shell or 2")
+        g.act(s, 0, "24", None, rng)
+        self.assertEqual(len(g.view(s, 0, ["A", "B"])["buttons"]), 4)
+        g.act(s, 0, "suit:4", None, rng)
+        self.assertEqual(g.glance(s, []), "Sail or 7")
+        self.assertEqual(g.view(s, 1, ["A", "B"])["areas"][0]["cards"], [{"t": "7 Wild", "suit": "Sail"}])
+        g.act(s, 1, "15", None, rng)
+        self.assertEqual(g.glance(s, []), "Sail or 4")
+
+    def test_last_card_resumed_deal(self):
+        from gzhub import tables
+        g, rng = tables.GAMES["lastcard"], random.Random(2)
+        s = g.new(2, {}, rng)
+        g.act(s, 0, "startgame", None, rng)
+        s.update(tops=[4, 13], hands=[[12, 5], [15]], used=[], bridge=12)
+        self.assertEqual(len(g.view(s, 0, ["A", "B"])["areas"][0]["cards"]), 1)
+        g.act(s, 0, "12", None, rng)
+        self.assertEqual((s["tops"], s["used"], s["turn"]), ([12], [4, 13], 1))
 
     def test_last_card_page_and_kindle(self):
         self.hub.table_rng = random.Random(1)
@@ -1485,7 +1513,7 @@ class Tables(PlayCase):
             self.assertEqual(status, 200)
         table = kindle(path)[1]["table"]
         self.assertTrue(table["my_turn"])
-        self.assertEqual(table["areas"][1]["cards"][1], {"t": "6", "suit": "Moon"})
+        self.assertEqual(table["areas"][0]["cards"], [{"t": "6", "suit": "Moon"}])
         self.assertEqual([seat["text"] for seat in table["seats"]], ["4", "5"])
 
     def test_property_sets_games(self):

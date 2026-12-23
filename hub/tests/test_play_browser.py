@@ -2019,6 +2019,9 @@ def main():
         w.click("button[data-act='startgame']")
         w.click("button[data-act='48']")
         m.wait_for_selector(".tnote:has-text('played Leaf 6')")
+        check(m.locator(".tdiscard .tcard").count() == 1 and m.locator(".tdiscard strong").inner_text() == "6"
+              and m.locator(".tdiscard .tcard span").inner_text() == "Leaf", "Last Card shows one shared discard")
+        check(w.locator(".tdiscard button").count() == 0, "The shared card cannot be played from the table")
         fits(m, "Last Card")
         shot(m, "play-lastcard-phone")
 

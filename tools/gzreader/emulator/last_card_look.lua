@@ -1,4 +1,4 @@
--- A suit and a number, both piles change places. Use as the scenario for emulator/run.sh.
+-- Match either part of the shared face-up card. Use as the scenario for emulator/run.sh.
 local s = { start = 14 }
 local function add(t) s[#s + 1] = t end
 local function UIM() return require("ui/uimanager") end
@@ -18,13 +18,12 @@ end, after = 4 })
 
 add({ fn = function(E)
     E.w.room.view = { v = 7, kind = "lastcard", title = "Last Card", rules = "…", rev = 2, me = 0,
-        my_turn = true, state = "playing", status = "Match Reef or 3", note = "Bea played Wave 3.",
+        my_turn = true, state = "playing", status = "Match Reef or 3", note = "Bea played Reef 3.",
         seats = { { name = "A", me = true, turn = true, text = "5" }, { name = "Bea", text = "3" } },
-        areas = { { type = "text", t = "Left • suit      Right • number" },
-            { type = "hand", cards = { { t = "2", suit = "Reef" }, { t = "3", suit = "Wave" } } },
+        areas = { { type = "hand", id = "discard", cards = { { t = "3 Turn", suit = "Reef" } } },
             { type = "text", t = "Your hand" },
-            { type = "hand", cards = { { t = "6", suit = "Sail" }, { t = "6", suit = "Reef", act = "48" },
-                { t = "3", suit = "Reef", act = "8" }, { t = "5", suit = "Reef", act = "16" }, { t = "2", suit = "Sail" } } } },
+            { type = "hand", id = "lastcard", cards = { { t = "6", suit = "Sail" }, { t = "6", suit = "Reef", act = "48" },
+                { t = "3 Turn", suit = "Reef", act = "8" }, { t = "5 +2", suit = "Reef", act = "16" }, { t = "2", suit = "Sail" } } } },
         buttons = {} }
     E.w.room.view_at, E.w.note = os.time(), ""
     E.w:redraw(true)
@@ -36,7 +35,7 @@ add({ fn = function(E)
         for _, t in ipairs(E.w.targets) do if t.key == "act:48" then t.run() end end
     end
     assert(E.sent == "48")
-    E.say("ok   played on the suit pile")
+    E.say("ok   matched the shared card by suit")
     UIM():close(E.w)
 end, after = 1 })
 return s
