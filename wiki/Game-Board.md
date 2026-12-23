@@ -327,9 +327,9 @@ Everyone sees the same accepted words. If two people submit the same word, the f
 
 ## Word Search Race
 
-Choose **Words → Word Search Race** for two to six. Everyone sees the same grid and searches at once. Select the first and last letters of a listed word in either order. Tap the selected letter again to cancel.
+Open **Words → Word search → Word Search Race** to play against the computer or with two to six people. Everyone searches the same grid at once. Draw along a word with the pen or your finger in either direction. On Kindle you can also circle a word. On any device you can select its first and last letters in either order. Tap the selected letter again to cancel.
 
-The first correct claim earns one point. Letters can belong to more than one word. Claimed words disappear from the list. Most points wins when all eight are found.
+The first correct claim earns one point. Letters can belong to more than one word. Claimed words stay crossed off in the list and are circled on the Kindle grid. Most points wins when all eight are found.
 
 ## Crossword Together
 

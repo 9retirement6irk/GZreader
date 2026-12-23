@@ -1418,9 +1418,13 @@ class Tables(PlayCase):
         path = "/api/v1/games/%d/table" % gid
         first = kindle(path)[1]["table"]
         self.assertEqual(first["v"], 8)
+        self.assertTrue(all(set(w) == {"word"} for w in first["areas"][0]["words"]))
         puzzle = tables.load(self.hub.db, gid)[0]["puzzle"]
         actions = [dict(act="claim", pick=self.endpoints(puzzle, w), rev=first["rev"]) for w in puzzle["words"]]
         theirs = self.will.ask("/play/api/%d/act" % gid, actions[0])[1]["table"]
+        words = theirs["areas"][0]["words"]
+        self.assertEqual(len(words), 8)
+        self.assertEqual([w for w in words if "x" in w], [puzzle["words"][0]])
         late = kindle(path, actions[0])[1]["table"]
         self.assertEqual((late["status"], late["rev"]), ("Already claimed.", theirs["rev"]))
         for action in actions[1:]:
