@@ -186,6 +186,25 @@ do
     check(#sets == 2 and sets[2] == false, "Wi-Fi restarted during the wait: found on, turned off again")
     PS.release("async"); due[#due].fn()
     check(state == "on", "…and put back at the end")
+    reset("on")
+    PS.hold("async")
+    PS.restoreIdle()
+    check(state == "off" and #sets == 1, "going to sleep leaves a running transfer alone")
+    PS.release("async")
+    local stale = due[#due].fn
+    PS.restoreIdle()
+    stale()
+    check(state == "on" and #sets == 2 and not PS.waiting, "before sleep restore once and retire the old timer")
+    reset("on")
+    PS.hold("download")
+    PS.release("download")
+    local change = stub.set
+    stub.set = function() return nil, "temporarily unavailable" end
+    due[#due].fn()
+    check(PS.restore, "a failed restore is remembered")
+    stub.set = change
+    PS.restoreIdle()
+    check(state == "on" and not PS.restore, "the next idle restore can recover")
     PS.schedule, PS.LINGER, PS.waiting = nil, 0, nil
 end
 

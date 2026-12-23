@@ -45,7 +45,7 @@ local PS = {
     restore = false,  -- we turned it off: put it back on at the end
     io = nil,         -- tests: { get = fn(ifname), set = fn(ifname, on) }
     -- models it's never touched on (see above)
-    SKIP_MODELS = { Kindle3 = true },
+    SKIP_MODELS = { Kindle2 = true, KindleDX = true, KindleDXG = true, Kindle3 = true },
     ignored = false,  -- "off" didn't take on this Kindle: not asked again
     model = nil,      -- tests: the device's model
 }
@@ -107,7 +107,7 @@ function PS.hold(key)
     if PS.restore then
         -- we turned it off a moment ago and hadn't put it back yet: still off, nothing to do
         -- (unless Wi-Fi went off and on meanwhile, which starts it "on" again: then as usual)
-        if PS.get() == "off" then return end
+        if PS.get() ~= "on" then return end
         PS.restore = false
     end
     local state, why = PS.get()
@@ -129,21 +129,25 @@ function PS.hold(key)
     end
 end
 
+--- Flush a pending restore before sleep. Leave active transfers and a radio
+--- that was already in full-power mode alone. A failed restore remains owed.
+function PS.restoreIdle()
+    if next(PS.holding) ~= nil or not PS.restore then return end
+    PS.waiting = nil
+    local ok, err = set(true)
+    if ok then
+        PS.restore = false
+        Log.info("wifi: power saving back on")
+    else
+        Log.info("wifi: couldn't turn power saving back on:", tostring(err))
+    end
+end
+
 --- Net.release(key): after the last transfer, power saving back on if we turned it off.
 function PS.release(key)
     if not PS.holding[key] then return end
     PS.holding[key] = nil
     if next(PS.holding) ~= nil or not PS.restore then return end
-    local function back()
-        if next(PS.holding) ~= nil or not PS.restore then return end
-        PS.restore = false
-        local ok, err = set(true)
-        if ok then
-            Log.info("wifi: power saving back on")
-        else
-            Log.info("wifi: couldn't turn power saving back on:", tostring(err))
-        end
-    end
     local schedule = PS.schedule
     if not schedule and PS.LINGER > 0 then
         local ok, UIManager = pcall(require, "ui/uimanager")
@@ -151,13 +155,12 @@ function PS.release(key)
             schedule = function(secs, fn) UIManager:scheduleIn(secs, fn) end
         end
     end
-    if PS.LINGER <= 0 or not schedule then return back() end
+    if PS.LINGER <= 0 or not schedule then return PS.restoreIdle() end
     local token = {}
     PS.waiting = token
     schedule(PS.LINGER, function()
         if PS.waiting ~= token then return end -- (something started meanwhile, or a later wait took over)
-        PS.waiting = nil
-        back()
+        PS.restoreIdle()
     end)
 end
 

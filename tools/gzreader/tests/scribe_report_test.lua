@@ -24,6 +24,7 @@ timers[90]()
 Net.run(function() ran = ran + 1 end, { quiet = true })
 callbacks[1]()
 assert(ran == 0 and Net.connecting)
+local savedJoin = Net.joinSaved
 local attempts = 0
 Net.joinSaved = function() attempts = attempts + 1 end
 for _ = 1, 5 do timers[5]() end
@@ -32,6 +33,86 @@ online = true
 timers[5]()
 callbacks[2]()
 assert(ran == 1 and not Net.connecting)
+
+-- Retrying a saved profile uses the last scan. Never start a blocking scan
+-- in the middle of a retry, even if the last list cannot be read.
+do
+    local old_device = loaded.device
+    loaded.device = { isKindle = function() return true end }
+    local nm = loaded["ui/network/manager"]
+    local scans, cached, closed, asked = 0, 0, 0, nil
+    local profiles = { { essid = "Example A" }, { essid = "Example B" } }
+    local unavailable, refused
+    nm.getNetworkList = function() scans = scans + 1 end
+    Net._lipc = { open_no_name = function()
+        return {
+            new_hasharray = function() return { destroy = noop } end,
+            access_hash_property = function(_, _, prop)
+                if prop == "scanList" then
+                    cached = cached + 1
+                    if unavailable then error("service unavailable") end
+                end
+                local data = prop == "profileData" and profiles or { { essid = "Example B" } }
+                return { to_table = function() return data end, destroy = noop }
+            end,
+            set_string_property = function(_, _, prop, value)
+                assert(prop == "ensureConnection")
+                asked = value
+                if refused then return nil, "unavailable", 1 end
+            end,
+            close = function() closed = closed + 1 end,
+        }
+    end }
+    assert(savedJoin() and asked == "wifi:Example B" and cached == 1)
+    unavailable = true
+    assert(savedJoin() and asked == "wifi:Example A" and cached == 2)
+    profiles[2] = nil
+    assert(savedJoin() and cached == 2)
+    refused = true
+    assert(not savedJoin() and cached == 2)
+    profiles = {}
+    assert(not savedJoin() and scans == 0 and cached == 2 and closed == 5)
+    nm.getNetworkList, Net._lipc, loaded.device = nil, nil, old_device
+end
+
+do
+    local nm = loaded["ui/network/manager"]
+    local ui = loaded["ui/uimanager"]
+    local now, stopped, restored = 1000, 0, 0
+    local saved_clock = Net.clock
+    ui.unschedule = noop
+    loaded.gzreader_ticks = { untilNext = function() return 30 end }
+    loaded.gzreader_wifips = { restoreIdle = function() restored = restored + 1 end }
+    nm.disableWifi = function() stopped = stopped + 1 end
+    Net.clock = function() return now end
+    online = false
+    Net.adopt()
+    Net.run(noop, { quiet = true })
+    now = now + 120
+    Net._check()
+    assert(Net.ours and Net.connecting and stopped == 0)
+    callbacks[3]()
+    now = now + 61
+    Net._check()
+    assert(not Net.ours and stopped == 1)
+    Net.run(function() ran = ran + 1 end, { quiet = true })
+    Net.adopt()
+    Net.onSuspend()
+    callbacks[4]()
+    assert(restored == 1 and not Net.connecting and ran == 1 and stopped == 2)
+    Net.ours = true
+    local enable = nm.enableWifi
+    nm.enableWifi = function() return false end
+    Net.run(noop, { quiet = true })
+    assert(not Net.connecting and Net.ours and timers[30])
+    now = now + 61
+    timers[30]()
+    assert(stopped == 3 and not Net.ours)
+    online = true
+    nm.enableWifi = enable
+    Net.clock, Net.joinSaved = saved_clock, savedJoin
+    loaded.gzreader_wifips, loaded.gzreader_ticks = nil, nil
+end
 
 loaded.gzreader_hub = { connected = function() return true end }
 loaded.gzreader_async = { run = function(_, fn, cb) cb(fn()) end }
