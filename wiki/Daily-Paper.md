@@ -26,7 +26,7 @@ The paper also has:
 - **Weather**: today and the next two days, from your Home Assistant or Open‑Meteo.
 - **Today's events** from your [calendar](Calendar).
 
-**Story order**: mixed with good news first (the usual), mixed, by section, or chosen by the AI.
+**Story order**: mixed with good news first (the usual), mixed, newest first, by section, or chosen by the AI. With a [Device hub](#made-on-the-hub), the household can set one order for everyone; Story order then says **set on the hub**.
 
 ## The AI edition
 
@@ -62,6 +62,8 @@ If the hub can't be reached or can't make it, the Kindle makes the paper itself,
 - **Make it ahead each morning** and from which hour (each reader's own time);
 - **Whole stories**, and how many stories from each feed and in each section;
 - **The household's own feeds**: added to everyone's paper (local news, say), under the section you give them;
+- **Order and choice of stories**: one **Story order** for everyone's paper in place of each Kindle's own: the AI editor's, mixed with or without good news first, newest first, or section by section. **Put first stories that mention** (words or names, commas between, found in a headline or how a story begins) and **The household's own feeds first** open the paper with those stories. **Leave out stories that mention** drops stories, and **Stories no older than** (12 hours to 3 days) sets how fresh they must be;
+- **The AI editor**: **Notes for the editor** are added to what the AI is asked when it puts a paper in order ("Lead with local news. Keep sports near the end.", say), with **Good news near the front** on or off. For the AI edition, the summaries' length (1–2, 2–4 or 4–6 sentences), how they're written (neutral, plain words, or for young readers) and **Notes for the summaries**. A summary written another way is a new one. **What the AI is asked** shows the instructions as they're sent. The AI never drops a story: use Leave out for that;
 - **Preview the household's paper**: GZreader's own feeds and the household's.
 
 The AI's part is under **AI → Settings → Daily paper summaries**: on or off, and a model of its own (a cheaper one is usually enough).

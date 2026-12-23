@@ -27,6 +27,11 @@ What it saves:
 - Laid out for the Kindle: of a picture the feed or page offers in several sizes, the smallest that fills the
   Kindle's screen width; with pictures on, the AI's order opens with a story that has a picture.
 
+What the household says (Customization → Daily paper, clean_settings): the order for everyone's paper (each Kindle's
+own, the AI editor's, mixed, newest first or by section), stories to lead with (mentioning given words, or from the
+household's own feeds) or leave out, how old a story may be, and what the hub's AI is asked (notes for the editor;
+the summaries' length, style and notes). An edition carries `house` for the Kindle's Daily.arrange (house_view).
+
 The feeds are read and the stories cut out as gzreader_feeds.lua and gzreader_article.lua do on a Kindle (the same
 patterns, in Python), so a paper looks the same made either way. Standard library only.
 """
@@ -88,10 +93,30 @@ WARM_FROM, WARM_TO = 4, 5   # the hours (the person's) the paper is made ahead
 WARM_READERS = 7 * 86400    # … for those who read one made here this recently
 WAIT = 8                    # seconds a request waits for an edition before it's told to come back
 
-SUMMARY_SYSTEM = ("You write the short summaries a newspaper prints under its headlines. "
-                  "Given a news story, reply with a summary of it in 2 to 4 plain sentences, about 60 to 90 words. "
-                  "Say what happened, to whom, where and why it matters, using only what the story says. "
-                  "Neutral tone, no opinion, no preamble, no headline, no lists, no formatting: only the summary.")
+# The household's say in the paper (Customization → Daily paper; owner, 2026-12-18: "can you add more options to the
+# daily paper hub for sorting and options for ai prompting"): the order, the stories it leads with or leaves out, how
+# fresh they are, and what the hub's AI is asked.
+ORDERS = ("kindle", "ai", "mixed_good", "mixed", "newest", "sections")
+FRESH_CHOICES = (12, 24, 36, 48, 72)          # hours
+LENGTHS = {"short": ("in 1 or 2 plain sentences, about 30 to 45 words", 200, 500),      # (asked, max_tokens, bytes kept)
+           "usual": ("in 2 to 4 plain sentences, about 60 to 90 words", 300, AI_SUMMARY),
+           "long": ("in 4 to 6 plain sentences, about 110 to 150 words", 450, 1200)}
+STYLES = {"neutral": "Neutral tone, no opinion",
+          "plain": "Plain, everyday words and short sentences, explaining any term a general reader might not know; neutral tone, no opinion",
+          "young": "Written for a reader of about ten: simple words, short sentences, calm and kind, without frightening or graphic detail; no opinion"}
+MAX_WORDS = 20            # words or phrases to lead with, or to leave out
+MAX_NOTES = 500           # characters of notes for the editor
+MAX_SUMMARY_NOTES = 300   # … for the summaries
+GOOD_TOPIC, GOOD_WEIGHT = "Good news", 3   # (gzreader_daily.lua's, for its mix)
+
+SUMMARY_TEMPLATE = ("You write the short summaries a newspaper prints under its headlines. "
+                    "Given a news story, reply with a summary of it {length}. "
+                    "Say what happened, to whom, where and why it matters, using only what the story says. "
+                    "{style}, no preamble, no headline, no lists, no formatting: only the summary.")
+SUMMARY_SYSTEM = SUMMARY_TEMPLATE.format(length=LENGTHS["usual"][0], style=STYLES["neutral"])
+NOTES_FOR_SUMMARY = "\n\nThe household's notes for the summaries (the reply is still only the summary):\n"
+NOTES_FOR_ORDER = ("\n\nThe household's notes for the editor (follow them for the order; every story still appears once, "
+                   "and the reply is still JSON only):\n")
 ORDER_SYSTEM = ("You are the editor of a small daily newspaper read on an e-reader. "
                 "You are given the day's stories, numbered, each with its section and how it begins. "
                 "Put them in the order the paper should print them: open with good, hopeful or uplifting news, "
@@ -104,6 +129,61 @@ ORDER_SYSTEM_PLAIN = ("You are the editor of a small daily newspaper read on an 
                       "and put what matters or interests most early. Every story once. "
                       "Reply with JSON only: {\"order\":[numbers]}.")
 PICTURE_FIRST = (" Stories marked (picture) have a photograph: the paper opens with one of them.")
+
+
+def order_system(good=True, pictures=False, notes=""):
+    """What the AI editor is told when it puts a paper in order."""
+    return (ORDER_SYSTEM if good else ORDER_SYSTEM_PLAIN) + (PICTURE_FIRST if pictures else "") + (NOTES_FOR_ORDER + notes if notes else "")
+
+
+def summary_system(length="usual", style="neutral", notes=""):
+    """What the AI is told when it summarises a story: the household's length, style and notes."""
+    return SUMMARY_TEMPLATE.format(length=LENGTHS.get(length, LENGTHS["usual"])[0], style=STYLES.get(style, STYLES["neutral"])) + (
+        NOTES_FOR_SUMMARY + notes if notes else "")
+
+
+def summary_sig(how):
+    """Summaries written another way are kept apart from the usual ones: "" for the usual, else a short mark."""
+    length, style, notes = (list(how) + ["usual", "neutral", ""][len(how):]) if how else ("usual", "neutral", "")
+    return "" if (length, style, notes) == ("usual", "neutral", "") else _id("%s|%s|%s" % (length, style, notes))[:10]
+
+
+def summary_key(item, how=None):
+    sig = summary_sig(how)
+    return _id((item.get("link") or "") + "|" + item["title"] + ("|" + sig if sig else ""))
+
+
+def words(raw):
+    """Words or phrases (the form's "a, b, c", or a list): each once (any case), MAX_WORDS at most, 40 characters each."""
+    parts = raw.split(",") if isinstance(raw, str) else (raw if isinstance(raw, list) else [])
+    out, seen = [], set()
+    for p in parts:
+        if not isinstance(p, str):
+            continue
+        p = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", p)).strip()[:40].strip()
+        if p and p.lower() not in seen:
+            seen.add(p.lower())
+            out.append(p)
+        if len(out) >= MAX_WORDS:
+            break
+    return out
+
+
+def notes_text(raw, limit):
+    """Notes typed for the AI: control characters out, at most two line breaks running, `limit` characters."""
+    if not isinstance(raw, str):
+        return ""
+    s = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", raw.replace("\r\n", "\n").replace("\r", "\n"))
+    return re.sub(r"\n{3,}", "\n\n", s).strip()[:limit].strip()
+
+
+def mentions(item, phrases):
+    """Does the story's headline, or how it begins (its first 400 characters), mention one of `phrases`? Whole
+    words, any case."""
+    if not phrases:
+        return False
+    hay = (item.get("title") or "") + "\n" + (item.get("text") or "")[:400]
+    return any(re.search(r"(?<!\w)" + re.escape(p) + r"(?!\w)", hay, re.I) for p in phrases)
 
 
 # ---------------------------------------------------------------- text (gzreader_feeds.lua)
@@ -649,9 +729,140 @@ def clean_settings(raw):
         if c:
             c[0]["topic"] = c[0]["topic"] or "Around here"
             feeds.append(c[0])
+    def pick(key, choices, default):
+        v = raw.get(key)
+        return v if isinstance(v, (str, int)) and not isinstance(v, bool) and v in choices else default
     return {"on": raw.get("on") is not False, "ahead": raw.get("ahead") is not False, "hour": num("hour", 0, 23, WARM_FROM),
             "per_feed": num("per_feed", 1, 10, PER_FEED), "per_section": num("per_section", 3, 16, PER_SECTION),
-            "full": raw.get("full") is not False, "feeds": feeds[:MAX_HOUSEHOLD]}
+            "full": raw.get("full") is not False, "feeds": feeds[:MAX_HOUSEHOLD],
+            # (the order and the choice of stories)
+            "order": pick("order", ORDERS, "kindle"), "lead_words": words(raw.get("lead_words")),
+            "lead_household": raw.get("lead_household") is True, "leave_out": words(raw.get("leave_out")),
+            "fresh_hours": pick("fresh_hours", FRESH_CHOICES, FRESH // 3600),
+            # (what the hub's AI is asked)
+            "ai_good": raw.get("ai_good") is not False, "editor_notes": notes_text(raw.get("editor_notes"), MAX_NOTES),
+            "summary_length": pick("summary_length", tuple(LENGTHS), "usual"), "summary_style": pick("summary_style", tuple(STYLES), "neutral"),
+            "summary_notes": notes_text(raw.get("summary_notes"), MAX_SUMMARY_NOTES)}
+
+
+def house_of(s):
+    """What of the household's settings goes into making an edition (an ask's `house`)."""
+    return {"order": s["order"], "lead_words": s["lead_words"], "lead_household": s["lead_household"],
+            "household": [f["url"] for f in s["feeds"]], "leave_out": s["leave_out"], "fresh": s["fresh_hours"] * 3600,
+            "ai_good": s["ai_good"], "editor_notes": s["editor_notes"],
+            "summary": [s["summary_length"], s["summary_style"], s["summary_notes"]]}
+
+
+def house_view(house, lead):
+    """What an edition tells the Kindle of the household's order (gzreader_daily.lua's Daily.arrange): `style` (the
+    Kindle's own Story order replaced), `ai` (the AI's order used, or never), `lead` ([ {s, i} ] put first). None
+    when the household leaves the order to each Kindle."""
+    order = house.get("order") or "kindle"
+    view = {}
+    if order == "ai":
+        view = {"style": "mixed_good" if house.get("ai_good", True) else "mixed", "ai": True}
+    elif order in ("mixed_good", "mixed", "newest", "sections"):
+        view = {"style": order, "ai": False}
+    if lead:
+        view["lead"] = lead
+    return view or None
+
+
+# ---------------------------------------------------------------- the order (gzreader_daily.lua's)
+
+def _rng(seed):
+    """gzreader_daily.lua's rng: the same numbers from the same seed."""
+    s = "" if seed is None else str(seed)
+    h = 5381
+    for b in s.encode("utf-8"):
+        h = (h * 33 + b) % 2147483647
+    state = [h % 2147483646 + 1]
+
+    def step():
+        state[0] = (state[0] * 16807) % 2147483647
+        return (state[0] - 1) / 2147483646
+    for _i in range(4):
+        step()
+    return step
+
+
+def mix(edition, seed, good=True):
+    """gzreader_daily.lua's Daily.mix: the sections' stories mixed ([ {s, i} ]), never the same section twice running
+    while another has stories left, good news leading and more of it in the first half when `good`; the same all
+    day (`seed`: the day)."""
+    secs = edition.get("sections") or []
+    nxt = [1] * len(secs)
+    total = sum(len(sec["items"]) for sec in secs)
+    rand = _rng(seed)
+    out, last = [], None
+    while len(out) < total:
+        cands = []
+        for s, sec in enumerate(secs):
+            left = len(sec["items"]) - nxt[s] + 1
+            if left > 0:
+                w = left
+                if good and sec["topic"] == GOOD_TOPIC and len(out) < total / 2:
+                    w = w * GOOD_WEIGHT
+                cands.append((s, w))
+        if len(cands) > 1 and last is not None:
+            cands = [c for c in cands if c[0] != last]
+        pick = None
+        if not out and good:
+            for c in cands:
+                if secs[c[0]]["topic"] == GOOD_TOPIC:
+                    pick = c
+        if pick is None:
+            r = rand() * sum(c[1] for c in cands)
+            for c in cands:
+                r -= c[1]
+                if r < 0:
+                    pick = c
+                    break
+            pick = pick or cands[-1]
+        out.append({"s": pick[0] + 1, "i": nxt[pick[0]]})
+        nxt[pick[0]] += 1
+        last = pick[0]
+    return out
+
+
+def newest(edition):
+    """The newest stories first, by the time their feed gives ([ {s, i} ]); those without one after; at the same
+    time, each section's first, then their seconds…"""
+    lst = [(s + 1, i + 1, it.get("at") if isinstance(it.get("at"), (int, float)) else None)
+           for s, sec in enumerate(edition.get("sections") or []) for i, it in enumerate(sec["items"])]
+    lst.sort(key=lambda x: (x[2] is None, -(x[2] or 0), x[1], x[0]))
+    return [{"s": s, "i": i} for s, i, _at in lst]
+
+
+def reading_order(edition):
+    """[ (s, i) ] the order a Kindle reads `edition` in, as far as the hub knows it: the household's (edition's
+    `house`) or the AI's, else each section's first, then their seconds…; then the household's lead first."""
+    secs = edition.get("sections") or []
+    house = edition.get("house") or {}
+    style = house.get("style")
+    if house.get("ai") is not False and edition.get("ai_order"):
+        order = [(o["s"], o["i"]) for o in edition["ai_order"]]
+    elif style == "newest":
+        order = [(o["s"], o["i"]) for o in newest(edition)]
+    elif style in ("mixed_good", "mixed"):
+        order = [(o["s"], o["i"]) for o in mix(edition, edition.get("day"), style == "mixed_good")]
+    elif style == "sections":
+        order = [(s + 1, i + 1) for s, sec in enumerate(secs) for i in range(len(sec["items"]))]
+    else:
+        order, rnd = [], 0
+        while True:
+            row = [(s + 1, rnd + 1) for s, sec in enumerate(secs) if rnd < len(sec["items"])]
+            if not row:
+                break
+            order += row
+            rnd += 1
+    seen, out = set(), []
+    for s, i in order + [(s + 1, i + 1) for s, sec in enumerate(secs) for i in range(len(sec["items"]))]:
+        if (s, i) not in seen and 1 <= s <= len(secs) and 1 <= i <= len(secs[s - 1]["items"]):
+            seen.add((s, i))
+            out.append((s, i))
+    lead = {(o.get("s"), o.get("i")) for o in house.get("lead") or [] if isinstance(o, dict)}
+    return [x for x in out if x in lead] + [x for x in out if x not in lead]
 
 
 class Paper:
@@ -703,6 +914,13 @@ class Paper:
                     os.remove(os.path.join(folder, name))
                 except FileNotFoundError:
                     pass
+
+    @staticmethod
+    def making(s, ask):
+        """How an edition is made: the Kindle's `ask`, with the household's settings `s` (how many stories, whole
+        stories, its order and choice of stories, what its AI is asked)."""
+        return dict(ask, per_feed=s["per_feed"], per_section=s["per_section"], full=ask.get("full", True) is not False and s["full"],
+                    house=house_of(s))
 
     def with_household(self, feeds, s=None):
         """A person's feeds and the household's own (each address once)."""
@@ -849,13 +1067,19 @@ class Paper:
         feeds = clean_feeds(feeds)
         if not feeds:
             return None, "no feeds"
+        # (the household's order and choice of stories, and what its AI is asked: Customization → Daily paper)
+        house = ask.get("house") if isinstance(ask.get("house"), dict) else house_of(clean_settings({}))
+        fresh_for, leave = house.get("fresh") or FRESH, house.get("leave_out") or []
+        lead_words = house.get("lead_words") or []
+        home = set(house.get("household") or []) if house.get("lead_household") else set()
+        per_feed = ask.get("per_feed") or PER_FEED
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             parsed = list(pool.map(lambda f: self.feed(f["url"], generation), feeds))
         with self.lock:
             if generation is not None and generation != self.generation:
                 return None, "off"
         by_topic, order, failed, seen = {t: [] for t in TOPICS}, list(TOPICS), [], set()
-        got_any = False
+        got_any, left_out, leading = False, 0, set()
         for f, (p, _why) in zip(feeds, parsed):
             if not p:
                 failed.append(f["name"] or site(f["url"]))
@@ -865,14 +1089,21 @@ class Paper:
             fresh, older = [], []
             for it in p["items"]:
                 it = dict(it, source=source)
-                (older if dated and it.get("at") and (it["at"] < now - FRESH or it["at"] > now + 86400) else fresh).append(it)
+                (older if dated and it.get("at") and (it["at"] < now - fresh_for or it["at"] > now + 86400) else fresh).append(it)
             if not fresh and older:
                 fresh = older[:1]
+            if leave:
+                # (left out: the stories that mention what the household doesn't want; counted among those it'd have had)
+                left_out += sum(1 for it in fresh[:per_feed] if mentions(it, leave))
+                fresh = [it for it in fresh if not mentions(it, leave)]
+            for it in fresh[:per_feed]:
+                if f["url"] in home or mentions(it, lead_words):
+                    leading.add(id(it))
             topic = f["topic"] or OWN_TOPIC
             if topic not in by_topic:
                 by_topic[topic] = []
                 order.append(topic)
-            by_topic[topic].append(fresh[:ask.get("per_feed") or PER_FEED])
+            by_topic[topic].append(fresh[:per_feed])
         if not got_any:
             return None, "unreachable" if failed else "no feeds"
         sections = []
@@ -899,6 +1130,12 @@ class Paper:
         if not sections:
             return None, "empty"
         edition = {"day": day, "at": int(now), "sections": sections, "failed": failed, "made_by": "hub"}
+        if left_out:
+            edition["left_out"] = left_out
+        view = house_view(house, [{"s": s + 1, "i": i + 1} for s, sec in enumerate(sections) for i, it in enumerate(sec["items"])
+                                  if id(it) in leading])
+        if view:
+            edition["house"] = view
         front = self.front(edition)
         if ask.get("full", True):
             edition["full"], edition["pages"] = self.add_full_text(front)
@@ -907,32 +1144,29 @@ class Paper:
             edition["pictures"] = self.add_pictures(front, width if isinstance(width, int) else None)
         for it in (x for s in sections for x in s["items"]):
             it.pop("pictures", None)
-        if ask.get("ai") and self.ai is not None and self.ai.ready() and self.ai.paper(None)["on"]:
+        if self.ai is not None and self.ai.ready() and self.ai.paper(None)["on"]:
+            mode = house.get("order") or "kindle"
+            summary = house.get("summary") or ["usual", "neutral", ""]
             if who:
-                if ask.get("ai_order", True):
-                    self.add_order(edition, ask.get("good", True), bool(ask.get("pictures", True)), who)
-                edition["summaries"], edition["summaries_asked"] = self.add_summaries(self.front(edition), who)
-                edition["ai"] = "hub"
-            else:
+                # (the AI editor's order: the household's choice for everyone, or each Kindle's with its AI edition)
+                if mode == "ai" or (mode == "kindle" and ask.get("ai") and ask.get("ai_order", True)):
+                    self.add_order(edition, house.get("ai_good", True) if mode == "ai" else ask.get("good", True), bool(ask.get("pictures", True)),
+                                   who, house.get("editor_notes") or "")
+                if ask.get("ai"):
+                    edition["summaries"], edition["summaries_asked"] = self.add_summaries(self.front(edition), who, summary)
+                    edition["ai"] = "hub"
+            elif ask.get("ai"):
                 # (a preview: the summaries already written, nothing asked for)
-                edition["summaries"], edition["summaries_asked"] = self.add_summaries(self.front(edition), None), 0
+                edition["summaries"], edition["summaries_asked"] = self.add_summaries(self.front(edition), None, summary), 0
         return edition
 
     @staticmethod
     def front(edition):
-        """The stories in the order the paper gives them its effort: the AI's order when there is one, else each
-        section's first, then their seconds… (gzreader_daily.lua's Daily.front without a mix)."""
+        """The stories in the order the paper gives them its effort, and the preview shows them: the Kindle's reading
+        order as far as the hub knows it (reading_order: the household's, the AI's, else each section's first, then
+        their seconds…)."""
         secs = edition["sections"]
-        if edition.get("ai_order"):
-            out = [secs[o["s"] - 1]["items"][o["i"] - 1] for o in edition["ai_order"]]
-            return out + [it for s in secs for it in s["items"] if not any(it is x for x in out)]
-        out, rnd = [], 0
-        while True:
-            row = [s["items"][rnd] for s in secs if rnd < len(s["items"])]
-            if not row:
-                return out
-            out += row
-            rnd += 1
+        return [secs[s - 1]["items"][i - 1] for s, i in reading_order(edition)]
 
     def add_full_text(self, front):
         wanted = [it for it in front if it.get("link") and len(it.get("text", "").encode("utf-8")) < FULL_ENOUGH][:MAX_FULL]
@@ -971,18 +1205,19 @@ class Paper:
         status, answer = self.ai.ask(dev, dict(question, what="paper"))
         return (answer.get("text") if status == 200 else None), status
 
-    def add_order(self, edition, good, pictures, who):
+    def add_order(self, edition, good, pictures, who, notes=""):
         """The hub's AI puts the paper in order (edition["ai_order"]: [ {s, i} ], as gzreader_daily.lua's), opening
-        with a story with a picture when the Kindle shows them. Kept for the day, for this person and these stories."""
+        with a story with a picture when the Kindle shows them, and following the household's notes for the editor.
+        Kept for the day, for this person, these stories and these notes."""
         lst = [(s + 1, i + 1, sec["topic"], it) for s, sec in enumerate(edition["sections"]) for i, it in enumerate(sec["items"])]
         if len(lst) < 3:
             return False
-        key = _id("%s|%s|%s|%s|%s" % (who["user_id"], edition["day"], good, pictures, "|".join(_key(x[3]) for x in lst)))
+        key = _id("%s|%s|%s|%s|%s|%s" % (who["user_id"], edition["day"], good, pictures, notes, "|".join(_key(x[3]) for x in lst)))
         order = self.orders.get(key)
         if order is None:
             lines = ["%d. [%s] %s%s: %s" % (n + 1, topic, it["title"], " (picture)" if pictures and it.get("pic") else "",
                                             cut(re.sub(r"\s+", " ", it.get("text", "")), 160)) for n, (_s, _i, topic, it) in enumerate(lst)]
-            system = (ORDER_SYSTEM if good else ORDER_SYSTEM_PLAIN) + (PICTURE_FIRST if pictures and any(x[3].get("pic") for x in lst) else "")
+            system = order_system(good, pictures and any(x[3].get("pic") for x in lst), notes)
             reply, _status = self._ask_ai(who, {"system": system, "max_tokens": 400, "text": "The stories:\n" + "\n".join(lines)})
             order = order_from(reply, lst)
             if order:
@@ -991,14 +1226,18 @@ class Paper:
             edition["ai_order"] = order
         return bool(order)
 
-    def add_summaries(self, front, who):
-        """Each story's summary: one already written (any paper's), else asked for through the hub's AI, under `who`
-        (None: only those already written; returns how many)."""
+    def add_summaries(self, front, who, how=None):
+        """Each story's summary: one already written (any paper's, the same way), else asked for through the hub's
+        AI, under `who` (None: only those already written; returns how many). `how`: the household's [length, style,
+        notes]."""
+        length, style, notes = (list(how) + ["usual", "neutral", ""][len(how):]) if how else ("usual", "neutral", "")
+        system = summary_system(length, style, notes)
+        max_tokens, keep = LENGTHS.get(length, LENGTHS["usual"])[1:]
         wanted = [it for it in front if len(it.get("text", "").encode("utf-8")) >= AI_MIN][:AI_MAX]
         done, asked, misses, started = 0, 0, [0], self.clock()
         todo = []
         for it in wanted:
-            row = self.db.one("SELECT summary FROM paper_summaries WHERE key = ?", (_id((it.get("link") or "") + "|" + it["title"]),))
+            row = self.db.one("SELECT summary FROM paper_summaries WHERE key = ?", (summary_key(it, how),))
             if row:
                 it["summary"] = row["summary"]
                 done += 1
@@ -1010,12 +1249,12 @@ class Paper:
         def one(it):
             if misses[0] >= AI_GIVE_UP or self.clock() - started >= AI_SECONDS:
                 return None
-            reply, _status = self._ask_ai(who, {"system": SUMMARY_SYSTEM, "max_tokens": 300,
+            reply, _status = self._ask_ai(who, {"system": system, "max_tokens": max_tokens,
                                                 "text": "Headline: %s\n\nStory:\n%s" % (it["title"], cut(it.get("text", ""), AI_TEXT))})
             if isinstance(reply, str) and len(reply) >= 40:
-                it["summary"] = cut(re.sub(r"\s+", " ", reply).strip(), AI_SUMMARY)
+                it["summary"] = cut(re.sub(r"\s+", " ", reply).strip(), keep)
                 self.db.run("INSERT OR REPLACE INTO paper_summaries (key, summary, at) VALUES (?, ?, ?)",
-                            (_id((it.get("link") or "") + "|" + it["title"]), it["summary"], int(self.clock())))
+                            (summary_key(it, how), it["summary"], int(self.clock())))
                 misses[0] = 0
                 return True
             misses[0] += 1
@@ -1045,7 +1284,9 @@ class Paper:
             generation = self.generation
             ask["full"] = ask["full"] and s["full"]
             ask.update(per_feed=s["per_feed"], per_section=s["per_section"])
-            sig = _id(json.dumps([feeds, day, ask], sort_keys=True))
+            # (made with the household's settings; a change to them makes a new edition. Only the Kindle's ask is kept.)
+            made = self.making(s, ask)
+            sig = _id(json.dumps([feeds, day, made], sort_keys=True))
             job = self.jobs.get(dev["id"])
             start = not job or job["sig"] != sig or (job["done"].is_set() and self.clock() - job["started"] > EDITION_KEEP)
             if start:
@@ -1057,7 +1298,7 @@ class Paper:
         if start:
             def run():
                 try:
-                    got = self.build(self.with_household(feeds, s), ask, day, who={"user_id": dev["user_id"], "device_id": dev["id"]},
+                    got = self.build(self.with_household(feeds, s), made, day, who={"user_id": dev["user_id"], "device_id": dev["id"]},
                                      generation=generation)
                     if isinstance(got, tuple):
                         job["why"] = got[1]
@@ -1091,8 +1332,7 @@ class Paper:
                 feeds = kept.get("feeds") or feeds
                 ask = dict(kept.get("ask") or {}, **ask)
             feeds = self.with_household(clean_feeds(feeds), s)
-            ask = dict(ask, per_feed=s["per_feed"], per_section=s["per_section"], full=ask.get("full", True) and s["full"],
-                       screen={"w": 1200})
+            ask = dict(self.making(s, ask), screen={"w": 1200})
             sig = _id(json.dumps([feeds, ask], sort_keys=True))
             job = self.previews.get(key)
             fresh = job and job["sig"] == sig and (not job["done"].is_set() or self.clock() - job["started"] < FEED_KEEP) and not restart
@@ -1141,7 +1381,7 @@ class Paper:
             day = time.strftime("%Y-%m-%d", local)
             if local.tm_hour != s["hour"] or kept.get("warmed") == day:
                 continue
-            ask = dict(kept["ask"], per_feed=s["per_feed"], per_section=s["per_section"], full=kept["ask"].get("full", True) and s["full"])
+            ask = self.making(s, kept["ask"])
             got = self.build(self.with_household(kept["feeds"], s), ask, day, now, who={"user_id": uid, "device_id": None},
                              generation=generation)
             with self.lock:

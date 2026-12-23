@@ -1992,7 +1992,7 @@ check(not q.text:find("example.com", 1, true) and not q.system:find("example.com
     check(okn == false and whyn and oe.order == mixed and not oe.ordered_by_ai, "…no order in its answer: the paper keeps its mix")
     check(Dz.orderFrom('{"order":[1]}', Dz.ordered(oe)) == nil, "…an order naming too few stories isn't trusted")
     local dsrc2 = io.open(PLUGIN .. "/gzreader_daily.lua"):read("*a")
-    check(dsrc2:find('local ordered, owhy = Daily.aiOrder(edition, function(q) return AI.complete(ai, q) end, how.style == "mixed_good")', 1, true)
+    check(dsrc2:find('local ordered, owhy = Daily.aiOrder(edition, function(q) return AI.complete(ai, q) end, eff.style == "mixed_good")', 1, true)
         and dsrc2:find("edition.summaries, edition.summaries_asked, why = Daily.addSummaries", 1, true)
         and dsrc2:find("Daily.aiOrder(edition", 1, true) < dsrc2:find("edition.summaries, edition.summaries_asked", 1, true),
         "…asked before the summaries (they go to the paper's first stories)")
@@ -2050,11 +2050,11 @@ end)()
     for _i, r in ipairs(rows) do if r.text == "Story order" then orow = r end end
     check(orow and orow.text_func() == "Story order: Mixed, good news first" and orow.sub_item_table_func, "Settings → Daily paper → Story order, showing the choice")
     local sub = orow.sub_item_table_func()
-    check(#sub == 4 and sub[1].text == "Mixed, good news first" and sub[2].text == "Mixed" and sub[3].text == "By section"
-        and sub[1].radio and sub[1].checked_func() and not sub[3].checked_func() and sub[4].text == "The AI chooses the order"
-        and sub[4].enabled_func() == false, "…three orders to choose from, and the AI's (greyed without the AI edition)")
-    sub[3].callback()
-    check(sp.store.daily.order == "sections" and saved == 1 and sub[3].checked_func() and orow.text_func() == "Story order: By section",
+    check(#sub == 5 and sub[1].text == "Mixed, good news first" and sub[2].text == "Mixed" and sub[3].text == "Newest first" and sub[4].text == "By section"
+        and sub[1].radio and sub[1].checked_func() and not sub[4].checked_func() and sub[5].text == "The AI chooses the order"
+        and sub[5].enabled_func() == false, "…four orders to choose from, and the AI's (greyed without the AI edition)")
+    sub[4].callback()
+    check(sp.store.daily.order == "sections" and saved == 1 and sub[4].checked_func() and orow.text_func() == "Story order: By section",
         "By section chosen: kept")
     Dz.loaded, Dz.edition = false, nil
     check(titles(Dz.load()) == "w1 w2 w3 s1 s2 g1 g2", "…today's kept paper is in the new order at once")
@@ -2063,10 +2063,10 @@ end)()
     local aiOk = Dz.aiOn
     Dz.aiOn = function() return true end
     sp.store.daily.ai = true
-    check(sub[4].enabled_func() and sub[4].checked_func() and orow.text_func() == "Story order: the AI's", "the AI edition: the AI chooses, as it comes")
-    sub[4].callback()
-    check(sp.store.daily.ai_order == false and not sub[4].checked_func() and Dz.how(sp).ai == false, "…unticked: the order above")
-    sub[4].callback()
+    check(sub[5].enabled_func() and sub[5].checked_func() and orow.text_func() == "Story order: the AI's", "the AI edition: the AI chooses, as it comes")
+    sub[5].callback()
+    check(sp.store.daily.ai_order == false and not sub[5].checked_func() and Dz.how(sp).ai == false, "…unticked: the order above")
+    sub[5].callback()
     check(sp.store.daily.ai_order == nil and Dz.how(sp).ai == true, "…ticked again")
     Dz.aiOn = aiOk
     net.usb = true
@@ -2079,6 +2079,45 @@ end)()
     check(dsrc3:find("Daily.arrange(edition, Daily.how(plugin))\n        Daily.keep(edition)", 1, true)
         and dsrc3:find("if not edition then return nil, err end\n        local from_hub = edition.made_by == \"hub\"\n        Daily.arrange(edition, how)", 1, true),
         "a paper fetched, or brought by the sync page, is put in the chosen order")
+    -- Newest first: whatever the section, by the time the feed gives; those without one after (gzhub's dailypaper.newest)
+    local nw = mk()
+    nw.sections[1].items[2].at, nw.sections[2].items[1].at, nw.sections[3].items[2].at = 300, 500, 400
+    nw.sections[1].items[1].at = 100
+    Dz.arrange(nw, { style = "newest" })
+    check(titles(nw) == "s1 g2 w2 w1 g1 s2 w3", "Newest first: the newest stories first, the undated after (each section's first, then their seconds)")
+    pl.store.daily.order = "newest"
+    check(Dz.orderStyle(pl) == "newest", "…kept as a Story order")
+    pl.store.daily.order = nil
+    -- the same mix as the hub's preview shows (gzhub/dailypaper.py's mix, its tests pin the same orders)
+    local function mixed(day, good) local m = mk(); m.day = day; Dz.arrange(m, { style = good and "mixed_good" or "mixed" }); return titles(m) end
+    check(mixed("2026-12-03", true) == "g1 w1 g2 w2 s1 w3 s2" and mixed("2026-12-18", true) == "g1 w1 g2 s1 w2 s2 w3"
+        and mixed("2026-12-03", false) == "w1 s1 w2 g1 w3 s2 g2" and mixed("2026-12-18", false) == "s1 g1 s2 w1 g2 w2 w3",
+        "the mix is the hub's: its preview shows the order the Kindle reads")
+    -- the household's order, set on its hub (Customization → Daily paper): over this Kindle's own
+    local hh = mk(); hh.house = { style = "sections", ai = false }
+    hh.ai_order = { { s = 3, i = 1 }, { s = 1, i = 1 } }
+    Dz.arrange(hh, { style = "mixed_good", ai = true })
+    check(titles(hh) == "w1 w2 w3 s1 s2 g1 g2" and not hh.ordered_by_ai, "the household's order for everyone: By section, never the AI's, whatever this Kindle chose")
+    hh = mk(); hh.house = { style = "mixed_good", ai = true }; hh.ai_order = { { s = 3, i = 2 }, { s = 2, i = 1 } }
+    Dz.arrange(hh, { style = "sections", ai = false })
+    check(titles(hh) == "g2 s1 w1 w2 w3 s2 g1" and hh.ordered_by_ai, "…the AI editor's, for everyone: its order, even with this Kindle's AI order off")
+    hh.ai_order = nil
+    Dz.arrange(hh, { style = "sections", ai = false })
+    check(Dz.ordered(hh)[1].topic == "Good news" and not hh.ordered_by_ai, "…and when the AI gave none: mixed, good news first")
+    hh = mk(); hh.house = { lead = { { s = 2, i = 2 }, { s = 1, i = 3 } } }
+    Dz.arrange(hh, { style = "sections" })
+    check(titles(hh) == "w3 s2 w1 w2 s1 g1 g2", "the stories the household leads with first, in the paper's order, then the rest as they were")
+    hh = mk(); hh.house = { lead = { { s = 3, i = 1 } } }; hh.ai_order = { { s = 1, i = 2 }, { s = 3, i = 1 }, { s = 2, i = 1 } }
+    Dz.arrange(hh, { style = "mixed", ai = true })
+    check(titles(hh) == "g1 w2 s1 w1 w3 s2 g2" and hh.ordered_by_ai and #hh.ai_order == 3, "…also over the AI's order (the AI's own kept as it was)")
+    check(Dz.houseHow({ house = { style = "whatever", ai = "yes" } }, { style = "mixed", ai = true }).style == "mixed"
+        and Dz.houseHow({ house = { style = "whatever", ai = "yes" } }, { style = "mixed", ai = true }).ai == true,
+        "…an order the Kindle doesn't know: its own")
+    local hk = mk(); hk.house = { style = "newest", ai = false }; Dz.keep(hk)
+    check(orow.text_func() == "Story order: set on the hub", "Settings → Daily paper → Story order says when the household set it on the hub")
+    check(dsrc3:find("local eff = Daily.houseHow(edition, how)\n            if how.ai and eff.ai then", 1, true)
+        and dsrc3:find("if ordered then Daily.arrange(edition, how) end", 1, true),
+        "this Kindle's own AI asked for the order only when the household's hub leaves it the order, and the lead put first after")
     if old_ed then Dz.keep(old_ed) else Dz.loaded, Dz.edition = false, nil; os.remove(Dz.cachePath()) end
 end)()
 -- made on the hub (gzhub/dailypaper.py): asked for, waited for, its pictures from the hub; anything wrong and it's made here

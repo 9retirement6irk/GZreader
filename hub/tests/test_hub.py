@@ -3253,6 +3253,113 @@ class DailyPaperOnHub(HubCase):
         self.assertFalse(self.call("will", "/api/v1/checkin", {"paper": {"rev": 0}})[1]["paper"]["edition"])
         self.assertIn("changed the household's daily paper", " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
 
+    def paper_form(self, **more):
+        """Customization → Daily paper's form as the page sends it (on, the household's feed, the usual numbers)."""
+        form = {"csrf": self.web.csrf(), "on": "1", "ahead": "1", "hour": "4", "full": "1", "per_feed": "5", "per_section": "8",
+                "f_name_0": "Town News", "f_topic_0": "", "f_url_0": "https://local.example.com/rss", "order": "kindle", "lead_words": "",
+                "leave_out": "", "fresh_hours": "36", "ai_good": "1", "editor_notes": "", "summary_length": "usual", "summary_style": "neutral",
+                "summary_notes": ""}
+        form.update(more)
+        return self.web.post("/dailypaper/settings", form)
+
+    def test_the_households_order_and_choice_of_stories(self):
+        status, text, _h = self.paper_form(order="newest", lead_words="bridge, Bridge,  ", lead_household="1", leave_out="rain", fresh_hours="24")
+        self.assertIn("Saved.", html.unescape(text))
+        st = self.hub.paper.settings()
+        self.assertEqual((st["order"], st["lead_words"], st["lead_household"], st["leave_out"], st["fresh_hours"]),
+                         ("newest", ["bridge"], True, ["rain"], 24))
+        status, ed = self.ask("will")
+        self.assertEqual(status, 200, ed)
+        titles = [i["title"] for s in ed["sections"] for i in s["items"]]
+        self.assertEqual(titles, ["Bridge opens", "My own post", "Fair on Saturday"])   # (the rain left out)
+        self.assertEqual(ed["left_out"], 1)
+        # the household's order for the Kindle: newest first, never the AI's; the bridge (mentioned) and the town's feed first
+        self.assertEqual(ed["house"], {"style": "newest", "ai": False, "lead": [{"s": 1, "i": 1}, {"s": 3, "i": 1}]})
+        from gzhub.dailypaper import reading_order
+        self.assertEqual(reading_order(ed), [(1, 1), (3, 1), (2, 1)])
+        # the page shows what's set; the preview is in that order and says so
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        for part in ('<option value="newest" selected>Newest first</option>', 'name="lead_words" value="bridge"', 'name="leave_out" value="rain"',
+                     '<option value="24" selected>a day</option>', "Order and choice of stories", "The AI editor", "What the AI is asked"):
+            self.assertIn(part, page)
+        status, text, _h = self.preview("/paper/%d/preview" % self.ids["will"])
+        self.assertIn("In the household's order: newest first, the stories it leads with first.", text)
+        self.assertIn("1 left out for what they mention.", text)
+        self.assertLess(text.index("Bridge opens"), text.index("Fair on Saturday"))
+        self.assertLess(text.index("Fair on Saturday"), text.index("My own post"))
+        # changed: the next edition is made anew, in the new order; back to each Kindle's own, nothing said
+        self.paper_form(order="sections")
+        status, ed = self.ask("will")
+        self.assertEqual(ed["house"], {"style": "sections", "ai": False})
+        self.assertEqual(len([i for s in ed["sections"] for i in s["items"]]), 4)
+        self.paper_form()
+        status, ed = self.ask("will")
+        self.assertNotIn("house", ed)
+        self.assertNotIn("left_out", ed)
+        # nonsense kept out
+        self.paper_form(order="random", fresh_hours="5", summary_length="huge", summary_style="<b>", lead_words=",".join("w%d" % n for n in range(40)))
+        st = self.hub.paper.settings()
+        self.assertEqual((st["order"], st["fresh_hours"], st["summary_length"], st["summary_style"], len(st["lead_words"])),
+                         ("kindle", 36, "usual", "neutral", 20))
+
+    def test_the_ai_editor_settings(self):
+        self.hub.ai.set_key("sk-test")
+        s = self.hub.ai.settings()
+        s.update(on=True)
+        self.hub.ai.save(s)
+        summary = "A bridge opened today after years of work by the town, and the first people walked across it."
+
+        def reply(path, body):
+            text = '{"order":[3,2,1,4]}' if "Reply with JSON only" in json.dumps(body) else summary
+            return {"model": body["model"], "content": [{"type": "text", "text": text}], "stop_reason": "end_turn",
+                    "usage": {"input_tokens": 500, "output_tokens": 40}}
+        self.service.reply = reply
+        notes = "Lead with town news.\n\n\n\nKeep sports near the end." + "x" * 600
+        self.paper_form(order="ai", ai_good="", editor_notes=notes, summary_length="short", summary_style="young",
+                        summary_notes="Explain any jargon.")
+        st = self.hub.paper.settings()
+        self.assertEqual(st["editor_notes"], ("Lead with town news.\n\nKeep sports near the end." + "x" * 600)[:500])
+        self.assertFalse(st["ai_good"])
+        # the AI editor's order for everyone: asked even for a Kindle without the AI edition (no summaries for it)
+        status, ed = self.ask("will2")
+        self.assertEqual(status, 200, ed)
+        self.assertEqual(ed["house"], {"style": "mixed", "ai": True})
+        self.assertEqual(ed["ai_order"][0], {"s": 2, "i": 1})
+        self.assertNotIn("summaries", ed)
+        self.assertEqual(len(self.service.seen), 1)
+        asked = json.dumps(self.service.seen[0]["body"])
+        self.assertIn("Lead with town news.", asked)
+        self.assertIn("The household's notes for the editor", asked)
+        self.assertNotIn("good, hopeful", asked)                  # (good news near the front: off)
+        # the AI edition's summaries: short, for young readers, with the household's notes
+        status, ed = self.ask("maya", ai=True)
+        sums = [x["body"] for x in self.service.seen if "Reply with JSON only" not in json.dumps(x["body"])]
+        self.assertEqual(len(sums), 2)
+        asked = json.dumps(sums[0])
+        for part in ("about 30 to 45 words", "a reader of about ten", "Explain any jargon."):
+            self.assertIn(part, asked)
+        self.assertEqual(sums[0]["max_tokens"], 200)
+        self.assertEqual(ed["summaries"], 2)
+        # written another way, they're new ones (the short ones not given for the usual)
+        self.paper_form(order="ai", ai_good="1")
+        before = len(self.service.seen)
+        status, ed = self.ask("maya", ai=True)
+        self.assertEqual(len([x for x in self.service.seen[before:] if "Reply with JSON only" not in json.dumps(x["body"])]), 2)
+        self.assertIn("good, hopeful", json.dumps(self.service.seen[before]["body"]))
+        # each Kindle's own order: the AI orders only a Kindle that asks for it, with the household's notes
+        self.paper_form(editor_notes="Town news first.")
+        before = len(self.service.seen)
+        status, ed = self.ask("will", ai=False)
+        self.assertNotIn("ai_order", ed)
+        self.assertEqual(len(self.service.seen), before)
+        status, ed = self.ask("will", ai=True)
+        self.assertIn("Town news first.", json.dumps(self.service.seen[before]["body"]))
+        # the page shows what's asked
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn("Town news first.</textarea>", page)
+        self.assertIn("The household's notes for the editor (follow them for the order", page)
+        self.assertIn('href="/dailypaper#dp-order"', self.web.get("/ai/settings")[1])
+
     def test_the_papers_ai_setting(self):
         self.hub.ai.set_key("sk-test")
         s = self.hub.ai.settings()
@@ -3304,6 +3411,40 @@ class DailyPaperOnHub(HubCase):
         self.assertEqual(P.order_from('Sure: {"order": [3, 1]}', lst), [{"s": 2, "i": 1}, {"s": 1, "i": 1}, {"s": 1, "i": 2}])
         self.assertIsNone(P.order_from("no", lst))
         self.assertEqual(P.picture_kind(b"RIFF0000WEBP00000000"), "webp")
+        # the household's order: the same mix as the Kindle's (daily_test.lua pins the same four orders)
+        ed = {"day": "2026-12-03", "sections": [{"topic": "World", "items": [{"title": "w1"}, {"title": "w2"}, {"title": "w3"}]},
+                                                {"topic": "Science", "items": [{"title": "s1"}, {"title": "s2"}]},
+                                                {"topic": "Good news", "items": [{"title": "g1"}, {"title": "g2"}]}]}
+
+        def titles(order):
+            return " ".join(ed["sections"][o["s"] - 1]["items"][o["i"] - 1]["title"] for o in order)
+        self.assertEqual([titles(P.mix(ed, day, good)) for good in (True, False) for day in ("2026-12-03", "2026-12-18")],
+                         ["g1 w1 g2 w2 s1 w3 s2", "g1 w1 g2 s1 w2 s2 w3", "w1 s1 w2 g1 w3 s2 g2", "s1 g1 s2 w1 g2 w2 w3"])
+        ed["sections"][0]["items"][0]["at"], ed["sections"][0]["items"][1]["at"] = 100, 300
+        ed["sections"][1]["items"][0]["at"], ed["sections"][2]["items"][1]["at"] = 500, 400
+        self.assertEqual(titles(P.newest(ed)), "s1 g2 w2 w1 g1 s2 w3")
+        ed["house"] = {"style": "sections", "ai": False, "lead": [{"s": 2, "i": 2}, {"s": 1, "i": 3}]}
+        ed["ai_order"] = [{"s": 3, "i": 1}]
+        self.assertEqual(P.reading_order(ed), [(1, 3), (2, 2), (1, 1), (1, 2), (2, 1), (3, 1), (3, 2)])
+        ed["house"] = {"style": "mixed_good", "ai": True}
+        self.assertEqual(P.reading_order(ed)[:2], [(3, 1), (1, 1)])
+        self.assertIsNone(P.house_view({"order": "kindle"}, []))
+        self.assertEqual(P.house_view({"order": "ai", "ai_good": False}, [{"s": 1, "i": 1}]), {"style": "mixed", "ai": True, "lead": [{"s": 1, "i": 1}]})
+        # words, and what a story mentions (whole words, any case: its headline or how it begins)
+        self.assertEqual(P.words(" Richmond, henrico ,RICHMOND,,\x00a "), ["Richmond", "henrico", "a"])
+        self.assertTrue(P.mentions({"title": "Henrico schools reopen"}, ["henrico"]))
+        self.assertFalse(P.mentions({"title": "Henricos"}, ["henrico"]))
+        self.assertTrue(P.mentions({"title": "News", "text": "In C++ today"}, ["C++"]))
+        self.assertFalse(P.mentions({"title": "News", "text": "x" * 500 + " rain"}, ["rain"]))
+        # what the AI is asked: the usual as before, the household's ways and notes added
+        self.assertEqual(P.summary_system(), P.SUMMARY_SYSTEM)
+        self.assertIn("Neutral tone, no opinion, no preamble", P.SUMMARY_SYSTEM)
+        self.assertTrue(P.summary_system("long", "plain", "Spell out abbreviations.").endswith("(the reply is still only the summary):\nSpell out abbreviations."))
+        self.assertEqual(P.summary_key({"link": "https://x.example.com/a", "title": "A"}, ["usual", "neutral", ""]),
+                         P._id("https://x.example.com/a|A"))
+        self.assertNotEqual(P.summary_key({"link": "https://x.example.com/a", "title": "A"}, ["short", "neutral", ""]), P._id("https://x.example.com/a|A"))
+        self.assertEqual(P.order_system(True, False, ""), P.ORDER_SYSTEM)
+        self.assertEqual(P.notes_text("a\r\n\r\n\r\nb\x07", 10), "a\n\nb")
         # GZreader's own feeds: the same numbers as the Kindle's
         with open(os.path.join(os.path.dirname(__file__), "..", "..", "plugins", "gzreader.koplugin", "gzreader_daily.lua")) as f:
             lua = f.read()
