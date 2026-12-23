@@ -47,6 +47,7 @@ return {
             { short = "Erase just part of a line in a drawing", text = "Tap the eraser again and turn on Erase parts of strokes. Rub through a line to leave two editable pieces. Undo restores the whole pass. Turn it off to erase whole strokes again." },
             { short = "Scribe Colorsoft can show colour as you draw", text = "Live colour in the pen menu sends colour while you write or erase and skips the second pass when it succeeds. Turn it off to refresh colours at a pause." },
             { short = "Smooth pen strokes on the Scribe", text = "Tap the selected pen again and turn on Smooth pen strokes to round fast curves and taper changes in width. It works with the pen, pencil, marker and fountain pen. The pencil also keeps the same shading when you reopen a drawing." },
+            { short = "Steadier pencil shading when the pen leans diagonally", text = "The pencil and marker now follow the actual angle of the pen. Turn the pen around at the same lean and the stroke keeps its width. Existing drawings stay as they were." },
         },
     },
     {
