@@ -46,19 +46,19 @@ Once a day, the first time you see Home after 5 in the morning. With Wi‑Fi on 
 
 ## Made on the hub
 
-With a [Device hub](Device-Hub), the hub makes the paper and the Kindle downloads it, ready to read. Nothing to set up: an updated hub does it.
+With a [Device hub](Device-Hub), the hub makes the paper and the Kindle downloads it, ready to read. Update both the hub and the Kindle to use it.
 
 - **Faster**: the hub fetches the feeds, the whole stories and their pictures. Each is fetched once for everyone at home and kept a while, so a second Kindle's paper takes seconds. Between 4 and 5 in the morning (your time) the hub gets it ready ahead.
 - **Pictures for your screen**: when a feed offers a picture in several sizes, the hub picks the one that fits your Kindle.
 - **AI edition, cheaper**: with the [hub's AI](Device-Hub#ai-one-key-for-the-household) on, the hub writes the summaries and the order. A story's summary is written once, whoever's paper it's in, and kept four days. With pictures on, the AI opens the paper with a story that has a photo. With the hub's AI off, your Kindle writes the summaries with its own key as before.
-- **Your choice of feeds**: each person's paper is made from the feeds ticked on their Kindles.
+- **Your choice of feeds**: the Kindle sends readable feed URLs (including personal ones) when it asks an enabled hub for an edition, not during routine check-in.
 
 If the hub can't be reached or can't make it, the Kindle makes the paper itself, as below.
 
-**Preview it on the hub**: on your page (Users, then your name) → **Daily paper** → **Preview your paper**: today's paper as the hub makes it, laid out as a newspaper page with its pictures. A manager can preview anyone's. **Make it again** fetches anew. A preview never asks the AI: it shows the summaries already written.
+**Preview it on the hub**: on your page (Users, then your name) → **Daily paper** → **Preview your paper**: today's paper as the hub makes it, laid out as a newspaper page with its pictures. A manager can preview anyone's. **Make it again** fetches anew. A preview never asks the AI: it shows the summaries already written. Until the Kindle requests a Hub edition, or while Hub generation is off, previews use only built-in and household feeds.
 
 **For the whole household** (managers): **Customization → Daily paper**:
-- **Make the paper on the hub** (off: each Kindle makes its own);
+- **Make the paper on the hub** (off: each Kindle makes its own, the hub deletes its readable personal feed lists, and encrypted feed sync keeps working);
 - **Make it ahead each morning** and from which hour (each reader's own time);
 - **Whole stories**, and how many stories from each feed and in each section;
 - **The household's own feeds**: added to everyone's paper (local news, say), under the section you give them;
