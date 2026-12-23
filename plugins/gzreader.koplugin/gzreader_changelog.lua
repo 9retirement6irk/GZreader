@@ -145,6 +145,7 @@ return {
             { short = "Home greets you by name", text = "The widget board uses the first name from your device hub profile. Changes to your name appear after the Kindle checks in." },
             { short = "Tripoly gets a round board and playing cards", text = "See your cards and the live chip stacks on the Kindle and Hub. Each deal costs eight chips, including the King–Queen and 8–9–10 bonuses." },
             { short = "Keep drawing when a selection crosses ink", text = "Moving a picture over a pen line or shading could interrupt drawing when the edge of the selection fell between pixels. The page now redraws all the pixels the selection touches." },
+            { short = "House fits more rooms on one Scribe screen and has a new touch editor", text = "House uses one continuous board on touch Kindles. Large screens can show two columns of room switches. Tap Edit to show or hide cards and rooms, tap a room name to choose devices, or tap Featured room to change how it is picked. Changes save immediately." },
         },
     },
     {
