@@ -267,6 +267,7 @@
     svg("ellipse", { cx: 58, cy: 40, rx: 29, ry: 24, fill: "#226aa3", stroke: "#111", "stroke-width": 2 }, g);
     svg("circle", { cx: 70, cy: 35, r: 5, fill: "#fff" }, g);
   };
+  PIC.sharedcross = PIC.cross;
   PIC.wordrace = function (g) {
     PIC.words(g);
     svg("path", { d: "M73 46L63 62H73L68 75L88 56H78L84 46Z", fill: "#ffd43b", stroke: "#111" }, g);
@@ -1296,7 +1297,7 @@
   var tablePick = { rev: -1, id: null, set: {} };
   function tableSend(t, act, pick) {
     var body = { act: act, rev: t.rev };
-    if (pick) body.pick = pick;
+    if (pick !== undefined && pick !== null) body.pick = pick;
     send("/act", body);
   }
   function picked(t, area) {
@@ -1338,13 +1339,18 @@
     grid.style.gridTemplateColumns = "repeat(" + a.cols + ", minmax(0, 1fr))";
     if (endpoint && (endpoint.game !== gameId || !a.act)) endpoint = null;
     a.cells.split("").forEach(function (ch, i) {
-      var cell = el(a.act ? "button" : "span", "tlettercell" + (a.marked.indexOf(i) >= 0 ? " found" : ""), ch);
+      if (ch === "#") {
+        grid.appendChild(el("span", "tlettercell blocked"));
+        return;
+      }
+      var cell = el(a.act ? "button" : "span", "tlettercell" + (a.marked.indexOf(i) >= 0 ? " found" : ""), ch === "." ? "" : ch);
       if (a.act) {
         cell.type = "button";
         cell.setAttribute("data-cell", i);
         cell.setAttribute("aria-label", ch + " " + String.fromCharCode(65 + i % a.cols) + (Math.floor(i / a.cols) + 1));
         cell.setAttribute("aria-pressed", endpoint && endpoint.i === i ? "true" : "false");
         cell.addEventListener("click", function () {
+          if (a.type === "crossgrid") { tableSend(t, a.act, i); return; }
           if (!endpoint) {
             endpoint = { game: gameId, i: i };
             cell.setAttribute("aria-pressed", "true");
@@ -1360,6 +1366,7 @@
     });
     board.appendChild(grid);
   };
+  AREAS.crossgrid = AREAS.letters;
   AREAS.hand = function (t, a, board) {
     var hand = el("div", "thand");
     a.cards.forEach(function (c) {

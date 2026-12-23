@@ -26,6 +26,7 @@ function on the page (static/play.js's tableBoard) draw them all:
       {type: "text", t}
       {type: "hand", cards: [{t, suit, act (if playable)}]} (private to the viewer, layout 7)
       {type: "letters", cols, rows, cells (row-major string), marked (zero-based indices), act (takes two endpoints)} (layout 8)
+      {type: "crossgrid", cols, rows, cells (# blocked, . empty), marked (current clue), act (takes one square)} (layout 9)
       {type: "grid", id, look: "holes" (a frame discs drop into), cols, rows, cells: [rows from the top, each a
        list of {p: 0|1 (a piece, by its tone), m: "last"|"win"|"drop" (the last one played; one of a winning line;
        where a disc would land), act}], col_acts: [an act a column, or None] (a tap anywhere in the column), mine
@@ -88,8 +89,8 @@ import random
 import re
 import time
 
-VIEW = 8  # how a view is laid out (a device that knows only an older one says to update)
-AREA_V = {"dice": 1, "sheet": 1, "text": 1, "grid": 2, "form": 3, "answers": 3, "dots": 4, "board": 5, "track": 6, "hand": 7, "letters": 8}  # the layout each kind of area came with: a view says the newest its own areas need
+VIEW = 9  # how a view is laid out (a device that knows only an older one says to update)
+AREA_V = {"dice": 1, "sheet": 1, "text": 1, "grid": 2, "form": 3, "answers": 3, "dots": 4, "board": 5, "track": 6, "hand": 7, "letters": 8, "crossgrid": 9}  # the layout each kind of area came with: a view says the newest its own areas need
 SAID = 6  # lines of what happened kept on a table
 GAMES = {}  # kind → its rules
 
@@ -605,4 +606,4 @@ def move(hub, game_id, me, name, data, now):
 
 
 # ---------------------------------------------------------------- the games
-from . import tables_fivedice, tables_fourinarow, tables_categoryrush, tables_dotsandboxes, tables_checkers, tables_propertylane, tables_crazyeights, tables_gofish, tables_rummy, tables_sharedhive, tables_wordrace  # noqa: E402,F401  (each registers itself)
+from . import tables_fivedice, tables_fourinarow, tables_categoryrush, tables_dotsandboxes, tables_checkers, tables_propertylane, tables_crazyeights, tables_gofish, tables_rummy, tables_sharedhive, tables_wordrace, tables_sharedcross  # noqa: E402,F401  (each registers itself)

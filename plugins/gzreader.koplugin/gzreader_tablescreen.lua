@@ -1621,15 +1621,16 @@ local function pageClass()
             for i = 0, rows * cols - 1 do
                 local bx, by = ox + i % cols * size, y + math.floor(i / cols) * size
                 local ch = a.cells:sub(i + 1, i + 1)
-                local picked = page.endpoint == i
+                local picked = page.endpoint == i or ch == "#"
                 bb:paintRect(bx, by, size, size, picked and black or marked[i] and shade(0.3) or white)
                 bb:paintBorder(bx, by, size, size, 1, shade(0.35), 0)
-                local letter = page:text(ch, font, size, picked and white or black)
+                local letter = page:text((ch == "#" or ch == ".") and "" or ch, font, size, picked and white or black)
                 letter:paintTo(bb, bx + math.floor((size - letter:getSize().w) / 2), by + math.floor((size - letter:getSize().h) / 2))
-                if live then
+                if live and ch ~= "#" then
                     local key = "letter:" .. i
                     page.prefer_key = page.prefer_key or key
                     page:target(key, bx, by, size, size, function()
+                        if a.type == "crossgrid" then return page:act(a.act, i) end
                         local first = page.endpoint
                         page.endpoint = nil
                         if first == nil then page.endpoint = i
@@ -1642,6 +1643,7 @@ local function pageClass()
         end,
     }
 
+    AREAS.crossgrid = AREAS.letters
     AREAS.text = {
         want = function(page, a, w)
             local b = page:box(tostring(a.t or ""), Font:getFace("smallinfofont", 14), w)
@@ -2132,6 +2134,15 @@ function Screen_.picture(bb, x, y, d, kind)
             local cx, cy = ox + p[2] * cell + math.floor(cell / 2), oy + p[1] * cell + math.floor(cell / 2)
             Screen_.piece(bb, cx, cy, rad, p[3])
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
+        end
+    elseif kind == "sharedcross" then
+        local step = math.floor(d / 5)
+        for i = 0, 4 do
+            for j = 0, 4 do
+                local cx, cy = x + step * i, y + step * j
+                bb:paintRect(cx, cy, step, step, i % 2 == 1 and j % 2 == 1 and black or j == 2 and shade(0.3) or white)
+                bb:paintBorder(cx, cy, step, step, thin, black, 0)
+            end
         end
     elseif kind == "wordrace" then
         local step = math.floor(d / 4)

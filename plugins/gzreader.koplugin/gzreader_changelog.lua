@@ -124,6 +124,7 @@ return {
             { short = "Rummy for two to six on your hub", text = "Draw a card, discard one and group your hand into sets and runs. The hub finds your best groups." },
             { short = "Hive Together for two to six on your hub", text = "Work together on a Spelling Hive. Everyone can add words to the same list and earn points towards Brilliant." },
             { short = "Word Search Race for two to six on your hub", text = "Play on one shared grid. Choose the first and last letters of a word to claim it. The first correct claim earns a point." },
+            { short = "Crossword Together for two to six on your hub", text = "Choose a clue and fill the same crossword at the same time. Everyone sees the letters from each solved clue." },
         },
     },
     {

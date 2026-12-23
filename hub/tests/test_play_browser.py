@@ -88,7 +88,7 @@ def main():
         check(w.locator("h1").inner_text() == "Games" and w.locator(".subtab.on").inner_text().strip() == "Play", "the Games tab opens on Play")
         # the game board, as a Kindle's: three tabs, a card each game
         check([t.inner_text().split()[0] for t in w.locator(".gbtab").all()] == ["Words", "Puzzles", "Tables"], "the board's tabs")
-        check(w.locator(".gbcard").count() == 11 and w.locator(".gbtab.on").get_attribute("data-tab") == "words", "the Words tab: eleven games")
+        check(w.locator(".gbcard").count() == 12 and w.locator(".gbtab.on").get_attribute("data-tab") == "words", "the Words tab: twelve games")
         check(w.locator(".gbfoot .gbtile").count() == 3, "Trophies, This week, Friends")
         w.keyboard.press("Tab")
         w.locator(".gbtab.on").focus()
@@ -1942,6 +1942,24 @@ def main():
         check(w.locator(".tletters .found").count() == len(entry["word"]), "claimed backwards, the same letters marked on the desktop")
         fits(m, "Word Search Race")
         shot(m, "play-wordrace-phone")
+
+        step_is("Crossword Together")
+        hub.table_rng = random.Random(0)
+        w.goto(base + "/play#sharedcross")
+        w.click(".gbsheet button[data-kind=sharedcross][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector(".tform input")
+        w.wait_for_selector(".tform input")
+        w.fill(".tform input", "BEACON")
+        w.click("button[data-act='solve:0']")
+        m.wait_for_selector(".tletters [data-cell='1']:has-text('B')")
+        m.fill(".tform input", "BOTTLE")
+        m.tap("button[data-act='solve:1']")
+        w.wait_for_selector(".tletters [data-cell='16']:has-text('B')")
+        fits(m, "Crossword Together")
+        shot(m, "play-sharedcross-phone")
 
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share

@@ -1210,6 +1210,57 @@ class Tables(PlayCase):
         self.assertEqual((end["state"], end["winner"]), ("over", 1))
         self.assertFalse(end["areas"][0]["act"])
 
+    def test_shared_cross_rounds(self):
+        from gzhub import tables, puzzles
+        g, rng = tables.GAMES["sharedcross"], random.Random(12)
+        for n in range(2, 7):
+            for _ in range(15):
+                state = g.new(n, {}, rng)
+                cw = state["puzzle"]
+                self.assertGreaterEqual(len(cw["words"]), 2)
+                g.resign(state, n - 1)
+                self.assertNotIn(n - 1, g.waits(state))
+                for turn in range(len(cw["words"])):
+                    seat = turn % (n - 1)
+                    view = g.view(state, seat, list("ABCDEF")[:n])
+                    action = view["buttons"][0]["id"]
+                    answer = cw["words"][int(action.split(":")[1])]["word"]
+                    before = state["fill"][:]
+                    g.act(state, seat, action, ["?"], rng)
+                    self.assertEqual(state["fill"], before)
+                    g.act(state, seat, action, [answer.lower()], rng)
+                    if g.result(state):
+                        break
+                self.assertEqual(puzzles.cross_check(cw, "".join(state["fill"])), ([], 0, True))
+                self.assertFalse(g.waits(state))
+
+    def test_shared_cross_page_and_kindle(self):
+        from gzhub import tables
+        self.hub.table_rng = random.Random(0)
+        kindle = self.kindle(self.maya)
+        status, lobby = self.will.ask("/play/api/start", {"kind": "sharedcross", "invite": [self.maya_id]})
+        self.assertEqual(status, 200)
+        gid = lobby["id"]
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        path = "/api/v1/games/%d/table" % gid
+        first = kindle(path)[1]["table"]
+        self.assertEqual(first["v"], 9)
+        cw = tables.load(self.hub.db, gid)[0]["puzzle"]
+        self.assertNotIn(cw["words"][0]["word"], json.dumps(first))
+        initial = first["areas"][0]["cells"]
+        answer = lambda i: dict(act="solve:%d" % i, pick=[cw["words"][i]["word"]], rev=first["rev"])
+        page = self.will.ask("/play/api/%d/act" % gid, answer(0))[1]["table"]
+        self.assertNotEqual(initial, page["areas"][0]["cells"])
+        both = kindle(path, answer(1))[1]["table"]
+        self.assertEqual(both["rev"], first["rev"] + 2)
+        self.assertEqual(kindle(path, answer(1))[1]["error"], "stale")
+        self.assertEqual(both["areas"][0]["cells"], self.will.ask("/play/api/%d" % gid)[1]["table"]["areas"][0]["cells"])
+        later = kindle(path, {"act": "next"})[1]["table"]
+        self.assertNotEqual(later["buttons"][0]["id"], both["buttons"][0]["id"])
+        square = both["areas"][0]["marked"][0]
+        chosen = kindle(path, {"act": "square", "pick": square})[1]["table"]
+        self.assertIn(square, chosen["areas"][0]["marked"])
+
     def test_crazy_eights(self):
         from gzhub import tables
         rules = tables.GAMES["crazyeights"]
@@ -4547,7 +4598,7 @@ class BoardGames(PlayCase):
     def test_the_board(self):
         b, cards = self.board()
         self.assertEqual([c["kind"] for c in b["games"]], gameboard.GAMES)
-        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 11), ("puzzles", 6), ("tables", 1 + len(hub_games.TABLE_KINDS))])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
+        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 12), ("puzzles", 6), ("tables", 0 + len(hub_games.TABLE_KINDS))])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
         self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["maze"]["note"], cards["mancala"]["note"]), ("none", "Choose a theme", None, None))
         self.assertEqual((b["going"], b["trophies"]["won"], b["trophies"]["of"], b["trophies"]["next"]["title"]), ([], 0, 54, "Ten down"))
         self.assertEqual((len(b["week"]["days"]), b["week"]["run"], b["friends"]), (7, 0, {"waiting": 0, "invites": 0, "open": 0, "names": []}))
