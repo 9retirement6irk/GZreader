@@ -142,6 +142,7 @@ return {
             { short = "Daily paper: shorter Kindle settings with hub choices greyed out", text = "Read and fetch come first, followed by Feeds, Stories, Reading and Home and tabs. After check-in the Kindle shows where the paper is made and greys out the choices the hub makes for you." },
             { short = "Games retry after a brief Wi-Fi interruption", text = "Friends and Your online games try again once if Wi-Fi stalls or the hub address temporarily fails to resolve. Repeated taps open one page. Invite checks slow down after a failed check." },
             { short = "Co-op Word Search", text = "Find words together on one grid with friends or a computer teammate. The Word search menu now puts co-op beside Word Search Race, where you can still play against the computer." },
+            { short = "Home greets you by name", text = "The widget board uses the first name from your device hub profile. Changes to your name appear after the Kindle checks in." },
         },
     },
     {

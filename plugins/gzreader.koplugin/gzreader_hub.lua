@@ -579,6 +579,7 @@ function Hub.apply(plugin, answer, sent)
     local now_changed = type(st.changed) == "table" and st.changed or {}
     local was = {}
     for _i, key in ipairs(type(sent) == "table" and type(sent.changed) == "table" and sent.changed or {}) do was[key] = true end
+    if type(answer) == "table" and type(answer.owner) == "string" then st.owner = answer.owner end
     local name = Hub.cleanName(dev.name)
     if name and not (now_changed.name and (not was.name or st.name ~= sent.name)) then
         if st.name ~= name then Log.info("hub: this device's name set by the hub") end

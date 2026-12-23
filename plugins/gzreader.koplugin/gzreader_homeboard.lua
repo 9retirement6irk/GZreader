@@ -821,12 +821,22 @@ function HB.layout(ids, w, h, s)
 end
 
 --- The greeting for the hour ("Good morning"…). Pure.
-function HB.greeting(hour)
+local function greetingByHour(hour)
     hour = tonumber(hour) or 12
     if hour < 5 then return _("Good night") end
     if hour < 12 then return _("Good morning") end
     if hour < 18 then return _("Good afternoon") end
     return _("Good evening")
+end
+
+function HB.greeting(hour, plugin)
+    local greeting = greetingByHour(hour)
+    local hub = plugin and plugin.store and plugin.store.hub
+    if type(hub) ~= "table" or not hub.server or not hub.token or type(hub.owner) ~= "string" then return greeting end
+    -- The hub falls back to a login name. Keep email addresses off Home.
+    local first = hub.owner:match("[^%s%c]+")
+    if not first or first:find("@", 1, true) then return greeting end
+    return T(_("%1, %2"), greeting, first)
 end
 
 ---------------------------------------------------------------- the drawing
@@ -1088,7 +1098,7 @@ end
 --- The greeting over the board: "Good afternoon", the day under it.
 function Page:paintGreeting(bb, x, y, w, h)
     local now = os.time()
-    local gh = words(bb, HB.greeting(tonumber(os.date("%H", now))), face(21), x, y, w, { bold = true })
+    local gh = words(bb, HB.greeting(os.date("%H", now), plugin_of()), face(21), x, y, w, { bold = true })
     if h - gh > S(12) then
         words(bb, os.date("%A, ", now) .. tostring(tonumber(os.date("%d", now))) .. os.date(" %B", now), face(13), x, y + gh - S(2), w, { color = SOFT })
     end
