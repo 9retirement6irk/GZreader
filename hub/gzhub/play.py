@@ -10,7 +10,7 @@ Signed-in people only: each plays as themselves (their account on the hub, the o
 """
 import re
 
-from . import solo
+from . import gameboard, solo
 
 KIND_RULES = {}
 BONUS_SQUARES = {}  # (Word Tiles' bonus squares: filled in below, from boards.py)
@@ -1767,6 +1767,16 @@ def room_state(hub, game, me):
                 can_join=me not in game["players"] and game["state"] != "over" and len(game["players"]) < game["seats"])
 
 
+def solo_view(p, games, lists):
+    """A puzzle on your own as its page draws it: the game, with what a new one can be (gzhub/gameboard.py)."""
+    view = dict(p.view(games, lists), kind=p.KIND, title=p.TITLE, what=p.WHAT)
+    view.setdefault("levels", p.KIND in gameboard.level_kinds())
+    if view.get("themed"):
+        season = gameboard.puzzles.season_now()
+        view["season"] = season["title"] if season else None
+    return view
+
+
 def page_html(pages, config, user, csrf, game_id=None, solo=None):
     """The Play tab's page: the script draws it (static/play.js); without it, a line saying so."""
     prefix = pages.escape(config.prefix)
@@ -1798,7 +1808,7 @@ def handle(handler, path, get, user, session):
     if match and get:
         return handler.reply(200, page_html(pages, config, user, session["csrf"], int(match.group(1))), scripted=True)
     match = SOLO_PAGE.fullmatch(path)
-    if match and get and match.group(1) in solo.PUZZLES:
+    if match and get and match.group(1) in gameboard.SOLO:
         return handler.reply(200, page_html(pages, config, user, session["csrf"], solo=match.group(1)), scripted=True)
     if not path.startswith("/play/api/"):
         return handler.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
@@ -1823,6 +1833,13 @@ def handle(handler, path, get, user, session):
         rooms = [room_summary(game, me, names) for game in g.mine(me) if game["kind"] in KIND_RULES]
         kinds = [{"kind": k, "title": r.TITLE, "seats": r.SEATS, "seat_choices": getattr(r, "SEAT_CHOICES", None)} for k, r in KIND_RULES.items() if k not in off]
         return handler.json(200, {"me": me, "kinds": kinds, "rooms": rooms})
+    if path == "/play/api/board" and get:
+        out = gameboard.board(hub, me)
+        for card in out["games"]:
+            rules_ = KIND_RULES.get(card["kind"])
+            if card.get("room") and rules_ and getattr(rules_, "SEAT_CHOICES", None):
+                card["seat_choices"] = list(rules_.SEAT_CHOICES)
+        return handler.json(200, out)
     if path == "/play/api/solo" and get:
         games, _rev = solo.read(hub.db, me)
         out = []
@@ -1837,23 +1854,29 @@ def handle(handler, path, get, user, session):
             out.append({"title": title, "puzzles": items})
         return handler.json(200, {"groups": out, "synced": bool(games)})
     match = SOLO_PATH.fullmatch(path)
-    if match and match.group(1) in solo.PUZZLES:
-        p = solo.PUZZLES[match.group(1)]
+    if match and match.group(1) in gameboard.SOLO:
+        p = gameboard.SOLO[match.group(1)]
         lists = game_lists(hub) if getattr(p, "NEEDS_LISTS", False) or (not get and match.group(2) == "guess") else None
         if not get:
             if not match.group(2):
                 return refuse("not_found")
-            result, games, _rev = solo.change(hub.db, me, lambda games: p.act(match.group(2), games, data, lists))
+
+            def act(games):
+                result, changed = p.act(match.group(2), games, data, lists)
+                if changed and match.group(2) == "new":
+                    gameboard.with_level(p.KIND, games, data.get("level"))
+                return result, changed
+            result, games, _rev = solo.change(hub.db, me, act)
             if result.get("error"):
                 why = result["error"]
-                return handler.json(409 if why == "over" else 400, {"error": why, "why": solo.WHY.get(why, WHY.get(why, "That didn't work."))})
+                return handler.json(409 if why in ("over", "done") else 400, {"error": why, "why": gameboard.WHY.get(why, WHY.get(why, "That didn't work."))})
             if match.group(2) == "new":
                 hub.log("play: %s dealt a new %s on the hub's page" % (me, p.KIND))
-            return handler.json(200, dict(p.view(games, lists), kind=p.KIND, title=p.TITLE, what=p.WHAT, result=result))
+            return handler.json(200, dict(solo_view(p, games, lists), result=result))
         if match.group(2):
             return refuse("not_found")
         games, _rev = solo.read(hub.db, me)
-        return handler.json(200, dict(p.view(games, lists), kind=p.KIND, title=p.TITLE, what=p.WHAT))
+        return handler.json(200, solo_view(p, games, lists))
     if path == "/play/api/start" and not get:
         kind = rules(data.get("kind"))
         if not kind:
