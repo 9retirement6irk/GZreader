@@ -31407,19 +31407,19 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
         ;(function()
             local Again = require("gzreader_gameagain")
-            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish"
-                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish"
-                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish"
-                and table.concat(Again.choices("checkers", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,propertylane,crazyeights,gofish"
-                and table.concat(Again.choices("propertylane", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,crazyeights,gofish"
-                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish"
-                and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish"
-                and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush,propertylane,crazyeights,gofish" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush,propertylane,crazyeights,gofish"
-                and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush,propertylane,crazyeights,gofish" and table.concat(Again.choices("propertylane", 5), ",") == "bingo,fivedice,categoryrush,crazyeights,gofish"
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy"
+                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy"
+                and table.concat(Again.choices("checkers", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy"
+                and table.concat(Again.choices("propertylane", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,crazyeights,gofish,rummy"
+                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy"
+                and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy"
+                and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush,propertylane,crazyeights,gofish,rummy" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush,propertylane,crazyeights,gofish,rummy"
+                and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush,propertylane,crazyeights,gofish,rummy" and table.concat(Again.choices("propertylane", 5), ",") == "bingo,fivedice,categoryrush,crazyeights,gofish,rummy"
                 and table.concat(Again.choices("bingo", 6), ",") == "categoryrush"
                 and table.concat(Again.choices("categoryrush", 7), ",") == "bingo" and table.concat(Again.choices("bingo", 8), ",") == ""
                 and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
-                "Play again: the other games that take that many (with one other: all fifteen; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes, Property Lane, Crazy Eights, Go Fish; up to five: Bingo, Five Dice, Category Rush, Property Lane, Crazy Eights, Go Fish; up to seven: Bingo, Category Rush; more: Bingo)")
+                "Play again: the other games that take that many (with one other: all sixteen; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes, Property Lane, Crazy Eights, Go Fish, Rummy; up to five: Bingo, Five Dice, Category Rush, Property Lane, Crazy Eights, Go Fish, Rummy; up to seven: Bingo, Category Rush; more: Bingo)")
             check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
                 and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
             local saved = {}
@@ -31445,7 +31445,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 UI.scheduled[timer] = nil
                 timer()
                 check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
-                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Checkers with Maya|Property Lane with Maya|Crazy Eights with Maya|Go Fish with Maya|Not now",
+                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Checkers with Maya|Property Lane with Maya|Crazy Eights with Maya|Go Fish with Maya|Rummy with Maya|Not now",
                     "it asks: Play again, another game with Maya (each game for two), or Not now (" .. tostring(asked and asked.title) .. ")")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
@@ -31534,7 +31534,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
                 if not drawn5 then missing5[#missing5 + 1] = k end
             end
-            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 15 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 16 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
                 "every game Play again can offer has a picture on its tile, Five Letters and the table games too (none for: " .. table.concat(missing5, ",") .. ")")
         end)()
         -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
@@ -32536,6 +32536,13 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         check(room.setup(9).seats == 6 and room.setup().seats == 2
             and require("gzreader_gameboardscreen").tabOf("gofish") == 3
             and require("gzreader_gamefriends").MAX.gofish == 5, "Go Fish on Tables for two to six")
+    end)()
+    ;(function()
+        local Tables = require("gzreader_tablegames")
+        local room = Tables.room("rummy")
+        check(room.setup(9).seats == 6 and room.setup().seats == 2
+            and require("gzreader_gameboardscreen").tabOf("rummy") == 3
+            and require("gzreader_gamefriends").MAX.rummy == 5, "Rummy on Tables for two to six")
     end)()
     -- Property Lane (the hub's gzhub/tables_propertylane.py): forty spaces round a board; a space is pressed to see its
     -- card and what may be done with it. The hub rolls the dice, so the game here goes by what the hub offers

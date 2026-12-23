@@ -256,6 +256,12 @@
     });
     svg("path", { d: "M39.2 50.6 l-0.7 -4.6 l2.1 1.9 l1.4 -3 l1.4 3 l2.1 -1.9 l-0.7 4.6 Z", fill: "#111" }, g);
   };
+  PIC.rummy = function (g) {
+    [14, 36, 58].forEach(function (x, i) {
+      svg("rect", { x: x, y: 5 + i * 9, width: 32, height: 50, rx: 4, stroke: "#111", fill: "#fffdf8", "stroke-width": 2 }, g);
+      for (var j = 0; j <= i; j++) svg("circle", { cx: x + 10, cy: 17 + i * 9 + j * 13, r: 4, fill: "#b32337" }, g);
+    });
+  };
   PIC.gofish = function (g) {
     svg("path", { d: "M10 20L34 40L10 60Z", fill: "#153153" }, g);
     svg("ellipse", { cx: 58, cy: 40, rx: 29, ry: 24, fill: "#226aa3", stroke: "#111", "stroke-width": 2 }, g);

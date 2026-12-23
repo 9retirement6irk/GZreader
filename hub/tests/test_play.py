@@ -1036,6 +1036,81 @@ class Tables(PlayCase):
         watch = tables.view(self.hub, self.hub.games.game(gid), None)
         self.assertEqual([a["type"] for a in watch["areas"]], ["text"])
 
+    def test_rummy_melds(self):
+        from gzhub.tables_rummy import best
+        # A run and a set compete for 3C. Giving it to the run still leaves a full set.
+        self.assertEqual(best("AC 2C 3C 3D 3H 3S".split())[0], 0)
+        self.assertEqual(best("AC 2C 3C 3D 3H".split())[0], 3)
+        self.assertEqual(best("QC KC AC".split())[0], 21)
+        self.assertEqual(best("TH JH QH KH AS".split())[0], 1)
+        self.assertEqual(best("7H 7D 7C 7S".split())[0], 0)
+        self.assertEqual(best("7H 8C 9H".split())[0], 24)
+
+    def test_rummy_rounds(self):
+        from gzhub import tables
+        from gzhub.tables_rummy import best
+        rules = tables.GAMES["rummy"]
+        for seed in range(25):
+            n, rng = 2 + seed % 5, random.Random(seed)
+            names = list("ABCDEF")[:n]
+            state = rules.new(n, {}, rng)
+            for turn in range(61 * n):
+                if rules.result(state):
+                    break
+                seat = state["turn"]
+                view = rules.view(state, seat, names)
+                moves = [c["act"] for a in view["areas"] for c in a.get("cards", []) if "act" in c]
+                moves.extend(b["id"] for b in view["buttons"])
+                if n > 2 and turn == 3:
+                    rules.resign(state, seat)
+                    self.assertNotIn("drawn", state)
+                else:
+                    rules.act(state, seat, rng.choice(moves), None, rng)
+                all_cards = state["deck"] + state["pile"] + sum(state["hands"], [])
+                self.assertEqual((len(all_cards), len(set(all_cards))), (52, 52))
+                for hand in state["hands"]:
+                    points, groups = best(hand)
+                    used = sum(groups, [])
+                    self.assertEqual(len(set(used)), len(used))
+                    self.assertTrue(set(used).issubset(hand))
+                    for group in groups:
+                        ranks = sorted("A23456789TJQK".index(c[0]) for c in group)
+                        self.assertGreaterEqual(len(group), 3)
+                        self.assertTrue(len(set(ranks)) == 1 or (len({c[1] for c in group}) == 1
+                                        and ranks[-1] - ranks[0] == len(group) - 1))
+                    self.assertEqual(points, sum(min(10, "A23456789TJQK".index(c[0]) + 1) for c in hand if c not in used))
+            self.assertIsNotNone(rules.result(state))
+
+    def test_rummy_final_turn(self):
+        from gzhub import tables
+        rules = tables.GAMES["rummy"]
+        state = dict(n=2, turn=0, deck=["3C"], pile=["5D"], turns=0, hands=[["AC", "2C", "JS"], ["AD", "AH", "2H"]])
+        rules.act(state, 0, "deck", None, None)
+        self.assertIsNone(rules.result(state))
+        self.assertEqual(rules.view(state, 1, ["A", "B"])["areas"][1]["cards"][0]["t"], "A")
+        with self.assertRaises(tables.Refused):
+            rules.act(state, 0, "pile", None, None)
+        rules.act(state, 0, "drop:JS", None, None)
+        self.assertEqual(rules.result(state), {"winner": 0, "scores": [0, 4]})
+
+    def test_rummy_on_page_and_kindle(self):
+        self.hub.table_rng = random.Random(0)
+        kindle = self.kindle(self.maya)
+        status, lobby = self.will.ask("/play/api/start", {"kind": "rummy", "invite": [self.maya_id]})
+        self.assertEqual(status, 200)
+        gid = lobby["id"]
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        path = "/api/v1/games/%d/table" % gid
+        first = kindle(path)[1]["table"]
+        drawn = kindle(path, {"act": "pile", "rev": first["rev"]})[1]["table"]
+        self.assertEqual(kindle(path, {"act": "drop:5S", "rev": drawn["rev"]})[1]["error"], "bad_move")
+        moved = kindle(path, {"act": "drop:9C", "rev": drawn["rev"]})[1]["table"]
+        self.assertFalse(moved["my_turn"])
+        mine = self.will.ask("/play/api/%d" % gid)[1]["table"]
+        self.assertTrue(mine["my_turn"])
+        self.assertIn("9 of Clubs", mine["areas"][0]["t"])
+        self.assertNotIn("5 of Spades", mine["status"])
+
     def test_crazy_eights(self):
         from gzhub import tables
         rules = tables.GAMES["crazyeights"]

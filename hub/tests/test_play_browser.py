@@ -1886,6 +1886,23 @@ def main():
         fits(m, "Go Fish")
         shot(m, "play-gofish-phone")
 
+        step_is("Rummy")
+        hub.table_rng = random.Random(0)
+        w.goto(base + "/play#rummy")
+        w.click(".gbsheet button[data-kind=rummy][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        m.tap("button[data-act='pile']")
+        m.wait_for_selector(".thand button[data-act='drop:9C']")
+        check(m.locator(".thand .tcard").count() == 11 and m.locator(".thand button").count() == 10,
+              "a picked-up discard must stay in hand")
+        fits(m, "Rummy")
+        shot(m, "play-rummy-phone")
+        m.tap("button[data-act='drop:9C']")
+        w.wait_for_selector("button[data-act='deck']")
+        check("9 of Clubs" in w.locator(".playboard").inner_text(), "the new discard is on top")
+
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))

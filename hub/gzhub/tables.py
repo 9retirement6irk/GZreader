@@ -604,4 +604,4 @@ def move(hub, game_id, me, name, data, now):
 
 
 # ---------------------------------------------------------------- the games
-from . import tables_fivedice, tables_fourinarow, tables_categoryrush, tables_dotsandboxes, tables_checkers, tables_propertylane, tables_crazyeights, tables_gofish  # noqa: E402,F401  (each registers itself)
+from . import tables_fivedice, tables_fourinarow, tables_categoryrush, tables_dotsandboxes, tables_checkers, tables_propertylane, tables_crazyeights, tables_gofish, tables_rummy  # noqa: E402,F401  (each registers itself)

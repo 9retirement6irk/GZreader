@@ -2092,6 +2092,16 @@ function Screen_.picture(bb, x, y, d, kind)
             Screen_.piece(bb, cx, cy, rad, p[3])
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
         end
+    elseif kind == "rummy" then
+        local w, h, r = math.floor(d * 0.4), math.floor(d * 0.62), math.floor(d * 0.04)
+        for i = 0, 2 do
+            local cx, cy = x + math.floor(d * (0.06 + i * 0.24)), y + math.floor(d * (0.05 + i * 0.14))
+            bb:paintRoundedRect(cx, cy, w, h, white, r)
+            bb:paintBorder(cx, cy, w, h, thin * 2, black, r)
+            for j = 0, i do
+                GC().disc(bb, cx + math.floor(w * 0.3), cy + math.floor(h * (0.23 + j * 0.26)), math.floor(w * 0.12), black)
+            end
+        end
     elseif kind == "gofish" then
         local cx, cy, r = x + math.floor(d * 0.58), y + math.floor(d / 2), math.floor(d * 0.31)
         for i = 0, math.floor(d * 0.24) do
