@@ -18,7 +18,7 @@ From the top:
 - **Keep playing:** the games you have going (up to two; the line above says how many there are in all), each one tap from its game. It isn't shown when nothing is going.
 - **Invites** appears just below Keep playing when someone invites you, even if you have no game going. Tap the row or select it with the 5-way and press to see who asked and choose **Play** or **Not now**.
 - With Wi-Fi connected, opening the board checks your hub. Tiles show **Invite**, **Your turn** or **Invite + turn**. Puzzle challenges appear on the puzzle’s own tile. Open Friends to refresh the board while it’s open.
-- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square, Hive Together, Word Search Race, Crossword Together), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles, Mahjong Turns) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane, Crazy Eights, Go Fish, Rummy, Last Card). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square, Hive Together, Word Search Race, Crossword Together), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles, Mahjong Turns) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane, Crazy Eights, Go Fish, Rummy, Last Card, Property Sets). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
 - **The footer:** **Trophies** (how many you've won, the latest, and the next one with its progress), **This week** (days running, a square for each day, how many you've finished), and on a device joined to a [Device hub](Device-Hub) **Friends** (games waiting on you, invites, and the **Leaderboard** key). Tap a tile for its full page.
 
 On a colour screen each tab has its own colour, the play marks are blue, the trophy and its progress gold, and a day you played green.
@@ -335,6 +335,14 @@ Use **AI theme** to generate a title and four suit names from a short descriptio
 - The left pile accepts its suit. The right accepts its number. Play an outlined card. The piles swap after every play. If the card fits both piles, pick which one gets it and take another turn.
 - When nothing fits, draw once. The turn passes. If the stock is empty, the hub recycles older discards.
 - First out wins. After 120 turns or if everyone has to pass, fewest cards wins. Equal leaders tie.
+
+## Property Sets
+
+Choose **Tables → Property Sets** for two to six. The host picks a theme and presses **Start**. Use **AI theme** to create new district names as in Last Card.
+
+Take one of four properties each turn. The market refills after each choice. Every property earns one point. A Home, Shop and Park in the same district earn five extra points as a set. Two different buildings in an unfinished set earn one extra point. A building can only count towards one bonus.
+
+Everyone takes eight turns. Highest score wins. Equal leaders tie. Your collection and score are public.
 
 ## Property Lane
 
