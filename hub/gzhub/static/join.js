@@ -8,6 +8,12 @@
   var root = document.getElementById("join");
   if (!root) return;
   var prefix = root.getAttribute("data-prefix") || "";
+
+  // (the hub's pages as an app on the home screen: their worker, which only says so when the hub can't be reached
+  // (static/sw.js); a browser takes it over https or on localhost alone, and anything else is left as it is)
+  if ("serviceWorker" in navigator) {
+    try { navigator.serviceWorker.register(prefix + "/sw.js", { scope: prefix + "/" }).catch(function () { /* (not over https: no worker) */ }); } catch (e) { /* (as above) */ }
+  }
   var KEY = "gzhub guest links " + prefix;
   var MAX = 8;
   var step = "code", code = "", info = null, message = "", busy = false, mine = [];

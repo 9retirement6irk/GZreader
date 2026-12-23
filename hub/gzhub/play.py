@@ -1913,7 +1913,8 @@ def guest_page_html(pages, config):
             '<div id="play" class="play guestplay" data-prefix="%s" data-guest="1"><p class="note">Loading…</p>'
             '<noscript><p class="note">Playing here needs JavaScript.</p></noscript></div>'
             '<script src="%s/static/play.js"></script>' % (style().replace("</", ""), prefix, prefix))
-    return pages.page(config, "Play", body)
+    from . import webapp  # (added to a home screen, a guest's page opens at /join)
+    return webapp.for_guest(config, pages.page(config, "Play", body))
 
 
 def join_page_html(pages, config):
@@ -1925,7 +1926,8 @@ def join_page_html(pages, config):
             '<div id="join" class="play joinplay" data-prefix="%s"><p class="note">Loading…</p>'
             '<noscript><p class="note">Joining a game needs JavaScript.</p></noscript></div>'
             '<script src="%s/static/join.js"></script>' % (style().replace("</", ""), prefix, prefix))
-    return pages.page(config, "Join a game", body)
+    from . import webapp
+    return webapp.for_guest(config, pages.page(config, "Join a game", body))
 
 
 def join(handler, path, get):

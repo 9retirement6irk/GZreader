@@ -196,6 +196,10 @@ sec "device hub: the Play tab in a browser (two people playing, desktop and phon
 python3 -I "$REPO/hub/tests/test_play_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub: the pages as an app on a phone's home screen, in a browser (the manifest, the worker, the hub out of reach)"
+python3 -I "$REPO/hub/tests/test_webapp_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "device hub: the vault (padlock, Users page) in a browser (the vault's encryption)"
 python3 -I "$REPO/hub/tests/test_vault_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error|test_vault_browser.py\", line|^  AI key not saved|^  notice:|^  form errors|^  padlock open" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

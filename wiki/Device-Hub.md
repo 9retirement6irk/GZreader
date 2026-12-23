@@ -78,6 +78,18 @@ Tabs at the top: **Users**, **Devices**, **Games**, **AI**, **Activity** and **C
 - Tap a card or a tile for that person's page: **Kindles**, the services, **Daily paper** and **Account** down the side.
 - The **padlock** locks and unlocks the sign-ins. Tap it for the passphrase (or **Lock**), every Kindle and whether it has its key, and **Look for new Kindles**. It stays unlocked while you move around; saving a form locks it again.
 
+### On your phone's home screen
+
+The hub's pages can be added to a phone's or tablet's home screen as an app: it gets the GZ icon, opens in a window of its own without the browser's address bar, and starts at **Games → Play**.
+
+- **iPhone or iPad (Safari):** open the hub, tap **Share**, then **Add to Home Screen**.
+- **Android (Chrome):** open the hub, tap the **⋮** menu, then **Add to Home screen** or **Install app**.
+- **A computer (Chrome or Edge):** the install icon at the end of the address bar.
+
+If you were signed out, you sign in and land on Play. Someone without a Kindle can do the same from the **/join** page: their icon opens at /join, which takes them back to their games. When the phone can't reach the hub, the app says so with a **Try again** button; it keeps nothing of the hub's pages on the phone.
+
+This needs the hub on **https** (see Behind a reverse proxy). Over plain http a phone only saves a bookmark, which opens in the browser.
+
 ## Devices: every Kindle at a glance
 
 The **Devices** tab lists every Kindle that's joined the hub, one card each. A manager sees everyone's (with whose it is); a member sees their own.

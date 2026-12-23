@@ -32,7 +32,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import auth, backups, daily, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers
+from . import auth, backups, daily, dbbackup, dictionary, games, packfile, pages, paper, pictures, stickers, webapp
 from .config import Config
 from . import aigateway
 from . import dailypaper
@@ -236,7 +236,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def finish_log(self, status):
         self.hub.log("%s %s %d" % (self.command, self.route, status))
 
-    def reply(self, status, body=b"", ctype="text/html; charset=utf-8", headers=None, scripted=False, cache=None, pictures=False):
+    def reply(self, status, body=b"", ctype="text/html; charset=utf-8", headers=None, scripted=False, cache=None, pictures=False, policy=None):
         if isinstance(body, str):
             body = body.encode()
         self.send_response(status)
@@ -246,12 +246,15 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
-        # (only a manager's Users page runs a script: the hub's own file, talking to the hub and to plex.tv for Plex's sign-in)
-        self.send_header("Content-Security-Policy",
-                         "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
-                         + ("; script-src 'self'; connect-src 'self' https://plex.tv" if scripted else "")
-                         # (the Stickers page shows the hub's own sticker pictures)
-                         + ("; img-src 'self'" if pictures else ""))
+        # (only a manager's Users page runs a script: the hub's own file, talking to the hub and to plex.tv for Plex's sign-in.
+        # Every page names the hub's manifest and its icons, for a phone's home screen: gzhub/webapp.py; so the hub's own
+        # pictures are allowed everywhere, as they were on the Stickers page (`pictures`), and a page with a script may
+        # start the hub's worker)
+        # (`policy`: the worker's own, which only passes requests on to the hub)
+        self.send_header("Content-Security-Policy", policy or (
+                         "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; manifest-src 'self'; form-action 'self'; "
+                         "base-uri 'none'; frame-ancestors 'none'"
+                         + ("; script-src 'self'; worker-src 'self'; connect-src 'self' https://plex.tv" if scripted else "")))
         for name, value in headers or []:
             self.send_header(name, value)
         signed = getattr(self, "signed", None)
@@ -347,7 +350,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         token, csrf = auth.new_token(), secrets.token_urlsafe(24)
         age = self.hub.config.session_days * 86400
         self.hub.db.add_session(token, user_id, csrf, age)
-        self.redirect("/", [self.session_cookie(token, age)])
+        # (signed out at a Play page a moment ago: on to it, once)
+        to, forget = webapp.next_path(self)
+        self.redirect(to, [self.session_cookie(token, age)] + ([forget] if forget else []))
 
     # ------------------------------------------------------------ routing
     def do_GET(self):
@@ -393,6 +398,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return self.reply(200, handle.read(), "font/woff2", cache="public, max-age=604800")
         if path.startswith("/api/"):
             return self.api(path)
+        if get and webapp.serve(self, path):
+            return  # (the home-screen app's manifest, icons and worker: gzhub/webapp.py)
         if path == "/play/guest" or path.startswith("/play/guest/") or (path == "/static/play.js" and get):
             # (a guest without a Kindle, with a link: no account, only their games; gzhub/play.py)
             from . import play
@@ -412,7 +419,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         user, session = self.current()
         if not user:
             if get:
-                return self.redirect("/setup" if self.needs_setup() and self.hub.config.password_login else "/login")
+                # (a Play page, where the home-screen app opens: signing in goes on to it)
+                remember = webapp.next_cookie(self.hub.config, path)
+                return self.redirect("/setup" if self.needs_setup() and self.hub.config.password_login else "/login", [remember] if remember else None)
             return self.reply(403, pages.message(self.hub.config, "Signed out", "Sign in again."))
         if path == "/" and get:
             return self.users(user, session)
