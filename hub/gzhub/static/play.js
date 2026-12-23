@@ -236,6 +236,15 @@
       svg("circle", { cx: 26 + c * 12, cy: 19 + r * 14, r: 4.6, fill: discs[r + "," + c] || "#fffdf8", stroke: "#111", "stroke-width": 0.9 }, g);
     }
   };
+  PIC.dotsandboxes = function (g) {
+    // (nine dots, some lines drawn, one box taken)
+    svg("rect", { x: 30, y: 20, width: 20, height: 20, fill: "#ffe066" }, g);
+    [[30, 20, 50, 20], [30, 20, 30, 40], [50, 20, 50, 40], [30, 40, 50, 40], [50, 40, 70, 40], [70, 40, 70, 60], [30, 60, 50, 60]].forEach(function (l) {
+      svg("path", { d: "M" + l[0] + " " + l[1] + " L" + l[2] + " " + l[3], fill: "none", stroke: "#111", "stroke-width": 2.6, "stroke-linecap": "round" }, g);
+    });
+    svgText(g, 40, 34.5, "A", { "font-size": 12, "font-weight": 700, "text-anchor": "middle", fill: "#111" });
+    for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) svg("circle", { cx: 30 + c * 20, cy: 20 + r * 20, r: 3.4, fill: "#111" }, g);
+  };
   PIC.categoryrush = function (g) {
     // (a list being filled in, and the round's letter on its tile)
     svg("rect", { x: 38, y: 9, width: 46, height: 62, rx: 5, fill: "#fff", stroke: "#111", "stroke-width": 1.4 }, g);
@@ -1510,6 +1519,61 @@
         grid.appendChild(cell);
       });
     });
+    board.appendChild(grid);
+  };
+  // A square of dots (tables.py's "dots": Dots and Boxes), laid out as a grid: a dot, a line across, a dot… and under
+  // them a line down, a box, a line down… A line that can be drawn is a button between its two dots, with more room
+  // to press than the line is thick; a drawn one is solid, and the last one drawn is marked. A box that's taken has
+  // its owner's letter in it.
+  AREAS.dots = function (t, a, board) {
+    var grid = el("div", "tdots");
+    grid.style.setProperty("--cols", a.cols);
+    grid.style.setProperty("--rows", a.rows);
+    grid.setAttribute("role", "group");
+    grid.setAttribute("aria-label", t.title + ": the board");
+    var names = (t.seats || []).map(function (s) { return s.me ? "you" : s.name; });
+    // (a dot's name, for a line's label: its column's letter and its row's number, as on a map)
+    function dot(r, c) { return "ABCDEFGHIJKL".charAt(c) + (r + 1); }
+    function line(way, r, c) {
+      var cell = (a[way][r] || [])[c] || {};
+      var ends = way === "h" ? dot(r, c) + " to " + dot(r, c + 1) : dot(r, c) + " to " + dot(r + 1, c);
+      var one = el(cell.act ? "button" : "span", "tline " + way + (cell.on ? " on" : "") + (cell.m ? " " + cell.m : ""));
+      one.setAttribute("data-line", way + ":" + r + ":" + c);
+      if (cell.act) {
+        one.type = "button";
+        one.setAttribute("data-act", cell.act);
+        one.setAttribute("aria-label", "Draw the line from " + ends);
+        one.addEventListener("click", function () { tableSend(t, cell.act); });
+      } else if (cell.on) {
+        one.setAttribute("role", "img");
+        one.setAttribute("aria-label", "A line from " + ends + (cell.m === "last" ? ", the last one drawn" : ""));
+      } else one.setAttribute("aria-hidden", "true");
+      return one;
+    }
+    function box(r, c) {
+      var cell = (a.boxes[r] || [])[c] || {};
+      var taken = typeof cell.s === "number";
+      var one = el("span", "tbox" + (taken ? " taken s" + cell.s : "") + (taken && cell.s === a.mine ? " mine" : "") + (cell.m ? " " + cell.m : ""), taken ? (a.marks || [])[cell.s] || "" : "");
+      one.setAttribute("data-box", r + "," + c);
+      if (taken) {
+        one.setAttribute("role", "img");
+        one.setAttribute("aria-label", "A box of " + (cell.s === a.mine ? "yours" : (names[cell.s] || "someone") + "'s"));
+      } else one.setAttribute("aria-hidden", "true");
+      return one;
+    }
+    for (var r = 0; r <= a.rows; r++) {
+      for (var c = 0; c <= a.cols; c++) {
+        var d = el("i", "tdot");
+        d.setAttribute("aria-hidden", "true");
+        grid.appendChild(d);
+        if (c < a.cols) grid.appendChild(line("h", r, c));
+      }
+      if (r === a.rows) break;
+      for (c = 0; c <= a.cols; c++) {
+        grid.appendChild(line("v", r, c));
+        if (c < a.cols) grid.appendChild(box(r, c));
+      }
+    }
     board.appendChild(grid);
   };
   // Who's at the table: in a game with pieces, a disc of each seat's tone by its name; in one that keeps score with

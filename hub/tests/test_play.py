@@ -1675,6 +1675,173 @@ class Tables(PlayCase):
         for text in secret + [letter + "utton", letter2 + "read"]:
             self.assertNotIn(text, portal + json.dumps(self.events(gid)) + "\n".join(self.log))
 
+    # ---------------------------------------------------------------- Dots and Boxes (gzhub/tables_dotsandboxes.py)
+    @staticmethod
+    def dots_acts(view):
+        area = next(a for a in view["areas"] if a["type"] == "dots")
+        return [cell["act"] for way in ("h", "v") for row in area[way] for cell in row if "act" in cell]
+
+    def test_dots_and_boxes_by_the_rules(self):
+        """Many games played through by chance, each kept a second way (a set of lines drawn, and who drew the last
+        side of each box): only whoever's turn it is can draw, a line is drawn once, a box goes to whoever draws its
+        fourth side and they go again, the game ends when all sixty lines are drawn, and the most boxes wins."""
+        from gzhub import tables, tables_dotsandboxes as db
+        rules, rng = tables.GAMES["dotsandboxes"], random.Random(77)
+        self.assertEqual((db.marks_for(["will", "Maya"]), db.marks_for(["Maya", "Mo", "Max"]), db.marks_for(["Sam", "Sam"]), db.marks_for(["", "Bob"])),
+                         (["W", "M"], ["1", "Mo", "3"], ["1", "2"], ["1", "B"]))
+        self.assertEqual((db.beside("h", 0, 2), db.beside("h", 5, 2), db.beside("h", 2, 2), db.beside("v", 3, 0), db.beside("v", 3, 5), db.beside("v", 3, 1)),
+                         ([(0, 2)], [(4, 2)], [(1, 2), (2, 2)], [(3, 0)], [(3, 4)], [(3, 0), (3, 1)]))
+        for _game in range(120):
+            n = rng.randint(2, 4)
+            state = rules.new(n, rules.setup(n), rng)
+            state["n"] = n
+            names = ["p%d" % i for i in range(n)]
+            drawn, owner = set(), {}
+            self.assertEqual((state["turn"], rules.total(state), len(self.dots_acts(rules.view(state, state["turn"], names)))), (state["first"], 60, 60))
+            steps = 0
+            while rules.result(state) is None and "gave_up" not in state:
+                steps += 1
+                self.assertTrue(steps <= 60 + n, "it ends")
+                seat = rules.turn(state)
+                self.assertNotIn(seat, state.get("out", []))
+                view = rules.view(state, seat, names)
+                acts = self.dots_acts(view)
+                self.assertEqual(sorted(acts), sorted("%s:%d:%d" % line for line in self.dots_all() if line not in drawn), "every line not drawn, and no other")
+                for other in range(n):
+                    if other != seat:
+                        self.assertEqual(self.dots_acts(rules.view(state, other, names)), [], "only whoever's turn it is can draw")
+                        self.assertRaises(tables.Refused, rules.act, state, other, acts[0], None, rng)
+                if n - len(state.get("out", [])) > 2 and rng.random() < 0.02:
+                    rules.resign(state, seat)
+                    self.assertTrue(rules.turn(state) != seat and rules.turn(state) not in state["out"])
+                    continue
+                if drawn and rng.random() < 0.05:
+                    again = "%s:%d:%d" % rng.choice(sorted(drawn))
+                    self.assertRaises(tables.Refused, rules.act, state, seat, again, None, rng)
+                act = rng.choice(acts)
+                way, row, col = act.split(":")
+                line = (way, int(row), int(col))
+                said = rules.act(state, seat, act, None, rng)
+                drawn.add(line)
+                # (the boxes this line finished, found from the lines alone)
+                took = [box for box in db.beside(*line) if box not in owner and all(side in drawn for side in db.sides(*box))]
+                for box in took:
+                    owner[box] = seat
+                self.assertEqual(said, "drew a line" if not took else "drew a line and took a box" if len(took) == 1 else "drew a line and took 2 boxes")
+                self.assertEqual(({(r, c): state["boxes"][r][c] for r in range(5) for c in range(5) if state["boxes"][r][c] is not None}, state["lines"]), (owner, len(drawn)))
+                if len(drawn) < 60:
+                    after = rules.turn(state)
+                    if took:
+                        self.assertEqual(after, seat, "a box taken: the same player again")
+                    else:
+                        expected = seat
+                        while True:
+                            expected = (expected + 1) % n
+                            if expected not in state.get("out", []):
+                                break
+                        self.assertEqual(after, expected, "no box: the next player still in")
+                shown = next(a for a in rules.view(state, None, names)["areas"] if a["type"] == "dots")
+                self.assertEqual((shown[way][line[1]][line[2]], sum(1 for w in ("h", "v") for r in shown[w] for cell in r if cell.get("on")),
+                                  sorted((r, c) for r in range(5) for c in range(5) if shown["boxes"][r][c].get("m") == "new")),
+                                 ({"on": True, "m": "last"}, len(drawn), sorted(took)))
+            if "gave_up" in state:
+                continue
+            totals = [sum(1 for box in owner if owner[box] == s) for s in range(n)]
+            playing = [s for s in range(n) if s not in state.get("out", [])]
+            best = max(totals[s] for s in playing)
+            result = rules.result(state)
+            self.assertEqual((len(drawn), len(owner), result["scores"], result["winner"]),
+                             (60, 25, totals, [s for s in playing if totals[s] == best][0] if [totals[s] for s in playing].count(best) == 1 else None))
+            self.assertRaises(tables.Refused, rules.act, state, playing[0], "h:0:0", None, rng)
+        for bad in ("h:6:0", "h:0:5", "v:5:0", "v:0:6", "x:0:0", "h:0", "h:a:b", "h:-1:0", "h:0:0:0", "h:00000:0"):
+            fresh = rules.new(2, rules.setup(2), rng)
+            self.assertRaises(tables.Refused, rules.act, fresh, fresh["turn"], bad, None, rng)
+
+    @staticmethod
+    def dots_all():
+        return [("h", r, c) for r in range(6) for c in range(5)] + [("v", r, c) for r in range(5) for c in range(6)]
+
+    def test_dots_and_boxes_on_a_kindle_and_the_page(self):
+        from gzhub import tables
+        self.hub.table_rng = random.Random(4)
+        kindle = self.kindle(self.maya)
+        g = self.hub.games
+        status, lobby = self.will.ask("/play/api/start", {"kind": "dotsandboxes", "invite": [self.maya_id]})
+        gid = lobby["id"]
+        card = next(c for c in self.will.ask("/play/api/board")[1]["games"] if c["kind"] == "dotsandboxes")
+        self.assertEqual((status, lobby["table"]["state"], card["tab"], card["title"], card["seat_choices"], card["what"]),
+                         (200, "lobby", "tables", "Dots and Boxes", [2, 3, 4], tables.GAMES["dotsandboxes"].WHAT))
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+
+        def his():
+            return self.will.ask("/play/api/%d" % gid)[1]["table"]
+
+        def hers():
+            return kindle("/api/v1/games/%d/table" % gid)[1]["table"]
+
+        def draw(will, act, rev=None):
+            body = {"act": act}
+            if rev is not None:
+                body["rev"] = rev
+            status, got = self.will.ask("/play/api/%d/act" % gid, body) if will else kindle("/api/v1/games/%d/table" % gid, body)
+            return got["table"] if status == 200 else (status, got["error"])
+        # dealt: the hub chose who goes first. They see every line to draw; the other sees none, and can't draw
+        a, b = his(), hers()
+        will_first = a["my_turn"]
+        first, other = (a, b) if will_first else (b, a)
+        board = first["areas"][0]
+        self.assertEqual((first["v"], board["type"], board["cols"], board["rows"], len(board["h"]), len(board["h"][0]), len(board["v"]), len(board["v"][0]), board["marks"],
+                          len(self.dots_acts(first)), self.dots_acts(other), first["status"], other["status"], [x["type"] for x in first["areas"]], first["areas"][1]["t"]),
+                         (4, "dots", 5, 5, 6, 5, 5, 6, ["W", "M"], 60, [], "Your turn: draw a line between two dots.",
+                          "%s's turn." % ("will" if will_first else "Maya"), ["dots", "text"], "25 boxes left"))
+        self.assertEqual((board["mine"], other["areas"][0]["mine"], [s["text"] for s in first["seats"]], g.game(gid)["turn"]),
+                         (0 if will_first else 1, 1 if will_first else 0, ["0", "0"], self.will_id if will_first else self.maya_id))
+        self.assertEqual(draw(not will_first, "h:0:0"), (409, "not_your_turn"))
+        # three sides of the top left box, a line each in turn: no box yet, and the turn changes each time
+        turn = will_first
+        for act in ("h:0:0", "v:0:0", "h:1:0"):
+            got = draw(turn, act)
+            self.assertEqual((got["my_turn"], got["note"], got["areas"][0][act[0]][int(act[2])][int(act[4])]), (False, "You drew a line.", {"on": True, "m": "last"}))
+            turn = not turn
+        seen = hers() if turn == False else his()   # noqa: E712  (whoever is to draw now)
+        self.assertEqual((seen["my_turn"], seen["areas"][0]["h"][0][0], seen["areas"][0]["h"][1][0], "act" in seen["areas"][0]["v"][0][1], len(self.dots_acts(seen))),
+                         (True, {"on": True}, {"on": True, "m": "last"}, True, 57))
+        self.assertEqual(draw(turn, "h:0:0"), (409, "bad_move"))  # (drawn already)
+        # the fourth side: the box is theirs, with their letter, and they go again
+        mover = "will" if turn else "Maya"
+        seat = 0 if turn else 1
+        took = draw(turn, "v:0:1")
+        self.assertEqual((took["my_turn"], took["status"], took["note"], took["areas"][0]["boxes"][0][0], [s["text"] for s in took["seats"]][seat], took["areas"][1]["t"]),
+                         (True, "Your turn again: you took a box. Draw another line.", "You drew a line and took a box.", {"s": seat, "m": "new"}, "1", "24 boxes left"))
+        theirs = hers() if turn else his()
+        self.assertEqual((theirs["my_turn"], theirs["status"], theirs["note"], theirs["areas"][0]["marks"][seat], g.game(gid)["glance"]["text"]),
+                         (False, "%s's turn." % mover, "%s drew a line and took a box." % mover, "W" if turn else "M", "will %d · Maya %d" % ((1, 0) if turn else (0, 1))))
+        self.assertEqual(draw(turn, "v:0:1", took["rev"] - 1), (409, "stale"))  # (a double tap: the table as it was)
+        # the rest of the game, each taking the first line offered: it ends when the last line is drawn
+        moves = 4
+        while True:
+            a, b = his(), hers()
+            if a["state"] == "over":
+                break
+            mine = a if a["my_turn"] else b
+            self.assertTrue(a["my_turn"] != b["my_turn"] and moves < 60)
+            draw(a["my_turn"], self.dots_acts(mine)[0])
+            moves += 1
+        a, b = his(), hers()
+        totals = [int(s["text"]) for s in a["seats"]]
+        game = g.game(gid)
+        winner = self.will_id if totals[0] > totals[1] else self.maya_id
+        self.assertEqual((moves, sum(totals), b["state"], a["winner"], game["state"], game["result"], game["glance"], self.dots_acts(a), self.dots_acts(b), [x["type"] for x in a["areas"]]),
+                         (60, 25, "over", 0 if totals[0] > totals[1] else 1, "over", {"winner": winner, "scores": {str(self.will_id): totals[0], str(self.maya_id): totals[1]}},
+                          {"text": "will %d · Maya %d" % tuple(totals), "winner": winner}, [], [], ["dots"]))
+        self.assertEqual((a["status"], b["status"]), (("You won!" if totals[0] > totals[1] else "Maya won.") + " will %d · Maya %d" % tuple(totals),
+                                                     ("You won!" if totals[1] > totals[0] else "will won.") + " will %d · Maya %d" % tuple(totals)))
+        self.assertEqual(draw(True, "h:0:0"), (409, "over"))
+        again = self.will.ask("/play/api/%d" % gid)[1]["again"]
+        self.assertEqual((again["kinds"][0], "categoryrush" in [k["kind"] for k in again["kinds"]]), ({"kind": "dotsandboxes", "title": "Dots and Boxes"}, True))
+        page = self.web.get("/games/%d" % gid)[1]
+        self.assertIn("drew a line and took a box", page)
+
     def test_someone_without_a_kindle_at_the_table(self):
         """A guest with a link plays a table like anyone: the hub referees, so their page needs nothing more."""
         self.hub.table_rng = random.Random(7)
