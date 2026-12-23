@@ -53,6 +53,7 @@ function Profiles.available()
     if Profiles.open_lipc then return true end
     local okd, Device = pcall(require, "device")
     if not (okd and type(Device) == "table" and Device.isKindle and Device:isKindle()) then return false end
+    if Device.model == "Kindle2" or Device.model == "KindleDX" or Device.model == "KindleDXG" then return false end
     local ok, lipc = pcall(require, "libopenlipclua")
     return ok and type(lipc) == "table" and type(lipc.open_no_name) == "function"
 end
@@ -70,8 +71,8 @@ local function readHash(property)
     if result then pcall(result.destroy, result) end
     if input then pcall(input.destroy, input) end
     pcall(handle.close, handle)
-    if not ok then return nil, "unreadable" end
-    return type(rows) == "table" and rows or {}
+    if not ok or type(rows) ~= "table" then return nil, "unreadable" end
+    return rows
 end
 
 local function text(v) return type(v) == "string" and v ~= "" and v or nil end
@@ -89,6 +90,18 @@ function Profiles.validPsk(psk)
     return #psk >= 8 and #psk <= 63 and not psk:find("%c")
 end
 
+local function yes(value)
+    return value == true or value == 1 or tostring(value):lower() == "yes" or value == "1"
+end
+
+-- The hub item only represents open and personal networks. Other methods
+-- can carry similarly named fields, but need more than a shared password.
+local function unsupported(row)
+    local flags = (tostring(row.smethod or "") .. " " .. tostring(row.key_mgmt or row.flags or "")):upper()
+    return yes(row.enterprise) or flags:find("EAP", 1, true) or flags:find("WEP", 1, true)
+        or flags:find("OWE", 1, true) or flags:find("WAPI", 1, true)
+end
+
 --- The saved networks: { name, psk (when wifid hands it back), open (an
 --- open network), netid }, each name once. nil and why when wifid can't be
 --- asked.
@@ -98,13 +111,18 @@ function Profiles.list()
     local out, have = {}, {}
     for _i, p in ipairs(rows) do
         local name = type(p) == "table" and text(p.essid) or nil
-        if name and not have[name] then
+        -- A partial reply must not look like networks forgotten on this Kindle.
+        if not Profiles.validName(name) then return nil, "unreadable" end
+        if not have[name] then
             have[name] = true
             local psk = text(p.psk)
+            local hidden = unsupported(p) or (psk and (not Profiles.validPsk(psk) or psk:match("^%*+$")))
+            if hidden then psk = nil end
             local secured = p.secured
             if type(secured) == "string" then secured = secured:lower() end
             local method = type(p.smethod) == "string" and p.smethod:lower() or ""
-            local open = not psk and (secured == "no" or secured == 0 or secured == false or method == "none" or method == "open")
+            local open = not psk and not hidden and (secured == "no" or secured == 0 or secured == false
+                or (secured == nil and (method == "none" or method == "open")))
             out[#out + 1] = { name = name, psk = psk, open = open or nil, netid = tonumber(p.netid) }
         end
     end
@@ -125,13 +143,18 @@ function Profiles.inRange()
     for _i, n in ipairs(rows or {}) do
         local name = type(n) == "table" and text(n.essid) or nil
         if name and Profiles.validName(name) then
-            local flags = tostring(n.key_mgmt or n.flags or "")
+            -- Older scans can have just the secured field, without key_mgmt.
+            local flags = tostring(n.key_mgmt or n.flags or ""):upper()
+            local secured = yes(n.secured) or yes(n.enterprise) or flags:find("WPA", 1, true)
+                or flags:find("SAE", 1, true) or flags:find("PSK", 1, true) or flags:find("WEP", 1, true)
+                or flags:find("EAP", 1, true)
             local signal, top = tonumber(n.signal), tonumber(n.signal_max)
             local quality = signal and top and top > 0 and math.floor(signal * 100 / top) or nil
             local was = best[name]
             if not was or (quality or -1) > (was.signal or -1) then
-                best[name] = { name = name, secured = flags:find("WPA", 1, true) ~= nil or flags:find("SAE", 1, true) ~= nil or flags:find("PSK", 1, true) ~= nil,
-                    signal = quality }
+                best[name] = { name = name, secured = not not (secured or (was and was.secured)), signal = quality }
+            elseif secured then
+                was.secured = true
             end
         end
     end
@@ -148,14 +171,15 @@ end
 function Profiles.scan()
     local handle = lipcOpen()
     if not handle then return false end
-    local asked = pcall(handle.set_string_property, handle, Profiles.WIFID, "scan", "")
+    local asked, value, err = pcall(handle.set_string_property, handle, Profiles.WIFID, "scan", "")
+    asked = asked and value ~= false and not (value == nil and err ~= nil)
     local started, done = false, false
     if asked then
         for i = 1, Profiles.SCAN_WAIT * 4 do
             sleep(0.25)
             local ok, state = pcall(handle.get_string_property, handle, Profiles.WIFID, "scanState")
-            if not ok then break end
-            local scanning = type(state) == "string" and state ~= "" and state ~= "idle"
+            if not ok or type(state) ~= "string" or state == "" then break end
+            local scanning = state ~= "idle"
             -- (done once it has looked, or when it never seemed to start: a second gone by)
             if scanning then started = true elseif started or i >= 4 then done = true; break end
         end
@@ -211,18 +235,19 @@ end
 
 local function delete(name, netid)
     local function ask(value, numeric)
+        -- The radio can roam after the page was shown or the sync was planned.
+        local current = Profiles.current()
+        if not current or current == name then return false end
         local handle = lipcOpen()
         if not handle then return false end
-        local ok = pcall(numeric and handle.set_int_property or handle.set_string_property, handle, Profiles.WIFID, "deleteProfile", value)
+        local ok, result, err = pcall(numeric and handle.set_int_property or handle.set_string_property, handle, Profiles.WIFID, "deleteProfile", value)
         pcall(handle.close, handle)
-        return ok
+        return ok and result ~= false and not (result == nil and err ~= nil)
     end
     -- (deleteProfile is a string on a Paperwhite 3: the network's name; its number where that's refused, as ZenOS's menu does)
     if ask(name, false) and waitFor(name, false) then return true end
-    if netid then
-        if ask(netid, true) and waitFor(name, false) then return true end
-        if ask(tostring(netid), false) and waitFor(name, false) then return true end
-    end
+    -- Never pass a numeric ID as a string. It could name a different network.
+    if netid and ask(netid, true) and waitFor(name, false) then return true end
     return false, "not forgotten"
 end
 
@@ -237,6 +262,7 @@ function Profiles.add(name, psk)
     if had == nil then return false, why end
     if not had then return create(name, psk) end
     if (psk and had.psk == psk) or (not psk and had.open) then return true end -- (already so)
+    if not had.psk and not had.open then return false, "unreadable" end
     if not delete(name, had.netid) then return false, "not replaced" end
     local made, err = create(name, psk)
     if not made and (had.psk or had.open) then create(name, had.psk) end

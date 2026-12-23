@@ -635,6 +635,7 @@ function Phone.wifiAdd(plugin, form)
             if n.name == name and n.secured then return false, _("This network needs its password.") end
         end
     end
+    if name == P.current() then return false, _("Connect the Kindle to a different network before changing this one.") end
     local ok, why = P.add(name, psk)
     if not ok then
         Log.warn("phone page: a Wi-Fi network wasn't saved:", tostring(why))
@@ -644,7 +645,7 @@ function Phone.wifiAdd(plugin, form)
     local HubWifi = require("gzreader_hubwifi")
     if HubWifi.on(plugin) then HubWifi.soon(plugin) end
     if HubWifi.status(plugin) == "on" then
-        return true, _("Saved on this Kindle. Your hub gives it to its other Kindles at their next check-in.")
+        return true, _("Saved on this Kindle. Only networks the Kindle can share will reach other Kindles.")
     end
     return true, _("Saved on this Kindle. It connects by itself when the network is in range.")
 end
