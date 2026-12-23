@@ -350,6 +350,8 @@ def start(hub, game, now):
     rules, g, db = GAMES[game["kind"]], hub.games, hub.db
     seats = list(game["players"])
     state = rules.new(len(seats), game["setup"], dice_of(hub))
+    if game["kind"] in ("sharedhive", "sharedcross") and game["setup"].get("computer"):
+        state.update(points=[0, 0], race=game["setup"]["computer"] == "versus")
     state["n"] = len(seats)
     state.pop("now", None)
     turn = rules.turn(state)
@@ -503,7 +505,8 @@ def act(hub, game_id, me, data, now=None):
         if why:
             whole.undo = True
             return None, why
-    return view(hub, g.game(game_id), me, now), None
+    from . import computer
+    return view(hub, computer.advance(hub, g.game(game_id)), me, now), None
 
 
 def settle(hub, game_id, now):
@@ -603,6 +606,10 @@ def move(hub, game_id, me, name, data, now):
         # (kept, and nobody told: nothing the others see has changed)
         save(db, game_id, state, rev, seats, now)
         return None
+    if game["setup"].get("computer") and seat == 1 and game["kind"] in ("sharedhive", "sharedcross", "wordrace"):
+        state["last_computer"] = now
+    if "points" in state and game["kind"] in ("sharedcross", "sharedhive") and name != "resign":
+        state["points"][seat] += 1
     return commit(hub, game, rules, state, rev, seats, seat, text, now)
 
 

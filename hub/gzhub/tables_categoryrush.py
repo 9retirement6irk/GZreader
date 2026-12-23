@@ -113,6 +113,9 @@ class CategoryRush(tables.Rules):
     # ---------------------------------------------------------------- the table
     def new(self, n, setup, rng):
         deck = list(range(len(CATEGORIES)))
+        if setup.get("computer"):
+            from .computer_words import DECK
+            deck = list(DECK)
         rng.shuffle(deck)
         return {"n": n, "opts": dict(DEFAULTS), "letters": rng.sample(LETTERS, max(ROUNDS)), "deck": deck, "phase": "ready", "round": 0,
                 "folded": 0, "ends": None, "answers": [[] for _i in range(n)], "wrote": [], "ready": [], "objections": {},

@@ -1,0 +1,74 @@
+-- Offline positions survive a save and resume. Play through the choices actually offered by each table.
+package.path = arg[1].."/?.lua;"..arg[2].."/?.lua;"..package.path
+package.loaded.gettext = function(t) return t end
+package.loaded["ffi/util"] = {}
+local json = require("dkjson")
+local P = require("gzreader_practice")
+local tests = 0
+local function choose(s,v)
+    local k = s.kind
+    if k=="sharedhive" then
+        for _,word in ipairs(s.hive.words) do
+            if require("gzreader_hive").check(s.hive,word) then return "add",{word} end
+        end
+    elseif k=="sharedcross" then return "solve",{s.cw.words[s.at].word}
+    elseif k=="categoryrush" and not s.review then return "done",{"","","","","",""}
+    elseif k=="hangman" and not s.word then return "hide",{"PENCIL"}
+    elseif k=="wordguess" then return "guess",{s.secret}
+    elseif k=="mahjongturns" then return "pair",require("gzreader_mahjong").pairsNow(s.game.tiles)[1]
+    elseif k=="wordrace" then
+        for _,w in ipairs(s.ws.words) do
+            if not s.found[w.word] then
+                local i=(w.y-1)*9+w.x-1
+                return "claim",{i,i+(w.dy*9+w.dx)*(#w.word-1)}
+            end
+        end
+    end
+    for _,a in ipairs(v.areas) do
+        for _,c in ipairs(a.cards or {}) do if c.act then return c.act end end
+        for _,c in ipairs(a.col_acts or {}) do if c then return c end end
+        for _,row in ipairs(a.type=="sheet" and a.rows or {}) do
+            for _,c in ipairs(row.cells) do if c.act then return c.act end end
+        end
+        for _,list in ipairs({a.h or {},a.v or {},type(a.cells)=="table" and a.cells or {}}) do
+            for _,row in ipairs(list) do
+                for _,c in ipairs(row) do
+                    if c.act then return c.act end
+                    if c.to and c.to[1] then return c.to[1].act end
+                end
+            end
+        end
+    end
+    for _,b in ipairs(v.buttons) do if b.id~="theme" then return b.id end end
+    error(k.." has no legal action")
+end
+local function play(k,mode)
+    local s=P.new(k,mode)
+    local v=P.update(s)
+    for i=1,600 do
+        if s.over then break end
+        if i==3 then s=assert(json.decode(json.encode(s))); v=P.update(s) end
+        local act,pick=choose(s,v)
+        v=P.update(s,act,pick)
+    end
+    assert(s.over and v.state=="over" and s.result,k.." failed to end")
+    tests=tests+1
+end
+for i=1,5 do
+    math.randomseed(i)
+    for _,k in ipairs(require("gzreader_tablegames").ORDER) do play(k,"versus") end
+    for _,k in ipairs({"bingo","hangman","wordguess","sharedcross","sharedhive"}) do play(k,"team") end
+end
+for _,kind in ipairs({"sharedcross","sharedhive","wordrace"}) do
+    local s=P.new(kind,"versus")
+    s.due=os.time()-1
+    P.update(s)
+    assert(s.scores[2]==1 and P.delay(s)>0)
+    P.update(s)
+    assert(s.scores[2]==1)
+end
+local dice=P.new("fivedice","versus")
+P.update(dice,"roll",{})
+P.update(dice,"roll",{0,1,2,3,4})
+assert(dice.rolls==1)
+print(tests.." offline games passed")

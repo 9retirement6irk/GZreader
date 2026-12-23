@@ -259,6 +259,16 @@ The hub also **makes the paper** each Kindle reads: see [Made on the hub](Daily-
 
 Each device brings its changes when it checks in and takes the others'. If you played on two devices in between, nothing is lost.
 
+## Computer games
+
+For all twelve timed puzzle challenges, **Race the computer** sets a fixed time to beat, shown before you start. Each help adds 30 seconds to your time. On Kindle, choose the same option again to resume the offline trial. A themed puzzle uses the theme of your solo game.
+
+Open a game and choose **Against the computer** on the hub’s Play page or on the Kindle. On a Kindle this works offline. Mancala, Mosaic, Battleship and Word Tiles use their existing local opponents. Install the Word Tiles dictionary before going offline. Offline saves stay on that Kindle. Choose **Continue with computer** in the same menu to return to a practice table.
+
+For Word Search Race, Hive Together, Crossword Together and Mahjong Turns, first open Word search, Spelling Hive, Crossword or Mahjong. Hive and Crossword offer two computer modes. **With the computer** gives you a partner who adds an answer after each of yours. **Against the computer** awards a point per answer. The computer searches every 35 seconds, or every 18 seconds in Word Search Race.
+
+The offline version of Property Lane is a short 15-round game scored by cash and sites. Category Rush uses three untimed rounds. Offline Five Letters gives both players the same word. In Hangman, hide a word for the computer. In Bingo, both cards mark automatically. The Hub uses its regular game rules and keeps computer rooms private.
+
 ## Games with each other
 
 People on the same hub can play [Bingo, Mosaic, Mancala, Word Tiles, Hangman, Battleship and Five Letters](Game-Board#playing-with-people-on-your-hub) together, each on their own device. The game's rules are on the devices; the hub keeps who's playing, the moves in order, and the luck: it shuffles and draws Bingo's balls and Word Tiles' tiles and deals Mosaic's trays, so no device knows them in advance, and nobody's device is told anyone else's tiles. For Hangman, Battleship and Five Letters the hub also keeps what each player hides (the word, each fleet, the word each chose for the other) and answers each guess or shot itself, so no other device ever has it; it's shown to the players when the game is over. Finished games drop off the list after a while.

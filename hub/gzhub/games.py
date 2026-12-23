@@ -572,7 +572,7 @@ class Games:
         rows = self.db.all("SELECT id FROM games WHERE state != 'over' OR updated_at >= ? ORDER BY updated_at DESC LIMIT ?", (since, limit))
         return [self.game(row["id"]) for row in rows]
 
-    def create(self, user_id, kind, players, setup, turn=None, open_=False, invite=None, after=None):
+    def create(self, user_id, kind, players, setup, turn=None, open_=False, invite=None, after=None, computer=None):
         """A new game. Returns (game, None) or (None, why). `invite`: the ids of people asked to it (it isn't open then).
         `after`: a game of the asker's that this one follows (playing again): it becomes that game's `next`, unless the
         asker is still asked to the `next` it has (`next_taken`: they answer that one)."""
@@ -588,6 +588,10 @@ class Games:
         if kind in house["off"]:
             return None, "kind_off"
         if isinstance(setup, dict):
+            if "computer" in setup:
+                return None, "bad_setup"
+            if computer:
+                setup = dict(setup, computer=computer)
             # (the household's settings: Bingo's pace for new rooms, and a turn limit where the game sets none)
             if kind == "bingo" and house["bingo_every"] and setup.get("every"):
                 setup = dict(setup, every=house["bingo_every"])
@@ -615,6 +619,8 @@ class Games:
             if len(seats) + len(asked) > self.seats(setup):
                 return None, "bad_players"
             open_ = False
+        if not computer and any(self.db.one("SELECT 1 FROM guests WHERE user_id = ? AND host = user_id", (p,)) for p in seats + asked):
+            return None, "bad_players"
         if turn is not None and turn not in seats:
             return None, "bad_turn"
         deck, why = self.deck_of(setup)
@@ -1143,6 +1149,8 @@ class Games:
                 return None, "over"
             if self.db.is_guest(by_user):
                 return None, "not_yours"  # (a guest doesn't ask guests of their own)
+            if game["setup"].get("computer"):
+                return None, "not_found"
             if who is not None:
                 if not (isinstance(who, int) and not isinstance(who, bool)) or not self.db.is_guest(who) \
                         or not (who in game["players"] or who in game["invited"]):

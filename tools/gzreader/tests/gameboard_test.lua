@@ -702,18 +702,18 @@ do
     local function rows() local t = {}; for _i, r in ipairs(menu.buttons) do t[#t + 1] = r[1].text end; return table.concat(t, " | ") end
     local function press(text) for _i, r in ipairs(menu.buttons) do if r[1].text == text then r[1].callback(); return true end end end
     GS.cardMenu(plugin, "cross", page)
-    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | New game | Cancel" and menu.title == "Crossword · Space\nYou have a game going.",
+    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | Crossword Together | Race the computer (4:00) | New game | Cancel" and menu.title == "Crossword · Space\nYou have a game going.",
         "a word game going: Continue, its theme (to choose another), how hard, a new game, Cancel (" .. rows() .. ")")
     press("Continue"); GS.cardMenu(plugin, "cross", page); press("Theme: Space…"); GS.cardMenu(plugin, "cross", page); press("New game")
     check(table.concat(calls, ", ") == "continue cross, theme cross, new cross same", "Continue goes on; Theme… asks for one; New game plays its theme again")
     GS.cardMenu(plugin, "words", page)
-    check(rows() == "Theme: The ocean… | Difficulty: Normal… | New game | Cancel" and menu.title == "Word search · The ocean", "a word game finished: no Continue, its theme still offered")
+    check(rows() == "Theme: The ocean… | Difficulty: Normal… | Word Search Race | Race the computer (2:00) | New game | Cancel" and menu.title == "Word search · The ocean", "a word game finished: no Continue, its theme still offered")
     GS.cardMenu(plugin, "maze", page)
-    check(rows() == "Continue | Difficulty: Normal… | New game | Cancel", "the maze: no theme, a difficulty")
+    check(rows() == "Continue | Difficulty: Normal… | Race the computer (1:30) | New game | Cancel", "the maze: no theme, a difficulty")
     GS.cardMenu(plugin, "mancala", page)
     check(rows() == "New game vs computer | Cancel" and menu.title == "Mancala", "Mancala not begun, not on a hub: New game vs computer, Cancel")
     GS.cardMenu(plugin, "bingo", page)
-    check(rows() == "New game on my own | Cancel", "Bingo on your own: New game on my own")
+    check(rows() == "Against the computer | New game on my own | Cancel", "Bingo on your own: New game on my own")
     joined, kept = true, { id = 7 }
     plugin.store.games.mancala = nil
     local Ma = require("gzreader_mancala")
@@ -729,7 +729,7 @@ do
     press("Open game (anyone on your hub can join)")
     check(type(chose) == "function", "an open game: the hub's rooms to choose from")
     GS.cardMenu(plugin, "cross", page)
-    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | Crossword Together | Challenge friends… | Your challenges | Leaderboard | New game | Cancel",
+    check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | Crossword Together | Race the computer (4:00) | Challenge friends… | Your challenges | Leaderboard | New game | Cancel",
         "a puzzle on a hub: Challenge friends…, Your challenges, Leaderboard (" .. rows() .. ")")
     for puzzle, mode in pairs(GS.MODES) do
         local opened
@@ -814,6 +814,9 @@ do
     local ws2 = P.dayWords(P.forSet(plugin, a2.set))
     check(a1.set.challenge == 9 and a1.set.src.kind == "challenge" and type(ws1) == "table" and type(ws1.grid) == "string" and ws1.grid == ws2.grid,
         "the same spec, the same word search on every Kindle")
+    for _, puzzle in ipairs(Ch.ORDER) do check(Ch.PACE[puzzle] > 0, puzzle .. " offers a computer time") end
+    local practice = Ch.mine(plugin, {id=-4, setup=Ch.setup("maze", Ch.spec(plugin,"maze"),1)})
+    check(practice and practice.set.challenge == -4 and not Ch.store(plugin)["-4"], "computer race is offline and separate")
     local mz = Ch.make(4, Ch.setup("maze", Ch.spec(plugin, "maze", 100, 2), 1))
     check(mz.set.maze_size.cols == Ch.MAZE.cols and mz.set.maze_size.rows == Ch.MAZE.rows, "a maze's challenge: the same size on every screen")
     local mjs = Ch.spec(plugin, "mahjong", 100, 3)

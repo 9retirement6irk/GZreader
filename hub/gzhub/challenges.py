@@ -31,6 +31,9 @@ V_OF = {"sudoku": 2}       # …and the kinds made another way since (Ch.V_OF)
 ENTRIES, CLUE = 24, 110    # a word game's words sent, and the bytes of a clue (Ch.ENTRIES, Ch.CLUE)
 MAZE = (12, 16)            # Ch.MAZE
 MAX_ASKED = 7              # friends asked to one (Ch.MAX)
+# Practice opponents have a displayed target time. No hidden solver or network service.
+PACE = dict(cross=240, words=120, scramble=90, maze=90, sudoku=600, mahjong=420,
+            wordguess=120, groups=180, hive=480, square=120, pattern=240, triangles=240)
 GAMES = ("cross", "words", "scramble", "maze", "sudoku", "mahjong", "wordguess", "groups", "hive", "square", "pattern", "triangles")
 THEMED = ("cross", "words", "scramble")  # made from the words of the set you're playing
 LISTS = ("hive", "square")               # made from GZreader's word lists (Ch.DEALT's `lists`)

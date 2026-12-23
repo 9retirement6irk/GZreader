@@ -663,8 +663,8 @@
       window.alert((r.data && r.data.why) || "That didn't work.");
     });
   }
-  function startRoom(kind, seats, button) {
-    var body = { kind: kind };
+  function startRoom(kind, seats, button, computer) {
+    var body = { kind: kind, computer: computer };
     if (seats) body.seats = seats;
     if (button) button.disabled = true;
     ask("POST", "/play/api/start", body).then(function (s) {
@@ -776,6 +776,20 @@
       b.appendChild(el("span", null, c.themed ? "The same puzzle, from the theme you're playing. Fastest wins" : "The same puzzle for each of you. Fastest wins"));
       b.addEventListener("click", function () { openChallenge(c); });
       tiles.appendChild(b);
+      var pace = el("button", "gbtilebtn");
+      pace.type = "button";
+      pace.setAttribute("data-pace", c.kind);
+      pace.appendChild(el("b", null, "Race the computer"));
+      pace.appendChild(el("span", null, "Time to beat · " + c.computer_time));
+      pace.addEventListener("click", function () {
+        pace.disabled = true;
+        ask("POST", "/play/api/challenge/start", { kind: c.kind, invite: [], computer: true }).then(function (s) {
+          if (s.ok) { location.href = prefix + "/play/challenge/" + s.data.id; return; }
+          pace.disabled = false;
+          window.alert((s.data && s.data.why) || "That didn't work.");
+        });
+      });
+      tiles.appendChild(pace);
       box.appendChild(tiles);
     }
     if (c.challenges.length) {
@@ -882,7 +896,16 @@
       people.addEventListener("click", function () { openInvite(c); });
       tiles.appendChild(people);
       box.appendChild(tiles);
-      if (key && !c.table) box.appendChild(el("p", "note", "Against the computer: on your Kindle."));
+      var shared = c.kind === "sharedcross" || c.kind === "sharedhive";
+      (shared ? ["team", "versus"] : ["versus"]).forEach(function (mode) {
+        var cpu = el("button", "gbtilebtn");
+        cpu.type = "button";
+        cpu.setAttribute("data-computer", mode);
+        cpu.appendChild(el("b", null, mode === "team" ? "With the computer" : "Against the computer"));
+        cpu.appendChild(el("span", null, mode === "team" ? "Solve together" : shared ? "One point per answer" : "Private game"));
+        cpu.addEventListener("click", function () { startRoom(c.kind, 2, cpu, mode); });
+        tiles.appendChild(cpu);
+      });
     }
     section(box, "On your hub");
     var list = el("ul", "gbrooms");

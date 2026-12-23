@@ -271,7 +271,7 @@ def board(hub, me, now=None, manager=False):
         if kind in challenges.GAMES:
             # (Challenge friends…, unless the household has challenges turned off)
             theirs = asked_to.get(kind, [])
-            card.update(challenges=theirs, can_challenge="challenge" not in off)
+            card.update(challenges=theirs, can_challenge="challenge" not in off, computer_time=challenges.took(challenges.PACE[kind]))
             if "badge" not in card:
                 if any(r["invited"] for r in theirs):
                     card["badge"] = "Invite + turn" if any(r["my_turn"] for r in theirs) else "Invite"

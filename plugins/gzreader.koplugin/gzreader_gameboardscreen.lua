@@ -713,10 +713,14 @@ function Screen_.gameMenu(plugin, kind, h)
     -- (a one-player puzzle with friends: the same one for each, fastest wins: gzreader_challenge.lua)
     local Ch = require("gzreader_challenge")
     local hub_on = HG.available(plugin)
-    if hub_on and h.mode then
+    if h.mode then
         local mode = Screen_.MODES[kind]
         local tables = require("gzreader_tablegames")
         buttons[#buttons + 1] = row(tables.title(mode), h.mode, { group = "new", id = "friends", note = tables.note(mode) })
+    end
+    if Ch.PACE and Ch.PACE[kind] and h.after_challenge then
+        local label = T(_("Race the computer (%1)"), Ch.timeText(Ch.PACE[kind]))
+        buttons[#buttons + 1] = row(label, function() Ch.trial(plugin,kind,h.after_challenge) end, { group="extra" })
     end
     if hub_on and Ch.GAMES[kind] then
         buttons[#buttons + 1] = row(_("Challenge friends…"), function() Ch.ask(plugin, kind, h.after_challenge) end,
@@ -745,6 +749,18 @@ function Screen_.gameMenu(plugin, kind, h)
         else
             buttons[#buttons + 1] = row(_("Hand this Kindle to a friend…"), function() Screen_.askGuest(plugin, kind, h) end, { group = "extra" })
         end
+    end
+    if h.practice then
+        local saved = plugin.store.practice and plugin.store.practice[kind]
+        if saved and not saved.over then
+            buttons[#buttons + 1] = row(_("Continue with computer"), function() h.practice("resume") end, { group = h.continue and "extra" or "main" })
+        end
+        if kind == "sharedcross" or kind == "sharedhive" then
+            buttons[#buttons + 1] = row(_("With the computer"), function() h.practice("team") end,
+                { group = "new", id = "friends", note = _("Solve together offline") })
+        end
+        buttons[#buttons + 1] = row(_("Against the computer"), function() h.practice("versus") end,
+            { group = "new", id = "alone", note = _("Offline on this Kindle") })
     end
     if h.alone then
         buttons[#buttons + 1] = row(Screen_.aloneText(kind), h.alone, { group = "new", id = "alone", label = Screen_.aloneLabel(kind), note = _("Starts now, on this Kindle") })
@@ -791,14 +807,14 @@ function Screen_.cardMenu(plugin, kind, page)
     local how, theme = Screen_.standing(plugin, kind)
     local spec = Screen_.HUB_GAMES[kind]
     local Tables = require("gzreader_tablegames")
-    if Tables.is(kind) and not require("gzreader_hubgames").available(plugin) then
-        -- (played on the hub only: without one in reach there's nothing to open)
-        local note = require("ui/widget/infomessage"):new{ text = Tables.needsHub(kind) }
-        UIManager:show(note)
-        return note
-    end
+    local practice = Tables.is(kind) or kind == "bingo" or kind == "wordguess" or kind == "hangman"
     return Screen_.gameMenu(plugin, kind, {
         how = how, theme = theme,
+        practice = practice and function(mode)
+            require("gzreader_practice").open(plugin, kind, mode, function()
+                if not page.closed then page:rebuild() end
+            end)
+        end or nil,
         mode = Screen_.MODES[kind] and function() page:play(Screen_.MODES[kind]) end or nil,
         continue = (how == "started" or how == "chosen") and function() page:continue(kind) end or nil,
         pick = Board().WORD_GAMES[kind] and function() page:pickTheme(kind) end or nil,

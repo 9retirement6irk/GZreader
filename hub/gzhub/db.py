@@ -532,7 +532,7 @@ class Database:
         has GUESTS_EACH guests already. The same name is the same guest, whatever the letter case."""
         now = int(time.time())
         with self.lock:
-            for old in self.all("SELECT user_id FROM guests WHERE last_used < ?", (now - self.GUEST_DAYS * 86400,)):
+            for old in self.all("SELECT user_id FROM guests WHERE host != user_id AND last_used < ?", (now - self.GUEST_DAYS * 86400,)):
                 self.run("DELETE FROM users WHERE id = ?", (old["user_id"],))
             row = self.one("SELECT user_id FROM guests WHERE host = ? AND name = ? COLLATE NOCASE", (host, name))
             if row:

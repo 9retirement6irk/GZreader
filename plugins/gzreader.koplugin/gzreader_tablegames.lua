@@ -173,6 +173,10 @@ end
 
 --- The table as its player sees it, from the hub: done(view) (nil: the hub couldn't be reached, or has no table).
 function Tables.fetch(plugin, room, done)
+    if room.practice then
+        room.view = require("gzreader_practice").update(room.practice)
+        return done(room.view, 200)
+    end
     HG().request(plugin, "GET", "/api/v1/games/" .. room.id .. "/table", nil, function(code, data)
         local view = code == 200 and type(data) == "table" and type(data.table) == "table" and data.table or nil
         if view then
@@ -192,6 +196,10 @@ end
 
 --- What the player did, to the hub: done(note) ("" when it went; the table it answers with is room.view).
 function Tables.act(plugin, room, act, pick, done)
+    if room.practice then
+        room.view = require("gzreader_practice").update(room.practice, act, pick)
+        return done("")
+    end
     if room.sending then return done(nil) end
     local body = { act = act, rev = room.view and tonumber(room.view.rev) or nil, pick = pick }
     room.sending = true

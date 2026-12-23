@@ -2403,6 +2403,8 @@ def room_state(hub, game, me, guest=False, manager=False):
     """What a game's page draws. `may_close`: the one looking may close the game (its maker, or `manager`: they manage
     the hub; never a guest with a link)."""
     g = hub.games
+    from . import computer
+    game = computer.advance(hub, game)
     names = {p["id"]: p["name"] for p in g.people()}
     events = all_events(g, game["id"], game["seq"], me)
     kind = KIND_RULES[game["kind"]]
@@ -2500,6 +2502,8 @@ def challenge_state(hub, game, me, manager=False, lists=None):
         status = challenges.WHY.get(cant, challenges.WHY["bad"])
     else:
         status = challenges.how_said(kind, hubgames.CHALLENGE_HELP)
+        if setup.get("computer") == "pace":
+            status = "Beat the computer time of %s. Each hint adds 30 seconds." % challenges.took(challenges.PACE[kind])
     shown = over or sent is not None or not (playing or asked)
     if not shown:
         rows, waiting = [], []
@@ -2519,7 +2523,10 @@ def start_challenge(handler, me, data):
         return refusal(handler, "bad_kind")
     if not isinstance(invite, list) or not all(isinstance(n, int) and not isinstance(n, bool) for n in invite) or me in invite or len(set(invite)) != len(invite):
         return refusal(handler, "bad_request")
-    if not invite:
+    timed = data.get("computer") is True
+    if timed and invite:
+        return refusal(handler, "bad_players")
+    if not timed and not invite:
         return challenge_refusal(handler, "nobody_asked")
     if len(invite) > challenges.MAX_ASKED:
         return refusal(handler, "too_many_people")
@@ -2531,7 +2538,15 @@ def start_challenge(handler, me, data):
     spec, why = challenges.spec_for(kind, record, lists=game_lists(hub) if kind in challenges.LISTS else None)
     if not spec:
         return challenge_refusal(handler, why)
-    game, why = hub.games.create(me, hubgames.CHALLENGE, None, challenges.setup_for(kind, spec, len(invite)), None, False, invite=invite)
+    if timed:
+        from . import computer
+        with hub.db.lock:
+            opponent = computer.player(hub.db)
+            game, why = hub.games.create(me, hubgames.CHALLENGE, [opponent], challenges.setup_for(kind, spec, 1), computer="pace")
+            if game:
+                hub.games.add_event(game["id"], opponent, None, "result", {"done": True, "d": challenges.PACE[kind], "h": 0})
+    else:
+        game, why = hub.games.create(me, hubgames.CHALLENGE, None, challenges.setup_for(kind, spec, len(invite)), None, False, invite=invite)
     if not game:
         return refusal(handler, "too_many_people" if why == "bad_players" else why)
     hub.log("play: %s made a %s challenge on the hub's page with %d asked" % (me, kind, len(invite)))
@@ -2707,6 +2722,9 @@ def play_again(hub, game, me, data, guest=False):
     if not again or want not in [k["kind"] for k in again["kinds"]]:
         return None, "not_again"
     kind = KIND_RULES[want]
+    if game["setup"].get("computer"):
+        from . import computer
+        return computer.create(hub, me, kind, game["setup"]["computer"])
     setup = kind.setup(len(game["players"])) if getattr(kind, "SEAT_CHOICES", None) else kind.setup()
     if want == game["kind"] and "pace" in game["setup"]:
         setup = dict(setup, pace=game["setup"]["pace"])  # (the same turn limit, as a Kindle's Play again)
@@ -2739,7 +2757,7 @@ def room(handler, game, part, get, me, data, guest=False, manager=False):
         game = g.game(game_id)
         after, wait = str(handler.query.get("after") or ""), str(handler.query.get("wait") or "")
         if after.isdigit() and wait.isdigit() and game["state"] != "over":
-            g.wait(game_id, int(after), int(wait))
+            g.wait(game_id, int(after), min(2, int(wait)) if game["setup"].get("computer") else int(wait))
             game = g.game(game_id)
         elif wait.isdigit() and handler.query.get("follow") == "1" and game["state"] == "over":
             g.wait_next(game_id, me, int(wait))  # (a finished game's page, till a game after it is made)
@@ -2992,6 +3010,10 @@ def handle(handler, path, get, user, session):
         kind = rules(data.get("kind"))
         if not kind:
             return refuse("bad_kind")
+        if data.get("computer") in ("team", "versus"):
+            from . import computer
+            game, why = computer.create(hub, me, kind, data["computer"])
+            return handler.json(200, room_state(hub, game, me)) if game else refuse(why)
         invite, extra = data.get("invite"), number(data.get("extra")) or 0
         if invite is not None or extra:
             return start_with_people(handler, kind, me, invite, extra, data.get("pace"))

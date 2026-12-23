@@ -608,6 +608,15 @@ local function pageClass()
     --- seconds); a few seconds before the end what's being typed is kept; at the end the table is fetched again,
     --- which is when the hub ends the round for everyone.
     function Page:clock()
+        if self.room.practice then
+            if self.tick then UIManager:unschedule(self.tick); self.tick = nil end
+            local delay = require("gzreader_practice").delay(self.room.practice)
+            if delay then
+                self.tick = function() if not self.closed then self:fetch() end end
+                UIManager:scheduleIn(delay, self.tick)
+            end
+            return
+        end
         if self.tick then UIManager:unschedule(self.tick); self.tick = nil end
         if self.closed then return end
         local left = self:left()
@@ -1892,9 +1901,11 @@ local function pageClass()
             self.was_over = true
             flash = true
             self.room.state = "over"
-            pcall(function() Tables().room(self.room.kind).keep(self.plugin, self.room) end)
+            if not self.room.practice then
+                pcall(function() Tables().room(self.room.kind).keep(self.plugin, self.room) end)
+            end
             -- (your win, in the board's history)
-            if tonumber(view.me) ~= nil and tonumber(view.winner) == tonumber(view.me) then
+            if not self.room.practice and tonumber(view.me) ~= nil and tonumber(view.winner) == tonumber(view.me) then
                 local ok, new = pcall(Tables().record, self.plugin, self.room)
                 if ok and type(new) == "table" and #new > 0 then pcall(function() require("gzreader_puzzlescreen").unlocked(new) end) end
             end
@@ -2146,6 +2157,7 @@ function Screen_.show(plugin, opts)
     -- (its own refresh of the whole screen: a menu closing over it refreshes only where the menu was)
     UIManager:show(self, "full")
     self:fetch()
+    if room.practice then return self end
     self.watcher = HG().watch(plugin, room.id, room.seq or 0, function(data) self:news(data) end)
     if require("gzreader_async").sync then self.watcher:tick(0) end
     require("gzreader_log").info("game board:", room.kind, "table opened (game " .. room.id .. ")")
