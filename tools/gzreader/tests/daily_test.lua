@@ -2115,6 +2115,28 @@ end)()
     hh = mk(); hh.house = { lead = { { s = 3, i = 1 } } }; hh.ai_order = { { s = 1, i = 2 }, { s = 3, i = 1 }, { s = 2, i = 1 } }
     Dz.arrange(hh, { style = "mixed", ai = true })
     check(titles(hh) == "g1 w2 s1 w1 w3 s2 g2" and hh.ordered_by_ai and #hh.ai_order == 3, "…also over the AI's order (the AI's own kept as it was)")
+    -- a section the hub's AI wrote (`back`, a horoscope say): at the back whatever the order, in its own order
+    local function withBack()
+        local m = mk()
+        m.sections[4] = { topic = "Horoscope", back = true, items = { { title = "h1", ai_written = true }, { title = "h2", ai_written = true } } }
+        return m
+    end
+    for _k, style in ipairs({ "mixed_good", "mixed", "newest", "sections" }) do
+        local b = withBack()
+        Dz.arrange(b, { style = style })
+        check(titles(b):match("^[wsg].* h1 h2$") ~= nil and #Dz.ordered(b) == 9, "the AI's section at the back: " .. style .. " (" .. titles(b) .. ")")
+    end
+    local bai = withBack(); bai.ai_order = { { s = 4, i = 2 }, { s = 1, i = 1 }, { s = 2, i = 1 } }
+    Dz.arrange(bai, { style = "mixed", ai = true })
+    check(titles(bai) == "w1 s1 w2 w3 s2 g1 g2 h1 h2", "…over the AI editor's order too: what it left out before the back (" .. titles(bai) .. ")")
+    local bf = withBack(); Dz.arrange(bf, { style = "sections" })
+    local function front(e, n) local t = {} for _i, f in ipairs(Dz.front(e, n)) do t[#t + 1] = f.title end return table.concat(t, " ") end
+    check(front(bf, 5) == "w1 s1 g1 w2 s2" and front(bf, 9) == "w1 s1 g1 w2 s2 g2 w3 h1 h2", "…and the front page takes the news first, the back's after it all")
+    local bs, asked_b = withBack(), 0
+    bs.sections[4].items[1].text = string.rep("The stars say so. ", 60)
+    Dz.arrange(bs, { style = "sections" })
+    Dz.addSummaries(bs, function() asked_b = asked_b + 1; return "A summary of it, long enough to be kept as one." end)
+    check(asked_b == 0 and bs.sections[4].items[1].summary == nil, "…and what the AI wrote isn't summarised")
     check(Dz.houseHow({ house = { style = "whatever", ai = "yes" } }, { style = "mixed", ai = true }).style == "mixed"
         and Dz.houseHow({ house = { style = "whatever", ai = "yes" } }, { style = "mixed", ai = true }).ai == true,
         "…an order the Kindle doesn't know: its own")

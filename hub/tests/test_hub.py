@@ -3420,6 +3420,90 @@ class DailyPaperOnHub(HubCase):
         self.assertNotIn("BBC story", text)
         self.assertIn("Fair on Saturday", text)
 
+    def test_sections_the_ai_writes(self):
+        from gzhub import dailypaper as D
+        # kept to shape: a name of its own (not one of GZreader's sections, not twice) and what to write; six at most
+        got = D.clean_settings({"ai_sections": [{"name": " Horoscope ", "prompt": "Today's horoscope for each sign."},
+                                                {"name": "World", "prompt": "x"}, {"name": "horoscope", "prompt": "again"},
+                                                {"name": "No prompt", "prompt": "  "}, {"name": "Joke", "prompt": "A joke.", "on": False}]
+                               + [{"name": "S%d" % n, "prompt": "p"} for n in range(9)]})["ai_sections"]
+        self.assertEqual([a["name"] for a in got], ["Horoscope", "Joke", "S0", "S1", "S2", "S3"])
+        self.assertEqual((got[0]["prompt"], got[0]["on"], got[1]["on"]), ("Today's horoscope for each sign.", True, False))
+        # the page: a row each, and while the hub's AI is off it says so
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        for part in ("Sections the AI writes", "It needs the hub's AI for the paper", 'name="a_name_0" value="" maxlength="40" placeholder="Horoscope"'):
+            self.assertIn(part, page)
+        self.paper_form(switches="1", a_on_0="1", a_name_0="Horoscope", a_prompt_0="Today's horoscope for each of the twelve signs.",
+                        a_name_1="Joke", a_prompt_1="A joke for the day.")
+        self.assertEqual([(a["name"], a["on"]) for a in self.hub.paper.settings()["ai_sections"]], [("Horoscope", True), ("Joke", False)])
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn('name="a_name_2" value="" maxlength="40" placeholder="Joke of the day"', page)   # (an example not taken yet)
+        self.assertIn("not written: the hub's AI for the paper is off", page)
+        self.assertNotIn("/dailypaper/ai-write", page)
+        self.paper_form(f_name_0="Town News")   # (a form from a page before them: they stay)
+        self.assertEqual(len(self.hub.paper.settings()["ai_sections"]), 2)
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        # the hub's AI off: none in a paper, nothing asked
+        status, ed = self.ask("will", day=day, tz=0)
+        self.assertNotIn("Horoscope", [x["topic"] for x in ed["sections"]])
+        self.assertEqual(self.service.seen, [])
+        # on: written once for the household, at the back of everyone's paper
+        self.hub.ai.set_key("sk-test")
+        a = self.hub.ai.settings()
+        a.update(on=True)
+        self.hub.ai.save(a)
+        pieces = {"items": [{"title": "Aries", "text": "A bright day for new starts."}, {"title": "", "text": "Patience pays, Taurus."}]}
+        self.service.reply = lambda path, body: {"model": body["model"], "content": [{"type": "text", "text": "Here: " + json.dumps(pieces)}],
+                                                 "stop_reason": "end_turn", "usage": {"input_tokens": 300, "output_tokens": 120}}
+        status, ed = self.ask("will", day=day, tz=0)
+        self.assertEqual(status, 200, ed)
+        last = ed["sections"][-1]
+        self.assertEqual((last["topic"], last["back"], [i["title"] for i in last["items"]]), ("Horoscope", True, ["Aries", "Horoscope"]))
+        self.assertTrue(all(i["ai_written"] and i["full"] and i["source"] == "Written by the hub's AI" and "link" not in i for i in last["items"]))
+        self.assertEqual(len(self.service.seen), 1)
+        asked = json.dumps(self.service.seen[0]["body"])
+        for part in ("Today is " + D.date_text(day), "Horoscope", "Today's horoscope for each of the twelve signs.", "Reply with JSON only"):
+            self.assertIn(part, asked)
+        self.assertNotIn("A joke", asked)
+        self.assertEqual([(r["what"], r["device_id"]) for r in self.hub.db.all("SELECT what, device_id FROM ai_usage")], [("paper", None)])
+        self.assertEqual([it["title"] for it in self.hub.paper.front(ed)][-2:], ["Aries", "Horoscope"])
+        # Maya's: the same pieces, nothing asked again; she can turn it off on her page
+        status, ed2 = self.ask("maya", day=day, tz=0)
+        self.assertEqual([i["title"] for i in ed2["sections"][-1]["items"]], ["Aries", "Horoscope"])
+        self.assertEqual(len(self.service.seen), 1)
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        names = re.findall(r'name="sec_name_(\d+)" value="([^"]+)"', html.unescape(member.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        self.assertEqual(names[-1][1], "Horoscope")
+        form = {"csrf": member.csrf(), "sections_form": "1", "enabled": "1"}
+        for i, n in names:
+            form["sec_name_" + i] = n
+            if n != "Horoscope":
+                form["sec_on_" + i] = "1"
+        member.post("/paper/%d/save" % self.ids["maya"], form)
+        status, ed3 = self.ask("maya", day=day, tz=0)
+        self.assertNotIn("Horoscope", [x["topic"] for x in ed3["sections"]])
+        # the page: today's as written; Write it again now asks again (a manager only)
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        self.assertIn("Today's AI sections", page)
+        self.assertIn("written for " + D.date_text(day), page)
+        self.assertIn("<h4>Aries</h4>", page)
+        pieces = {"items": [{"title": "Gemini", "text": "Talk it through."}]}
+        status, text, _h = self.web.post("/dailypaper/ai-write", {"csrf": self.web.csrf(), "n": "0"})
+        self.assertIn("Written: Horoscope, 1 piece.", html.unescape(text))
+        self.assertIn("<h4>Gemini</h4>", html.unescape(text))
+        self.assertEqual(len(self.service.seen), 2)
+        self.assertEqual(member.post("/dailypaper/ai-write", {"csrf": member.csrf(), "n": "0"})[0], 404)
+        self.assertIn("had the hub's AI write today's Horoscope", " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
+        # an answer it can't use: no section, and not asked again at once
+        self.service.reply = lambda path, body: {"model": body["model"], "content": [{"type": "text", "text": "Sorry."}], "stop_reason": "end_turn",
+                                                 "usage": {"input_tokens": 300, "output_tokens": 3}}
+        status, ed4 = self.ask("will", day="2030-01-01", tz=0)
+        self.assertNotIn("Horoscope", [x["topic"] for x in ed4["sections"]])
+        seen = len(self.service.seen)
+        self.ask("will", day="2030-01-01", tz=0, full=False)
+        self.assertEqual(len(self.service.seen), seen)
+
     def paper_form(self, **more):
         """Customization → Daily paper's form as the page sends it (on, the household's feed, the usual numbers)."""
         form = {"csrf": self.web.csrf(), "on": "1", "ahead": "1", "hour": "4", "full": "1", "per_feed": "5", "per_section": "8",

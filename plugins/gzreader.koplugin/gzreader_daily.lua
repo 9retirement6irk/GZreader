@@ -508,6 +508,33 @@ function Daily.leadFirst(edition)
     return first
 end
 
+--- The order with the stories of the sections at the back (`back`: written by the
+--- hub's AI, a horoscope say) moved to the end, each section's in its order, after
+--- the rest in the order they had (gzhub's reading_order, the same). Pure.
+function Daily.backLast(edition)
+    local secs = type(edition) == "table" and type(edition.sections) == "table" and edition.sections or {}
+    local back = {}
+    for s, sec in ipairs(secs) do if type(sec) == "table" and sec.back == true then back[s] = true end end
+    if next(back) == nil or type(edition.order) ~= "table" then return edition.order end
+    local out, seen = {}, {}
+    for _k, o in ipairs(edition.order) do
+        if type(o) == "table" and not back[tonumber(o.s) or 0] then
+            out[#out + 1] = o
+            seen[tostring(tonumber(o.s)) .. ":" .. tostring(tonumber(o.i))] = true
+        end
+    end
+    -- (any the order left out, before the back: Daily.ordered would put them after it)
+    for s, sec in ipairs(secs) do
+        for i = 1, back[s] and 0 or #(sec.items or {}) do
+            if not seen[s .. ":" .. i] then out[#out + 1] = { s = s, i = i } end
+        end
+    end
+    for s, sec in ipairs(secs) do
+        if back[s] then for i = 1, #(sec.items or {}) do out[#out + 1] = { s = s, i = i } end end
+    end
+    return out
+end
+
 function Daily.orderStyle(plugin)
     local v = Daily.store(plugin).order
     for _i, k in ipairs(Daily.ORDER_STYLES) do if v == k then return v end end
@@ -546,6 +573,7 @@ function Daily.arrange(edition, how)
         end
     end
     edition.order = Daily.leadFirst(edition)
+    edition.order = Daily.backLast(edition)
     return edition
 end
 
@@ -585,7 +613,7 @@ function Daily.ordered(edition)
 end
 
 --- The front page: up to `n` headlines, the paper's first (its mix), or with no mix
---- the sections' first stories first.
+--- the sections' first stories first (those at the back, the hub's AI's, after all).
 function Daily.front(edition, n)
     local out = {}
     if type(edition) ~= "table" then return out end
@@ -600,7 +628,7 @@ function Daily.front(edition, n)
     while #out < n do
         local any = false
         for _i, s in ipairs(edition.sections or {}) do
-            local item = s.items[round]
+            local item = s.back ~= true and s.items[round]
             if item and #out < n then
                 any = true
                 out[#out + 1] = { title = item.title, source = item.source, topic = s.topic, item = item }
@@ -608,6 +636,11 @@ function Daily.front(edition, n)
         end
         if not any then break end
         round = round + 1
+    end
+    for _i, s in ipairs(edition.sections or {}) do
+        for _j, item in ipairs(s.back == true and s.items or {}) do
+            if #out < n then out[#out + 1] = { title = item.title, source = item.source, topic = s.topic, item = item } end
+        end
     end
     return out
 end
@@ -824,7 +857,8 @@ function Daily.addSummaries(edition, ask, seconds, clock)
     for _i, f in ipairs(Daily.front(edition, Daily.count(edition))) do
         local item = f.item
         if asked >= Daily.AI_MAX or misses >= Daily.AI_GIVE_UP or clock() - started >= (seconds or Daily.AI_SECONDS) then break end
-        if #(item.text or "") >= Daily.AI_MIN then
+        -- (what the hub's AI wrote for a section of its own is its own summary)
+        if #(item.text or "") >= Daily.AI_MIN and not item.ai_written then
             asked = asked + 1
             local ok, text, err = pcall(ask, Daily.summaryQuestion(item))
             if ok and type(text) == "string" and #text >= 40 then

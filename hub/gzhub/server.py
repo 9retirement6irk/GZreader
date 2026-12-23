@@ -1012,8 +1012,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 else:
                     bad += 1
             sources = {fid: data.get("src_" + fid) == "1" for fid, _t, _n, _s, _o in paper.DEFAULT_FEEDS} if switches else P.settings()["sources"]
+            # (the sections its AI writes: a row each; a form from a page before them leaves them as they were)
+            ai_sections = [{"name": data.get("a_name_%d" % i) or "", "prompt": data.get("a_prompt_%d" % i) or "", "on": data.get("a_on_%d" % i) == "1"}
+                           for i in range(12) if (data.get("a_name_%d" % i) or "").strip()] if switches else P.settings()["ai_sections"]
             P.save({"on": data.get("on") == "1", "ahead": data.get("ahead") == "1", "hour": num("hour"), "full": data.get("full") == "1",
-                    "per_feed": num("per_feed"), "per_section": num("per_section"), "feeds": feeds, "sources": sources,
+                    "per_feed": num("per_feed"), "per_section": num("per_section"), "feeds": feeds, "sources": sources, "ai_sections": ai_sections,
                     # (the order and choice of stories, and what the hub's AI is asked: dailypaper.clean_settings keeps them to known shapes)
                     "order": data.get("order"), "lead_words": data.get("lead_words") or "", "lead_household": data.get("lead_household") == "1",
                     "leave_out": data.get("leave_out") or "", "fresh_hours": num("fresh_hours"), "ai_good": data.get("ai_good") == "1",
@@ -1026,6 +1029,20 @@ class RequestHandler(BaseHTTPRequestHandler):
                          "" if len(s["feeds"]) == 1 else "s"), user["id"])
             return self.dailypaper_page(user, session, notice="Saved. Kindles take it with their next paper.",
                                         error="%d address%s wasn't one: left out." % (bad, "" if bad == 1 else "es") if bad else None)
+        if path == "/dailypaper/ai-write" and not get:
+            # (Write it now: one of the AI's sections written for today, now, through the hub's AI, counted under "The hub")
+            data = self.form()
+            if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
+                return self.reply(403, pages.message(config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
+            n = int(data["n"]) if (data.get("n") or "").isdigit() else -1
+            pieces, why = P.write_now(n, {"user_id": user["id"], "device_id": None}, P.today(user["id"]))
+            s = P.settings()
+            name = s["ai_sections"][n]["name"] if 0 <= n < len(s["ai_sections"]) else "?"
+            if pieces:
+                self.note("paper_hub", "%s had the hub's AI write today's %s." % (self.who(user), name), user["id"])
+                return self.dailypaper_page(user, session, notice="Written: %s, %d piece%s." % (name, len(pieces), "" if len(pieces) == 1 else "s"))
+            return self.dailypaper_page(user, session, error={"ai off": "The hub's AI for the paper is off (AI → Settings).",
+                                                              "none": "There's no such section."}.get(why, "The hub's AI didn't write it. Try again in a while."))
         if path == "/dailypaper" and get:
             return self.dailypaper_page(user, session)
         return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
@@ -1037,7 +1054,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             if re.fullmatch(r"\d+\.json", name) and now - P.kept(int(name[:-5])).get("read", 0) <= dailypaper.WARM_READERS:
                 readers += 1
         ai = self.hub.ai.paper() if self.hub.ai.ready() else None
-        return self.reply(200, pages.dailypaper_page(self.hub.config, user, session["csrf"], P.settings(), ai, readers, notice, error))
+        s, day = P.settings(), P.today(user["id"])
+        # (each AI section as written for today: only looked up, nothing asked)
+        written = [(n, a, P.ai_section(a, day, None)) for n, a in enumerate(s["ai_sections"])]
+        return self.reply(200, pages.dailypaper_page(self.hub.config, user, session["csrf"], s, ai, readers, notice, error,
+                                                     written=written, day_text=dailypaper.date_text(day)))
 
     def paper_action(self, user, session, person_id, action, data):
         db = self.hub.db
