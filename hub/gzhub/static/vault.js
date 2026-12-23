@@ -1011,12 +1011,15 @@
       CATEGORIES.forEach(function (category) {
         if (category.feeds) { return; } // (the paper's tile and dot are whether it's on: the page's own)
         var on = categorySet(person, category);
+        // (data-hub: AI through the hub's AI, which the page was drawn with: connected whatever's kept of their own)
         [].forEach.call(document.querySelectorAll('[data-tile="' + person.id + ":" + category.id + '"]'), function (tile) {
-          tile.className = on ? "tile on" : "tile";
-          tile.setAttribute("aria-label", category.name + ": " + (on ? "kept at the hub" : "not set"));
+          var hub = tile.getAttribute("data-hub");
+          tile.className = on ? "tile on" : hub ? "tile on hub" : "tile";
+          tile.setAttribute("aria-label", category.name + ": " + (on ? "kept at the hub" : hub ? "through the hub's AI" : "not set"));
         });
         [].forEach.call(document.querySelectorAll('[data-dot="' + person.id + ":" + category.id + '"]'), function (dot) {
-          dot.className = on ? "dot good" : "dot";
+          var hub = dot.getAttribute("data-hub");
+          dot.className = on ? "dot good" : hub ? "dot " + hub : "dot";
         });
       });
       person.devices.forEach(function (device) {

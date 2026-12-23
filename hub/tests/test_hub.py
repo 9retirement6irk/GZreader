@@ -2857,6 +2857,57 @@ class AiGateway(HubCase):
         self.assertIn("took the hub's AI key away", log)
         self.assertNotIn("sk-secret", log)
 
+    def test_peoples_pages_say_ai_is_connected(self):
+        """While the hub's AI is on, everyone's AI is connected through it: their page's dot, its AI section, the tile."""
+        will, maya = self.ids["will"], self.ids["maya"]
+        page = self.web.get("/users/%d?s=ai" % maya)[1]
+        self.assertIn('<span class="dot" data-dot="%d:ai"></span>' % maya, page)
+        self.assertNotIn("data-hub-ai", page)
+        # on (a key; Maya with a limit of her own): connected, for everyone
+        self.settings(on="1", key="sk-secret-for-tests", **{"limit_%d" % maya: "5"})
+        page = html.unescape(self.web.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % maya, page)
+        self.assertIn("Connected through the hub's AI (Claude Haiku 5.5).", page)
+        self.assertIn("Their Kindles ask through the hub, with its key: nothing to set up on them. This month: $0.00 of their $5.00 limit.", page)
+        self.assertIn("A key of their own instead", page)  # (the vault's part: a key of their own, still)
+        self.assertNotIn("sk-secret", page)
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % will, page)  # (Will's page, in the same document)
+        page = html.unescape(self.web.get("/users/%d?s=ai" % will)[1])
+        self.assertIn("Your Kindles ask through the hub", page)
+        self.assertRegex(page, r'class="tile on hub" data-tile="%d:ai" aria-label="AI: through the hub\'s AI" data-hub="good"' % will)
+        # a key of Will's own kept too: kept (the vault's), and still connected
+        self.hub.db.run("INSERT INTO vault_items (user_id, service, label, sealed, rev) VALUES (?, 'ai_claude', 'Claude', 'x', 1)", (will,))
+        page = html.unescape(self.web.get("/users/%d?s=ai" % will)[1])
+        self.assertIn('<span class="dot good" data-dot="%d:ai" data-hub="good"></span>' % will, page)
+        self.assertRegex(page, r'class="tile on" data-tile="%d:ai"' % will)
+        self.assertIn("Your Kindles can ask through the hub, with its key; one set to your own key (kept below) uses that instead.", page)
+        # Maya sees it on her own page (a member's: what's connected, first)
+        mine = Client(self.port, self.hub.config.prefix)
+        mine.post("/login", {"username": "maya", "password": "another long password"})
+        page = html.unescape(mine.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('data-dot="%d:ai" data-hub="good"' % maya, page)
+        self.assertIn("Connected through the hub's AI (Claude Haiku 5.5).", page)
+        self.assertIn("Your Kindles ask through the hub", page)
+        self.assertNotIn("Not connected on any of your Kindles", page.split('data-panel="%d:ai"' % maya)[1].split("</section>")[0])
+        # (her Kindle ready for a sign-in: a key of her own offered after, folded away)
+        self.call("maya", "/api/v1/checkin", {"pubkey": "04" + "11" * 64})
+        panel = html.unescape(mine.get("/users/%d?s=ai" % maya)[1]).split('data-panel="%d:ai"' % maya)[1].split("</section>")[0]
+        self.assertIn("A key of your own instead, if you'd rather (Claude, or a service that speaks OpenAI's API).", panel)
+        self.assertIn('<details class="connect card" data-connect="ai_claude"', panel)
+        self.assertNotIn('<div class="connect card"', panel)
+        self.assertLess(panel.index("Connected through the hub's AI"), panel.index("A key of your own instead"))
+        # her month's limit reached: still connected, but she's told her Kindles can't ask
+        self.hub.db.run("INSERT INTO ai_usage (at, user_id, device_id, what, model, tokens_in, tokens_out, cost, ms, status) VALUES (?, ?, NULL, 'explain', 'claude-haiku-5-5', 1, 1, 6.0, 1, 'ok')",
+                        (int(time.time()), maya))
+        page = html.unescape(mine.get("/users/%d?s=ai" % maya)[1])
+        self.assertIn('<span class="dot wait" data-dot="%d:ai" data-hub="wait"></span>' % maya, page)
+        self.assertIn("but your limit for this month ($5.00) is reached: your Kindles can't ask until the month changes.", page)
+        # off again: not connected
+        self.settings(key="")
+        page = self.web.get("/users/%d?s=ai" % maya)[1]
+        self.assertIn('<span class="dot" data-dot="%d:ai"></span>' % maya, page)
+        self.assertNotIn("data-hub-ai", page)
+
     def test_a_key_in_the_environment(self):
         from gzhub import aigateway
         g = aigateway.Gateway(self.hub.db, self.hub.config, env={"HUB_AI_KEY": "sk-from-env"})

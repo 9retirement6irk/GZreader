@@ -44,7 +44,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 - A hub port of a Kindle game is checked against the Kindle's own code with luajit (`hub/tests/puzzles_side.lua`, `solo_side.lua`): the same seed must make the same puzzle, and the record played on the hub must be what a Kindle's `Sync` and `Board` make of it.
 - Playwright's `goto` to the same page with another `#…` is a hashchange, not a load: a page that reads the hash at load needs a `hashchange` listener too.
 - The emulator's pw3 and scribe have no sound (`GZ_PLAYER_ANY=1` in `music_player_tabs.lua`); its Home can still be drawing a few seconds after start and paint over a page shown too early.
-- Flaky: the Word Tiles hub checks ("Will plays nil for nil"); the CPU budgets on a fast runner until #643 is merged (rerun the job).
+- Flaky: the Word Tiles hub checks ("Will plays nil for nil"); the CPU budgets on a fast runner until #643 is merged; `gameboard_test.lua`'s "a word with all seven letters: the All seven trophy; the game has begun", when that second's hive is one its pangram alone finishes (Brilliant: the game is done, not begun). Rerun the job.
 
 **Beta and merging**
 - The combine settles only the changelog's `next` block, `keeps.txt` and the sync page's `?v=`. Any other clash leaves the PR out, silently for the owner: after labelling, read the combine run's `beta = main + … (left out: …)` line.
