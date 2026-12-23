@@ -757,14 +757,19 @@ KIND_RULES["battleship"] = Battleship
 class Bingo:
     """The hub calls the balls (from the deck it keeps, a ball every few seconds once someone starts it). Each card
     comes from the hub's seed for the room and the player's number on the hub, so every Kindle and this page work
-    out every card the same. A line of five daubed is a claim (kind `claim`, body {line}); the first good one wins."""
+    out every card the same. A line of five daubed is a claim (kind `claim`, body {line}); the first good one wins.
+
+    A room made now has Ready (`setup.ready`; gzreader_bingoroom.lua): each player says they're ready (kind `ready`)
+    in place of Start calling, and the hub calls the first ball once everyone is (games.py's start_if_ready). The
+    room's maker sets how often a ball comes (`every`: `every` here, the hub's settings), before and while it's on."""
     KIND, TITLE, RULES, SEATS, TURNS, EVERY, BALLS = "bingo", "Bingo", 1, 12, False, 8, 75
+    EVERY_CHOICES = (5, 8, 10, 15, 20, 30, 45, 60)  # (seconds, for the room's maker to choose; the Kindle's are the same)
     LINES = ([[r * 5 + c for c in range(1, 6)] for r in range(5)] + [[c + 5 * r for r in range(5)] for c in range(1, 6)]
              + [[1, 7, 13, 19, 25], [5, 9, 13, 17, 21]])
 
     @staticmethod
     def setup():
-        return {"rules": Bingo.RULES, "deck": {"size": Bingo.BALLS}, "draw": "any", "every": Bingo.EVERY}
+        return {"rules": Bingo.RULES, "deck": {"size": Bingo.BALLS}, "draw": "any", "every": Bingo.EVERY, "ready": True}
 
     @staticmethod
     def rng(seed):
@@ -799,10 +804,13 @@ class Bingo:
 
     @staticmethod
     def replay(game, events):
-        room = {"players": list(game["players"]), "calls": [], "winner": None, "won_at": None, "closed": False, "lines": [], "every": game["setup"].get("every")}
+        room = {"players": list(game["players"]), "calls": [], "winner": None, "won_at": None, "closed": False, "lines": [], "every": game["setup"].get("every"),
+                "ready": []}
         for e in events:
             by, body = e.get("by"), e.get("body") if isinstance(e.get("body"), dict) else {}
-            if e.get("kind") == "draw":
+            if e.get("kind") == "ready" and by not in room["ready"]:
+                room["ready"].append(by)
+            elif e.get("kind") == "draw":
                 for n in body.get("items") if isinstance(body.get("items"), list) else []:
                     if number(n) is not None and 1 <= n <= Bingo.BALLS and n not in room["calls"]:
                         room["calls"].append(n)
@@ -834,10 +842,19 @@ class Bingo:
         room = Bingo.replay(game, events)
         over = room["winner"] is not None or room["closed"] or game["state"] == "over"
         calls, playing = room["calls"], me in room["players"]
+        # (Ready: who is and who isn't yet, those asked too, till the first ball)
+        readying = bool(game["setup"].get("ready") and room["every"]) and not over
+        ready = [{"name": name_of(names, p), "me": p == me} for p in room["players"] if p in room["ready"]]
+        waiting = [{"name": name_of(names, p), "me": p == me} for p in room["players"] if p not in room["ready"]] \
+            + [{"name": name_of(names, p), "me": p == me, "asked": True} for p in game["invited"]]
         if room["winner"] is not None:
             status = ("BINGO! You won in %d calls." if room["winner"] == me else name_of(names, room["winner"]) + " won, in %d calls.") % (room["won_at"] or len(calls))
         elif over:
             status = "This game is over."
+        elif not calls and readying:
+            status = ("You're ready. Calling starts when everyone is: a ball every %d seconds." if me in room["ready"]
+                      else "Press Ready when you're set. Calling starts when everyone is: a ball every %d seconds.") % room["every"] \
+                if len(room["players"]) > 1 else "Waiting for others to join…"
         elif not calls:
             status = (("Start calling when everyone's here: then a ball every %d seconds." % room["every"]) if room["every"] else "Call the first ball when everyone's here.") \
                 if len(room["players"]) > 1 else "Waiting for others to join…"
@@ -852,8 +869,12 @@ class Bingo:
             lines.append({"seq": seq, "text": text})
         return {"status": status, "seat": playing or None, "full": len(room["players"]) >= 2, "over": over,
                 "winner": room["winner"], "card": Bingo.card(game["hub_seed"], me) if playing else None, "calls": calls,
-                "can_call": playing and not over and len(calls) < Bingo.BALLS and (not room["every"] or not calls),
+                "can_call": playing and not over and len(calls) < Bingo.BALLS and (not room["every"] or not calls) and not readying,
                 "call_label": "Call the next ball" if not room["every"] else "Start calling",
+                "readying": readying and not calls, "ready": ready if readying and not calls else [], "waiting": waiting if readying and not calls else [],
+                "can_ready": readying and not calls and playing and me not in room["ready"],
+                # (the room's maker sets how often a ball comes, before and while it's on)
+                "every_choices": list(Bingo.EVERY_CHOICES) if room["every"] and not over and me == game["by"] else [],
                 "every": room["every"], "my_turn": False, "may_resign": False, "lines": lines}
 
     @staticmethod
@@ -870,7 +891,14 @@ class Bingo:
             return {"kind": "claim", "body": {"line": line}}, None
         if name == "call":
             return {"draw": True}, None
+        if name == "ready" and game["setup"].get("ready") and not room["calls"]:
+            return {"kind": "ready", "body": {"ready": True}}, None  # (as a Kindle sends it)
         return None, "not_found"
+
+    @staticmethod
+    def quiet(e):
+        """What comes while you get ready changes nothing on your card: another's Ready, a join, a new pace."""
+        return e.get("kind") in ("ready", "join", "decline", "uninvite", "settings")
 
     @staticmethod
     def follow(game, events, me):
@@ -1704,6 +1732,8 @@ WHY = {
     "too_many_guests": "You have the most guests the hub keeps. A guest not played with for a month is forgotten; or use a name you've used before.",
     "bad_request": "That didn't work.",
     "too_many_people": "That's more people than this game takes.",
+    "bad_every": "A ball every 5 to 60 seconds: choose one of those.",
+    "not_maker": "Only whoever made the game can change that.",
     "bad_players": "Someone you asked isn't on the hub any more.",
     "nobody": "Choose who to invite.",
     "bad_code": "That code isn't right, or it has ended. Check it with whoever gave it to you.",
@@ -2041,6 +2071,18 @@ def room(handler, game, part, get, me, data, guest=False):
         if guest:
             return refusal(handler, "not_found")
         return handler.game_code(me, game)
+    if part == "every" and not get:
+        # (Bingo's pace, set by the room's maker: a ball every so many seconds, before and while it's on)
+        every = number(data.get("every"))
+        if game["kind"] != "bingo" or game["by"] != me:
+            return refusal(handler, "not_maker", 409)
+        if every not in Bingo.EVERY_CHOICES:
+            return refusal(handler, "bad_every")
+        changed, why = g.set_settings(game_id, me, every=every)
+        if not changed:
+            return refusal(handler, why)
+        hub.log("play: game %d's pace set to %d seconds on the hub's page" % (game_id, every))
+        return handler.json(200, room_state(hub, changed, me, guest))
     if part and not get:
         events = all_events(g, game_id, game["seq"], me)
         after = number(data.get("after"))

@@ -5,6 +5,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 **Lua and LuaJIT**
 - A function can hold 200 locals. `run_tests.lua`'s main chunk is near it: a new block goes in `;(function() … end)()`. ZenOS `navbar.lua`'s `apply_navbar` is at it: hang helpers on `navbar_layout_cache`, add no locals there.
 - Declare C functions other plugins may also declare under GZreader's own names with `__asm__` (a third-party plugin's `inflateInit2_` declaration broke every gzip reply; LuaJIT keeps the first).
+- The 200 counts the locals alive at once: a `do … end` block's end with it. A test block that grows past it ("has more than 200 local variables") can keep its shared locals and put a section's own in a `do` block (the live-hub Bingo block does).
 - LuaJSON encodes a table with a field `n` as an array of that length: don't name a JSON field `n`.
 - `ffi/sha2`'s base64 is Lua and takes seconds a megabyte: use `gzreader_b64`.
 - `frontend/gettext.lua` rebrands any string with "KOReader" or "ZenOS" in it.

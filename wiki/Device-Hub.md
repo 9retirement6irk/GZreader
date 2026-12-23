@@ -309,7 +309,7 @@ On a phone, the board shows three cards across. Open a game to use the full widt
   - **Mancala**: your pits along the bottom and your store on the right. Tap a pit to sow it.
   - **Hangman**: whoever started it types the word (only they and the hub know it); the others tap letters in turn.
   - **Battleship**: **Shuffle** your fleet till you like it, then **Put to sea**. Tap a square of their sea to fire on your turn.
-  - **Bingo**: **Start calling** begins the hub's balls. Tap a number on your card once it's called; a line of five is your BINGO. (Your daubs are kept in that browser.)
+  - **Bingo**: everyone presses **Ready**, and the hub calls the first ball once everyone is (the page says who's ready and who isn't yet). If you made the game, **Call time** sets how often a ball comes (5 to 60 seconds), before the calling starts or while it's on. Tap a number on your card once it's called; a line of five is your BINGO. (Your daubs are kept in that browser.)
   - **Mosaic**: tap tiles of one colour on a tray or in the middle, then one of your rows (the ones they fit are outlined) or the floor.
   - **Word Tiles**: tap a tile on your rack, then a square (a blank asks which letter); tap a tile you laid to take it back. **Play** sends the turn; **Swap…** and **Pass** as on a Kindle. Words are checked against GZreader's own word list, which the hub downloads from GZreader's site the first time (as it does the dictionary).
   - **Give up** ends the game, as on a Kindle.

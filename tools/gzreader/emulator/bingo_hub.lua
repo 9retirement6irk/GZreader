@@ -2,9 +2,10 @@
 -- the hall in gzreader_bingoscreen.lua): this Kindle joins a real hub as Will;
 -- Maya plays from outside (her own device token, through the hub's API).
 -- The board asks how to play; Will starts a room; Maya joins (the hall hears
--- it from the hub while open); Maya calls a ball (the hub draws it); a claim
--- of Maya's that isn't a line; Will calls and daubs to a line; the room ends
--- with him the winner, in the hub and in the board's history.
+-- it from the hub while open); Maya is ready; Will sets the call time (his
+-- room: the choices) and is ready too, and the hub calls the first ball; a
+-- claim of Maya's that isn't a line; Will daubs to a line as the hub calls;
+-- the room ends with him the winner, in the hub and in the board's history.
 --   bingo_hub.sh <tree>/koreader <out> [model]   (starts the hub and makes the codes)
 -- Checks in <out>/bingo-hub-checks.txt.
 local s = { start = 14 }
@@ -42,7 +43,7 @@ add({ fn = function(E)
     local d = top()
     local texts = {}
     for _i, row in ipairs(d and d.buttons or {}) do texts[#texts + 1] = row[1].text end
-    check(E, table.concat(texts, " | ") == "Your online games | New game with friends… | Open game (anyone on your hub can join) | Hand this Kindle to a friend… | New game on my own | Cancel", "Bingo on a Kindle joined to a hub: on my own, or with people on the hub? (" .. table.concat(texts, " | ") .. ")")
+    check(E, table.concat(texts, " | ") == "Your online games | Leaderboard | New game with friends… | Open game (anyone on your hub can join) | Hand this Kindle to a friend… | New game on my own | Cancel", "Bingo on a Kindle joined to a hub: on my own, or with people on the hub? (" .. table.concat(texts, " | ") .. ")")
     UIM():close(d)
     -- (Start a room, as "Open game" → "Start a game" does)
     require("gzreader_bingoroom").start(plugin(), function(room)
@@ -62,18 +63,44 @@ end, after = 8 })
 add({ shot = "bingo-hub-3-joined" })
 add({ fn = function(E)
     check(E, #E.room.players == 2 and hall().note == "Maya joined.", "the open hall hears it from the hub: Maya joined (" .. tostring(hall().note) .. ")")
-    maya("POST", "/api/v1/games/" .. E.room.id .. "/draw", { count = 1 })
+    maya("POST", "/api/v1/games/" .. E.room.id .. "/events", { kind = "ready", body = { ready = true } })
 end, after = 8 })
 add({ fn = function(E)
-    check(E, #E.room.calls == 1, "Maya calls: the hub draws the ball, and Will's hall shows it")
-    maya("POST", "/api/v1/games/" .. E.room.id .. "/events", { kind = "claim", body = { line = 1 } })
+    local Room = require("gzreader_bingoroom")
+    local label = select(2, Room.callButton(E.room))
+    check(E, #E.room.calls == 0 and hall().note == "Maya is ready." and label == "Ready" and Room.mayPace(E.room),
+        "Maya's Ready: the hall says so; no ball till Will's ready too; his Ready, and his room's call time (" .. tostring(hall().note) .. ")")
+end, after = 1 })
+add({ shot = "bingo-hub-4-ready" })
+add({ fn = function(_E) hall():pace() end, after = 3 })
+add({ shot = "bingo-hub-5-call-time" })
+add({ fn = function(E)
+    local d = top()
+    local rows = d and d.buttons or {}
+    local texts = {}
+    for _i, row in ipairs(rows) do for _j, b in ipairs(row) do texts[#texts + 1] = b.text end end
+    check(E, table.concat(texts, " | ") == "5 s | \u{2713} 8 s | 10 s | 15 s | 20 s | 30 s | 45 s | 60 s | Cancel",
+        "Will's call time: the choices, the room's own ticked (" .. table.concat(texts, " | ") .. ")")
+    if rows[1] and rows[1][1] then rows[1][1].callback() end -- (5 s)
+end, after = 6 })
+add({ fn = function(E)
+    local got = select(2, maya("GET", "/api/v1/games/" .. E.room.id))
+    check(E, type(got) == "table" and got.game and got.game.setup.every == 5 and E.room.every == 5 and hall().note == "A ball every 5 seconds now.",
+        "a ball every 5 seconds now, at the hub and in the hall")
+    -- (the tour's own: the hub's quickest, so it ends sooner)
+    require("gzreader_bingoroom").setEvery(plugin(), E.room, 3, function() end)
+    hall():call() -- (Will's Ready)
 end, after = 8 })
-add({ shot = "bingo-hub-4-false-claim" })
+add({ fn = function(E)
+    check(E, #E.room.calls >= 1, "Will's Ready too: the hub calls the first ball, and the hall shows it")
+    maya("POST", "/api/v1/games/" .. E.room.id .. "/events", { kind = "claim", body = { line = 1 } })
+end, after = 3 })
+add({ shot = "bingo-hub-6-false-claim" })
 add({ fn = function(E)
     check(E, not E.room.winner and hall().note == "Maya called BINGO, but it wasn't a line. Play on.", "Maya's claim isn't a line: the hall says so, and play goes on")
 end, after = 1 })
--- Will calls and daubs until he has a line (Maya doesn't daub)
-for _i = 1, 75 do
+-- Will daubs as the hub calls until he has a line (Maya doesn't daub): every ball by 240 seconds
+for _i = 1, 120 do
     add({ fn = function(E)
         local h = hall()
         if not h or E.room.winner then return end
@@ -87,7 +114,7 @@ for _i = 1, 75 do
     end, after = 2 })
 end
 add({ wait = 6 })
-add({ shot = "bingo-hub-5-won" })
+add({ shot = "bingo-hub-7-won" })
 add({ fn = function(E)
     local got = select(2, maya("GET", "/api/v1/games/" .. E.room.id))
     local g = type(got) == "table" and got.game or {}
