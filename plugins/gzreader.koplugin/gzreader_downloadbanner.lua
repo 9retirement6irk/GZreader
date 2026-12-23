@@ -76,7 +76,8 @@ DB.OTHERS = { ["print banner"] = true, ["wifi banner"] = true, ["update banner"]
 function DB.otherStrip()
     for _i, win in ipairs(UIManager._window_stack or {}) do
         local w = win.widget
-        if type(w) == "table" and DB.OTHERS[w.name] and not w.closed then return true end
+        -- (`gz_asks`: a bar that only asks, an update that's there; nothing's going on under it, so this one comes over it)
+        if type(w) == "table" and DB.OTHERS[w.name] and not w.closed and not w.gz_asks then return true end
     end
     return false
 end

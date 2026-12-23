@@ -908,6 +908,100 @@ function Update.installWhenQuiet(info, install)
     UIManager:scheduleIn(Update.READY_LOOK, look)
 end
 
+--[[ An update's there (touch screens). The owner, 2026-12-21: "make the update pop up show as a bar too with a button
+for changelog and a button to update and a button to cancel". In place of the window in the middle of the screen with
+the start of the notes, the bar asks:
+
+  GZreader 2026.12.21 is available               [ Changelog ] [ Update ] [ Cancel ]
+
+Changelog opens what came with that version (a release's notes, whole; a test build's newest changes) and the version
+installed now, in a window under the bar: the bar's keys stay in reach while it's read. Update downloads it (the bar
+then says how far, as before). Cancel puts the bar away. The bar stays until one of them is tapped, and the Kindle can
+be used under it meanwhile; a download's bar comes over it (gzreader_downloadbanner.lua). Kindles without a touch
+screen keep the window. ]]
+
+--- What the bar asks: the longest of these that fits beside its keys (`fits(text)`): the version whole; a test build by
+--- its last part (the build); that there's one.
+function Update.askWords(info, fits)
+    local version = tostring(info.version or "")
+    local full = T(info.beta and _("Test build %1 is available") or _("GZreader %1 is available"), version)
+    if fits(full) then return full end
+    local build = info.beta and version:match("%-beta%.(%w+)$")
+    if build then
+        local short = T(_("Test build %1 is available"), build)
+        if fits(short) then return short end
+    end
+    return _("An update is available")
+end
+
+--- What Changelog shows for the update `info`: the version installed now, what came with the new one (its notes, whole),
+--- that nothing of yours is lost, and where a release's page is.
+function Update.notesText(info)
+    local parts = { T(_("Installed now: %1"), Update.currentVersion()) }
+    local notes = type(info.notes) == "string" and info.notes:match("^%s*(.-)%s*$") or ""
+    if notes ~= "" then parts[#parts + 1] = notes end
+    parts[#parts + 1] = _("Your settings, books and reading progress are kept.")
+    if not info.beta and type(info.page) == "string" and info.page ~= "" then
+        parts[#parts + 1] = T(_("Full release notes: %1"), info.page)
+    end
+    return table.concat(parts, "\n\n")
+end
+
+--- Put Changelog's window away, if it's open.
+function Update.closeNotes()
+    local win = Update.notes_win
+    Update.notes_win = nil
+    if win then UIManager:close(win) end
+end
+
+--- Changelog on the asking bar: Update.notesText in a window that starts under the bar (as far from the screen's foot),
+--- so its top row isn't under the bar. One at a time.
+function Update.showNotes(info)
+    if Update.notes_win then return Update.notes_win end
+    local Screen = require("device").screen
+    local bar_h = Screen:scaleBySize(tonumber(require("gzreader_printbanner").HEIGHT) or 38)
+    local win = require("ui/widget/textviewer"):new{
+        title = T(info.beta and _("Test build %1") or _("GZreader %1"), tostring(info.version or "")),
+        text = Update.notesText(info),
+        height = Screen:getHeight() - 2 * (bar_h + Screen:scaleBySize(6)),
+    }
+    -- (closed by its own key, a tap beside it, or with everything else: not "open" any more)
+    local was_closed = win.onCloseWidget
+    win.onCloseWidget = function(self, ...)
+        if Update.notes_win == self then Update.notes_win = nil end
+        if was_closed then return was_closed(self, ...) end
+    end
+    Update.notes_win = win
+    UIManager:show(win)
+    return win
+end
+
+--- The update `info` is there: asked on the bar, with Changelog, Update and Cancel.
+function Update.ask(info)
+    Update.closeNotes()
+    local keys = {
+        { text = _("Changelog"), callback = function() Update.showNotes(info) end },
+        { text = _("Update"), strong = true, callback = function()
+            Update.closeNotes()
+            Update.closeBar()
+            if Update.installing then return end -- (started meanwhile: automatically, from the hub)
+            Log.info("update: Update tapped on the bar,", tostring(info.version))
+            -- Wi-Fi may have gone idle while the bar was up
+            require("gzreader_net").run(function() Update.download(info) end, { reason = "update" })
+        end },
+        { text = _("Cancel"), callback = function()
+            Update.closeNotes()
+            Update.closeBar()
+        end },
+    }
+    local B = require("gzreader_printbanner")
+    local function fits(text) return type(B.fitsBeside) ~= "function" or B.fitsBeside(text, keys) == true end
+    -- (`gz_asks`: nothing's going on under it, so a download's bar doesn't wait for it)
+    local bar = Update.newBar(Update.askWords(info, fits), { keys = keys, gz_asks = true })
+    Log.info("update: asked on the bar,", tostring(info.version))
+    return bar
+end
+
 --- Full flow from the menu: check, confirm, download (background), install, restart.
 function Update.run()
     -- (one at a time: one's downloading, its bar up; one that's ready brings its bar back)
@@ -919,6 +1013,7 @@ function Update.run()
         local bar = Update.barOn()
         local busy
         if bar then
+            Update.closeNotes() -- (an earlier question's Changelog: asked anew)
             Update.barNow(_("Checking for GZreader updates…"))
         else
             busy = InfoMessage:new{ text = _("Checking for GZreader updates…"), timeout = 0 }
@@ -939,7 +1034,7 @@ function Update.run()
             UIManager:show(InfoMessage:new{ text = text, timeout = 4 })
             return
         end
-        if bar then Update.closeBar() end
+        if bar then return Update.ask(info) end -- (asked on the bar: Changelog, Update, Cancel)
         local notes = info.notes ~= "" and ("\n\n" .. info.notes:sub(1, 600)) or ""
         UIManager:show(ConfirmBox:new{
             text = T(info.beta and _("Test build %1 is available (installed: %2).%3\n\nYour settings, books and reading progress are kept.")
