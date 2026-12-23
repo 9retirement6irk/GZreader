@@ -22177,6 +22177,8 @@ print("Fit pictures: bigger when the bars are hidden, and its options")
         return t
     end
     local top = src("modules/reader/patches/reader_top_status_bar.lua")
+    check(top:find("local function footer_toggled_off(footer)", 1, true) and top:find("local top_hidden = view ~= nil and (footer_toggled_off(footer)", 1, true),
+        "the margin calculation passes the footer to the same hidden-bar check as the painter")
     check(top:find('require("common/gz_header_reserve").margins(view, reserve, top_hidden, bottom_hidden)', 1, true)
         and top:find("bottom - (tonumber(self._gz_bottom_cut) or 0)", 1, true),
         "ZenOS's margins ask it, and take the status bar's room off the bottom margin")

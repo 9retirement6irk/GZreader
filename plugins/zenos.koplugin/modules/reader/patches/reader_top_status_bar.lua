@@ -1234,7 +1234,7 @@ local function apply_reader_top_status_bar()
                 local view = self.view
                 local footer = view and view.footer
                 local bottom_hidden = footer ~= nil and footer.mode_list ~= nil and footer.mode == footer.mode_list.off
-                local top_hidden = view ~= nil and (footer_toggled_off(view)
+                local top_hidden = view ~= nil and (footer_toggled_off(footer)
                     or ReaderStatusBar.isTopBarTapHidden(zen_plugin, footer))
                 local cut
                 reserve, cut = require("common/gz_header_reserve").margins(view, reserve, top_hidden, bottom_hidden)

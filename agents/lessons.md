@@ -11,6 +11,7 @@ Still true. Add to this, under the heading a lesson belongs to; don't re-learn i
 
 **ZenOS**
 - A GZreader wrapper round a function ZenOS reads upvalues from breaks ZenOS's patch (the keyboard patch, #464).
+- Since ZenOS 4.4.2, footer_toggled_off takes the footer. Check both the painter and the margin calculation after a merge. A hidden bar can still reserve space.
 - Don't gate taps on `ctx.editMode` (it's ZenOS's standing "hold to change", on by default): only holds.
 - Keep `zenos.koplugin/GZREADER` through upstream merges (ZenPM would otherwise update ZenOS to upstream).
 
