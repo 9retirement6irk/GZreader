@@ -13,6 +13,8 @@ return {
             { short = "ZenOS 4.4.2 brings improved sorting and optional vivid colours", text = "Sort by author first or last name, book count or progress. On supported colour screens try Settings → Display and light → Color → Vivid colors. This update also fixes reader status bar and font picker issues." },
             { short = "BookOrbit can find your magazine library automatically", text = "With a BookOrbit API key, a library refresh picks up a single library marked Files are magazine issues. Your manual choice stays in place until you choose Automatic under Books → Magazines." },
             { short = "Crop & Fill trims the paper around scanned pages", text = "In Layout → Fit pictures, choose Crop & Fill to enlarge a scan by trimming pale margins. The choice stays with the book. Select Fill to show the whole picture again." },
+            { short = "Scribe pen recovery, drawing sync and Wi-Fi retries", text = "After a display timeout, ink can resume after the full refresh. Offline drawing edits use the attachment on the correct note. The Kindle checks for a connection even when Wi-Fi comes back quietly." },
+            { short = "Closed games, Mahjong tiles and photo setup", text = "The games list refreshes when a room disappears. Updates keep the font used by Mahjong. Immich setup explains the optional permission to show your name." },
         },
     },
     {

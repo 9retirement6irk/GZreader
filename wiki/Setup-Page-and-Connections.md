@@ -36,7 +36,7 @@ You can type an address without `https://`. For a server on your home network GZ
 
 ## Immich
 
-Your [Immich](https://immich.app) album's photos for the sleep screen and Home: **Settings → Accounts and services → Photos**. You need the address and an API key (Immich → Account Settings → API Keys, with `album.read`, `asset.read` and `asset.view`).
+Your [Immich](https://immich.app) album's photos for the sleep screen and Home: **Settings → Accounts and services → Photos**. You need the address and an API key (Immich → Account Settings → API Keys, with `album.read`, `asset.read` and `asset.view`). Add `user.read` only to show the account name.
 
 If your Immich uses single sign-on, press **Sign in with single sign-on** on the setup page's Immich tab instead. You need to add the redirect address once, as for [Grimmory](#single-sign-on-sso--oidc).
 

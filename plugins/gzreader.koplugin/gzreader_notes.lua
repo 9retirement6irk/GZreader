@@ -726,13 +726,13 @@ function Notes.saveDrawing(plugin, memo, drawing)
     local att = Notes.ownDrawings(memo)[1]
     if drawing.removed then
         if not att then return end
-        Notes.enqueue(plugin, { op = "undraw", name = memo.name, attachment = att.name })
+        Notes.enqueue(plugin, { op = "undraw", name = memo.name, attachment = att.name, original = att.filename })
         for i, a in ipairs(memo.attachments or {}) do
             if a == att then table.remove(memo.attachments, i); break end
         end
         Log.info("notes: a drawing taken off a note")
     elseif att then
-        Notes.enqueue(plugin, { op = "redraw", name = memo.name, attachment = att.name,
+        Notes.enqueue(plugin, { op = "redraw", name = memo.name, attachment = att.name, original = att.filename,
             drawing = { path = drawing.path, filename = drawing.filename } })
         local src = io.open(drawing.path, "rb")
         local data = src and src:read("*a")
@@ -843,14 +843,14 @@ function Notes.saveDrawings(plugin, memo, list)
     for _i, d in ipairs(list or {}) do
         if d.removed then
             if d.att then
-                Notes.enqueue(plugin, { op = "undraw", name = memo.name, attachment = d.att.name })
+                Notes.enqueue(plugin, { op = "undraw", name = memo.name, attachment = d.att.name, original = d.att.filename })
                 for i, a in ipairs(memo.attachments or {}) do
                     if a.name == d.att.name then table.remove(memo.attachments, i); break end
                 end
                 Log.info("notes: a drawing taken off a note")
             end
         elseif d.att then
-            Notes.enqueue(plugin, { op = "redraw", name = memo.name, attachment = d.att.name,
+            Notes.enqueue(plugin, { op = "redraw", name = memo.name, attachment = d.att.name, original = d.att.filename,
                 drawing = { path = d.path, filename = d.filename } })
             local src = io.open(d.path, "rb")
             local data = src and src:read("*a")
@@ -1022,6 +1022,7 @@ function Notes.refresh(plugin, on_done, opts)
                 local left = {}
                 for _i, q in ipairs(store.queue or {}) do
                     if not gone[q.id] then
+                        Memos.resolveUpload(q, res.uploaded)
                         -- a note made whose drawings didn't all go: send only those left next time
                         local made = type(res.attached) == "table" and res.attached[q.id]
                         if made then q.op, q.name = "attach", made end

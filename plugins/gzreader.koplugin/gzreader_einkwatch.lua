@@ -66,10 +66,17 @@ function W.reset(screen)
         local r, why = PenMode.send(screen, 0)
         pen = r == 0 and "pen mode off" or ("pen mode off refused: " .. tostring(why))
         PenMode.on = false
+        PenMode.recovering = true
+        -- Never wait again on the marker abandoned by the driver.
+        if screen.marker ~= nil then screen.dont_wait_for_marker = screen.marker end
     end
     Log.warn("display: updates kept timing out;", pen .. "; the whole screen refreshed")
     local UIManager = require("ui/uimanager")
-    UIManager:nextTick(function() UIManager:setDirty("all", "full") end)
+    UIManager:nextTick(function()
+        UIManager:setDirty("all", "full")
+        -- The drawing hook now keeps ink queued until the repaint completes.
+        if okp then PenMode.recovering = false end
+    end)
 end
 
 --- Wraps `screen`'s update methods (once).

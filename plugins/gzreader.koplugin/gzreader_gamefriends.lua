@@ -257,9 +257,9 @@ function Friends.open(plugin, g, join, on_close)
     local spec = Screen().HUB_GAMES[g.kind]
     if not spec then return end
     local Room = require(spec.room)
-    Room.open(plugin, g.id, join, function(room)
+    HG().open(plugin, Room, g.id, join, function(room)
         require(spec.screen).show(plugin, { room = room, on_close = on_close })
-    end)
+    end, on_close)
 end
 
 --- An invite to you: Play (join it) or Not now (say no).

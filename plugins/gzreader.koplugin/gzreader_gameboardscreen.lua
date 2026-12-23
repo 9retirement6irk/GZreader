@@ -1263,7 +1263,7 @@ local function pageClass()
                 bb:paintRoundedRect(tx, ty, tw, th, Blitbuffer.COLOR_WHITE, r)
                 bb:paintBorder(tx, ty, tw, th, math.max(1, thin), black, r)
                 MS.drawFace(bb, tx, ty, tw, th, sp[3], function(str, px, bold)
-                    local f = bold and Font:getFace("smallinfofontbold", sizeFor(px)) or face("NotoSansCJKsc-Regular.otf", sizeFor(px), "cfont")
+                    local f = bold and Font:getFace("smallinfofontbold", sizeFor(px)) or face(MS.TILE_FONT, sizeFor(px), "cfont")
                     local t = TextWidget:new{ text = str, face = f }
                     self.widgets[#self.widgets + 1] = t
                     return t
