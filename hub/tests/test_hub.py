@@ -2922,6 +2922,9 @@ class DailyPaperOnHub(HubCase):
                 return self.RSS.format(d=stamp, long="Long text. " * 400).encode(), "application/rss+xml"
             if url == "https://blog.example.com/feed?key=secret-in-address":
                 return self.ATOM.format(d=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())).encode(), "application/atom+xml"
+            if url == "https://local.example.com/rss":
+                return ("<rss><channel><title>Town News</title><item><title>Fair on Saturday</title><link>https://local.example.com/fair</link>"
+                        "<description>The fair opens at noon.</description></item></channel></rss>").encode(), "application/rss+xml"
             if url == "https://news.example.com/bridge":
                 return self.PAGE.encode(), "text/html; charset=utf-8"
             if url.endswith(".jpg"):
@@ -3078,6 +3081,93 @@ class DailyPaperOnHub(HubCase):
         self.hub.paper._keep(self.ids["will"], kept)
         self.assertEqual(self.hub.paper.warm(now), 0)
 
+    def preview(self, path, client=None):
+        client = client or self.web
+        for _try in range(40):
+            status, text, headers = client.get(path)
+            if "Making it" not in text:
+                return status, html.unescape(text), headers
+            time.sleep(0.2)
+        return status, html.unescape(text), headers
+
+    def test_household_settings_and_previews(self):
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        page = html.unescape(self.web.get("/dailypaper")[1])
+        for part in ("Make the paper on the hub", "Make it ahead each morning", "Whole stories", "The household's own feeds", "Preview the household's paper",
+                     'href="/dailypaper"'):
+            self.assertIn(part, page)
+        self.assertEqual(member.get("/dailypaper")[0], 404)
+        # the household's own feed, fewer stories a feed
+        form = {"csrf": self.web.csrf(), "on": "1", "ahead": "1", "hour": "5", "full": "1", "per_feed": "1", "per_section": "8",
+                "f_name_0": "Town News", "f_topic_0": "", "f_url_0": "local.example.com/rss", "f_url_1": "not an address"}
+        status, text, _h = self.web.post("/dailypaper/settings", form)
+        self.assertIn("Saved.", html.unescape(text))
+        self.assertIn("1 address wasn't one", html.unescape(text))
+        st = self.hub.paper.settings()
+        self.assertEqual((st["hour"], st["per_feed"], st["feeds"]), (5, 1, [{"url": "https://local.example.com/rss", "name": "Town News", "topic": "Around here"}]))
+        status, ed = self.ask("will")
+        self.assertEqual(status, 200)
+        self.assertEqual([s["topic"] for s in ed["sections"]], ["World", "Your feeds", "Around here"])
+        self.assertEqual(len(ed["sections"][0]["items"]), 1)
+        # a person's preview: their paper as a newspaper page, its pictures from the hub
+        status, text, headers = self.preview("/paper/%d/preview" % self.ids["will"])
+        self.assertEqual(status, 200)
+        for part in ("The Daily Paper", "Made on the hub", "Bridge opens", "Fair on Saturday", "Read it at World Desk", "Couldn't be reached: Gone."):
+            self.assertIn(part, text)
+        pic = re.search(r'<img src="/paper/pictures/([0-9a-f]{16})"', text)
+        self.assertTrue(pic)
+        self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+        conn = http.client.HTTPConnection("127.0.0.1", self.port)
+        conn.request("GET", "/paper/pictures/" + pic.group(1), headers={"Cookie": "gzhub_session=" + self.web.cookie})
+        got = conn.getresponse()
+        self.assertEqual((got.status, got.getheader("Content-Type"), got.read()), (200, "image/jpeg", self.JPEG))
+        conn.close()
+        self.assertIn("Preview will's paper", html.unescape(self.web.get("/users/%d?s=paper" % self.ids["will"])[1]))
+        # a member: their own, not someone else's
+        self.assertEqual(member.get("/paper/%d/preview" % self.ids["will"])[0], 404)
+        self.assertIn("Preview your paper", html.unescape(member.get("/users/%d?s=paper" % self.ids["maya"])[1]))
+        status, text, _h = self.preview("/paper/%d/preview" % self.ids["maya"], member)
+        self.assertEqual(status, 200)
+        self.assertIn("Your paper", text)
+        # the household's: GZreader's own feeds (out of reach here) and the household's
+        status, text, _h = self.preview("/dailypaper/preview")
+        self.assertIn("Fair on Saturday", text)
+        self.assertIn("Couldn't be reached: BBC News", text)
+        # turned off: Kindles make their own
+        self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "hour": "4", "per_feed": "5", "per_section": "8"})
+        self.assertEqual(self.call("will", "/api/v1/paper/edition", {"day": time.strftime("%Y-%m-%d"), "feeds": self.FEEDS}), (409, {"error": "off"}))
+        self.assertFalse(self.call("will", "/api/v1/checkin", {"paper": {"rev": 0}})[1]["paper"]["edition"])
+        self.assertIn("changed the household's daily paper", " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity")))
+
+    def test_the_papers_ai_setting(self):
+        self.hub.ai.set_key("sk-test")
+        s = self.hub.ai.settings()
+        s.update(on=True, paper_model="claude-haiku-5-5-cheap")
+        self.hub.ai.save(s)
+        summary = "A bridge opened today after years of work by the town, and the first people walked across it."
+        self.service.reply = lambda path, body: {"model": body["model"], "content": [{"type": "text", "text": summary}], "stop_reason": "end_turn",
+                                                 "usage": {"input_tokens": 1500, "output_tokens": 90}}
+        status, ed = self.ask("will", ai=True, ai_order=False)
+        self.assertEqual(ed["summaries"], 2)
+        self.assertEqual({x["body"]["model"] for x in self.service.seen}, {"claude-haiku-5-5-cheap"})
+        self.assertIn('id="ai-paper"', self.web.get("/ai/settings")[1])
+        self.assertIn("Daily paper summaries", self.web.get("/ai/settings")[1])
+        # a preview asks for nothing: the summaries already written only
+        asked = len(self.service.seen)
+        status, text, _h = self.preview("/paper/%d/preview" % self.ids["will"])
+        self.assertIn(summary, text)
+        self.assertEqual(len(self.service.seen), asked)
+        # off: no summaries for the paper through the hub's AI, even a Kindle's own ask
+        form = {"csrf": self.web.csrf(), "on": "1", "service": "claude", "model": "", "url": "", "limit": "", "paper_model": ""}
+        self.web.post("/ai/settings", form)
+        self.assertFalse(self.hub.ai.settings()["paper_on"])
+        self.hub.db.run("DELETE FROM paper_summaries")
+        status, ed = self.ask("will", ai=True, full=False)
+        self.assertNotIn("summaries", ed)
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Sum it up", "what": "paper"}), (403, {"error": "paper_off"}))
+        self.assertEqual(self.call("will", "/api/v1/ai/ask", {"text": "Explain", "what": "explain"})[0], 200)
+
     def test_units(self):
         from gzhub import dailypaper as P
         self.assertEqual(P.date("Tue, 17 Nov 2026 07:05:00 GMT"), 1794899100)
@@ -3107,6 +3197,8 @@ class DailyPaperOnHub(HubCase):
         for name in ("PER_FEED", "PER_SECTION", "MAX_TEXT", "FULL_ENOUGH", "MAX_FULL", "AI_MAX", "AI_TEXT", "AI_MIN", "AI_SUMMARY", "MAX_PICTURES"):
             self.assertRegex(lua, r"%s = %s\b" % (name, getattr(P, name) if name not in ("MAX_TEXT",) else 16000))
         self.assertIn(P.SUMMARY_SYSTEM[:60], lua.replace('"\n    .. "', ""))
+        for fid, url in P.DEFAULT_URLS.items():
+            self.assertRegex(lua, r'id = "%s",[^}]*url = "%s"' % (re.escape(fid), re.escape(url)))
 
 
 class SharedState(HubCase):
