@@ -19,7 +19,7 @@ From the top:
 - **Invites** appears just below Keep playing when someone invites you, even if you have no game going. Tap the row or select it with the 5-way and press to see who asked and choose **Play** or **Not now**.
 - **New invites** appear at each device hub check-in. With an updated hub and Wi-Fi connected, the board (including the Games tab), Friends and Your online games also check every 15 seconds while visible. The Kindle checks every two minutes elsewhere while awake. On a touch screen, tap **Open** on the bar at the top to see the invites in Friends. The bar goes away after eight seconds. A Kindle with keys shows a short message instead. Dismissing a notification leaves your invites in Friends.
 - With Wi-Fi connected, opening the board checks your hub. Tiles show **Invite**, **Your turn** or **Invite + turn**. Puzzle challenges appear on the puzzle’s own tile. Open Friends to refresh the board while it’s open.
-- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square, Hive Together, Word Search Race, Crossword Together), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles, Mahjong Turns) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane, Crazy Eights, Go Fish, Rummy, Last Card, Property Sets). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **Four tabs** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square, Hive Together, Word Search Race, Crossword Together), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles, Mahjong Turns) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane) and **Cards** (Crazy Eights, Go Fish, Rummy, Last Card, Property Sets). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
 - **The footer:** **Trophies** (how many you've won, the latest, and the next one with its progress), **This week** (days running, a square for each day, how many you've finished), and on a device joined to a [Device hub](Device-Hub) **Friends** (games waiting on you, invites, and the **Leaderboard** key). Tap a tile for its full page.
 
 On a colour screen each tab has its own colour, the play marks are blue, the trophy and its progress gold, and a day you played green.
@@ -27,13 +27,14 @@ On a colour screen each tab has its own colour, the play marks are blue, the tro
 - **Open any game** and it shows one menu:
   - **Continue**, when you have a game going;
   - **Your online games**, in Bingo, Mosaic, Mancala, Word Tiles, Hangman and Battleship on a device joined to a [Device hub](Device-Hub): every game you have going there (it says how many wait on you);
-  - **Theme…**, in the crossword, word search and scramble, to play a new game on another theme;
+  - **Theme…** changes the next game of Crossword, Word search, Scramble, Last Card, Property Sets or Property Lane. Each remembers its own choice. A saved hand or an existing room keeps its original theme. On the hub the host can still change the theme in the lobby.
+  - **Vs computer** starts a private game. On the Kindle it works offline. In a timed puzzle the computer tile shows the time to beat. In Hive Together and Crossword Together choose **Team up** to solve together instead.
   - **Difficulty…**, in the puzzles and word games, to choose how hard the next game is (see [Difficulty](#difficulty));
   - **New game with friends…** and **Open game (anyone on your hub can join)**, in the same games on a hub;
   - **New game vs computer** (in Bingo **New game on my own**; in the crossword, word search, scramble, maze and sudoku just **New game**). A word game's New game uses its theme again, with new words; one never played asks for a theme;
   - **Cancel**.
 
-  On a touch screen the menu is a sheet: the game's name and how it stands, one large key (**Continue**, or the new game on your own when nothing is going), the other ways to start a game as tiles with a line on what each does, your hub's rows (your online games with how many are waiting on you, challenges, the leaderboard) as a list, and Theme… and the like as small keys. **✕** or a tap beside it puts it away. On a colour Kindle the large key is in your accent colour and the badge is red. Kindles with keys get the same choices as a list. **Theme…** and **Difficulty…** open on the same kind of sheet: the question at the top, the answers as a list with a line on what each means, a tick on the one that holds, a › on an answer that opens another list (a category, a season), and the ✕ to put it away. A theme that can't be chosen yet is grey and says why under its name.
+  On a touch screen the menu is a sheet: the game's name and how it stands, one large key (**Continue**, or the new game on your own when nothing is going), the other ways to start a game as tiles with a line on what each does, your hub's rows (your online games with how many are waiting on you, challenges, the leaderboard) as a list, and Theme… and the like as small keys. **✕** or a tap beside it puts it away. On a colour Kindle the large key is in your accent colour and the badge is red. On a Kindle with a 5-way, move the outline with the arrows, press the centre to choose and use Back to close the menu. **Theme…** and **Difficulty…** open on the same kind of sheet: the question at the top, the answers as a list with a line on what each means, a tick on the one that holds, a › on an answer that opens another list (a category, a season), and the ✕ to put it away. A theme that can't be chosen yet is grey and says why under its name.
 - Each game keeps its own theme and place.
 - **Achievements**, under the games, is one panel: the trophies you've won on a shelf (the newest first) and the next one to win; this week (days running, how many you've finished, a square a day); and your latest finishes. Tap the trophies for the trophy cabinet, or this week or the latest for the score card.
 
@@ -280,7 +281,7 @@ The old game for two, on the dark squares of a board of eight by eight, twelve p
 
 ## Crazy Eights
 
-On **Tables**, invite up to five friends or start an open game. Anyone can join from a Kindle or the hub’s **Play** page. Each player sees their own hand and a count beside each name.
+On **Cards**, invite up to five friends or start an open game. Anyone can join from a Kindle or the hub’s **Play** page. Each player sees their own hand and a count beside each name.
 
 - Two players get seven cards each. With three to six players, everyone gets five.
 - Press an outlined card matching the rank or suit on top. An eight always fits. Press the suit you want next.
@@ -289,7 +290,7 @@ On **Tables**, invite up to five friends or start an open game. Anyone can join 
 
 ## Go Fish
 
-Choose **Tables → Go Fish** on a Kindle or the hub’s Play page. With two or three players everyone gets seven cards. With four to six everyone gets five.
+Choose **Cards → Go Fish** on a Kindle or the hub’s Play page. With two or three players everyone gets seven cards. With four to six everyone gets five.
 
 - Pick someone to ask, then press a rank in your hand. If only one person has cards to ask for, you go straight to picking a rank.
 - They give you every card of that rank. If they have none, you draw from the pond if you can. Find what you asked for either way and you get another turn.
@@ -297,7 +298,7 @@ Choose **Tables → Go Fish** on a Kindle or the hub’s Play page. With two or 
 
 ## Rummy
 
-Choose **Tables → Rummy** for one round of closed Rummy for two to six. Everyone keeps their cards private. Two players get ten cards each, three or four get seven, and five or six get six.
+Choose **Cards → Rummy** for one round of closed Rummy for two to six. Everyone keeps their cards private. Two players get ten cards each, three or four get seven, and five or six get six.
 
 - Draw from the deck or take the top discard. Then discard one card. A card taken from the discard pile has to stay in your hand this turn.
 - Sets are three or four of the same rank. Runs are three or more consecutive cards in one suit with ace low. A card can only belong to one group. The hub picks the grouping that leaves you the fewest points outside groups.
@@ -329,21 +330,27 @@ After you take a pair the next person plays. If the board has no available pairs
 
 ## Last Card
 
-Choose **Tables → Last Card**. The host chooses the theme and presses **Start**. Two to six players start with five cards each.
+Choose **Cards → Last Card**. The host chooses the theme and presses **Start**. Two to six players start with five cards each.
 
 Use **AI theme** to generate a title and four suit names from a short description. A Kindle uses your configured AI provider. The web page uses the browser’s built-in language model when available, and also accepts names entered by hand. Review the names before sharing. They apply to this game only.
 
 - The left pile accepts its suit. The right accepts its number. Play an outlined card. The piles swap after every play. If the card fits both piles, pick which one gets it and take another turn.
-- When nothing fits, draw once. The turn passes. If the stock is empty, the hub recycles older discards.
+- A **1** skips the next player. A **3** reverses direction and acts as a skip with two players. A **5** gives the next player two cards. A **7** always fits and lets you call the next suit. A bridge gives one extra turn even if the card would also skip someone.
+- When nothing fits, draw once. Play the drawn card if it fits. Otherwise the turn passes. Old discards refill the stock.
 - First out wins. After 120 turns or if everyone has to pass, fewest cards wins. Equal leaders tie.
 
 ## Property Sets
 
-Choose **Tables → Property Sets** for two to six. The host picks a theme and presses **Start**. Use **AI theme** to create new district names as in Last Card.
+Choose **Cards → Property Sets** for two to six. The host picks a theme and presses **Start**. Use **AI theme** to create new district names as in Last Card.
 
-Take one of four properties each turn. The market refills after each choice. Every property earns one point. A Home, Shop and Park in the same district earn five extra points as a set. Two different buildings in an unfinished set earn one extra point. A building can only count towards one bonus.
+Play one of your four private cards each turn. A replacement comes from the deck. Your buildings, coins and score are public.
 
-Everyone takes eight turns. Highest score wins. Equal leaders tie. Your collection and score are public.
+- Build a property for one point. A Home, Shop and Park in the same district earn five extra points. Two different buildings left over in a district earn one extra point per pair.
+- Choose **Bank a card**, then tap any card to turn it into two coins. Each pair of coins is worth one point.
+- **Rent** collects one coin plus one per finished district from each other player, up to what they have.
+- **Bid** pays two coins to the next player for their newest building outside a complete set. If you cannot pay or there is no eligible building, the card goes to your bank.
+
+Everyone takes twelve turns. Highest score wins. Equal leaders tie. Games already started with the public market finish under their original rules.
 
 ## Property Lane
 
@@ -411,6 +418,7 @@ The rest:
 - **Hangman's word, Battleship's fleets and Five Letters' words are kept by the hub**, not by the other players' Kindles: a guess or a shot asks the hub, which says what's there. They're shown to everyone when the game is over. These games need the hub updated to this version: an older hub says so when you start one.
 - **Leave** closes the board and keeps the game: **Your online games** opens it again. In Mosaic, Mancala, Word Tiles, Battleship and Five Letters you can also **give up**; in Hangman, whoever chose the word can end the game, and a lone guesser can give up.
 - A win goes in your history and achievements like any other.
+- **Play again** stays above the available categories. Choose **Words**, **Puzzles**, **Tables** or **Cards** to see other games for the same number of players. The category you just played opens first when it has an alternative.
 - **When a game ends**, its table asks what next: **Play again** (the same game with the same people, set up as before, such as Word Tiles' turn limit), another game with them (the games that take that many people: with one other person, any of the nine; with two or three, Word Tiles, Hangman, Bingo or Five Dice; with four or five, Bingo or Five Dice; with more, Bingo), or **Not now**. The others are asked as with New game with friends, and the new game's table opens. If someone is still at the finished game when you ask, your invite comes up there at once, with **Play**, **No thanks** and **Not now**. If two of you press Play again at once, you play one game. **New game** on a finished game asks again. Each game asks once on a Kindle, so a finished game opened later doesn't ask by itself. A game closed on the hub's Games page doesn't ask.
 - **New game** in a game you're playing on your own shows the same menu (without Continue): your online games, with friends, an open game, or **New game vs computer**.
 - **People without a Kindle**: in **New game with friends…**, tap **People without a Kindle** for each seat you want for them. When you invite, the Kindle shows your hub's short address (such as `hub.example.com/join`), a six-digit code and a QR code. They type the address and the code in any browser on a phone or a computer, or scan the QR code, then type their own name, and play with no account. Their phone must reach your hub: on your Wi-Fi, or anywhere if your hub is on the internet. The code works for a day, until the seats are taken, and it opens only that game. **Play again** with them asks them again, and their page follows. Their browser remembers them, so at the same address later they get back to their games. Closed the code too soon? **Friends** → your game → **Show code** gives a new code; the first still works. A guest you invited again who is on another phone: **QR code** on that invite gives them a link of their own.

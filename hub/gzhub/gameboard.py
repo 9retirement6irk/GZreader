@@ -1,5 +1,5 @@
 """The game board on the hub's Play tab, laid out as a Kindle lays its own out (gzreader_gameboardscreen.lua): "Keep
-playing", the invites, the games under three tabs (Words, Puzzles, Tables) with how each stands, and Trophies, This
+playing", the invites, the games under four tabs (Words, Puzzles, Tables, Cards) with how each stands, and Trophies, This
 week and Friends at the foot. /play/api/board gives it to the page's script (static/play.js), which draws it.
 
 Every game on a Kindle's board is here. The ones played on your own (the crossword, the word search, the scramble, the
@@ -20,7 +20,7 @@ from .games import TABLE_KINDS
 GAMES = ["cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship",
          "wordguess", "groups", "hive", "square", "pattern", "triangles"]
 TABS = [{"id": "words", "title": "Words", "colour": "#1c7ed6"}, {"id": "puzzles", "title": "Puzzles", "colour": "#2b8a3e"},
-        {"id": "tables", "title": "Tables", "colour": "#e8590c"}]
+        {"id": "tables", "title": "Tables", "colour": "#e8590c"}, {"id": "cards", "title": "Cards", "colour": "#7048a8"}]
 TAB_OF = {"cross": "words", "words": "words", "scramble": "words", "wordtiles": "words", "hangman": "words", "wordguess": "words",
           "groups": "words", "hive": "words", "square": "words", "maze": "puzzles", "sudoku": "puzzles", "mosaic": "puzzles",
           "mahjong": "puzzles", "pattern": "puzzles", "triangles": "puzzles", "bingo": "tables", "mancala": "tables", "battleship": "tables"}
@@ -30,11 +30,13 @@ NAMES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "
          "square": "Letter Square", "pattern": "Pattern Tiles", "triangles": "Triangles"}
 MODES = {"words": "wordrace", "hive": "sharedhive", "cross": "sharedcross", "mahjong": "mahjongturns"}
 ROOMS = ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship") + TABLE_KINDS
-# (the tables the hub referees, gzhub/tables.py: with people only, after the others on the Tables tab)
+# (the tables the hub referees, gzhub/tables.py: with people only, after the other games)
 for _kind in TABLE_KINDS:
     GAMES.append(_kind)
     TAB_OF[_kind] = "words" if _kind in ("sharedhive", "wordrace", "sharedcross") else "puzzles" if _kind == "mahjongturns" else "tables"
     NAMES[_kind] = tables.GAMES[_kind].TITLE
+for _kind in ("crazyeights", "gofish", "rummy", "lastcard", "propertysets"):
+    TAB_OF[_kind] = "cards"
 # (played on your own and with people too: the card is the game on your own, with the hub's games of it besides)
 BOTH = ("wordguess",)
 KEEP = 2
@@ -239,6 +241,8 @@ def board(hub, me, now=None, manager=False):
             card.update(how=how, note="Started" if mine else None, room=True, off=kind in off, table=kind in TABLE_KINDS,
                         what=tables.GAMES[kind].WHAT if kind in TABLE_KINDS else None,
                         rooms=sorted(rooms.get(kind, []), key=lambda r: (not r["my_turn"], not r["invited"], r["can_join"], -r["updated"])))
+            if kind in TABLE_KINDS and tables.GAMES[kind].THEME_NAMES:
+                card["table_themes"] = tables.GAMES[kind].THEME_NAMES
             if asked:
                 card["badge"] = "Invite + turn" if yours else "Invite"
             elif yours:

@@ -20,20 +20,22 @@ local function deal(P,s,n,size)
     s.deck,s.used,s.hands,s.turns = deck(P,n),{},{ {},{} },0
     for _=1,size do draw(s,1);draw(s,2) end
 end
+local powers = { [1]=" Skip", [3]=" Turn", [5]=" +2", [7]=" Wild" }
 local function hand(s,legal,theme)
     local cards = {}
     for i,c in ipairs(s.hands[1]) do
         local act = not s.over and legal(c) and "play:"..i or nil
-        cards[i] = {t=theme and tostring(number(c)) or ranks[rank(c)],suit=(theme or suits)[suit(c)],act=act}
+        cards[i] = {t=theme and (number(c)..(s.powers and powers[number(c)] or "")) or ranks[rank(c)],suit=(theme or suits)[suit(c)],act=act}
     end
     return {type="hand",cards=cards}
 end
-local themes = { {"Reef","Wave","Shell","Sail"}, {"Moon","Sun","Star","Comet"}, {"Rose","Lily","Fern","Ivy"}, {"Owl","Hare","Fox","Bear"} }
+local presets = require("gzreader_tablethemes")
+local themes = presets.suits
 local function setting(P,s,act)
     if act=="init" then s.theme=1 end
     if act=="theme" then s.theme=s.theme%#themes+1 end
     if not s.started and act~="start" then
-        return P.view(s,"Choose a theme","Choose the names to play with.",{P.text(table.concat(themes[s.theme]," · "))},
+        return P.view(s,"Choose a theme","Choose the names to play with.",{P.text(table.concat((s.laneThemes and presets.districts or themes)[s.theme]," · "))},
             {P.button("theme","Change theme"),P.button("start","Start")})
     end
     s.started = true
@@ -47,17 +49,18 @@ local function shed(P,s,act)
         if setup then return setup end
     end
     if act=="start" or act=="init" then
-        deal(P,s,last and 56 or 52,7)
+        deal(P,s,last and 56 or 52,last and 5 or 7)
+        s.powers = last
         s.tops,s.passes = {table.remove(s.deck)},0
         if last then s.tops[2] = table.remove(s.deck) end
         s.suit = suit(s.tops[1])
     end
     local theme = last and themes[s.theme] or nil
     local function sides(c)
-        return suit(c)==suit(s.tops[1]),number(c)==number(s.tops[2])
+        return suit(c)==(s.called or suit(s.tops[1])),number(c)==number(s.tops[2])
     end
     local function fits(c)
-        if last then local a,b=sides(c); return a or b end
+        if last then local a,b=sides(c); return a or b or (s.powers and number(c)==7) end
         return rank(c)==8 or suit(c)==s.suit or rank(c)==rank(s.tops[1])
     end
     local function moves(p)
@@ -72,7 +75,8 @@ local function shed(P,s,act)
             if #moves(p)>0 then return end
             local c = draw(s,p)
             s.passes = c and 0 or s.passes+1
-            again = not last and c and fits(c)
+            again = (not last or s.powers) and c and fits(c)
+            if again and s.powers then return false end
         else
             local c = cards[index]
             if not c or not fits(c) then return end
@@ -82,10 +86,23 @@ local function shed(P,s,act)
                     if p==1 and not side then s.bridge=index; return end
                     again,s.bridge=true,nil
                 end
-                side = side or (left and 1 or 2)
+                side = side or ((left or not right) and 1 or 2)
                 s.used[#s.used+1]=s.tops[side]
                 s.tops[side]=c
                 s.tops[1],s.tops[2]=s.tops[2],s.tops[1]
+                s.called=nil
+                if s.powers and #cards>1 then
+                    local power=number(c)
+                    if power==1 or power==3 then
+                        again=true
+                    elseif power==5 then
+                        draw(s,3-p)
+                        draw(s,3-p)
+                    elseif power==7 then
+                        if p==1 then s.choose,s.keep=true,again
+                        else s.called=suit(cards[index==1 and 2 or 1]) end
+                    end
+                end
             else
                 s.used[#s.used+1]=s.tops[1]
                 s.tops[1],s.suit=c,suit(c)
@@ -97,7 +114,7 @@ local function shed(P,s,act)
             s.passes=0
         end
         s.turns=s.turns+1
-        if #cards==0 or s.passes>=2 or s.turns>=240 then
+        if #cards==0 or s.passes>=2 or s.turns>=(s.powers and 120 or 240) then
             s.over=true
             local diff=#s.hands[2]-#s.hands[1]
             s.result=diff>0 and "You win!" or diff<0 and "Computer wins" or "Draw"
@@ -108,7 +125,11 @@ local function shed(P,s,act)
     if act=="draw" then reply=play(1)
     elseif act and act:match("^play:") then reply=play(1,tonumber(act:sub(6)))
     elseif s.bridge and (act=="left" or act=="right") then reply=play(1,s.bridge,act=="left" and 1 or 2)
-    elseif s.choose and act and act:match("^suit:") then s.suit,s.choose,reply=tonumber(act:sub(6)),nil,true end
+    elseif s.choose and act and act:match("^suit:") then
+        local pick=tonumber(act:sub(6))
+        if last then s.called,reply,s.keep=pick,not s.keep,nil else s.suit,reply=pick,true end
+        s.choose=nil
+    end
     if reply then
         while not s.over do
             local options=moves(2)
@@ -119,16 +140,28 @@ local function shed(P,s,act)
     local status
     local buttons = {}
     if last then
-        status = "Left: "..theme[suit(s.tops[1])].." · Right: "..number(s.tops[2])
+        status = "Left: "..theme[s.called or suit(s.tops[1])].." · Right: "..number(s.tops[2])
     else status = "Match "..ranks[rank(s.tops[1])].." or "..suits[s.suit] end
     if s.choose then
         status="Choose the suit"
-        for i,v in ipairs(suits) do buttons[i]=P.button("suit:"..i,v) end
+        for i,v in ipairs(theme or suits) do buttons[i]=P.button("suit:"..i,v) end
     elseif s.bridge then status="Bridge! Choose a pile";buttons={P.button("left","Left"),P.button("right","Right")}
     elseif #moves(1)==0 then buttons={P.button("draw",#s.deck+#s.used>0 and "Draw" or "Pass")} end
     local rules=last and "Match the left suit or right number. Piles swap. Match both and play again. Empty your hand first."
         or "Match rank or suit. An eight changes the suit. If blocked, draw. Empty your hand first."
-    return P.view(s,status,rules,{hand(s,function(c) return not s.choose and not s.bridge and fits(c) end,theme)},buttons)
+    if s.powers then
+        rules=rules.." A 1 skips, a 3 reverses (skips with two), a 5 gives them two cards. A 7 always fits and calls the next suit. Draw if stuck, then play if you can. Fewest cards wins after 120 turns."
+    end
+    local areas={}
+    if last then
+        areas[1]={type="hand",cards={
+            {t=tostring(number(s.tops[1])),suit=theme[s.called or suit(s.tops[1])]},
+            {t=tostring(number(s.tops[2])),suit=theme[suit(s.tops[2])]},
+        }}
+        areas[2]=P.text("Your hand")
+    end
+    areas[#areas+1]=hand(s,function(c) return not s.choose and not s.bridge and fits(c) end,theme)
+    return P.view(s,status,rules,areas,buttons)
 end
 C.crazyeights,C.lastcard=shed,shed
 
@@ -256,14 +289,8 @@ local function value(plots)
     end
     return points,labels
 end
-function C.propertysets(P,s,act)
-    local setup=setting(P,s,act)
-    if setup then return setup end
-    if act=="start" then
-        s.deck=P.shuffle(P.array(36,function(i) return (i-1)%12+1 end))
-        s.market=P.array(4,function() return table.remove(s.deck) end)
-        s.plots={{},{}}
-    end
+-- Old saves keep their public market and original scoring.
+local function market(P,s,act)
     local function buy(p,i)
         table.insert(s.plots[p],s.market[i])
         s.market[i]=table.remove(s.deck)
@@ -294,8 +321,93 @@ function C.propertysets(P,s,act)
         {{type="hand",cards=cards},P.text("Home / Shop / Park"),{type="sheet",cols={{t="You"},{t="Computer"}},rows=rows}})
 end
 
+local RENT, BID = 13, 14
+local function districtCounts(plots)
+    local counts, complete = {}, 0
+    for _,card in ipairs(plots) do counts[card]=(counts[card] or 0)+1 end
+    for i=1,12,3 do
+        if counts[i] and counts[i+1] and counts[i+2] then complete=complete+1 end
+    end
+    for i=#plots,1,-1 do
+        local c=plots[i]
+        local a=c-(c-1)%3
+        if counts[c]>math.min(counts[a] or 0,counts[a+1] or 0,counts[a+2] or 0) then return complete,i end
+    end
+    return complete
+end
+
+function C.propertysets(P,s,act)
+    local setup=setting(P,s,act)
+    if setup then return setup end
+    if s.market then return market(P,s,act) end
+    if act=="start" then
+        s.deck=P.shuffle(P.array(108,function(i) return i<=84 and (i-1)%12+1 or RENT+i%2 end))
+        s.hands,s.plots,s.cash,s.round={{},{}},{{},{}},{2,2},0
+        for _=1,4 do draw(s,1);draw(s,2) end
+    end
+    local function play(p,index,bank)
+        local card,other=s.hands[p][index],3-p
+        s.hands[p][index]=table.remove(s.deck)
+        local complete=districtCounts(s.plots[p])
+        local _,target=districtCounts(s.plots[other])
+        if bank or (card==BID and (s.cash[p]<2 or not target)) then
+            s.cash[p]=s.cash[p]+2
+            return "banked a card"
+        elseif card==RENT then
+            local paid=math.min(1+complete,s.cash[other])
+            s.cash[p],s.cash[other]=s.cash[p]+paid,s.cash[other]-paid
+            return "collected "..paid.." rent"
+        elseif card==BID then
+            s.cash[p],s.cash[other]=s.cash[p]-2,s.cash[other]+2
+            table.insert(s.plots[p],table.remove(s.plots[other],target))
+            return "bought a building"
+        end
+        table.insert(s.plots[p],card)
+        return "built a "..buildings[(card-1)%3+1]
+    end
+    if act=="bank" then s.banking=not s.banking end
+    local index=act and tonumber(act:match("^play:([1-4])$"))
+    if index then
+        play(1,index,s.banking)
+        s.banking=nil
+        s.round=s.round+1
+        local best,at=-1,1
+        for i,c in ipairs(s.hands[2]) do
+            local reward
+            if c==RENT then reward=math.min(1+districtCounts(s.plots[2]),s.cash[1])
+            elseif c==BID then reward=2
+            else
+                local before=value(s.plots[2])
+                table.insert(s.plots[2],c)
+                reward=value(s.plots[2])-before
+                table.remove(s.plots[2])
+            end
+            if reward>best then best,at=reward,i end
+        end
+        s.reply=play(2,at,best==0)
+    end
+    local a,yours=value(s.plots[1])
+    local b,theirs=value(s.plots[2])
+    s.scores={a+math.floor(s.cash[1]/2),b+math.floor(s.cash[2]/2)}
+    if s.round>=12 then P.finish(s,s.scores[1],s.scores[2]) end
+    local cards,rows={},{}
+    for i,c in ipairs(s.hands[1]) do
+        cards[i]={t=c==RENT and "Rent" or c==BID and "Bid" or buildings[(c-1)%3+1],
+            suit=c>=RENT and "Action" or themes[s.theme][math.floor((c-1)/3)+1],act=not s.over and "play:"..i or nil}
+        rows[i]={t=themes[s.theme][i],cells={{t=yours[i]},{t=theirs[i]}}}
+    end
+    rows[5]={t="Coins",cells={{t=tostring(s.cash[1])},{t=tostring(s.cash[2])}}}
+    local status=(s.banking and "Bank a card" or "Play a card").." · "..math.min(s.round+1,12).." of 12"
+    local note=s.reply and "Computer "..s.reply or "Home / Shop / Park"
+    return P.view(s,status,
+        "Play one card each turn. A building scores one. Home, Shop and Park together score five extra. A leftover pair scores one extra. Bank any card for two coins (one point). Rent takes one coin plus one per complete district, up to their balance. Bid pays two coins for their newest building outside a set, or banks if impossible. Most points after 12 turns wins.",
+        {{type="hand",cards=cards},P.text(note),{type="sheet",cols={{t="You"},{t="Computer"}},rows=rows}},
+        {P.button("bank",s.banking and "Cancel" or "Bank a card")})
+end
+
 -- Short offline match: 15 rounds. Cash and purchased sites both count at the finish.
 function C.propertylane(P,s,act)
+    if act=="init" then s.laneThemes=true end
     local setup=setting(P,s,act)
     if setup then return setup end
     if act=="start" then
@@ -304,7 +416,7 @@ function C.propertylane(P,s,act)
     local function place(at)
         local price=80+math.floor(at/4)*20
         local district=math.floor(at/10)+1
-        local label=themes[s.theme][district].." "..at%10
+        local label=(s.laneThemes and presets.districts or themes)[s.theme][district].." "..at%10
         return price,district,label
     end
     local function buy(p)

@@ -149,15 +149,16 @@ Screen_.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "bingo", "mosa
     "hive", "square", "pattern", "triangles" }
 -- (the tables the hub referees, after the others: gzreader_tablegames.lua)
 for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.GAMES[#Screen_.GAMES + 1] = kind end
--- (eighteen, under three tabs: Screen_.inTab)
--- The games are shown a kind at a time, under three tabs (the owner chose this over pages, 2026-12-15): Words,
--- Puzzles, Tables. A tab's games lie three across. Over the tabs, "Keep playing": the games that are going.
+-- (eighteen, under four tabs: Screen_.inTab)
+-- The games are shown a kind at a time, under four tabs (the owner chose this over pages, 2026-12-15): Words,
+-- Puzzles, Tables, Cards. A tab's games lie three across. Over the tabs, "Keep playing": the games that are going.
 -- A swipe, a tap on a tab, the page keys or the 5-way off the end of a row change the tab.
 Screen_.COLUMNS = 3
 Screen_.TABS = {
     { id = "words", title = _("Words"), colour = "#1c7ed6" },
     { id = "puzzles", title = _("Puzzles"), colour = "#2b8a3e" },
     { id = "tables", title = _("Tables"), colour = "#e8590c" },
+    { id = "cards", title = _("Cards"), colour = "#7048a8" },
 }
 -- (which tab each game is under)
 Screen_.TAB_OF = {
@@ -167,6 +168,7 @@ Screen_.TAB_OF = {
     bingo = "tables", mancala = "tables", battleship = "tables",
 }
 for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.TAB_OF[kind] = "tables" end
+for _, kind in ipairs({ "crazyeights", "gofish", "rummy", "lastcard", "propertysets" }) do Screen_.TAB_OF[kind] = "cards" end
 Screen_.TAB_OF.sharedhive = "words"
 Screen_.TAB_OF.wordrace = "words"
 Screen_.TAB_OF.sharedcross = "words"
@@ -620,8 +622,12 @@ for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do
 end
 
 --- What a game's "on your own" new game says: against the computer, or just a new one.
+function Screen_.hasOpponent(kind)
+    return kind == "mancala" or kind == "wordtiles" or kind == "mosaic" or kind == "battleship"
+end
+
 function Screen_.aloneText(kind)
-    if kind == "mancala" or kind == "wordtiles" or kind == "mosaic" or kind == "battleship" then return _("New game vs computer") end
+    if Screen_.hasOpponent(kind) then return _("New game vs computer") end
     if kind == "hangman" then return _("New game on my own") end
     if kind == "bingo" or kind == "wordguess" then return _("New game on my own") end
     return _("New game")
@@ -682,6 +688,28 @@ function Screen_.askLevel(plugin, kind, h)
     return dialog
 end
 
+function Screen_.askTableTheme(plugin, kind, h)
+    local themes = require("gzreader_tablethemes")
+    local now = themes.index(plugin, kind)
+    local title = T(_("%1 · Theme"), Screen_.gameName(kind))
+    local items, buttons, dialog = {}, {}
+    local function back() Screen_.gameMenu(plugin, kind, h) end
+    for i, name in ipairs(themes.names[kind]) do
+        local function choose()
+            UIManager:close(dialog)
+            themes.set(plugin, kind, i)
+            back()
+        end
+        items[i] = { text = _(name), checked = i == now, callback = choose }
+        buttons[i] = { { text = (i == now and "✓ " or "") .. _(name), callback = choose } }
+    end
+    buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog); back() end } }
+    dialog = Screen_.pickSheet(title, _("For your next new game."), items, back)
+        or require("ui/widget/buttondialog"):new{ title = title, buttons = buttons }
+    UIManager:show(dialog)
+    return dialog
+end
+
 function Screen_.gameMenu(plugin, kind, h)
     local HG = require("gzreader_hubgames")
     local spec = Screen_.HUB_GAMES[kind]
@@ -704,11 +732,16 @@ function Screen_.gameMenu(plugin, kind, h)
             function() require("gzreader_gamefriends").showGames(plugin, kind) end,
             { group = "hub", label = _("Your online games"), badge = waiting > 0 and T(_("%1 waiting on you"), waiting) or nil })
     end
-    if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick, { group = "extra" }) end
+    local themes = require("gzreader_tablethemes")
+    if themes.names[kind] then
+        local chosen = themes.names[kind][themes.index(plugin, kind)]
+        buttons[#buttons + 1] = row(T(_("Theme: %1…"), _(chosen)), function() Screen_.askTableTheme(plugin, kind, h) end, { group = "setting" })
+    end
+    if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick, { group = "setting" }) end
     -- (how hard the next new game is: gzreader_gamelevel.lua)
     local Level = require("gzreader_gamelevel")
     if Level.has(kind) then
-        buttons[#buttons + 1] = row(T(_("Difficulty: %1…"), Level.name(Level.of(plugin, kind))), function() Screen_.askLevel(plugin, kind, h) end, { group = "extra" })
+        buttons[#buttons + 1] = row(T(_("Difficulty: %1…"), Level.name(Level.of(plugin, kind))), function() Screen_.askLevel(plugin, kind, h) end, { group = "setting" })
     end
     -- (a one-player puzzle with friends: the same one for each, fastest wins: gzreader_challenge.lua)
     local Ch = require("gzreader_challenge")
@@ -720,7 +753,7 @@ function Screen_.gameMenu(plugin, kind, h)
     end
     if Ch.PACE and Ch.PACE[kind] and h.after_challenge then
         local label = T(_("Race the computer (%1)"), Ch.timeText(Ch.PACE[kind]))
-        buttons[#buttons + 1] = row(label, function() Ch.trial(plugin,kind,h.after_challenge) end, { group="extra" })
+        buttons[#buttons + 1] = row(label, function() Ch.trial(plugin,kind,h.after_challenge) end, { group="new", id="computer", label=h.practice and _("Race clock") or _("Vs computer"), note=Ch.timeText(Ch.PACE[kind]) })
     end
     if hub_on and Ch.GAMES[kind] then
         buttons[#buttons + 1] = row(_("Challenge friends…"), function() Ch.ask(plugin, kind, h.after_challenge) end,
@@ -757,28 +790,29 @@ function Screen_.gameMenu(plugin, kind, h)
         end
         if kind == "sharedcross" or kind == "sharedhive" then
             buttons[#buttons + 1] = row(_("With the computer"), function() h.practice("team") end,
-                { group = "new", id = "friends", note = _("Solve together offline") })
+                { group = "new", id = "friends", label = _("Team up"), note = _("With computer") })
         end
         buttons[#buttons + 1] = row(_("Against the computer"), function() h.practice("versus") end,
-            { group = "new", id = "alone", note = _("Offline on this Kindle") })
+            { group = "new", id = "computer", label = _("Vs computer"), note = _("Play offline") })
     end
     if h.alone then
-        buttons[#buttons + 1] = row(Screen_.aloneText(kind), h.alone, { group = "new", id = "alone", label = Screen_.aloneLabel(kind), note = _("Starts now, on this Kindle") })
+        buttons[#buttons + 1] = row(Screen_.aloneText(kind), h.alone, { group = "new", id = Screen_.hasOpponent(kind) and "computer" or "alone", label = Screen_.aloneLabel(kind), note = _("Play offline") })
     end
     buttons[#buttons + 1] = row(_("Cancel"), nil, { group = "cancel" })
     local name = Screen_.gameName(kind)
     local title = name
     if h.theme then title = title .. " · " .. h.theme end
     if guest then title = T(_("%1 · %2 plays as a guest"), title, guest) end
-    -- a touch screen: the sheet (the game, how it stands, one main key, tiles); keys: the list
+    -- The same tiles on touch and 5-way devices. Keep the list for other devices.
     local okt, touch = pcall(function() return require("gzreader_touch").on() end)
-    if okt and touch then
+    local dpad = not touch and Device.hasDPad and Device:hasDPad() and Device:hasKeys()
+    if okt and (touch or dpad) then
         local standing = {}
         if h.how == "started" then standing[#standing + 1] = _("You have a game going") end
         if h.theme then standing[#standing + 1] = T(_("theme: %1"), h.theme) end
         if guest then standing[#standing + 1] = T(_("%1 plays as a guest"), guest) end
         local oks, sheet = pcall(function()
-            return require("gzreader_gamemenu").new{ title = name, standing = #standing > 0 and table.concat(standing, " · ") or nil, buttons = buttons }
+            return require("gzreader_gamemenu").new{ title = name, dpad = dpad, standing = #standing > 0 and table.concat(standing, " · ") or nil, buttons = buttons }
         end)
         if oks and sheet then
             dialog = sheet
@@ -795,7 +829,7 @@ end
 
 --- A game's "on your own" tile on the sheet.
 function Screen_.aloneLabel(kind)
-    if kind == "mancala" or kind == "wordtiles" or kind == "mosaic" then return _("Vs computer") end
+    if Screen_.hasOpponent(kind) then return _("Vs computer") end
     if kind == "bingo" or kind == "wordguess" then return _("On my own") end
     return _("New game")
 end
@@ -1021,7 +1055,7 @@ local function pageClass()
         local label_face = face("NotoSerif-Bold.ttf", 10, "smallinfofontbold")
         local card_face = Font:getFace("smallinfofontbold", 14)
         local note_face = Font:getFace("smallinfofont", 12)
-        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Page keys: Words, Puzzles, Tables · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
+        local keys_hint = (not self.touch) and self:text(_("5-way: move · Press: open · Page keys: change tab · Back: close"), Font:getFace("smallinfofont", 12), room) or nil
         local bottom = H - frame - S(8) - (keys_hint and keys_hint:getSize().h + S(6) or 0)
         self.hint = keys_hint and { widget = keys_hint, y = bottom + S(4) } or nil
         local gap = S(10)
@@ -1084,7 +1118,7 @@ local function pageClass()
         for n, t in ipairs(Screen_.TABS) do
             local tab = { tab = n, on = n == tab_at, colour = t.colour, x = margin + (n - 1) * (tab_w + tab_gap), y = y, w = tab_w, h = tab_h,
                 run = function() return self:show(n) end }
-            tab.name = self:text(t.title, card_face, tab_w - S(40), n == tab_at and white or nil)
+            tab.name = self:text(t.title, card_face, tab_w - S(28), n == tab_at and white or nil)
             tab.count = self:text(tostring(#Screen_.inTab(n)), note_face, S(30), n == tab_at and white or nil)
             self.tabs[n] = tab
             self.items[#self.items + 1] = tab

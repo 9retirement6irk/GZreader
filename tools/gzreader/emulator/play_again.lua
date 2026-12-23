@@ -1,7 +1,5 @@
--- Play again at the end of a game with people (gzreader_gameagain.lua), on the game menu's sheet: a Battleship game
--- won against Maya (Play again, and the other seven games as tiles with their pictures), Maya asking first for
--- Mancala (Play, No thanks, Not now), a three-player Word Tiles game (the games for three: Hangman, Bingo, Five
--- Dice), and a Mancala game drawn (the other seven, Battleship's ship among them).
+-- Rematches on touch and 5-way Kindles. Check the first category, switch to Cards, receive an invitation,
+-- then try a three-player word game and a drawn Mancala game.
 -- No hub is asked: the people's names are set here, and nothing is tapped.
 --   GZ_EMU_MODEL=scribe|pw3 GZ_EMU_TREE=<tree>/koreader ./run.sh play_again.lua <out>
 -- GZ_EMU_COLOUR=1: colour is switched on and each shot is also painted in colour (<name>-colour.png).
@@ -70,8 +68,15 @@ add({ fn = function(E)
     local main
     for _i, p in ipairs(t.parts or {}) do if p.kind == "main" then main = p.label.text end end
     check(E, t.name == "game menu" and t.title == "You won!" and t.standing == "Battleship with Maya · You 17 · Maya 11" and main == "Play again"
-        and table.concat(ids, " ") == "game:wordtiles game:mancala game:mosaic game:hangman game:bingo game:wordguess game:fivedice" and label == "OR ANOTHER GAME WITH MAYA" and inside(t),
+        and table.concat(ids, " ") == "game:mancala game:bingo game:fivedice game:fourinarow game:categoryrush game:dotsandboxes game:checkers game:propertylane" and label == "OR ANOTHER GAME WITH MAYA" and inside(t),
         "Battleship won: \"" .. tostring(t.title) .. "\", Play again, and " .. #ids .. " other games as tiles under \"" .. tostring(label) .. "\"")
+    for _, r in ipairs(t.buttons) do if r[1].label == "Cards" then r[1].callback() end end
+end, after = 3 })
+shot("pa-1-cards")
+add({ fn = function(E)
+    local t = top()
+    check(E, table.concat(tiles(t), " ") == "game:crazyeights game:gofish game:rummy game:lastcard game:propertysets" and inside(t),
+        "all five cards fit on the same sheet")
     require("gzreader_gameagain").offer(E.page, { id = 43, kind = "mancala", by = 2, players = { 2 }, invited = { 1 }, state = "playing" })
 end, after = 4 })
 shot("pa-2-offer")
@@ -91,7 +96,7 @@ shot("pa-3-three")
 add({ fn = function(E)
     local t = top()
     local ids, label = tiles(t)
-    check(E, t.name == "game menu" and t.title == "Sam won" and table.concat(ids, " ") == "game:hangman game:bingo game:fivedice" and label == "OR ANOTHER GAME WITH MAYA AND SAM" and inside(t),
+    check(E, t.name == "game menu" and t.title == "Sam won" and table.concat(ids, " ") == "game:hangman game:sharedhive game:wordrace game:sharedcross" and label == "OR ANOTHER GAME WITH MAYA AND SAM" and inside(t),
         "three played Word Tiles: \"" .. tostring(t.title) .. "\"; the games for three: " .. table.concat(ids, ", "))
     E.page.again = { kind = "mancala" }
     E.page.room = { id = 45, me = 1, players = { 2, 1 }, winner = 0, seq = 30 }
@@ -101,7 +106,7 @@ shot("pa-4-draw")
 add({ fn = function(E)
     local t = top()
     local ids = tiles(t)
-    check(E, t.name == "game menu" and t.title == "A draw" and table.concat(ids, " ") == "game:wordtiles game:mosaic game:hangman game:battleship game:bingo game:wordguess game:fivedice" and inside(t),
+    check(E, t.name == "game menu" and t.title == "A draw" and table.concat(ids, " ") == "game:battleship game:bingo game:fivedice game:fourinarow game:categoryrush game:dotsandboxes game:checkers game:propertylane" and inside(t),
         "Mancala a draw: \"" .. tostring(t.title) .. "\"; the other games: " .. table.concat(ids, ", "))
     local f = io.open(E.out .. "/pa-checks.txt", "w"); f:write(table.concat(checks, "\n") .. "\n"); f:close()
 end, after = 1 })

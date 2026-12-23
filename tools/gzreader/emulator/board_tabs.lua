@@ -1,4 +1,4 @@
--- The game board's layout (gzreader_gameboardscreen.lua): Keep playing over three tabs (Words, Puzzles, Tables),
+-- The game board's layout (gzreader_gameboardscreen.lua): Keep playing over four tabs (Words, Puzzles, Tables, Cards),
 -- a tab's games three across, and a footer of Trophies, This week and (on a hub) Friends.
 --   GZ_EMU_MODEL=pw3|k3 GZ_EMU_TREE=<tree>/koreader ./run.sh board_tabs.lua <out>
 -- GZ_EMU_COLOUR=1: colour is switched on and each shot is also painted in colour (<name>-colour.png).
@@ -74,7 +74,7 @@ add({ fn = function(E)
         if c.name:getSize().w > c.w then named = false end
     end
     local ok_apart = apart(b.items)
-    check(E, #b.keep == 0 and #b.tabs == 3 and b.tabs[1].on and #b.cards == #GS.inTab(1) and b.cards[1].kind == "cross" and b.cards[4].y > b.cards[1].y and b.cards[4].x == b.cards[1].x
+    check(E, #b.keep == 0 and #b.tabs == 4 and b.tabs[1].on and #b.cards == #GS.inTab(1) and b.cards[1].kind == "cross" and b.cards[4].y > b.cards[1].y and b.cards[4].x == b.cards[1].x
         and inside and named and ok_apart, "nothing going: no Keep playing; the Words tab's games three across, every name fits (a card " .. b.cards[1].w .. " × " .. b.cards[1].h .. "), nothing over another")
     local f = b.foot
     check(E, f.tro and f.streak and (f.friends ~= nil) == FRIENDS and f.tro.y + f.tro.h <= b.dimen.h and f.tro.y >= b.cards[#b.cards].y + b.cards[#b.cards].h
@@ -98,9 +98,10 @@ add({ fn = function(E)
     local b = E.board
     local GS = require("gzreader_gameboardscreen")
     b:turn(1)
-    local stayed = GS.tab_at == 3
+    b:turn(1)
+    local stayed = GS.tab_at == 4 and #b.cards == 5 and b.cards[1].kind == "crazyeights"
     b:turn(-1); b:turn(-1); b:turn(-1)
-    check(E, stayed and GS.tab_at == 1 and #b.cards == #GS.inTab(1), "the Tables tab: all games, cards the same size; the tabs stop at each end")
+    check(E, stayed and GS.tab_at == 1 and #b.cards == #GS.inTab(1), "the Cards tab: all five games; the tabs stop at each end")
     -- the 5-way: from the first game, right along the row, then off its end to the next tab
     local moved = {}
     b:onGbMove("e"); moved[1] = b.items[b.focus].kind

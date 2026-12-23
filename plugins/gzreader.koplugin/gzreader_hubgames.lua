@@ -125,6 +125,7 @@ function HG.request(plugin, method, path, body, cb)
     cb = cb or function() end
     local st = plugin.store.hub
     if not Hub().connected(plugin) then return cb(nil, "not_connected") end
+    if method == "POST" and path == "/api/v1/games" and body then require("gzreader_tablethemes").apply(plugin, body) end
     local server, token, guest = st.server, st.token, HG.guest(plugin)
     require("gzreader_net").run(function()
         local id, action = path:match("^/api/v1/games/(%d+)/(%a+)")

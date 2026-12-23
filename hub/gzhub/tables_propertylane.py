@@ -329,6 +329,7 @@ def after_leaving(state, seat):
 
 
 class PropertyLane(tables.Rules):
+    THEME_NAMES = tuple(t["title"] for t in themes.THEMES)
     KIND, TITLE, V = "propertylane", "Property Lane", 1
     MIN, MAX = 2, 6
     SEAT_CHOICES = (2, 3, 4, 5, 6)
@@ -357,7 +358,8 @@ class PropertyLane(tables.Rules):
 
     # ---------------------------------------------------------------- the table
     def new(self, n, setup, rng):
-        return {"n": n, "phase": "setup", "opts": {"theme": themes.THEMES[0]["id"], "length": LENGTHS[0]}}
+        preset = next((t for t in themes.THEMES if t["title"] == setup.get("theme")), themes.THEMES[0])
+        return {"n": n, "phase": "setup", "opts": {"theme": preset["id"], "length": LENGTHS[0]}}
 
     def maker(self, state):
         """Whoever sets the game up: the first seat still at the table."""

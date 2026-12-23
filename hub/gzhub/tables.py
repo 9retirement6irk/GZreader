@@ -131,6 +131,7 @@ WHY = {
 class Rules:
     """A table game's rules. A state is plain JSON (dicts, lists, numbers, texts); seats are numbered from 0, in
     the order the players joined; `rng` is a random.Random (the hub's own dice)."""
+    THEME_NAMES = ()
     KIND, TITLE, V = "", "", 1
     MIN, MAX = 2, 2          # how many play
     SEAT_CHOICES = (2,)      # ...and what an open game is started for
@@ -322,11 +323,18 @@ def result_for(result, seats):
     return out
 
 
+def with_theme(kind, setup, theme):
+    """Use only a preset belonging to this game. Custom names go through the lobby."""
+    if kind in GAMES and theme in GAMES[kind].THEME_NAMES:
+        return dict(setup, theme=theme)
+    return setup
+
+
 def setup_for(kind, asked):
     """A new table's setup from what a device asked for: its seats and the game's own choices. The rules' number is
     the hub's, whatever the device said."""
     asked = asked if isinstance(asked, dict) else {}
-    return GAMES[kind].setup(asked.get("seats"), asked)
+    return with_theme(kind, GAMES[kind].setup(asked.get("seats"), asked), asked.get("theme"))
 
 
 def begin(hub, game, now=None):

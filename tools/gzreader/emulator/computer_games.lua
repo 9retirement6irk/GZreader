@@ -15,7 +15,7 @@ for k in ("sharedhive sharedcross wordrace mahjongturns fivedice fourinarow dots
     add({fn=function(E)
         E.w = require("gzreader_practice").open(plugin(), k, "versus")
         assert(E.w.room.practice and not E.w.watcher)
-        if k=="lastcard" or k=="propertysets" or k=="propertylane" then E.w:act("start") end
+        if k=="lastcard" or k=="propertysets" or k=="propertylane" then assert(E.w.room.practice.started) end
         if k=="propertylane" then E.w:act("roll") end
         if k=="fivedice" then E.w:act("roll",{}) end
         if k=="sharedhive" then
