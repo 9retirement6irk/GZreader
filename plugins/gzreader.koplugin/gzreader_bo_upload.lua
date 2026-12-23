@@ -193,7 +193,7 @@ function Upload.send(plugin, books, dock, on_done)
         os.remove(Upload.PROGRESS)
         closeDialog()
         if not state.hidden then
-            dialog = require("gzreader_progress"):new{
+            dialog = require("gzreader_noticebar").progress{
                 title = #books > 1 and T(_("Uploading “%1” to BookOrbit (%2 of %3)…"), book.title, state.i, #books)
                     or T(_("Uploading “%1” to BookOrbit…"), book.title),
                 subtitle = _("Press any key to hide; it carries on."),

@@ -312,7 +312,7 @@ function Dict.downloadNow(ui, after)
         return
     end
     local function go()
-        local msg = InfoMessage:new{ text = T(_("Downloading the dictionary (%1)…\nThis takes a minute or two."), Dict.SIZE_TEXT) }
+        local msg = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Downloading the dictionary (%1)…\nThis takes a minute or two."), Dict.SIZE_TEXT), held = true })
         UIManager:show(msg)
         UIManager:forceRePaint()
         UIManager:nextTick(function()

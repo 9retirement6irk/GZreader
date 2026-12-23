@@ -65,6 +65,9 @@ preload("device", { isKindle = function() return false end, hasKeys = function()
     hasKeyboard = function() return true end, model = "Kindle3",
     isTouchDevice = function() return false end, home_dir = WORK .. "/home",
     input = { group = { Back = {} } }, screen = magic() })
+-- (the bar across the top, gzreader_printbanner.lua, is a real widget: there's none here unless a test puts a stand-in
+-- in package.loaded, so what would be said on the bar, gzreader_noticebar.lua, is the message it was)
+preload("gzreader_printbanner", false)
 
 local captured = { progress = {} }
 preload("ui/widget/notification", { new = function(_, o) captured.notification = o.text; return o end })
@@ -22058,6 +22061,283 @@ print("Wi-Fi turned on by GZreader: no scan messages (touch Kindles)")
     Net.connecting = nil
     for f in pairs(UI.scheduled) do UI.scheduled[f] = nil end
     local _unused = orig_show
+end)()
+
+print("Messages on the bar across the top (gzreader_noticebar.lua): waits, notices, how far, and questions (touch screens)")
+;(function()
+    local NB = require("gzreader_noticebar")
+    local UIM = require("ui/uimanager")
+    local Dev = require("device")
+    local kept = { show = UIM.show, close = UIM.close, stack = UIM._window_stack, touch = Dev.isTouchDevice, scheduled = UI.scheduled,
+        banner = package.loaded["gzreader_printbanner"], progress = package.loaded["gzreader_progress"] }
+    UI.scheduled = {}
+    local shown, made, windows = {}, {}, {}
+    UIM._window_stack = {}
+    UIM.show = function(_s, w) shown[#shown + 1] = w; if type(w.onShow) == "function" then w:onShow() end end
+    -- (as KOReader: a widget is told it's closing whether or not it's still on the screen; the strip notes that it's closed)
+    UIM.close = function(_s, w) if type(w.onCloseWidget) == "function" then w:onCloseWidget() end end
+    local put_away = 0
+    package.loaded["gzreader_printbanner"] = {
+        new = function(_s, o)
+            o.set = function(self, tx, fr) self.text, self.frac = tx, fr end
+            o.onCloseWidget = function(self) self.closed = true; put_away = put_away + 1 end
+            made[#made + 1] = o
+            return o
+        end,
+        fits = function(t) return #t <= 50 end,
+        fitsBeside = function(t, keys) return #t <= 60 - 10 * #keys end,
+    }
+    package.loaded["gzreader_progress"] = { size = function(bytes) return string.format("%.1f MB", bytes / 1048576) end,
+        new = function(_s, o) o.window = true; windows[#windows + 1] = o; return o end }
+    -- (the timers set, as { seconds }, and one of them run)
+    local function timers()
+        local out = {}
+        for _fn, secs in pairs(UI.scheduled) do out[#out + 1] = secs end
+        table.sort(out)
+        return table.concat(out, ",")
+    end
+    local function ring(secs)
+        for fn, s in pairs(UI.scheduled) do if s == secs then UI.scheduled[fn] = nil; fn(); return true end end
+        return false
+    end
+    local function fresh() shown, made, windows = {}, {}, {}; for fn in pairs(UI.scheduled) do UI.scheduled[fn] = nil end end
+    -- (the caller's own message: what it gets back where the bar isn't used or the words don't fit)
+    local IM = { new = function(_s, o) o.is_message = true; return o end }
+
+    check(NB.line("Downloading the dictionary (12 MB)…\nThis takes a minute or two.") == "Downloading the dictionary (12 MB)… This takes a minute or two."
+        and NB.line(" a \n\n b ") == "a b" and NB.line(nil) == "", "notice bar: a message's lines are one line on the bar")
+    -- a Kindle with keys: the window it was, from the same table
+    Dev.isTouchDevice = function() return false end
+    local w_keys = NB.message(IM, { text = "Jumped to 62% from Grimmory.", timeout = 2, held = true })
+    check(#made == 0 and w_keys.text == "Jumped to 62% from Grimmory." and w_keys.timeout == 2 and w_keys.held == nil and w_keys.is_message == true
+        and NB.ask("Restart?", { { text = "Restart" } }) == nil and NB.progress{ title = "Uploading…", progress_max = 10 }.window == true,
+        "notice bar: a Kindle with keys gets the message, the question and the progress window it had (nothing on a bar)")
+    Dev.isTouchDevice = function() return true end
+    fresh()
+    -- a notice: said for its seconds
+    local n1 = NB.message(IM, { text = "Jumped to 62% from Grimmory.", timeout = 2 })
+    check(#made == 1 and n1.name == "notice banner" and n1.done and n1.ok and n1.text == "Jumped to 62% from Grimmory." and n1.no_shift and timers() == "",
+        "notice bar: a message with a time is a notice on the bar (finished, with its OK), and moves nothing under it")
+    UIM:show(n1)
+    local t_shown = timers()
+    ring(2)
+    check(t_shown == "2" and n1.closed and timers() == "", "notice bar: …gone after its seconds, counted from when it's shown")
+    local n2 = NB.message(IM, { text = "Sleep timer: paused.", timeout = 4 })
+    UIM:show(n2)
+    UIM:close(n2)
+    check(timers() == "", "notice bar: …tapped away before that: its timer is put away with it")
+    -- a wait: until what showed it closes it, with Hide
+    fresh()
+    local hidden = 0
+    local w1 = NB.message(IM, { text = "Asking Claude to explain…", dismiss_callback = function() hidden = hidden + 1 end })
+    UIM:show(w1)
+    check(w1.name == "notice banner" and not w1.done and w1.button == "Hide" and not w1.no_key and not w1.no_shift and timers() == tostring(NB.MAX),
+        "notice bar: a message without a time is a wait on the bar, with Hide, until what showed it closes it (or, if nothing does, for " .. NB.MAX .. " s)")
+    UIM:close(w1)
+    local w2 = NB.message(IM, { text = "Looking through your notes…", dismiss_callback = function() hidden = hidden + 1 end })
+    UIM:show(w2)
+    w2.on_cancel()
+    check(w1.closed and w2.closed and hidden == 1 and timers() == "", "notice bar: …closed by what showed it, or by Hide (which tells it so); no timer left either way")
+    put_away = 0
+    UIM:close(w2)
+    UIM:close(w2)
+    check(put_away == 0, "notice bar: …hidden, then closed by what showed it: put away once (a second time would put back what other strips moved)")
+    local w3 = NB.message(IM, { text = "Saving…", dismissable = false })
+    check(w3.no_key == true and w3.button == nil, "notice bar: …a message that couldn't be tapped away has no Hide")
+    -- a wait while the Kindle is held: no key, the whole line for its words
+    fresh()
+    local long = "Downloading the dictionary (12 MB) for looking words up…"   -- (56: too long beside a key, not without one)
+    local h1 = NB.message(IM, { text = long, timeout = 0 })
+    local h2 = NB.message(IM, { text = long, held = true })
+    local not_held = NB.message(IM, { text = long })
+    UIM:show(h1)
+    check(h1.no_key and h1.no_shift and not h1.done and h1.text == long and h2.no_key and timers() == tostring(NB.HELD) and not_held.is_message == true
+        and not_held.text == long, "notice bar: a wait while the Kindle is held (a timeout of 0, or held) has no key, so more words fit, and moves nothing under it")
+    ring(NB.HELD)
+    check(h1.closed, "notice bar: …and is gone by itself once the screen is free again, if what showed it didn't close it")
+    -- too long for the bar: the message, whole; several lines: joined, or the first alone
+    fresh()
+    local two = "Mealie's AI is reading the recipe…\nThis can take a minute, sometimes two."
+    local first_only = NB.message(IM, { text = two })
+    local too_long = NB.message(IM, { text = string.rep("word ", 20) .. "\nmore", timeout = 0 })
+    local joined = NB.message(IM, { text = "Asking Claude for flashcards…\n5 of 20 so far" })
+    check(first_only.text == "Mealie's AI is reading the recipe…" and first_only.button == "Hide" and joined.text == "Asking Claude for flashcards… 5 of 20 so far"
+        and too_long.is_message == true and too_long.text:find("\nmore", 1, true) ~= nil and too_long.timeout == 0,
+        "notice bar: several lines are joined when that fits, else the first line alone; words too long for the bar stay a message in the middle, whole")
+    -- how far: a progress window's stand-in
+    fresh()
+    local dismissed = 0
+    local far1 = NB.progress{ title = "Uploading “Dune” to BookOrbit (2 of 5)…", subtitle = "Press any key to hide; it carries on.", progress_max = 2 * 1048576 }
+    far1.dismiss_callback = function() dismissed = dismissed + 1 end
+    far1:show()
+    local far_start = far1.text .. "|" .. tostring(far1.frac)
+    far1:reportProgress(1048576)
+    check(#windows == 0 and shown[1] == far1 and far1.button == "Hide" and far_start == "Uploading “Dune” to BookOrbit (2 of 5)|0"
+        and far1.text == "Uploading “Dune” to BookOrbit (2 of 5) \u{00B7} 50% of 2.0 MB" and far1.frac == 0.5,
+        "notice bar: a progress window is the bar saying what and how far, with Hide (its show and reportProgress as the window's)")
+    far1.on_cancel()
+    local far2 = NB.progress{ title = "Moving the narration of “Emma” beside the book…" }
+    far2:reportProgress(3 * 1048576)
+    check(far1.closed and dismissed == 1 and far2.frac == nil and far2.text == "Moving the narration of “Emma” beside the book \u{00B7} 3.0 MB so far",
+        "notice bar: …Hide tells what showed it, as a key press did the window; without a size it says how much so far")
+    -- a question
+    fresh()
+    local answers = {}
+    local q1 = NB.ask("GZreader needs to restart for this", { { text = "Restart", strong = true, callback = function() answers[#answers + 1] = "restart" end },
+        { text = "Later" } })
+    check(q1 and shown[1] == q1 and q1.gz_asks == true and #q1.keys == 2 and q1.keys[1].text == "Restart" and q1.keys[1].strong == true and q1.keys[2].text == "Later"
+        and not q1.closed, "notice bar: a question is on the bar with its keys (a book's download bar doesn't wait for it)")
+    q1.keys[2].callback()
+    local later_closed = q1.closed == true and #answers == 0
+    local q2 = NB.ask("GZreader needs to restart for this", { { text = "Restart", callback = function() answers[#answers + 1] = "restart" end }, { text = "Later" } })
+    q2.keys[1].callback()
+    check(later_closed and q2.closed and answers[1] == "restart", "notice bar: …a key puts the bar away, then does what it's for")
+    check(NB.ask(string.rep("a long question ", 5), { { text = "Yes" }, { text = "No" } }) == nil and NB.ask("Short?", {}) == nil,
+        "notice bar: …a question too long to fit beside its keys isn't asked on the bar (the caller asks in a window)")
+
+    -- where a book is on the server (gzreader_sync.lua)
+    local Sync = require("gzreader_sync")
+    local saves, sent_on, jumped = 0, nil, nil
+    local sync_plugin = { syncEnabled = function() return true end, save = function() saves = saves + 1 end, store = { pending = { progress = {}, sessions = {} } },
+        queue = function() end, flushPending = function() end, api = { isPaired = function() return false end, books_only = true },
+        serverCan = function() return false end, serverName = function() return "Grimmory" end }
+    local entry = {}
+    local sync = Sync:new(sync_plugin, { document = { file = "x.epub", info = {} } }, entry, 7)
+    sync_plugin.sync = sync
+    sync.isRolling = function() return false end
+    sync.jumpTo = function(_s, r) jumped = r end
+    sync.push = function(_s, force) sent_on = force end
+    local there, here = { pct = 48 }, { pct = 62 }
+    sync.remotePosition = function() return there end
+    sync.localPosition = function() return here end
+    fresh()
+    sync:applyRemote({}, true)
+    local qb = sync.asked
+    check(qb and shown[1] == qb and qb.text == "Grimmory is at 48%, this Kindle at 62%" and qb.keys[1].text == "Go back" and qb.keys[2].text == "Stay here"
+        and jumped == nil and sent_on == nil, "reading position: the server's earlier one is asked about on the bar, with Go back and Stay here (no window over the book)")
+    qb.keys[1].callback()
+    check(qb.closed and jumped == there and entry.last_pushed_pct == 48 and saves == 1 and sent_on == nil, "reading position: …Go back goes there")
+    jumped = nil
+    sync:applyRemote({}, true)
+    sync.asked.keys[2].callback()
+    check(jumped == nil and entry.stayed_from == Sync.positionKey(there) and sent_on == true, "reading position: …Stay here keeps this Kindle's, sends it, and that position isn't asked about again")
+    -- asked, and asked again before it's answered: one bar; the book closed meanwhile: the keys do nothing
+    sync:applyRemote({}, true)
+    local first_q = sync.asked
+    sync:applyRemote({}, true)
+    local second_q = sync.asked
+    sync_plugin.sync = nil
+    jumped, sent_on = nil, nil
+    second_q.keys[1].callback()
+    check(first_q.closed and second_q ~= first_q and second_q.closed and jumped == nil and sent_on == nil,
+        "reading position: …asked again: the earlier bar goes; answered after the book was closed: nothing is done to another book")
+    sync_plugin.sync = sync
+    sync:applyRemote({}, true)
+    local open_q = sync.asked
+    sync:closeAsked()
+    local ssrc = io.open(PLUGIN .. "/gzreader_sync.lua"):read("*a")
+    check(open_q.closed and sync.asked == nil and ssrc:find("function Sync:onLeave(closing)\n    self:closeAsked()\n", 1, true) ~= nil,
+        "reading position: …the bar goes when the book is left")
+    local ahead = { pct = 70 }
+    there = ahead
+    jumped = nil
+    fresh()
+    sync:applyRemote({}, true)
+    there = { pct = 62 }
+    sync:applyRemote({}, true)
+    check(jumped == ahead and #made == 2 and made[1].done and made[1].ok and made[1].text == "Jumped to 70% from Grimmory." and shown[1] == made[1]
+        and made[2].done and made[2].text == "Already in sync with Grimmory." and shown[2] == made[2],
+        "reading position: Jumped to … and Already in sync are notices on the bar")
+    Dev.isTouchDevice = function() return false end
+    there = { pct = 48 }
+    fresh()
+    sync:applyRemote({}, true)
+    check(#made == 0 and sync.asked == nil and shown[1] and shown[1].ok_text == "Go back" and shown[1].cancel_text == "Stay here"
+        and tostring(shown[1].text):find("Grimmory has an earlier position (48%) than this Kindle (62%)", 1, true) == 1,
+        "reading position: a Kindle with keys is asked in a window, as before")
+    Dev.isTouchDevice = function() return true end
+
+    -- the places that use it
+    local function src(name) return io.open(PLUGIN .. "/" .. name):read("*a") end
+    local function uses(name, ...)
+        local text = src(name)
+        for _i, piece in ipairs({ ... }) do
+            if not text:find(piece, 1, true) then return false, name .. ": " .. piece end
+        end
+        return true
+    end
+    local M = 'require("gzreader_noticebar").message(InfoMessage, { text = '
+    local ok_ai, miss_ai = uses("gzreader_explain.lua", 'local waiting = ' .. M .. 'action == "explain"')
+    if ok_ai then ok_ai, miss_ai = uses("gzreader_flashcards.lua", "waiting = " .. M .. "what })") end
+    if ok_ai then ok_ai, miss_ai = uses("gzreader_gameboardscreen.lua", "local waiting = " .. M .. "wish and") end
+    if ok_ai then ok_ai, miss_ai = uses("gzreader_notes.lua", "local wait = " .. M .. '_("Looking through your notes…") })') end
+    if ok_ai then ok_ai, miss_ai = uses("gzreader_recipes.lua", M .. [[_("Mealie's AI is reading the recipe…\nThis can take a minute.") })]],
+        M .. [[_("Mealie's AI is reading the note…\nThis can take a minute.") })]], M .. '_("Mealie is reading the page…") })') end
+    check(ok_ai, "on the bar: an AI being asked (to explain, for flashcards, for a game's theme, about your notes, Mealie's to read a recipe) " .. tostring(miss_ai or ""))
+    local ok_ab, miss_ab = uses("gzreader_audiobook.lua", "UIManager:show(" .. M .. 'plex and T(_("Continuing from %1 (Plex)."), Audiobook.fmt(ms))',
+        M .. '_("Headphones unplugged: audiobook paused."), timeout = 3 })', M .. '_("The end of the audiobook."), timeout = 4 })',
+        M .. '_("Sleep timer: paused."), timeout = 4 })', M .. '_("Sleep timer: paused at the end of the chapter."), timeout = 4 })')
+    if ok_ab then ok_ab, miss_ab = uses("gzreader_tts.lua", M .. '_("Headphones unplugged: read aloud stopped."), timeout = 3 })') end
+    check(ok_ab, "on the bar: an audiobook's and read aloud's notices (where it carries on from, headphones unplugged, its end, the sleep timer) " .. tostring(miss_ab or ""))
+    local ok_work, miss_work = uses("gzreader_planner.lua", "local busy = " .. M .. '_("Making the planner…"), timeout = 0 })',
+        "local sending = " .. M .. 'T(_("Sending the planner to Memos (%1 pages)…"), pages) })')
+    if ok_work then ok_work, miss_work = uses("gzreader_noteeditor.lua", M .. 'T(_("Sending %1 photo(s)…"), #files), timeout = 0 })') end
+    if ok_work then ok_work, miss_work = uses("gzreader_notes.lua", "local busy = " .. M .. 'T(_("Downloading %1…"), att.filename or "") })') end
+    if ok_work then ok_work, miss_work = uses("gzreader_immichgrid.lua", M .. '_("Loading photos…"), timeout = 0 })', M .. 'T(_("Fetching %1 photo(s)…"), #list), timeout = 0 })') end
+    if ok_work then ok_work, miss_work = uses("gzreader_immichpick.lua", M .. '_("Opening Immich…"), timeout = 0 })') end
+    if ok_work then ok_work, miss_work = uses("gzreader_stickergrid.lua", M .. '_("Fetching the stickers…"), timeout = 0 })', M .. 'T(_("Fetching %1 stickers…"), cat.name), timeout = 0 })') end
+    check(ok_work, "on the bar: the planner being made and sent, photos sent, an attachment downloaded, Immich's photos and the stickers fetched " .. tostring(miss_work or ""))
+    local ok_dl, miss_dl = uses("gzreader_dictionary.lua", M .. [[T(_("Downloading the dictionary (%1)…\nThis takes a minute or two."), Dict.SIZE_TEXT), held = true })]])
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_assets.lua", M .. 'T(_("Downloading %1 (%2)…"), item.what, item.size_text), held = true })') end
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_calendar.lua", '_("Checking the calendar link…"), held = true })') end
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_print.lua", "local msg = " .. M .. '_("Looking for printers on this Wi-Fi…") })') end
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_house.lua", "local msg = " .. M .. '_("Looking for Home Assistant on this Wi-Fi…") })') end
+    if ok_dl then ok_dl, miss_dl = uses("main.lua", "local busy = " .. M .. '_("Saving diagnostic log…"), timeout = 0 })', "local busy = " .. M .. '_("Preparing the diagnostic log…"), timeout = 0 })') end
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_narratedopen.lua", "local wait = " .. M .. '_("Getting the narration ready…"), held = true })') end
+    check(ok_dl, "on the bar: the dictionary and the word lists downloaded, calendar links checked, printers and Home Assistant looked for, the diagnostic log saved, a narration got ready "
+        .. tostring(miss_dl or ""))
+    local ok_far, miss_far = uses("gzreader_bo_upload.lua", 'dialog = require("gzreader_noticebar").progress{\n                title = #books > 1 and T(_("Uploading “%1” to BookOrbit (%2 of %3)…")')
+    if ok_far then ok_far, miss_far = uses("gzreader_narratedopen.lua", 'dialog = require("gzreader_noticebar").progress{\n            title = T(_("Moving the narration of “%1” beside the book…")') end
+    if ok_far then ok_far, miss_far = uses("main.lua", 'if require("gzreader_noticebar").ask(_("GZreader needs to restart for this"), {',
+        '{ text = _("Restart"), strong = true, callback = function() dispatch("restart") end }, { text = _("Later") } }) then') end
+    check(ok_far, "on the bar: an upload to BookOrbit and a narration being moved (how far, with Hide); the question to restart " .. tostring(miss_far or ""))
+    -- with a timeout of 0 and their work in the background, these were put away the moment they were shown: said until it's done now
+    local psrc, hsrc, rsrc = src("gzreader_print.lua"), src("gzreader_house.lua"), src("gzreader_recipes.lua")
+    check(not psrc:find('_("Looking for printers on this Wi-Fi…"), timeout = 0', 1, true) and not hsrc:find('_("Looking for Home Assistant on this Wi-Fi…"), timeout = 0', 1, true)
+        and not rsrc:find('This can take a minute."), timeout = 0', 1, true)
+        and src("gzreader_planner.lua"):find('    require("gzreader_net").run(function()\n        -- (said until it\'s sent', 1, true) ~= nil
+        and src("gzreader_notes.lua"):find('    require("gzreader_net").run(function()\n        -- (said until it\'s here', 1, true) ~= nil,
+        "a wait for work in the background has no timeout of 0 (that put it away the moment it was shown), and is said once Wi-Fi is there")
+
+    -- the bar itself, and the other bars
+    local bnsrc = src("gzreader_printbanner.lua")
+    check(bnsrc:find("function Banner:shift()\n    -- (`no_shift`", 1, true) ~= nil and bnsrc:find("    if self.no_shift then return false end\n", 1, true) ~= nil
+        and bnsrc:find('    if self.no_shift then return UIManager:setDirty(nil, "ui", self.dimen) end', 1, true) ~= nil,
+        "the banner: one that's told to moves nothing under it, and so puts nothing back when it goes")
+    local WB = require("gzreader_wifibar")
+    local DB = require("gzreader_downloadbanner")
+    local Upd = require("gzreader_update")
+    local idle_was = Upd.idlePlace
+    UIM._window_stack = { { widget = { name = "notice banner", gz_strip = true } } }
+    local waits_notice = DB.otherStrip()
+    UIM._window_stack = { { widget = { name = "notice banner", gz_strip = true, gz_asks = true } } }
+    local waits_question = DB.otherStrip()
+    UIM._window_stack = { { widget = { name = "download banner", gz_strip = true } }, { widget = { name = "notice banner", gz_strip = true, closed = true } } }
+    local waits_itself = DB.otherStrip()
+    local fm, strip = { name = "filemanager" }, { name = "notice banner", gz_strip = true }
+    UIM._window_stack = { { widget = fm }, { widget = strip } }
+    Upd.idlePlace = function() local wins = UIM._window_stack; return wins[#wins].widget == fm and "home" or nil end
+    local under = Upd.idleUnderStrips()
+    local back = #UIM._window_stack == 2 and UIM._window_stack[2].widget == strip
+    Upd.idlePlace = idle_was
+    UIM._window_stack = {}
+    check(waits_notice and not waits_question and not waits_itself and under == "home" and back
+        and not WB.isMessage({ text = "Asking Claude to explain…", gz_strip = true }) and WB.isMessage({ text = "Scanning for networks…" }),
+        "the other bars: a notice bar counts as a strip (a download's bar waits for it, not for a question; an update installs at Home under it; Wi-Fi's bar doesn't take it for a message)")
+
+    package.loaded["gzreader_printbanner"], package.loaded["gzreader_progress"] = kept.banner, kept.progress
+    UIM.show, UIM.close, UIM._window_stack, Dev.isTouchDevice = kept.show, kept.close, kept.stack, kept.touch
+    UI.scheduled = kept.scheduled
 end)()
 
 print("Connecting to Wi-Fi and updating GZreader: on the bar across the top, as printing and downloads (touch screens)")

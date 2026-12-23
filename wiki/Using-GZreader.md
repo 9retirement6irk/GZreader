@@ -79,6 +79,18 @@ Use the 5-way: move with the arrows, **Press** to choose. Go down from the botto
 
 A short tour of the quick panel runs after the setup guide. To see it again: Settings → General → Setup Guide.
 
+## The bar across the top
+
+On a touch screen, things that take a moment and short notices show on a thin bar across the top of the screen, not in a message in the middle. The page under it stays in view.
+
+- **How far something is**: a print, a download, an upload to BookOrbit, a book's narration being moved beside it. **Hide** puts the bar away and the work carries on.
+- **Waiting for an answer**: an AI being asked (Explain, flashcards, a game's theme, Ask your notes, Mealie reading a recipe), printers or Home Assistant being looked for, a note's attachment downloading, the planner being sent to Memos. You can go on with something else. **Hide** puts the bar away; the answer still comes.
+- **Waiting with the Kindle busy**: the planner being made, photos and stickers fetched, the dictionary or a game's word list downloaded, a calendar link checked, the diagnostic log saved. The bar has no key and the Kindle does nothing else until it's done, as before.
+- **Notices**: where a book jumped to from the server, an audiobook's sleep timer, headphones unplugged, the end of an audiobook. They go after a few seconds, or at a tap.
+- **Questions**: an update that's there, the server having an earlier place in a book than this Kindle (**Go back** or **Stay here**), a restart. The bar stays until you answer, and you can read on under it.
+
+A message too long for one line of the bar is shown in the middle of the screen, as before. A Scribe's bar holds more than a Paperwhite's. Kindles with keys keep their messages in the middle.
+
 ## A secret
 
 Tap GZreader's version in **Settings → About** seven times.

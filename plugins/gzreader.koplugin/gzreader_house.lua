@@ -972,7 +972,8 @@ function House.find(plugin, after)
         local Mdns = require("gzreader_mdns")
         local browser = Mdns.browse({ service = Mdns.HA_SERVICE, collect = Mdns.collectService(Mdns.HA_SERVICE), duration = 4 })
         if not browser then return House.typeConnect(plugin, nil, after) end
-        local msg = InfoMessage:new{ text = _("Looking for Home Assistant on this Wi-Fi…"), timeout = 0 }
+        -- (said until it's found: with a timeout of 0 it was put away the moment it was shown)
+        local msg = require("gzreader_noticebar").message(InfoMessage, { text = _("Looking for Home Assistant on this Wi-Fi…") })
         UIManager:show(msg)
         local function poll()
             browser:poll()

@@ -22,6 +22,7 @@ As of 2026-12-16. Take a line out in the PR that finishes it; add one when you l
 - **Narrated books:** a moved book copied elsewhere has no narration; the move needs space for one more copy of the audio.
 - **The hub's Play tab (game board):** the table games against the computer (Mancala, Word Tiles, Mosaic, Battleship) and Hangman and Bingo on your own are Kindle-only; a Kindle's New game with friends picks at most 7 others for Bingo, though the hub's Bingo takes 12 (the hub's page picks up to 11; a code fills the rest).
 - **Colour:** icons outside the quick panel; CD piles and the bay in the Catalog's Bookshelf view; download windows.
+- **The bar across the top (gzreader_noticebar.lua):** these say so on the bar but still hold the Kindle, because their work runs on the screen's thread: the dictionary and word-list downloads, the planner being made, Immich's photos and the stickers fetched, photos sent from a note, a calendar link checked, the diagnostic log saved, a narration got ready. The question about the server's earlier place stays until it's answered or the book is closed (turning pages doesn't answer it). Other messages weren't moved (Saving to Mealie…, Opening a recipe, Asking Music Assistant…, Asking the printer…, music's notices, paper packs).
 - **Remotes, game pads and keyboards over Bluetooth** are switched off on Kindles (ZenOS's setup changes the root filesystem).
 - **BookOrbit plan** step 8 (the sync page with BookOrbit): not started.
 - README, the landing page and the setup guide's first screen still lean on Grimmory.

@@ -502,7 +502,7 @@ function Recipes:sendDrawing(pages)
     local paths = {}
     for _i, p in ipairs(pages) do paths[#paths + 1] = p.path end
     Net().run(function()
-        local msg = InfoMessage:new{ text = _("Mealie's AI is reading the recipe…\nThis can take a minute."), timeout = 0 }
+        local msg = require("gzreader_noticebar").message(InfoMessage, { text = _("Mealie's AI is reading the recipe…\nThis can take a minute.") })
         UIManager:show(msg)
         Async().run(nil, function()
             local slug, err, said = client:createFromDrawing(paths)
@@ -673,7 +673,7 @@ function Recipes:sendNote(m)
     local client = Recipes.client(self.plugin)
     local memos_store = self.plugin.store.memos
     Net().run(function()
-        local msg = InfoMessage:new{ text = _("Mealie's AI is reading the note…\nThis can take a minute."), timeout = 0 }
+        local msg = require("gzreader_noticebar").message(InfoMessage, { text = _("Mealie's AI is reading the note…\nThis can take a minute.") })
         UIManager:show(msg)
         Async().run(nil, function()
             local Memos = require("gzreader_memos")
@@ -843,7 +843,7 @@ function Recipes:importRecipe(typed)
                 local url = d:getInputText()
                 UIManager:close(d)
                 Net().run(function()
-                    local msg = InfoMessage:new{ text = _("Mealie is reading the page…"), timeout = 0 }
+                    local msg = require("gzreader_noticebar").message(InfoMessage, { text = _("Mealie is reading the page…") })
                     UIManager:show(msg)
                     Async().run(nil, function() return client:importUrl(url) end, function(slug, err)
                         UIManager:close(msg)

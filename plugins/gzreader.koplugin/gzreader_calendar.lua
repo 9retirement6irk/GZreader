@@ -1826,7 +1826,7 @@ function Calendar.importFile(plugin)
 end
 
 local function checking(n)
-    local m = InfoMessage:new{ text = n > 1 and T(_("Checking %1 calendar links…"), n) or _("Checking the calendar link…") }
+    local m = require("gzreader_noticebar").message(InfoMessage, { text = n > 1 and T(_("Checking %1 calendar links…"), n) or _("Checking the calendar link…"), held = true })
     UIManager:show(m)
     UIManager:forceRePaint()
     return m

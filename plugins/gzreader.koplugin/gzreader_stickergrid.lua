@@ -420,7 +420,7 @@ function Grid:openKidPix()
     local server = Stickers.server(self.plugin)
     if not server then return UIManager:show(InfoMessage:new{ text = Stickers.why("no_server"), timeout = 5 }) end
     require("gzreader_net").run(function()
-        local busy = InfoMessage:new{ text = _("Fetching the stickers…"), timeout = 0 }
+        local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Fetching the stickers…"), timeout = 0 })
         UIManager:show(busy)
         UIManager:forceRePaint()
         local got, err = Stickers.fetchIndex(server)
@@ -447,7 +447,7 @@ function Grid:showCategory(cat)
         return UIManager:show(InfoMessage:new{ text = Stickers.why("no_server"), timeout = 5 })
     end
     require("gzreader_net").run(function()
-        local busy = InfoMessage:new{ text = T(_("Fetching %1 stickers…"), cat.name), timeout = 0 }
+        local busy = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Fetching %1 stickers…"), cat.name), timeout = 0 })
         UIManager:show(busy)
         UIManager:forceRePaint()
         local n, err = Stickers.fetchCategory(server, cat)
