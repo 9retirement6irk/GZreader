@@ -606,8 +606,15 @@
           b.addEventListener("click", function () { startRoom(c.kind, n, b); });
           tiles.appendChild(b);
         });
+        var people = el("button", "gbtilebtn gbpeoplebtn");
+        people.type = "button";
+        people.setAttribute("data-people", c.kind);
+        people.appendChild(el("b", null, "With people…"));
+        people.appendChild(el("span", null, "Invite people on your hub, or people without a Kindle"));
+        people.addEventListener("click", function () { openInvite(c); });
+        tiles.appendChild(people);
         box.appendChild(tiles);
-        box.appendChild(el("p", "note", "Against the computer, and inviting someone by name: on your Kindle."));
+        box.appendChild(el("p", "note", "Against the computer: on your Kindle."));
       }
       section(box, "On your hub");
       var list = el("ul", "gbrooms");
@@ -630,6 +637,101 @@
     box.appendChild(links);
     var f = box.querySelector(".gbcontinue, .gbstart, .gbtilebtn, select");
     if (f) f.focus();
+  }
+
+  // New game with people, as a Kindle's New game with friends: people on the hub to ask (they answer on their Kindle, or
+  // on this page on a phone or a computer), and seats for people without a Kindle, who join with a code (their game's
+  // page makes it when it opens: #code).
+  function openInvite(c) {
+    var box = sheet("New " + c.title + " game with people", null);
+    box.setAttribute("data-sheet", c.kind + "-people");
+    var wait = el("p", "note", "Loading the people on your hub…");
+    box.appendChild(wait);
+    ask("GET", "/play/api/people?kind=" + encodeURIComponent(c.kind)).then(function (r) {
+      if (!r.ok) { wait.textContent = (r.data && r.data.why) || "Couldn't reach the hub."; return; }
+      box.removeChild(wait);
+      var max = r.data.max || 1, chosen = {}, extra = 0, pace = r.data.paces.length ? 3 : null;
+      var count = el("p", "gbstanding");
+      box.appendChild(count);
+      section(box, "People on your hub");
+      var boxes = [];
+      if (!r.data.people.length) box.appendChild(el("p", "note", "Nobody else is on your hub yet."));
+      else {
+        var list = el("div", "gbpeople");
+        r.data.people.forEach(function (p) {
+          var label = el("label", "gbperson");
+          var tick = el("input");
+          tick.type = "checkbox";
+          tick.value = String(p.id);
+          tick.setAttribute("data-person", p.id);
+          tick.addEventListener("change", function () { if (tick.checked) chosen[p.id] = p.name; else delete chosen[p.id]; update(); });
+          label.appendChild(tick);
+          label.appendChild(el("span", null, p.name + (p.guest ? " · your guest" : "")));
+          list.appendChild(label);
+          boxes.push(tick);
+        });
+        box.appendChild(list);
+        box.appendChild(el("p", "note", "They get the invite on their Kindle, or here on the hub's Games page, on a phone too."));
+      }
+      section(box, "People without a Kindle");
+      var step = el("div", "gbstepper");
+      var less = el("button", "plain", "−");
+      less.type = "button";
+      less.setAttribute("aria-label", "One less");
+      var shown = el("output", "gbextra", "0");
+      shown.id = "gbextra";
+      var more = el("button", "plain", "+");
+      more.type = "button";
+      more.setAttribute("aria-label", "One more");
+      less.addEventListener("click", function () { if (extra > 0) { extra -= 1; update(); } });
+      more.addEventListener("click", function () { extra += 1; update(); });
+      step.appendChild(less);
+      step.appendChild(shown);
+      step.appendChild(more);
+      box.appendChild(step);
+      box.appendChild(el("p", "note", "Seats kept for them: they join on a phone or a computer with the game's code, and their own name. No account needed."));
+      if (r.data.paces.length) {
+        section(box, "A turn within");
+        var limit = el("select");
+        limit.id = "gbpace";
+        [[1, "a day"], [3, "3 days"], [7, "a week"], ["", "no limit"]].forEach(function (one) {
+          var o = el("option", null, one[1]);
+          o.value = String(one[0]);
+          o.selected = one[0] === pace;
+          limit.appendChild(o);
+        });
+        limit.addEventListener("change", function () { pace = limit.value ? Number(limit.value) : null; });
+        box.appendChild(limit);
+      }
+      var go = el("button", "gbstart");
+      go.type = "button";
+      box.appendChild(go);
+      function update() {
+        var names = Object.keys(chosen).map(function (k) { return chosen[k]; });
+        var n = names.length + extra;
+        count.textContent = "Up to " + max + " · " + n + " chosen";
+        boxes.forEach(function (b) { b.disabled = !b.checked && n >= max; });
+        more.disabled = n >= max;
+        less.disabled = extra === 0;
+        shown.textContent = String(extra);
+        if (extra === 1) names.push("someone without a Kindle");
+        else if (extra > 1) names.push(extra + " people without a Kindle");
+        go.textContent = !n ? "Choose who to invite" : "Invite " + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0]);
+        go.disabled = !n;
+      }
+      go.addEventListener("click", function () {
+        var ids = Object.keys(chosen).map(Number);
+        go.disabled = true;
+        ask("POST", "/play/api/start", { kind: c.kind, invite: ids, extra: extra, pace: pace }).then(function (s) {
+          if (s.ok) { location.href = prefix + "/play/" + s.data.id + (extra ? "#code" : ""); return; }
+          go.disabled = false;
+          window.alert((s.data && s.data.why) || "That didn't work.");
+        });
+      });
+      update();
+      var first = box.querySelector("input, .gbstepper button");
+      if (first) first.focus();
+    });
   }
 
   function openFriends() {
@@ -669,11 +771,15 @@
   // ------------------------------------------------------------ one game
   function load() {
     followSince = 0;
+    // (a game just made with seats for people without a Kindle, New game with people: its code at once)
+    var wantCode = guestLink === null && location.hash === "#code";
+    if (wantCode && history.replaceState) history.replaceState(null, "", location.pathname + location.search);
     ask("GET", "/play/api/" + gameId).then(function (r) {
       if (!r.ok) { clear(root); root.appendChild(el("p", "flash err", (r.data && r.data.why) || "Couldn't load the game.")); return; }
       state = r.data;
       draw();
       poll();
+      if (wantCode && state.can_invite_guest) makeCode();
     });
   }
 
@@ -866,22 +972,25 @@
     }
     box.appendChild(el("p", "note", "Make a code: they type it, and their own name, in a browser to join this game. No account needed."));
     var make = el("button", null, "Make a code");
-    make.addEventListener("click", function () {
-      if (busy) return;
-      busy = true;
-      ask("POST", "/play/api/" + gameId + "/code", {}).then(function (r) {
-        busy = false;
-        if (!r.ok) { note = (r.data && r.data.why) || "That didn't work."; draw(); return; }
-        var address = r.data.address || (location.origin + prefix + "/join");
-        codeMade = { game: state.id, code: r.data.code, address: address, url: r.data.url || (location.origin + prefix + r.data.path) };
-        note = "";
-        draw();
-      });
-    });
+    make.addEventListener("click", makeCode);
     var row = el("div", "tools");
     row.appendChild(make);
     box.appendChild(row);
     return box;
+  }
+  function makeCode() {
+    if (busy) return;
+    busy = true;
+    ask("POST", "/play/api/" + gameId + "/code", {}).then(function (r) {
+      busy = false;
+      if (!r.ok) { note = (r.data && r.data.why) || "That didn't work."; draw(); return; }
+      var address = r.data.address || (location.origin + prefix + "/join");
+      codeMade = { game: state.id, code: r.data.code, address: address, url: r.data.url || (location.origin + prefix + r.data.path) };
+      note = "";
+      draw();
+      var card = root.querySelector(".guestinvite");
+      if (card && card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
+    });
   }
 
   // A guest's games, when there's more than one going: a strip to switch between them.

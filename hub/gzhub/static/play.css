@@ -243,6 +243,17 @@
 .gbsheet .gbtiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
 .gbsheet .gbtilebtn { flex-direction: column; gap: 2px; min-height: 76px; padding: 8px; background: transparent; color: inherit; border: 2px solid currentColor; border-radius: 12px; box-shadow: none; }
 .gbsheet .gbtilebtn span { font-weight: 400; font-size: 13px; }
+/* New game with people (play.js openInvite): people to tick, seats for people without a Kindle, a turn limit */
+.gbsheet .gbpeople { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 4px 14px; margin: 2px 0 6px; }
+.gbsheet .gbperson { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0; font: 600 17px var(--sans, sans-serif); color: inherit;
+  text-transform: none; letter-spacing: normal; cursor: pointer; }
+.gbsheet .gbperson input { width: 22px; height: 22px; margin: 0; accent-color: #1c6fc4; }
+.gbsheet .gbperson input:disabled + span { opacity: .45; }
+.gbsheet .gbstepper { display: inline-flex; align-items: center; gap: 12px; margin: 2px 0 4px; }
+.gbsheet .gbstepper button { min-height: 44px; min-width: 48px; padding: 0 12px; font-size: 22px; }
+.gbsheet .gbextra { min-width: 2ch; text-align: center; font-weight: 700; font-size: 22px; }
+.gbsheet select#gbpace { min-height: 44px; font-size: 17px; padding: 0 10px; }
+.gbsheet .gbstart:disabled { opacity: .5; }
 .gbsheet .note { color: inherit; opacity: .75; }
 .gbsheet .gbrooms { list-style: none; margin: 0; padding: 0; border: 2px solid currentColor; border-radius: 12px; overflow: hidden; }
 .gbsheet .gbrooms li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-top: 1px solid rgba(127, 127, 127, .5); min-height: 48px; }

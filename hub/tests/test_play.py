@@ -317,6 +317,72 @@ class GuestLinks(PlayCase):
         self.assertEqual(self.will.ask("/play/api/%d/guest" % gids[1], {"name": "guest 3"})[0], 200)
 
 
+class NewGameWithPeople(PlayCase):
+    """New game with people on a person's page (the owner, 2026-12-20: "invite people on the hub to a game and also
+    invite people [without a Kindle] to play on their phones"): people on the hub asked, seats kept for people without a
+    Kindle (a code), a turn limit, as a Kindle's New game with friends makes it."""
+
+    def test_who_can_be_asked(self):
+        mine = self.hub.db.guest_for(self.will_id, "Grandma")
+        self.hub.db.guest_for(self.maya_id, "Theo")
+        status, said = self.will.ask("/play/api/people?kind=wordtiles")
+        self.assertEqual(status, 200)
+        self.assertEqual((said["me"], said["max"], said["paces"]), (self.will_id, 3, [1, 3, 7]))
+        self.assertEqual([(p["id"], p["name"], p["guest"]) for p in said["people"]],
+                         [(self.maya_id, "Maya", False), (mine, "Grandma", True)])
+        self.assertEqual((self.will.ask("/play/api/people?kind=bingo")[1]["max"], self.will.ask("/play/api/people?kind=bingo")[1]["paces"]), (11, []))
+        self.assertEqual(self.will.ask("/play/api/people?kind=mancala")[1]["max"], 1)
+
+    def test_word_tiles_with_maya_and_someone_without_a_kindle(self):
+        status, state = self.will.ask("/play/api/start", {"kind": "wordtiles", "invite": [self.maya_id], "extra": 1, "pace": 7})
+        self.assertEqual(status, 200)
+        gid = state["id"]
+        game = self.hub.games.game(gid)
+        self.assertEqual((game["seats"], game["players"], game["invited"], game["open"], game["setup"]["pace"]),
+                         (3, [self.will_id], [self.maya_id], False, 7))
+        self.assertEqual((state["can_invite_guest"], state["invited"]), (True, [{"name": "Maya", "me": False}]))
+        self.assertEqual(state["status"], "Waiting for Maya to join, and 1 more with the game's code.")
+        # Maya: asked, on her page (her Kindle has it too); the seat left: a code's, nobody else's
+        mine = self.maya.ask("/play/api/%d" % gid)[1]
+        self.assertEqual((mine["asked"], mine["can_join"]), (True, True))
+        friends = self.maya.ask("/play/api/board")[1]["friends"]
+        self.assertEqual((friends["invites"], friends["names"]), (1, ["Word Tiles"]))
+        code = self.will.ask("/play/api/%d/code" % gid, {})[1]
+        self.assertEqual(code["left"], 1)
+        joined = Client(self.port, self.hub.config.prefix).request("POST", "/join/api", body={"code": code["code"], "name": "Grandpa"},
+                                                                  headers={"Content-Type": "application/json"})
+        self.assertEqual(joined[0], 200)
+        self.assertEqual(self.maya.ask("/play/api/%d/join" % gid, {})[0], 200)
+        game = self.hub.games.game(gid)
+        self.assertEqual((len(game["players"]), game["invited"], game["state"] != "waiting"), (3, [], True))
+        self.assertIn("with 1 asked and 1 seats for a code", "\n".join(self.log))
+
+    def test_the_games_seats(self):
+        # Mancala and Battleship take two; Bingo twelve; Hangman as many as are chosen and you
+        status, state = self.will.ask("/play/api/start", {"kind": "mancala", "invite": [self.maya_id]})
+        self.assertEqual((status, self.hub.games.game(state["id"])["seats"], self.hub.games.game(state["id"])["open"]), (200, 2, False))
+        self.assertEqual(self.will.ask("/play/api/start", {"kind": "mancala", "invite": [self.maya_id], "extra": 1}),
+                         (400, {"error": "too_many_people", "why": "That's more people than this game takes."}))
+        status, state = self.will.ask("/play/api/start", {"kind": "bingo", "invite": [self.maya_id], "extra": 3})
+        self.assertEqual((status, self.hub.games.game(state["id"])["seats"]), (200, 12))
+        status, state = self.will.ask("/play/api/start", {"kind": "wordtiles", "extra": 2})
+        self.assertEqual((status, state["status"]), (200, "Waiting for 2 more to join with the game's code."))
+        status, state = self.will.ask("/play/api/start", {"kind": "hangman", "extra": 1})
+        game = self.hub.games.game(state["id"])
+        self.assertEqual((status, game["seats"], game["invited"], game["open"]), (200, 2, [], False))
+        # what can't be asked
+        for body, why in (({"kind": "wordtiles"}, None), ({"kind": "wordtiles", "invite": []}, "nobody"), ({"kind": "wordtiles", "invite": [self.will_id]}, "bad_request"),
+                          ({"kind": "wordtiles", "invite": [self.maya_id, self.maya_id]}, "bad_request"), ({"kind": "wordtiles", "invite": ["2"]}, "bad_request"),
+                          ({"kind": "wordtiles", "invite": [999]}, "bad_players"), ({"kind": "wordtiles", "extra": 4}, "too_many_people"),
+                          ({"kind": "wordtiles", "invite": [self.maya_id], "extra": -1}, "bad_request")):
+            status, said = self.will.ask("/play/api/start", body)
+            if why is None:
+                self.assertEqual((status, self.hub.games.game(said["id"])["open"]), (200, True))  # (no one asked: an open game, as before)
+            else:
+                self.assertEqual((status, said["error"]), (400, why), body)
+        self.assertEqual(self.will.ask("/play/api/start", {"kind": "wordtiles", "invite": [999]})[1]["why"], "Someone you asked isn't on the hub any more.")
+
+
 class GameCodes(PlayCase):
     """People without a Kindle join with a game's code (from a Kindle, or a person's page) and their own name, on the
     /join page; each is then a guest with a link of their own, which their browser keeps; wrong codes are counted."""
