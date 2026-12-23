@@ -1585,7 +1585,7 @@ local function pageClass()
                 local act = type(card.act) == "string" and card.act
                 bb:paintRoundedRect(bx, by, bw, bh, act and white or shade(0.10), S(6))
                 if act then
-                    page.prefer_key = page.prefer_key or "act:" .. act
+                    page.prefer_first = page.prefer_first or "act:" .. act
                     bb:paintBorder(bx, by, bw, bh, S(3), shade(1), S(6))
                     GC().border(bb, bx, by, bw, bh, S(3), GC().BLUE, nil, S(6))
                     page:target("act:" .. act, bx, by, bw, bh, function() return page:act(act) end)
@@ -2092,6 +2092,14 @@ function Screen_.picture(bb, x, y, d, kind)
             Screen_.piece(bb, cx, cy, rad, p[3])
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
         end
+    elseif kind == "gofish" then
+        local cx, cy, r = x + math.floor(d * 0.58), y + math.floor(d / 2), math.floor(d * 0.31)
+        for i = 0, math.floor(d * 0.24) do
+            local h = math.floor(d * 0.25) - i
+            bb:paintRect(x + math.floor(d * 0.06) + i, cy - h, 1, h * 2 + 1, black)
+        end
+        GC().disc(bb, cx, cy, r, black)
+        GC().disc(bb, cx + math.floor(r * 0.4), cy - math.floor(r * 0.2), math.floor(r * 0.2), white)
     elseif kind == "crazyeights" then
         local w, h, r = math.floor(d * 0.55), math.floor(d * 0.76), math.floor(d * 0.06)
         for i = 0, 1 do
