@@ -61,6 +61,7 @@ return {
             { short = "Large sticker packs open faster", text = "The Stickers window loads just the rows you can see. As you scroll, it frees the pictures that leave the window to keep memory use down." },
             { short = "Less work when erasing or undoing over long lines", text = "When a small area needs redrawing, the eraser and Undo skip distant parts of long strokes. Pressure, tilt, shading and the order of overlapping colours stay the same." },
             { short = "House gets a compact thermostat, round scene buttons, room switches and five brightness steps", text = "The House board uses larger labels on tall screens. Tap a room name to open it or its switch to control the lights. Each brightness segment sets another 20%. Follow me and both Scents tabs are still available." },
+            { short = "Faster screen drawing on Kindle 2, DX, DX Graphite and Kindle 3", text = "GZreader does less work to prepare each page, menu and small screen update on the 4-bit Kindles. Your flash settings, shades of grey and night mode stay the same." },
         },
     },
     {

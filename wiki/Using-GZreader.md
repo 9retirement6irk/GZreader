@@ -39,6 +39,8 @@ The **Rotate** tile turns the screen a quarter turn, and Home and your books sta
 
 On the Kindle 2, 3 and DX, every entry has a letter next to it: press it to pick that entry.
 
+On these models, including the DX Graphite, GZreader prepares up to eight pixels at once for the screen. This works automatically in day and night mode. You can keep your usual page flash settings.
+
 | Key | Does |
 | --- | --- |
 | Z, X, C, V, B | switch tabs (Home, Downloads, Catalog, Notes, Calendar) |
