@@ -229,7 +229,7 @@ The board needs Wi‑Fi while it's open. Both devices need a GZreader with the s
 
 ## Challenges
 
-On a device joined to a hub, the menu of the **Crossword**, **Word search**, **Scramble**, **Maze**, **Mahjong**, **Five Letters**, **Groups of Four**, **Spelling Hive**, **Letter Square**, **Pattern Tiles** and **Triangles** has **Challenge friends…**: you and the friends you tick (up to 7) get exactly the same puzzle. That's the same words and clues for a word game (choose its theme first), the same maze, or the same Mahjong deal. Each of you plays it on your own Kindle, whenever you like.
+On a device joined to a hub, the menu of the **Crossword**, **Word search**, **Scramble**, **Maze**, **Sudoku**, **Mahjong**, **Five Letters**, **Groups of Four**, **Spelling Hive**, **Letter Square**, **Pattern Tiles** and **Triangles** has **Challenge friends…**: you and the friends you tick (up to 7) get exactly the same puzzle. That's the same words and clues for a word game (choose its theme first), the same maze, the same sudoku (always Normal; every Kindle asked needs this version of GZreader, and an older one says to update), or the same Mahjong deal. Each of you plays it on your own Kindle, whenever you like.
 
 - **Your time** starts at your first move and goes to the hub when you finish, with how much help you took (Hint, Check, or Mahjong's Undo and Shuffle). If the Kindle can't reach the hub just then, it sends it later.
 - **Who wins**: once everyone has finished or said no, or after a week, the hub ranks you: finished first, then the fastest. Each help adds 30 seconds. The results say everyone's time; a finished challenge stays in **Your challenges** (in the same menu) for two weeks.

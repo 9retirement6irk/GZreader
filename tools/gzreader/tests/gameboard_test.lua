@@ -725,6 +725,8 @@ do
         "a puzzle on a hub: Challenge friends…, Your challenges, Leaderboard (" .. rows() .. ")")
     GS.cardMenu(plugin, "mahjong", page)
     check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil, "Mahjong too: a challenge, not a game with turns")
+    GS.cardMenu(plugin, "sudoku", page)
+    check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("Your challenges", 1, true) ~= nil, "the Sudoku on a hub: Challenge friends… (" .. rows() .. ")")
     -- the board's own games on a hub: a challenge each; Five Letters also has the hub's word of the day
     GS.cardMenu(plugin, "wordguess", page)
     check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("Today's word (everyone on your hub)", 1, true) ~= nil,
@@ -804,6 +806,34 @@ do
     local same = #m1.mj.tiles == #m2.mj.tiles
     for i, t in ipairs(m1.mj.tiles) do if t.s ~= m2.mj.tiles[i].s or t.n ~= m2.mj.tiles[i].n then same = false end end
     check(same and #m1.mj.tiles > 0 and m1.mj.plan ~= nil, "Mahjong's challenge: the same deal from the same seed")
+    -- a sudoku as a challenge (the owner, 2026-12-21)
+    local su = Ch.setup("sudoku", Ch.spec(plugin, "sudoku", 100, 5), 1)
+    local s1, s2 = Ch.make(6, su), Ch.make(6, su)
+    local sd1, sd2 = P.daySudoku(P.forSet(plugin, s1.set)), P.daySudoku(P.forSet(plugin, s2.set))
+    local printed = select(2, sd1.given:gsub("[1-9]", ""))
+    check(Ch.GAMES.sudoku and su.v == 2 and su.title == "Sudoku" and s1.set.kinds[1] == "sudoku" and s1.set.challenge == 6 and sd1.given == sd2.given
+        and sd1.answer == sd2.answer and s1.set.level == nil and printed >= 30 and printed <= 40,
+        "a sudoku's challenge: the same one on every Kindle, Normal (" .. printed .. " printed)")
+    local other_su = P.daySudoku(P.forSet(plugin, Ch.make(7, Ch.setup("sudoku", Ch.spec(plugin, "sudoku", 100, 6), 1)).set))
+    check(other_su.given ~= sd1.given, "…and another seed, another sudoku")
+    check(select(2, Ch.make(1, { game = "sudoku", spec = { seed = "x" }, v = 1 })) == "rules_older"
+        and select(2, Ch.make(1, { game = "a-game-not-here", spec = {}, v = 2 })) == "rules_newer"
+        and Ch.new({ id = 3, setup = { game = "sudoku", v = 2 } }, 1).id == 3
+        and select(2, Ch.new({ id = 3, setup = { game = "sudoku", v = 3 } }, 1)) == "rules_newer"
+        and Ch.setup("maze", Ch.spec(plugin, "maze", 100, 2), 1).v == 1,
+        "the sudoku's challenge carries v 2 (a GZreader from before it says update); the others stay as they were; a puzzle only a newer GZreader has: update")
+    do
+        -- finished on the puzzles' page: the time, and Check as a help, to the hub
+        local sgame = { id = 14, setup = su, players = { 1, 2 }, invited = {}, state = "playing" }
+        local sk = Ch.mine(plugin, sgame)
+        answer["/api/v1/games/14/events"] = { 200, { seq = 3, state = "playing" } }
+        sk.set.began = { sudoku = os.time() - 300 }
+        sk.set.helped = { sudoku = true }
+        Ch.solved(plugin, sk.set, "sudoku")
+        local sreq = requests[#requests]
+        check(sk.kind == "sudoku" and sreq.path == "/api/v1/games/14/events" and sreq.body.kind == "result" and sreq.body.body.done
+            and math.abs(sreq.body.body.d - 300) <= 1 and sreq.body.body.h == 1 and sk.sent, "a challenge's sudoku solved: the time to the hub, Check as a help")
+    end
     check(select(2, Ch.make(1, { game = "words", spec = spec, v = Ch.V + 1 })) == "rules_newer" and select(2, Ch.make(1, { game = "bingo", spec = {} })) == "bad",
         "made by a newer GZreader: update; not a puzzle: no")
     -- finishing: the result kept, sent, and said
@@ -882,7 +912,7 @@ do
         for _i, kind in ipairs(Ch.ORDER) do
             if not Ch.GAMES[kind] or Ch.gameName(kind) == kind then check(false, "a challenge game without a name: " .. kind) end
         end
-        check(#Ch.ORDER == 11, "eleven games can be a challenge")
+        check(#Ch.ORDER == 12, "twelve games can be a challenge (the sudoku too)")
 
         -- playing one: the clock from the first move, the result when it's over (won: your time; lost: not finished)
         local ckept = Ch.mine(plugin, { id = 40, setup = Ch.setup("wordguess", sp, 1), players = { 1, 2 }, invited = {}, state = "playing" })
