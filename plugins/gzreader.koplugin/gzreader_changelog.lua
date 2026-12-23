@@ -7,6 +7,14 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Last Card has a new Rally table", text = "See opponents around the table, follow the arrows and tap the draw pile when stuck. Open Rules for the full list of card effects." },
+            { short = "Illustrated cards and saved themes", text = "Crazy Eights, Go Fish and Rummy have traditional card faces. Last Card has bold numbers and Property Sets has illustrated deeds. Generate a set for either game and find it under Customization → Card themes on your hub." },
+            { short = "Crossword has Co-op, Race and Challenge friends", text = "Choose Co-op Crossword to fill a grid together or Crossword Race to score a point for each clue you solve first. Challenge friends still gives everyone their own copy of the puzzle to finish as fast as possible." },
+        },
+    },
+    {
         version = "2026.12.23",
         changes = {
             { short = "Home greets you by name", text = "The widget board uses your first name from the device hub, even offline. The clock updates when you return from a book. You can add Calculator to the quick panel, and the top bar now shows more updates and connection messages." },

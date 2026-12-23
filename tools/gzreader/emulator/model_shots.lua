@@ -105,14 +105,14 @@ add({ fn = function(E)
     end
 end, after = 8 })
 -- a book open, a few pages in (Persuasion, 4.epub)
-add({ fn = function() require("apps/reader/readerui"):showReader(home_dir() .. "/4.epub") end, after = 30 })
+add({ fn = function(E) E.reader_plugin = plugin(); require("apps/reader/readerui"):showReader(home_dir() .. "/4.epub") end, after = 30 })
 add({ fn = function()
     local Event = require("ui/event")
     local r = require("apps/reader/readerui").instance
     if r then r:handleEvent(Event:new("GotoViewRel", 2)) end
 end, after = 5 })
 shot("reading", 2)
-add({ fn = function() require("gzreader_panel").show(plugin() or require("apps/reader/readerui").instance) end, after = 6 })
+add({ fn = function(E) require("gzreader_panel").show(require("apps/reader/readerui").instance.gzreader or E.reader_plugin) end, after = 6 })
 shot("panel")
 add({ fn = function() closeTop({ ["gzreader quick panel"] = true }) end, after = 3 })
 add({ fn = function() local r = require("apps/reader/readerui").instance; if r then r:onHome() end end, after = 14 })

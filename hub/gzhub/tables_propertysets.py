@@ -150,7 +150,7 @@ class PropertySets(Themed):
                 if mine:
                     card["act"] = "buy:%d" % i
                 cards.append(card)
-        areas = [dict(type="hand", cards=cards, theme=s["theme"][0]), dict(type="text", t="H • Home     S • Shop     P • Park")]
+        areas = [dict(type="hand", cards=cards, theme=s["theme"][0], suits=s["theme"][1:]), dict(type="text", t="H • Home     S • Shop     P • Park")]
         rows = []
         for district, label in enumerate(s["theme"][1:]):
             cells = []

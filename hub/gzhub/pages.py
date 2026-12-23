@@ -309,6 +309,7 @@ SERVICES = {
 
 # Icons: one stroked path each (24x24), drawn inline (the pages load nothing else).
 ICONS = {
+    "cardthemes": "M8 3h12v16H8zM4 6v16h12M14 7l3 4-3 4-3-4z",
     "users": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
     "games": "M6 12h4M8 10v4M15 13h.01M18 11h.01M17.3 5H6.7a4 4 0 0 0-4 3.6L2 15a3 3 0 0 0 5.2 2.1L9 15h6l1.8 2.1A3 3 0 0 0 22 15l-.7-6.4A4 4 0 0 0 17.3 5z",
     "out": "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
@@ -1930,7 +1931,8 @@ def subtabs(config, on, label, items):
 # The Customization tab's own tabs: each person's sleep and wallpaper settings, the packs the hub's Kindles draw and dress Home with,
 # and (managers) the daily paper.
 CUSTOMIZATION = (("sleep", "Sleep and wallpaper", "/sleep-and-wallpaper"), ("stickers", "Stickers", "/stickers"), ("papers", "Paper", "/papers"),
-                 ("wallpapers", "Wallpapers", "/wallpapers"), ("ornaments", "Ornaments", "/ornaments"), ("dailypaper", "Daily paper", "/dailypaper"))
+                 ("wallpapers", "Wallpapers", "/wallpapers"), ("ornaments", "Ornaments", "/ornaments"), ("dailypaper", "Daily paper", "/dailypaper"),
+                 ("cardthemes", "Card themes", "/card-themes"))
 CUSTOMIZATION_KEYS = tuple(k for k, _n, _p in CUSTOMIZATION)
 
 
