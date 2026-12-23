@@ -10,6 +10,8 @@ Signed-in people only: each plays as themselves (their account on the hub, the o
 """
 import re
 
+from . import solo
+
 KIND_RULES = {}
 BONUS_SQUARES = {}  # (Word Tiles' bonus squares: filled in below, from boards.py)
 
@@ -1185,10 +1187,11 @@ KIND_RULES["mosaic"] = Mosaic
 WORDS_FILE = "gzreader-game-words.zip"
 
 
-def game_words(hub):
-    """The word list Word Tiles checks words against on the Kindles (words_en.txt in GZreader's game-words download,
-    fetched from GZreader's site beside the dictionary and checked the same way): a set of small-letter words, or
-    None when the hub can't have it."""
+def game_lists(hub):
+    """GZreader's game-words download (fetched from GZreader's site beside the dictionary and checked the same way):
+    {"words": the word list Word Tiles and the word puzzles check against (a set of small-letter words), "text": the
+    same as one text, a word a line, "easy"/"hard": the board's dictionary lists [(WORD, clue)]}, or None when the hub
+    can't have it."""
     import io
     import threading
     import zipfile
@@ -1200,17 +1203,34 @@ def game_words(hub):
         cache = hub.play_words = {"src": dictionary.Dictionary(hub.config.data_dir, site, lambda line: hub.log(line), file=WORDS_FILE,
                                                                folder="game-words", what="game words"), "words": None, "lock": threading.Lock()}
     if cache.get("words") is None and cache.get("src") is not None:
-        with cache.setdefault("lock", __import__("threading").Lock()):
+        with cache.setdefault("lock", threading.Lock()):
             if cache.get("words") is None:
                 body = cache["src"].file()
                 if body:
                     try:
                         with zipfile.ZipFile(io.BytesIO(body)) as z:
                             text = z.read("words_en.txt").decode("utf-8", "replace")
-                        cache["words"] = frozenset(w for w in text.split("\n") if w)
+                            lists = {}
+                            for level in ("easy", "hard"):
+                                try:
+                                    raw = z.read("dictionary_%s_en.txt" % level).decode("utf-8", "replace")
+                                except KeyError:
+                                    raw = ""
+                                lists[level] = [tuple(line.split("\t", 1)) for line in raw.split("\n") if re.fullmatch(r"[A-Z]+\t.+", line)]
+                        cache.update(lists, text=text, words=frozenset(w for w in text.split("\n") if w))
                     except (KeyError, zipfile.BadZipFile, OSError):
                         hub.log("game words: the download has no words_en.txt")
-    return cache.get("words")
+    if cache.get("words") is None:
+        return None
+    if "text" not in cache:
+        cache["text"] = "\n".join(sorted(cache["words"])) + "\n"
+    return {"words": cache["words"], "text": cache["text"], "easy": cache.get("easy") or [], "hard": cache.get("hard") or []}
+
+
+def game_words(hub):
+    """The word list Word Tiles checks words against on the Kindles (game_lists' words), or None."""
+    lists = game_lists(hub)
+    return lists["words"] if lists else None
 
 
 # ---------------------------------------------------------------- Word Tiles (gzreader_wordtiles.lua, gzreader_wordtilesroom.lua)
@@ -1651,6 +1671,8 @@ BONUS_SQUARES.update(_boards.BONUS)
 # ---------------------------------------------------------------- the pages and what their script asks for
 ROOM_PATH = re.compile(r"/play/api/(\d+)(?:/([a-z]+))?")
 PAGE_PATH = re.compile(r"/play/(\d+)")
+SOLO_PAGE = re.compile(r"/play/solo/([a-z]+)")
+SOLO_PATH = re.compile(r"/play/api/solo/([a-z]+)(?:/([a-z]+))?")
 WHY = {
     "not_your_turn": "It's not your turn.", "stale": "The board changed. Have another look.", "over": "The game is over.",
     "waiting": "Wait for someone to join.", "bad_move": "That move isn't allowed.", "not_playing": "You're not playing in this game.",
@@ -1745,14 +1767,15 @@ def room_state(hub, game, me):
                 can_join=me not in game["players"] and game["state"] != "over" and len(game["players"]) < game["seats"])
 
 
-def page_html(pages, config, user, csrf, game_id=None):
+def page_html(pages, config, user, csrf, game_id=None, solo=None):
     """The Play tab's page: the script draws it (static/play.js); without it, a line saying so."""
     prefix = pages.escape(config.prefix)
     body = ('<style>%s</style>'
             '<div id="play" class="play" data-prefix="%s" data-csrf="%s"%s><p class="note">Loading…</p>'
             '<noscript><p class="note">Playing here needs JavaScript.</p></noscript></div>'
             '<script src="%s/static/play.js"></script>'
-            % (style().replace("</", ""), prefix, pages.escape(csrf), (' data-game="%d"' % game_id) if game_id else "", prefix))
+            % (style().replace("</", ""), prefix, pages.escape(csrf),
+               (' data-game="%d"' % game_id) if game_id else (' data-solo="%s"' % pages.escape(solo)) if solo else "", prefix))
     return pages.page(config, "Play", body, user, csrf, "play")
 
 
@@ -1772,6 +1795,9 @@ def handle(handler, path, get, user, session):
     match = PAGE_PATH.fullmatch(path)
     if match and get:
         return handler.reply(200, page_html(pages, config, user, session["csrf"], int(match.group(1))), scripted=True)
+    match = SOLO_PAGE.fullmatch(path)
+    if match and get and match.group(1) in solo.PUZZLES:
+        return handler.reply(200, page_html(pages, config, user, session["csrf"], solo=match.group(1)), scripted=True)
     if not path.startswith("/play/api/"):
         return handler.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
 
@@ -1795,6 +1821,37 @@ def handle(handler, path, get, user, session):
         rooms = [room_summary(game, me, names) for game in g.mine(me) if game["kind"] in KIND_RULES]
         kinds = [{"kind": k, "title": r.TITLE, "seats": r.SEATS, "seat_choices": getattr(r, "SEAT_CHOICES", None)} for k, r in KIND_RULES.items() if k not in off]
         return handler.json(200, {"me": me, "kinds": kinds, "rooms": rooms})
+    if path == "/play/api/solo" and get:
+        games, _rev = solo.read(hub.db, me)
+        out = []
+        for title, kinds in solo.GROUPS:
+            items = []
+            for k in kinds:
+                p = solo.PUZZLES[k]
+                kept = solo.as_dict(games.get(k))
+                game = solo.as_dict(kept.get("game"))
+                items.append({"kind": k, "title": p.TITLE, "what": p.WHAT, "going": p.valid(game) and not game.get("over"),
+                              "played": solo.num(kept.get("played")), "wins": solo.num(kept.get("wins"))})
+            out.append({"title": title, "puzzles": items})
+        return handler.json(200, {"groups": out, "synced": bool(games)})
+    match = SOLO_PATH.fullmatch(path)
+    if match and match.group(1) in solo.PUZZLES:
+        p = solo.PUZZLES[match.group(1)]
+        lists = game_lists(hub) if getattr(p, "NEEDS_LISTS", False) or (not get and match.group(2) == "guess") else None
+        if not get:
+            if not match.group(2):
+                return refuse("not_found")
+            result, games, _rev = solo.change(hub.db, me, lambda games: p.act(match.group(2), games, data, lists))
+            if result.get("error"):
+                why = result["error"]
+                return handler.json(409 if why == "over" else 400, {"error": why, "why": solo.WHY.get(why, WHY.get(why, "That didn't work."))})
+            if match.group(2) == "new":
+                hub.log("play: %s dealt a new %s on the hub's page" % (me, p.KIND))
+            return handler.json(200, dict(p.view(games, lists), kind=p.KIND, title=p.TITLE, what=p.WHAT, result=result))
+        if match.group(2):
+            return refuse("not_found")
+        games, _rev = solo.read(hub.db, me)
+        return handler.json(200, dict(p.view(games, lists), kind=p.KIND, title=p.TITLE, what=p.WHAT))
     if path == "/play/api/start" and not get:
         kind = rules(data.get("kind"))
         if not kind:
