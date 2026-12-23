@@ -1,4 +1,6 @@
-GZreader is built on [KOReader](https://github.com/koreader/koreader) `v2026.07.1` with [ZenOS](https://github.com/xZenLabs/zen-os) `4.4.1` as its look. If you know either of them, here's what's different.
+GZreader is built on [KOReader](https://github.com/koreader/koreader) `v2026.07.1` with [ZenOS](https://github.com/xZenLabs/zen-os) `4.4.2` as its look. If you know either of them, here's what's different.
+
+ZenOS 4.4.2 adds first and last name choices to author sorting, book count and progress sorting in the library, and right-to-left page browsing for books that use it. The reader’s top status bar can use bold text. **Settings → Display and light → Color → Vivid colors** is optional on supported screens.
 
 ## Compared with KOReader
 

@@ -1245,12 +1245,6 @@ function M.build_install_pages(ctx)
                 elseif sel["24h"] then
                     G_reader_settings:makeFalse("twelve_hour_clock")
                 end
-                -- TimeFormatChanged is reader-only; file manager status bar needs a direct refresh.
-                local ok_fm, FileManager = pcall(require, "apps/filemanager/filemanager")
-                local fm = ok_fm and FileManager and FileManager.instance
-                if fm and type(fm._updateStatusBar) == "function" then
-                    fm:_updateStatusBar()
-                end
             end,
         },
 
@@ -1445,6 +1439,23 @@ function M.build_install_pages(ctx)
     end
 
     return pages
+end
+
+-- Once the install guide closes: saves its choices and redraws what they change.
+function M.finish(plugin)
+    local config = plugin.config
+    if type(config._meta) ~= "table" then config._meta = {} end
+    config._meta.quickstart_completed = true
+    config._meta.quickstart_menu_tour_pending = true
+    config._meta.quickstart_reader_tour_pending = true
+    plugin:saveConfig()
+    G_reader_settings:flush() -- KOReader writes its own settings only on exit or sleep
+    -- Pages behind the guide (Home) kept the old tabs and clock; both wait while Settings is open.
+    local settings_apply = require("modules/settings/zen_settings_apply")
+    settings_apply.refresh_navbar_on_menu_close()
+    settings_apply.defer_until_settings_close("quickstart_clock", function()
+        require("ui/uimanager"):broadcastEvent(require("ui/event"):new("TimeFormatChanged"))
+    end)
 end
 
 -- ---------------------------------------------------------------------------

@@ -80,6 +80,10 @@ local defaults = {
     },
     kindle = {
         hide_library_folder = false,
+        vivid_colors = false, -- GZreader: leave the stock colour table alone until chosen
+    },
+    kobo = {
+        vivid_colors = false, -- color Kobos: make G2 the driver's default CFA mode
     },
     custom_icons = {
         active_pack = "",
@@ -148,6 +152,7 @@ local defaults = {
         open_library_enabled = true,
         hardcover_auto_match = true,
         epub_backup = false,
+        comic_info = true,
     },
     developer = {
         allow_modal_drag = false,
@@ -472,6 +477,7 @@ local defaults = {
     reader_top_status_bar = {
         font_face = "default",
         font_size = 14,
+        bold = false,
         left_order       = {},
         center_order     = { "time" },
         right_order      = { "pin" },
