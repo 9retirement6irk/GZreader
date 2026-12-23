@@ -11,6 +11,8 @@ UIManager:close), so a call changes in one place:
       no timeout: a wait, until what showed it closes it. Its key is Hide.   Asking Claude to explain…    [ Hide ]
       timeout = 0, or held = true: a wait while the Kindle is held (drawn by forceRePaint, then the work). No key.
       timeout = seconds: a notice, gone after them or at a tap.              Jumped to 62% from Grimmory    [ OK ]
+      notice = true, no timeout: a notice that stays until it's tapped away (a notification from the device hub).
+      bar = "…": the words for the bar when they aren't the message's own (a title and its words on one line).
   NB.progress{ title =, progress_max = }             for require("gzreader_progress"):new{ … }: how far, and Hide
   NB.ask(text, keys)                                 a question with keys (gzreader_printbanner.lua's `keys`); nil when
                                                      the bar can't ask it, and the caller asks in a window
@@ -85,7 +87,7 @@ end
 --- (without what's only for the bar).
 local function window(Window, opts)
     local o = {}
-    for k, v in pairs(opts) do if k ~= "held" then o[k] = v end end
+    for k, v in pairs(opts) do if k ~= "held" and k ~= "notice" and k ~= "bar" then o[k] = v end end
     return (Window or require("ui/widget/infomessage")):new(o)
 end
 
@@ -126,16 +128,29 @@ function NB.message(Window, opts)
     if not NB.on() then return window(Window, opts) end
     local timeout = tonumber(opts.timeout)
     local held = timeout == 0 or opts.held == true
-    local notice = not held and timeout ~= nil and timeout > 0
+    local timed = not held and timeout ~= nil and timeout > 0
+    local notice = timed or (not held and opts.notice == true)
     -- (a wait while the Kindle is held has no key: the whole line is its words)
-    local text = NB.words(opts.text, held and {} or nil)
+    local text
+    if type(opts.bar) == "string" then
+        -- (its own words for the bar: all of them, or it's the message in the middle)
+        text = NB.line(opts.bar)
+        if text == "" or not NB.fits(text, held and {} or nil) then text = nil end
+    else
+        text = NB.words(opts.text, held and {} or nil)
+    end
     local B = text and Banner()
     if not B then return window(Window, opts) end
     local b
     if notice then
         -- (said, as a bar that's finished: its OK, gone after its seconds or at a tap; a passing notice moves nothing under it)
-        b = B:new{ name = NB.NAME, text = text, done = true, ok = true, no_shift = true }
-        closeAfter(b, timeout)
+        if timed then
+            b = B:new{ name = NB.NAME, text = text, done = true, ok = true, no_shift = true }
+            closeAfter(b, timeout)
+        else
+            -- (one that stays until it's tapped away: nothing's going on under it, so a download's bar comes over it)
+            b = B:new{ name = NB.NAME, text = text, done = true, ok = true, gz_asks = true }
+        end
         return closesOnce(b)
     end
     if held then

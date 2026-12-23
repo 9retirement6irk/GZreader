@@ -1,5 +1,6 @@
 -- Messages on the bar across the top (gzreader_noticebar.lua): a notice, a wait with Hide, a wait while the Kindle is
 -- held (the diagnostic log being saved, through its own menu function), how far (an upload), the question to restart,
+-- a notification from the device hub (Home Assistant's: one line on the bar, a long one in the middle),
 -- and, over an open book, where the book is on the server: Jumped to … and the question with Go back and Stay here,
 -- through gzreader_sync.lua's own applyRemote (the server's place is a stand-in). Then which of the messages moved to
 -- the bar fit on this screen's bar, and which are still said in the middle of it.
@@ -117,6 +118,27 @@ add({ fn = function(E)
     check(E, b and b == E.ask and #b.keys == 2 and b.text == "GZreader needs to restart for this", "the question to restart is on the bar with Restart and Later")
     tapNamed(b, "Later")
     check(E, b.closed and E.restarts == 0 and not strip(), "…Later puts it away; nothing restarts")
+    -- 5b. a notification from the device hub (Home Assistant's), through gzreader_hubnotices.lua's own HN.take
+    local HN = require("gzreader_hubnotices")
+    E.hub_plugin = { store = { hub = { server = "https://hub.example.com", id = 1 } }, saveSoon = function() end }
+    E.took = HN.take(E.hub_plugin, { { id = 31, title = "Front door", message = "Someone is at the door" } })
+end, after = 2 })
+add({ shot = "bm-5b-hub-notification" })
+add({ wait = 6 })
+add({ fn = function(E)
+    local b = strip()
+    check(E, E.took == 1 and b and b.done and b.ok and b.text == "Front door \u{00B7} Someone is at the door" and not inMiddle("Someone is at the door"),
+        "a notification from the hub that fits on a line is on the bar, as its title, a dot and its words; it stays until it's tapped away (" .. tostring(b and b.text) .. ")")
+    if b then tapKey(b) end
+    check(E, b and b.closed and not strip(), "…OK puts it away")
+    local HN = require("gzreader_hubnotices")
+    local long = "The washing machine has finished its cycle and the laundry is ready to be hung out before it rains this afternoon, "
+        .. "and the dryer is free too, so the towels can go in there straight away if you would rather not hang them."
+    HN.take(E.hub_plugin, { { id = 32, title = "Laundry", message = long } })
+    local win = inMiddle("The washing machine has finished")
+    check(E, win ~= nil and not strip() and table.concat(HN.report(E.hub_plugin), ",") == "31,32",
+        "…one too long for a line is in the middle of the screen, as before; both are said to be shown at the next check-in")
+    if win then UIM():close(win) end
     -- 6. over a book: where it is on the server
     os.execute("mkdir -p /mnt/us/GZreader && cp " .. (os.getenv("GZ_EMU_BOOK") or "book.epub") .. " '/mnt/us/GZreader/Bar messages.epub'")
     require("apps/reader/readerui"):showReader("/mnt/us/GZreader/Bar messages.epub")

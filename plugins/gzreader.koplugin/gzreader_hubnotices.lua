@@ -3,6 +3,9 @@ Notifications from the device hub: Home Assistant's (custom_components/gzreader,
 The hub hands them over in a check-in's answer (`notices`: { {id, title, message, timeout} }); each is shown once, at
 once, over whatever is on screen, until it's tapped away (or for `timeout` seconds). The next check-in says which were
 shown (`notices_shown`: { id }), which the hub puts in its activity log and on its Home Assistant card.
+
+On a touch screen one that fits on one line is said on the bar across the top (gzreader_noticebar.lua): its title, a
+dot, its words, with OK. A longer one is in the middle of the screen, as on a Kindle with keys.
 ]]
 
 local UIManager = require("ui/uimanager")
@@ -34,6 +37,13 @@ function HN.text(n)
     return title:find("%S") and (title .. "\n\n" .. message) or message
 end
 
+--- A notification on one line, for the bar across the top: its title, a dot, its words (pure). nil for one without words.
+function HN.line(n)
+    local text = HN.text(n)
+    if not text then return nil end
+    return (text:gsub("%s*\n+%s*", " \u{00B7} ", 1):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+end
+
 --- A check-in's answer: show the new ones. Returns how many were shown.
 function HN.take(plugin, list)
     local st = store(plugin)
@@ -51,7 +61,8 @@ function HN.take(plugin, list)
                 local timeout = n.timeout
                 timeout = type(timeout) == "number" and timeout >= 1 and timeout <= HN.TIMEOUT_MAX and math.floor(timeout) or nil
                 local InfoMessage = require("ui/widget/infomessage")
-                UIManager:show(InfoMessage:new { text = text, timeout = timeout })
+                -- (touch screens: on the bar across the top when it fits on one line; else in the middle, as before)
+                UIManager:show(require("gzreader_noticebar").message(InfoMessage, { text = text, timeout = timeout, notice = true, bar = HN.line(n) }))
                 st.notices_shown[#st.notices_shown + 1] = id
                 shown = shown + 1
                 Log.info("hub: a notification shown (" .. #text .. " characters)")

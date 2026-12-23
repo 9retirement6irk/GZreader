@@ -200,7 +200,8 @@ Press/Back answer), and the order things happen in on a first start.
   `bar_messages.lua` (`GZ_EMU_MODEL=scribe` or `pw3`, `GZ_EMU_BOOK` an EPUB) —
   the messages on the bar (gzreader_noticebar.lua): a notice, a wait with Hide,
   the diagnostic log being saved (through its menu function, the picture taken
-  while the Kindle is held), how far an upload is, the question to restart, and
+  while the Kindle is held), how far an upload is, the question to restart, a
+  notification from the device hub (one line on the bar, a long one in the middle), and
   over an open book Jumped to … and the server's earlier place with Go back and
   Stay here (gzreader_sync.lua's own applyRemote; the server's place is a
   stand-in). Checks in `<out>/bm-checks.txt`; `<out>/bm-fits.txt` lists which of
