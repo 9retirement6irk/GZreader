@@ -1297,14 +1297,36 @@ function Notes.imageKey(item, m)
         part and (part.from .. "-" .. part.to .. "-" .. part.h) or "", size and size.sig or "", Notes.deckSig(m) }, "\0")
 end
 
---- After a draw of the board: let go of the images it no longer shows.
+-- Images let go of (Notes.dropImages(true)) while the board on the screen still showed its notes from them:
+-- freed once that board has been drawn again, or closed (Notes.dropRetired).
+Notes.retired = {}
+
+--- After a draw of the board: let go of the images it no longer shows. `all`: every one (a drawing changed, so
+--- the notes are painted anew; the tab closed on a Kindle with little memory).
+--- With `all` while the board is open, its notes are still made of these images until it's drawn again: freed
+--- under it, the screen's next repaint read freed memory. That was the Scribe Colorsoft's crash at Done on a
+--- planner opened from the board (2026-12-14, 2026-12-21): a colour note's image is over a megabyte, which is
+--- handed back to the system when freed, so reading it again was a segmentation fault; a grey one is small enough
+--- to stay readable. So they're set aside here and freed once the board no longer shows them.
 function Notes.dropImages(all)
+    local shown = all and Notes.board ~= nil and not Notes.board._gz_closed
     for key, kept in pairs(Notes.images) do
         if all or kept.gen ~= Notes.image_gen then
-            kept.bb:free()
+            if shown then Notes.retired[#Notes.retired + 1] = kept.bb else kept.bb:free() end
             Notes.images[key] = nil
         end
     end
+    -- (after a draw: the board's notes are new ones, made of the images kept now)
+    if not all then Notes.dropRetired() end
+end
+
+--- Frees the images set aside while the board showed them: it has been drawn again, or closed.
+function Notes.dropRetired()
+    local list = Notes.retired
+    if #list == 0 then return 0 end
+    Notes.retired = {}
+    for _i, bb in ipairs(list) do bb:free() end
+    return #list
 end
 
 Notes.heights = {} -- what a note's paper measures in the columns: key → its height (kept while GZreader runs)
@@ -2760,6 +2782,7 @@ function Notes.show(plugin)
         -- (beside a book: the book has the whole screen again)
         if m._gz_in_pane then UIManager:nextTick(function() require("gzreader_splitview").endNotes() end) end
         if not Notes.keepImages() then Notes.dropImages(true) end
+        Notes.dropRetired() -- (set aside while this board showed them)
         if orig_close then return orig_close(m, ...) end
     end
     Notes.board = menu
@@ -3777,6 +3800,12 @@ function Notes.saveWriting(plugin, memo, pdf, res)
             memo.attachments = sorted
         end
         Notes.sendSoon(plugin)
+    end
+    -- The board under the drawing screen (a planner opens on its pages straight from it): drawn again now, with
+    -- what was written, as a note's edit does when it's saved. Nothing else draws it again before the screen does.
+    if Notes.board and not Notes.board._gz_closed then
+        local ok, err = pcall(Notes.reloadBoard, true)
+        if not ok then Log.warn("notes: the board not drawn again after writing on a PDF:", tostring(err)) end
     end
     Log.info("notes: writing on a PDF saved,", #list, "page(s) changed,", #files, "with writing")
 end
