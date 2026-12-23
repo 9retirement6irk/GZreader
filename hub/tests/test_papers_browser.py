@@ -444,6 +444,50 @@ def main():
         page.wait_for_function("() => [...document.querySelectorAll('#pictures .cell img')].every(i => i.complete)")
         check(page.evaluate("() => document.querySelector('#pictures .cell img').naturalWidth") == 100,
               "…the page shows it (its colour picture)")
+        check(page.inner_text("#pictures .cell .season") == "All year", "…standing all year, as new ones do unless a season is chosen")
+        # a new seasonal ornament: uploaded with its dates (31 October to 2 November)
+        page.select_option("#pic-season-mode", "dates")
+        page.select_option("#pic-season-from-month", "10")
+        page.select_option("#pic-season-from-day", "31")
+        page.select_option("#pic-season-to-month", "11")
+        page.select_option("#pic-season-to-day", "2")
+        with tempfile.TemporaryDirectory() as folder:
+            lantern = os.path.join(folder, "paper_lantern.png")
+            with open(lantern, "wb") as handle:
+                handle.write(rgba_png(300, 300, (100, 50, 200, 280)))
+            page.set_input_files("#pic-files", lantern)
+            says("1 ornament added")
+        _s, text, _h = Client(port).request("GET", "/api/v1/ornaments/index.json", headers=auth)
+        made = json.loads(text)["packs"][-1]["items"][-1]
+        check((made["name"], made["season"], made["when"]) == ("Paper lantern", [10, 31, 11, 2], "31 October to 2 November")
+              and page.locator("#pictures .cell .season").all_inner_texts() == ["All year", "31 Oct – 2 Nov"],
+              "a new ornament uploaded with its season: %r" % [made.get("season"), made.get("when")])
+        # the Christmas tree's season changed: from 1 December; the pumpkin all year
+        page.click('#pictures .tabx >> text="Seasonal"')
+        page.wait_for_selector('#pictures .cell .season >> text="20 Nov – 6 Jan"')
+        check(page.locator("#pictures .cell .season").all_inner_texts() == ["15 Sep – 30 Nov", "20 Nov – 6 Jan"], "Seasonal: each one's dates under it")
+        page.click('#pictures .cell .season >> text="20 Nov – 6 Jan"')
+        page.wait_for_selector("#pictures .seasonedit")
+        editor = "#pictures .seasonedit"
+        check("Christmas tree" in page.inner_text(editor + " h2") and page.input_value(editor + " select[id$='-mode']") == "dates"
+              and (page.input_value(editor + " select[id$='-from-month']"), page.input_value(editor + " select[id$='-from-day']")) == ("11", "20")
+              and (page.input_value(editor + " select[id$='-to-month']"), page.input_value(editor + " select[id$='-to-day']")) == ("1", "6"),
+              "its season to change, above the ornaments: 20 November to 6 January")
+        page.select_option(editor + " select[id$='-from-month']", "12")
+        page.select_option(editor + " select[id$='-from-day']", "1")
+        if SHOTS:
+            page.screenshot(path=os.path.join(SHOTS, "6-ornament-season.png"), full_page=True)
+        page.click(editor + ' button >> text="Save"')
+        says("“Christmas tree” stands 1 December to 6 January, every year.")
+        page.click('#pictures .cell .season >> text="15 Sep – 30 Nov"')
+        page.select_option("#pictures .seasonedit select[id$='-mode']", "")
+        page.click('#pictures .seasonedit button >> text="Save"')
+        says("“Pumpkin” stands all year.")
+        _s, text, _h = Client(port).request("GET", "/api/v1/ornaments/index.json", headers=auth)
+        seasonal = [p for p in json.loads(text)["packs"] if p["slug"] == "seasonal"][0]["items"]
+        check([(it["name"], it.get("season"), it.get("when")) for it in seasonal] == [("Pumpkin", None, None), ("Christmas tree", [12, 1, 1, 6], "1 December to 6 January")]
+              and page.locator("#pictures .cell .season").all_inner_texts() == ["All year", "1 Dec – 6 Jan"] and page.locator("#pictures .seasonedit").count() == 0,
+              "the Kindles read the new seasons: %r" % [(it["name"], it.get("season")) for it in seasonal])
         shot("5-ornaments")
         check(problems == [], "the page's script ran without errors (%r)" % problems)
         check(popups == [], "nothing asked in the browser's pop-ups %r" % popups)

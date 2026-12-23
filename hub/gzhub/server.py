@@ -1639,7 +1639,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             if path == base + "/upload":
                 name = pictures.clean(self.query.get("name")) or pictures.name_from_file(self.query.get("file"))
-                made = library.add_picture(number(self.query.get("pack")), name, data, scope=scope)
+                # (an ornament with its season: ?season=<from month>-<day>-<to month>-<day>)
+                said = self.query.get("season")
+                season = pictures.season_of([number(n) for n in said.split("-")] if said else None) if library.what.get("extras") else None
+                made = library.add_picture(number(self.query.get("pack")), name, data, scope=scope,
+                                           meta={"season": season, "when": pictures.season_words(season)} if season else None)
                 self.hub.log("%s: a picture was added" % kind)
                 return self.json(200, self.pack_state(library, user, made=made))
             elif path == base + "/tile":
@@ -1662,6 +1666,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 library.order_pictures(number(data.get("pack")), data.get("pictures"), scope)
             elif path == base + "/rename":
                 library.rename_picture(number(data.get("picture")), data.get("name"), scope)
+            elif path == base + "/season":
+                # (an ornament's: [from month, day, to month, day], or null for all year)
+                library.set_season(number(data.get("picture")), data.get("season"), scope)
             elif path == base + "/remove":
                 library.remove_picture(number(data.get("picture")), scope)
                 self.hub.log("%s: a picture was removed" % kind)

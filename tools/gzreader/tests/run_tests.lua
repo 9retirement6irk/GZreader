@@ -32556,6 +32556,21 @@ print("Shelf ornaments as packs to download (gzreader_ornamentpacks.lua)")
         and t2.aspect > 0.5, "…on the shelves, in the packs' order: their pictures, colour ones too, and seasons " .. table.concat(labels, ","))
     local on, seasonal = Theme.standing()
     check(#on == 4 and #seasonal == 1 and seasonal[1].label == "Christmas tree", "…in December: the tree stands, the pumpkin doesn't")
+    -- a season changed on the hub's Ornaments page: the pack is changed, and once taken the tree stands from its new
+    -- date (15 December: not yet on the 10th)
+    local later = list.packs[5]
+    later.items[2].season = { 12, 15, 1, 6 }
+    later.items[2].when = "15 December to 6 January"
+    local was = store:state(later)
+    check(was == "changed" and store:install(fromDisk, later), "…a season changed on the hub: the pack is changed, and taken (" .. tostring(was) .. ")")
+    store:forget()
+    Theme.found = nil
+    local seasonal2 = select(2, Theme.standing())
+    Theme.today = { 12, 16 }
+    local seasonal3 = select(2, Theme.standing())
+    Theme.today = { 12, 10 }
+    check(#seasonal2 == 0 and #seasonal3 == 1 and Theme.list()[2].when == "15 December to 6 January",
+        "…the tree stands from its new date: not on 10 December, on the 16th")
     -- kept after a pack is taken off: only what's still downloaded
     store:remove("seasonal")
     Theme.changed()
