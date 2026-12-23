@@ -838,6 +838,11 @@ function CreDocument:drawCurrentView(target, x, y, rect, pos)
     --local start_time = time.now()
     self._drawn_images_count, self._drawn_images_surface_ratio =
         self._document:drawCurrentPage(self.buffer, self.render_color, Screen.night_mode and self._nightmode_images, self._smooth_scaling, Screen.sw_dithering)
+    -- GZreader: crop once per fresh page. Cached redraws reuse the result.
+    if self._gz_crop_page then
+        local ok, err = pcall(self._gz_crop_page, self, Screen.night_mode and self._nightmode_images)
+        if not ok then logger.warn("Page crop skipped", err) end
+    end
     --local end_time = time.now()
     --print(string.format("CreDocument:drawCurrentView: Rendering took %9.3f ms", time.to_ms(end_time - start_time))
 

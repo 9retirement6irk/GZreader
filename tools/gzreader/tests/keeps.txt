@@ -14,7 +14,7 @@
 2 frontend/device/nook/lcd.lua
 4 frontend/device/nook/touch.lua
 2 frontend/docsettings.lua
-2 frontend/document/credocument.lua
+5 frontend/document/credocument.lua
 10 frontend/gettext.lua
 9 frontend/gzbytecode.lua
 2 frontend/gzsleepfit.lua
