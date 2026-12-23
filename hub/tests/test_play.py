@@ -1167,6 +1167,49 @@ class Tables(PlayCase):
         self.assertIn("Brilliant!", end["status"])
         self.assertFalse(end["buttons"])
 
+    @staticmethod
+    def endpoints(puzzle, word):
+        first = (word["y"] - 1) * puzzle["size"] + word["x"] - 1
+        return [first, first + (len(word["word"]) - 1) * (word["dx"] + word["dy"] * puzzle["size"])]
+
+    def test_word_search_race(self):
+        from gzhub import tables
+        g, rng = tables.GAMES["wordrace"], random.Random(0)
+        for n in range(2, 7):
+            for _ in range(25):
+                s = g.new(n, {}, rng)
+                self.assertEqual(len(s["puzzle"]["words"]), 8)
+                for bad in (None, [0], [1, False], [-1, 50], [0, 81], "1"):
+                    with self.assertRaises(tables.Refused):
+                        g.act(s, 0, "claim", bad, rng)
+                for i, w in enumerate(s["puzzle"]["words"]):
+                    pair = self.endpoints(s["puzzle"], w)
+                    g.act(s, i % n, "claim", pair[::-1], rng)
+                    self.assertIsInstance(g.act(s, (i + 1) % n, "claim", pair, rng), tables.Quiet)
+                    self.assertEqual(sum(g.scores(s)), i + 1)
+                self.assertEqual(g.result(s)["winner"], None if 8 % n != 1 else 0)
+                self.assertEqual(g.waits(s), [])
+
+    def test_word_race_claims_from_page_and_kindle(self):
+        from gzhub import tables
+        kindle = self.kindle(self.maya)
+        status, lobby = self.will.ask("/play/api/start", {"kind": "wordrace", "invite": [self.maya_id]})
+        self.assertEqual(status, 200)
+        gid = lobby["id"]
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        path = "/api/v1/games/%d/table" % gid
+        first = kindle(path)[1]["table"]
+        self.assertEqual(first["v"], 8)
+        puzzle = tables.load(self.hub.db, gid)[0]["puzzle"]
+        actions = [dict(act="claim", pick=self.endpoints(puzzle, w), rev=first["rev"]) for w in puzzle["words"]]
+        theirs = self.will.ask("/play/api/%d/act" % gid, actions[0])[1]["table"]
+        late = kindle(path, actions[0])[1]["table"]
+        self.assertEqual((late["status"], late["rev"]), ("Already claimed.", theirs["rev"]))
+        for action in actions[1:]:
+            end = kindle(path, action)[1]["table"]
+        self.assertEqual((end["state"], end["winner"]), ("over", 1))
+        self.assertFalse(end["areas"][0]["act"])
+
     def test_crazy_eights(self):
         from gzhub import tables
         rules = tables.GAMES["crazyeights"]
@@ -4504,7 +4547,7 @@ class BoardGames(PlayCase):
     def test_the_board(self):
         b, cards = self.board()
         self.assertEqual([c["kind"] for c in b["games"]], gameboard.GAMES)
-        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 10), ("puzzles", 6), ("tables", 2 + len(hub_games.TABLE_KINDS))])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
+        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 11), ("puzzles", 6), ("tables", 1 + len(hub_games.TABLE_KINDS))])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
         self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["maze"]["note"], cards["mancala"]["note"]), ("none", "Choose a theme", None, None))
         self.assertEqual((b["going"], b["trophies"]["won"], b["trophies"]["of"], b["trophies"]["next"]["title"]), ([], 0, 54, "Ten down"))
         self.assertEqual((len(b["week"]["days"]), b["week"]["run"], b["friends"]), (7, 0, {"waiting": 0, "invites": 0, "open": 0, "names": []}))

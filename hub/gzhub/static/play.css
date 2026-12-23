@@ -674,3 +674,7 @@ body:has(.gbback) { overflow: hidden; }
 .thand button.tcard { border: 3px solid currentColor; cursor: pointer; }
 .thand button.tcard:hover { background: rgba(128,128,128,.28); }
 .tcard strong:not(:only-child) { font-size: 1.65rem; }
+.play .tletters { display: grid; max-width: 29rem; margin: 0 auto .7rem; }
+.play .tletters .tlettercell { display: grid; min-width: 0; min-height: 0; aspect-ratio: 1; place-items: center; padding: 0; font-size: clamp(14px, 4vw, 22px); font-weight: 700; border-radius: 0; border: 1px solid #9996; color: inherit; background: transparent; }
+.play .tletters .found { background: #78b59266; }
+.play .tletters [aria-pressed=true] { color: white; background: #1c5fa8; }

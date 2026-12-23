@@ -88,7 +88,7 @@ def main():
         check(w.locator("h1").inner_text() == "Games" and w.locator(".subtab.on").inner_text().strip() == "Play", "the Games tab opens on Play")
         # the game board, as a Kindle's: three tabs, a card each game
         check([t.inner_text().split()[0] for t in w.locator(".gbtab").all()] == ["Words", "Puzzles", "Tables"], "the board's tabs")
-        check(w.locator(".gbcard").count() == 10 and w.locator(".gbtab.on").get_attribute("data-tab") == "words", "the Words tab: ten games")
+        check(w.locator(".gbcard").count() == 11 and w.locator(".gbtab.on").get_attribute("data-tab") == "words", "the Words tab: eleven games")
         check(w.locator(".gbfoot .gbtile").count() == 3, "Trophies, This week, Friends")
         w.keyboard.press("Tab")
         w.locator(".gbtab.on").focus()
@@ -1922,6 +1922,26 @@ def main():
         check(all(word.upper() in w.locator(".playboard").inner_text() for word in words[:2]), "one word list across both screens")
         fits(m, "Hive Together")
         shot(m, "play-sharedhive-phone")
+
+        step_is("Word Search Race")
+        w.goto(base + "/play#wordrace")
+        w.click(".gbsheet button[data-kind=wordrace][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector(".tletters button")
+        race_id = int(w.url.rsplit("/", 1)[1])
+        race = tables.load(hub.db, race_id)[0]["puzzle"]
+        entry = race["words"][0]
+        start = (entry["y"] - 1) * race["size"] + entry["x"] - 1
+        finish = start + (entry["dx"] + race["size"] * entry["dy"]) * (len(entry["word"]) - 1)
+        m.tap(".tletters button[data-cell='%d']" % finish)
+        m.tap(".tletters button[data-cell='%d']" % start)
+        w.wait_for_selector(".tletters .found")
+        m.wait_for_selector(".tletters .found")
+        check(w.locator(".tletters .found").count() == len(entry["word"]), "claimed backwards, the same letters marked on the desktop")
+        fits(m, "Word Search Race")
+        shot(m, "play-wordrace-phone")
 
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
