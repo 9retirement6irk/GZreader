@@ -169,14 +169,18 @@ Screen_.TAB_OF = {
 }
 for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.TAB_OF[kind] = "tables" end
 for _, kind in ipairs({ "crazyeights", "gofish", "rummy", "lastcard", "propertysets", "tripoly" }) do Screen_.TAB_OF[kind] = "cards" end
-Screen_.TAB_OF.sharedhive = "words"
-Screen_.TAB_OF.wordrace = "words"
-Screen_.TAB_OF.sharedcross = "words"
-Screen_.TAB_OF.mahjongturns = "puzzles"
 -- Keep room kinds for invites and resume, but launch them from their puzzle.
-Screen_.MODES = { words = "wordrace", hive = "sharedhive", cross = "sharedcross", mahjong = "mahjongturns" }
+Screen_.MODES = {
+    words = { "wordcoop", "wordrace" }, hive = { "sharedhive" },
+    cross = { "sharedcross" }, mahjong = { "mahjongturns" },
+}
 local parent = {}
-for puzzle, mode in pairs(Screen_.MODES) do parent[mode] = puzzle end
+for puzzle, modes in pairs(Screen_.MODES) do
+    for _, mode in ipairs(modes) do
+        parent[mode] = puzzle
+        Screen_.TAB_OF[mode] = Screen_.TAB_OF[puzzle]
+    end
+end
 Screen_.KEEP = 2 -- (how many games "Keep playing" shows)
 Screen_.tab_at = 1 -- (the tab showing: kept while GZreader runs, so coming back from a game shows the same one)
 
@@ -245,11 +249,13 @@ function Screen_.notices(sorted)
             names[#names + 1] = Screen_.gameName(Screen_.TAB_OF[kind] and kind or g.kind)
             seen[kind] = true
         end
-        badges[kind] = _("Invite")
+        badges[parent[kind] or kind] = _("Invite")
     end
     for _i, g in ipairs(sorted.yours) do
         local kind = g.challenge and g.challenge.game or g.kind
-        badges[kind] = seen[kind] and _("Invite + turn") or _("Your turn")
+        local tile = parent[kind] or kind
+        local invited = badges[tile] == _("Invite") or badges[tile] == _("Invite + turn")
+        badges[tile] = invited and _("Invite + turn") or _("Your turn")
     end
     return { badges = badges, names = table.concat(names, " · "), invites = #sorted.invites, waiting = #sorted.yours }
 end
@@ -747,11 +753,13 @@ function Screen_.gameMenu(plugin, kind, h)
     local Ch = require("gzreader_challenge")
     local hub_on = HG.available(plugin)
     if h.mode then
-        local mode = Screen_.MODES[kind]
         local tables = require("gzreader_tablegames")
-        buttons[#buttons + 1] = row(tables.title(mode), h.mode, { group = "new", id = "friends", note = tables.note(mode) })
+        for _i, mode in ipairs(Screen_.MODES[kind]) do
+            buttons[#buttons + 1] = row(tables.title(mode), function() h.mode(mode) end,
+                { group = "new", id = mode == "wordrace" and "race" or "friends", note = tables.note(mode) })
+        end
     end
-    if Ch.PACE and Ch.PACE[kind] and h.after_challenge then
+    if kind ~= "words" and Ch.PACE and Ch.PACE[kind] and h.after_challenge then
         local label = T(_("Race the computer (%1)"), Ch.timeText(Ch.PACE[kind]))
         buttons[#buttons + 1] = row(label, function() Ch.trial(plugin,kind,h.after_challenge) end, { group="new", id="computer", label=h.practice and _("Race clock") or _("Vs computer"), note=Ch.timeText(Ch.PACE[kind]) })
     end
@@ -788,12 +796,14 @@ function Screen_.gameMenu(plugin, kind, h)
         if saved and not saved.over then
             buttons[#buttons + 1] = row(_("Continue with computer"), function() h.practice("resume") end, { group = h.continue and "extra" or "main" })
         end
-        if kind == "sharedcross" or kind == "sharedhive" then
+        if kind == "sharedcross" or kind == "sharedhive" or kind == "wordcoop" then
             buttons[#buttons + 1] = row(_("With the computer"), function() h.practice("team") end,
-                { group = "new", id = "friends", label = _("Team up"), note = _("With computer") })
+                { group = "new", id = "teammate", label = _("Team up"), note = _("With computer") })
         end
-        buttons[#buttons + 1] = row(_("Against the computer"), function() h.practice("versus") end,
-            { group = "new", id = "computer", label = _("Vs computer"), note = _("Play offline") })
+        if kind ~= "wordcoop" then
+            buttons[#buttons + 1] = row(_("Against the computer"), function() h.practice("versus") end,
+                { group = "new", id = "computer", label = _("Vs computer"), note = _("Play offline") })
+        end
     end
     if h.alone then
         buttons[#buttons + 1] = row(Screen_.aloneText(kind), h.alone, { group = "new", id = Screen_.hasOpponent(kind) and "computer" or "alone", label = Screen_.aloneLabel(kind), note = _("Play offline") })
@@ -849,7 +859,7 @@ function Screen_.cardMenu(plugin, kind, page)
                 if not page.closed then page:rebuild() end
             end)
         end or nil,
-        mode = Screen_.MODES[kind] and function() page:play(Screen_.MODES[kind]) end or nil,
+        mode = Screen_.MODES[kind] and function(mode) page:play(mode) end or nil,
         continue = (how == "started" or how == "chosen") and function() page:continue(kind) end or nil,
         pick = Board().WORD_GAMES[kind] and function() page:pickTheme(kind) end or nil,
         alone = not Tables.is(kind) and function() page:newGame(kind, true) end or nil,
@@ -1139,7 +1149,7 @@ local function pageClass()
             local c = { kind = kind, how = how, done = how == "done", began = how == "started", row = row + 1,
                 x = margin + col * (cw + cgap), y = y + row * (ch + cgap), w = cw, h = ch, run = function() return self:play(kind) end }
             c.name = self:text(Screen_.gameName(kind), card_face, cw - S(12))
-            local badge = notices and (notices.badges[Screen_.MODES[kind]] or notices.badges[kind])
+            local badge = notices and notices.badges[kind]
             if badge then
                 c.badge = self:text(badge, Font:getFace("smallinfofontbold", 11), math.floor(cw * 0.66) - S(12), white)
                 c.invited = badge ~= _("Your turn")

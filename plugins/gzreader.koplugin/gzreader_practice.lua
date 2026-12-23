@@ -4,7 +4,7 @@ local groups = {
     fivedice = "boards", fourinarow = "boards", checkers = "boards", dotsandboxes = "boards", mahjongturns = "boards",
     crazyeights = "cards", gofish = "cards", rummy = "cards", lastcard = "cards", propertysets = "cards", propertylane = "cards",
     tripoly = "tripoly",
-    bingo = "words", wordguess = "words", hangman = "words", sharedcross = "words", sharedhive = "words", wordrace = "words", categoryrush = "words",
+    bingo = "words", wordguess = "words", hangman = "words", sharedcross = "words", sharedhive = "words", wordrace = "words", wordcoop = "words", categoryrush = "words",
 }
 
 function P.array(n, fn)

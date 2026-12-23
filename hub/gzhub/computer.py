@@ -27,7 +27,9 @@ def player(db):
 def create(hub, me, kind, mode="versus", theme=None):
     if not kind:
         return None, "bad_kind"
-    if kind.KIND not in ("sharedcross", "sharedhive"):
+    if kind.KIND == "wordcoop":
+        mode = "team"
+    elif kind.KIND not in ("sharedcross", "sharedhive"):
         mode = "versus"
     db = hub.db
     with db.lock:
@@ -114,7 +116,7 @@ def table_move(k, s, seat=1):
     if k == "sharedcross":
         i = rules.current(s, seat)
         return "solve:%d" % i, [s["puzzle"]["words"][i]["word"]]
-    if k == "wordrace":
+    if k in ("wordrace", "wordcoop"):
         p = s["puzzle"]
         w = RNG.choice([w for w in p["words"] if w["word"] not in s["claims"]])
         start = (w["y"] - 1) * p["size"] + w["x"] - 1
@@ -236,7 +238,12 @@ def advance(hub, game):
                 state, rev, _ = saved
                 if 1 not in tables.GAMES[kind].waits(state):
                     break
-                if kind in ("sharedcross", "sharedhive", "wordrace"):
+                if kind == "wordcoop":
+                    # Answer once per human find. Reading or resuming the room never starts a timer.
+                    claims = list(state["claims"].values())
+                    if claims.count(1) >= claims.count(0):
+                        break
+                elif kind in ("sharedcross", "sharedhive", "wordrace"):
                     scores = state.get("points", [0, 0])
                     if mode == "team":
                         if scores[1] >= scores[0]:

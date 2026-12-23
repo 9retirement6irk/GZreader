@@ -306,12 +306,21 @@ local function picture(bb, id, x, y, u, ink, tint)
         else bb:paintBorder(x + px(bx), y + px(by), px(bw), px(bh), t, ink, r and px(r) or 0) end
     end
     local function dot(cx, cy, r) bb:paintCircle(math.floor(x + cx * u), math.floor(y + cy * u), math.floor(r * u), ink) end
-    if id == "computer" then
+    if id == "computer" or id == "teammate" then
         box(1, 3, 32, 22, 3)
         box(15, 25, 4, 5, 0, true)
         box(8, 30, 18, 3, 1, true)
         dot(12, 12, 2); dot(22, 12, 2)
         box(13, 17, 8, 2, 0, true)
+    elseif id == "race" then
+        -- Chequered flag beside the team's two people.
+        box(4, 3, 3, 29, 1, true)
+        for row = 0, 2 do
+            for col = 0, 3 do
+                if (row + col) % 2 == 0 then box(7 + col * 6, 4 + row * 6, 6, 6, 0, true) end
+            end
+        end
+        box(6, 3, 26, 20, 0)
     elseif id == "friends" then
         box(3, 20, 18, 11, 5, true)
         box(19, 21, 12, 10, 4, true)
@@ -350,7 +359,7 @@ local function picture(bb, id, x, y, u, ink, tint)
     end
 end
 
-GameMenu.TILE_COLOURS = { computer = "sky", alone = "sky", friends = "here", open = "warm", challenge = "storm", daily = "here" }
+GameMenu.TILE_COLOURS = { computer = "sky", alone = "sky", friends = "here", race = "warm", open = "warm", challenge = "storm", daily = "here" }
 
 function Sheet:paintTo(bb, x, y)
     local Tint = require("gzreader_tint")

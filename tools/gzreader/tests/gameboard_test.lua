@@ -544,9 +544,9 @@ do
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
     -- The hub referees the games listed in gzreader_tablegames.lua.
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights gofish rummy sharedhive wordrace sharedcross mahjongturns lastcard propertysets tripoly"
-        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's 34 games; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights gofish rummy sharedhive wordrace wordcoop sharedcross mahjongturns lastcard propertysets tripoly"
+        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's 35 games; none begun")
     plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
     -- the games are shown a kind at a time, under four tabs
     local t1, n1 = GS.inTab(1)
@@ -566,9 +566,11 @@ do
             seen_kind[k] = true
         end
     end
-    for puzzle, mode in pairs(GS.MODES) do
-        check(seen_kind[puzzle] and not seen_kind[mode] and GS.tabOf(puzzle) == GS.tabOf(mode), mode .. " shares its puzzle card")
-        seen_kind[mode], every = true, every + 1
+    for puzzle, modes in pairs(GS.MODES) do
+        for _, mode in ipairs(modes) do
+            check(seen_kind[puzzle] and not seen_kind[mode] and GS.tabOf(puzzle) == GS.tabOf(mode), mode .. " shares its puzzle card")
+            seen_kind[mode], every = true, every + 1
+        end
     end
     local tabbed = true
     for _i, k in ipairs(GS.GAMES) do if not GS.TAB_OF[k] or not seen_kind[k] then tabbed = false end end
@@ -708,7 +710,7 @@ do
     press("Continue"); GS.cardMenu(plugin, "cross", page); press("Theme: Space…"); GS.cardMenu(plugin, "cross", page); press("New game")
     check(table.concat(calls, ", ") == "continue cross, theme cross, new cross same", "Continue goes on; Theme… asks for one; New game plays its theme again")
     GS.cardMenu(plugin, "words", page)
-    check(rows() == "Theme: The ocean… | Difficulty: Normal… | Word Search Race | Race the computer (2:00) | New game | Cancel" and menu.title == "Word search · The ocean", "a word game finished: no Continue, its theme still offered")
+    check(rows() == "Theme: The ocean… | Difficulty: Normal… | Co-op Word Search | Word Search Race | New game | Cancel" and menu.title == "Word search · The ocean", "a word game finished: no Continue, its theme still offered")
     GS.cardMenu(plugin, "maze", page)
     check(rows() == "Continue | Difficulty: Normal… | Race the computer (1:30) | New game | Cancel", "the maze: no theme, a difficulty")
     GS.cardMenu(plugin, "lastcard", page)
@@ -745,13 +747,27 @@ do
     GS.cardMenu(plugin, "cross", page)
     check(rows() == "Continue | Theme: Space… | Difficulty: Normal… | Crossword Together | Race the computer (4:00) | Challenge friends… | Your challenges | Leaderboard | New game | Cancel",
         "a puzzle on a hub: Challenge friends…, Your challenges, Leaderboard (" .. rows() .. ")")
-    for puzzle, mode in pairs(GS.MODES) do
-        local opened
-        function page:play(k) opened = k end
-        GS.cardMenu(plugin, puzzle, page)
-        press(GS.gameName(mode))
-        check(opened == mode, puzzle .. " opens " .. mode)
+    for puzzle, modes in pairs(GS.MODES) do
+        for _, mode in ipairs(modes) do
+            local opened
+            function page:play(k) opened = k end
+            GS.cardMenu(plugin, puzzle, page)
+            press(GS.gameName(mode))
+            check(opened == mode, puzzle .. " opens " .. mode)
+        end
     end
+    GS.cardMenu(plugin, "words", page)
+    check(rows():find("Co-op Word Search | Word Search Race | Challenge friends…", 1, true) and not rows():find("computer"),
+        "Word search offers team, race and challenge without the computer trial")
+    GS.cardMenu(plugin, "wordcoop", page)
+    check(rows():find("With the computer", 1, true) and not rows():find("Against the computer", 1, true)
+        and rows():find("New game with friends", 1, true), "Co-op offers teammates on and off the hub")
+    GS.cardMenu(plugin, "wordrace", page)
+    check(rows():find("Against the computer", 1, true) and not rows():find("With the computer", 1, true),
+        "Race keeps its computer opponent")
+    local grouped = GS.notices({ invites = { {kind="wordcoop"} }, yours = { {kind="wordrace"} } })
+    check(grouped.badges.words == "Invite + turn" and grouped.names == "Co-op Word Search",
+        "co-op invites and race turns share one Word search badge")
     GS.cardMenu(plugin, "mahjong", page)
     check(rows():find("Challenge friends…", 1, true) ~= nil and rows():find("New game with friends", 1, true) == nil, "Mahjong keeps its separate challenge option")
     GS.cardMenu(plugin, "sudoku", page)

@@ -228,6 +228,7 @@ end
 function Friends.outcome(g, me)
     -- (closed, from the hub's Games page or someone's Your games: nobody won, whatever its glance last said)
     if g.result and g.result.closed == true then return "closed" end
+    if g.kind == "wordcoop" then return g.result and g.result.solved and "solved" or nil end
     local w = g.result and tonumber(g.result.winner)
     if w == nil and g.glance then w = tonumber(g.glance.winner) end
     if w == nil then return nil end

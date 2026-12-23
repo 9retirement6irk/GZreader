@@ -1,4 +1,6 @@
 local W = {}
+local _ = require("gettext")
+local T = require("ffi/util").template
 local puzzles = require("gzreader_puzzles")
 
 local function form(s,label,n)
@@ -20,7 +22,7 @@ local function help(s,correct)
 end
 local function solved(P,s)
     P.finish(s,unpack(s.scores))
-    if s.mode == "team" then s.result = "Solved together!" end
+    if s.mode == "team" then s.result = _("Solved together!") end
 end
 
 function W.sharedhive(P,s,act,pick)
@@ -108,27 +110,51 @@ function W.sharedcross(P,s,act,pick)
 end
 
 function W.wordrace(P,s,act,pick)
-    if act == "init" then s.ws,s.found = puzzles.wordSearch(tostring(math.random(9999999)),9,8),{} end
+    local coop = s.kind == "wordcoop"
+    if act == "init" then
+        s.mode = coop and "team" or "versus"
+        s.ws,s.found = puzzles.wordSearch(tostring(math.random(9999999)),9,8),{}
+    end
     local g = s.ws
+    local correct = false
     if act == "claim" then
         local a,b = unpack(pick)
         local i = puzzles.wordAt(g,a%9+1,math.floor(a/9)+1,b%9+1,math.floor(b/9)+1)
-        if i and not s.found[g.words[i].word] then s.found[g.words[i].word]=1; award(s,1)
-        else s.note = "Choose an unclaimed word" end
+        if i and not s.found[g.words[i].word] then
+            s.found[g.words[i].word] = 1
+            award(s,1)
+            correct = true
+        else s.note = coop and _("Choose a word still on the list") or _("Choose an unclaimed word") end
     end
     local remaining, marked, words = {},{},{}
-    local bot = not s.over and due(s,18)
-    for _,w in ipairs(g.words) do
-        if bot and not s.found[w.word] then s.found[w.word]=2; award(s,2); bot=false end
+    local bot = not s.over and ((coop and correct) or (not coop and due(s,18)))
+    for _i,w in ipairs(g.words) do
+        if bot and not s.found[w.word] then
+            s.found[w.word] = 2
+            award(s,2)
+            bot = false
+            if coop then s.helped = w.word end
+        end
         words[#words+1] = s.found[w.word] and w or {word=w.word}
         if s.found[w.word] then
             for j=0,#w.word-1 do marked[#marked+1] = (w.y-1+j*w.dy)*9+w.x-1+j*w.dx end
         else remaining[#remaining+1]=w.word end
     end
     if #remaining == 0 then solved(P,s) end
-    return P.view(s,"Draw along a word or tap its ends","Claim a word before the computer finds it. Draw along it, circle it or tap its ends. Either direction counts.",
-        {{type="letters",cols=9,rows=9,cells=g.grid,words=words,marked=marked,act=not s.over and "claim" or nil}})
+    local areas = {{type="letters",cols=9,rows=9,cells=g.grid,words=words,marked=marked,act=not s.over and "claim" or nil}}
+    if coop then
+        local progress = T(_("Team · %1 of %2 found"), #words - #remaining, #words)
+        local v = P.view(s, progress, _("Find all the words together. Draw along a word, circle it or tap its ends. The computer helps after each word you find."), areas)
+        v.seats[1].text, v.seats[2].text = "", ""
+        if s.over or s.note then v.note = progress
+        elseif s.helped then v.note = T(_("Computer found %1"), s.helped)
+        else v.note = _("Draw along a word or tap its ends") end
+        return v
+    end
+    return P.view(s,_("Draw along a word or tap its ends"),_("Claim a word before the computer finds it. Draw along it, circle it or tap its ends. Either direction counts."),areas)
 end
+
+W.wordcoop = W.wordrace
 
 function W.bingo(P,s,act)
     local B = require("gzreader_bingo")

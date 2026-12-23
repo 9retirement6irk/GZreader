@@ -20,7 +20,7 @@ From the top:
 - **New invites** appear at each device hub check-in. With an updated hub and Wi-Fi connected, the board (including the Games tab), Friends and Your online games also check every 15 seconds while visible. The Kindle checks every two minutes elsewhere while awake. On a touch screen, tap **Open** on the bar at the top to see the invites in Friends. The bar goes away after eight seconds. A Kindle with keys shows a short message instead. Dismissing a notification leaves your invites in Friends.
 - If Wi-Fi stalls or the hub address temporarily fails to resolve, the board retries the games or people list once. Repeated taps while loading open only the last page you chose. After a failed invite check, automatic checks pause for two minutes or until fresh invite data arrives. You can still open Friends during the pause.
 - With Wi-Fi connected, opening the board checks your hub. Tiles show **Invite**, **Your turn** or **Invite + turn**. Puzzle challenges appear on the puzzle’s own tile. Open Friends to refresh the board while it’s open.
-- **Four tabs** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square, Hive Together, Word Search Race, Crossword Together), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles, Mahjong Turns) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane) and **Cards** (Crazy Eights, Go Fish, Rummy, Last Card, Property Sets, Tripoly). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **Four tabs** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square, Hive Together, Co-op Word Search, Word Search Race, Crossword Together), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles, Mahjong Turns) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane) and **Cards** (Crazy Eights, Go Fish, Rummy, Last Card, Property Sets, Tripoly). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
 - **The footer:** **Trophies** (how many you've won, the latest, and the next one with its progress), **This week** (days running, a square for each day, how many you've finished), and on a device joined to a [Device hub](Device-Hub) **Friends** (games waiting on you, invites, and the **Leaderboard** key). Tap a tile for its full page.
 
 On a colour screen each tab has its own colour, the play marks are blue, the trophy and its progress gold, and a day you played green.
@@ -325,6 +325,14 @@ Bids leave one chip per card in reserve. Poker bets are limited to what everyone
 Choose **Words → Hive Together** for two to six. This is separate from solo Spelling Hive and puzzle challenges. Everyone can type at once. Enter a word of at least four letters using the centre letter, then choose **Add word**. Letters can repeat.
 
 Everyone sees the same accepted words. If two people submit the same word, the first submission counts once. A four-letter word earns one point, longer words earn one per letter, and a word using all seven earns seven extra. The team finishes at **Brilliant**, 70% of the available points. There is no individual winner. The hub records the shared finish as a draw.
+
+## Co-op Word Search
+
+Choose **Words → Word search → Co-op Word Search**. Invite friends or open a game for two to six people. Everyone searches the same grid at the same time. Draw along a word in either direction, circle it on Kindle, or select its first and last letters.
+
+Each find crosses the word off for everyone. If two teammates spot the same word, it counts once. Find all eight to finish together. The team keeps its progress if someone leaves.
+
+Choose **Team up** on Kindle or **With the computer** on the hub to play with a computer teammate. It finds one word after each word you find. The Kindle saves this game offline. For a computer opponent, open **Word Search Race → Vs computer**.
 
 ## Word Search Race
 

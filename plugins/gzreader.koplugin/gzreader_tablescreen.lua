@@ -461,7 +461,7 @@ local function pageClass()
         if self.touch then
             local range = function() return self.dimen end
             self.ges_events = { TbTap = { GestureRange:new{ ges = "tap", range = range } } }
-            if self.room.kind == "wordrace" then
+            if self.room.kind == "wordrace" or self.room.kind == "wordcoop" then
                 for name, ges in pairs({ TbSwipe="swipe", TbPan="pan", TbHoldPan="hold_pan",
                         TbPanRelease="pan_release", TbHoldRelease="hold_release" }) do
                     self.ges_events[name] = { GestureRange:new{ ges=ges, range=range } }
@@ -2406,13 +2406,14 @@ function Screen_.picture(bb, x, y, d, kind)
                 bb:paintBorder(cx, cy, step, step, thin, black, 0)
             end
         end
-    elseif kind == "wordrace" then
+    elseif kind == "wordrace" or kind == "wordcoop" then
         local step = math.floor(d / 4)
         for i = 0, 3 do
             for j = 0, 3 do
                 local cx, cy = x + step * i, y + step * j
-                bb:paintRect(cx, cy, step - thin, step - thin, i == j and black or shade(0.16))
-                GC().disc(bb, cx + math.floor(step / 2), cy + math.floor(step / 2), math.floor(step / 5), i == j and white or black)
+                local marked = i == j or (kind == "wordcoop" and i + j == 3)
+                bb:paintRect(cx, cy, step - thin, step - thin, marked and black or shade(0.16))
+                GC().disc(bb, cx + math.floor(step / 2), cy + math.floor(step / 2), math.floor(step / 5), marked and white or black)
             end
         end
     elseif kind == "sharedhive" then

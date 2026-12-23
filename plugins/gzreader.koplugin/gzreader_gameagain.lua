@@ -286,7 +286,11 @@ function Again.ask(page, category)
     local okg, glance = pcall(function() return Room and Room.glance and Room.glance(room) end)
     local scores = okg and type(glance) == "table" and Friends().scoresText({ glance = glance, players = room.players }, room.me)
     if scores then standing = standing .. " · " .. scores end
-    return show(page, Again.title(Again.winner(Room, room, a.result), room.me), standing, rows, T(_("OR ANOTHER GAME WITH %1"), with:upper()))
+    local title = Again.title(Again.winner(Room, room, a.result), room.me)
+    if a.kind == "wordcoop" then
+        title = a.result and a.result.solved and _("Solved together!") or _("The game is over")
+    end
+    return show(page, title, standing, rows, T(_("OR ANOTHER GAME WITH %1"), with:upper()))
 end
 
 --- Someone asked first: their game after this one. Play joins it; No thanks says no; Not now leaves it with your invites.

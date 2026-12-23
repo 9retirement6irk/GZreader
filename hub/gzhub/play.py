@@ -2261,6 +2261,10 @@ def leave_plan(hub, game, me):
         if seat in outs:
             return None if game_id in g.hidden(me) else {"how": "off", "do": "hide"}
         rest = [s for s in range(len(seats)) if s != seat and s not in outs]
+        if game["kind"] == "wordcoop":
+            if rest and not game["setup"].get("computer"):
+                return {"how": "out", "do": "table", "hide": True}
+            return {"how": "end", "do": "table"}
         if len(rest) <= 1:
             return {"how": "forfeit", "do": "table", "to": seats[rest[0]] if rest else None}
         return {"how": "out", "do": "table", "hide": True}

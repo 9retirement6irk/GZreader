@@ -119,7 +119,7 @@ class ComputerPlay(PlayCase):
                 game = self.hub.games.game(data["id"])
                 self.assertFalse(game["open"])
                 self.assertEqual(len(game["players"]), 2)
-                self.assertEqual(game["setup"]["computer"], "versus")
+                self.assertEqual(game["setup"]["computer"], "team" if kind == "wordcoop" else "versus")
                 self.assertFalse(self.hub.games.may_see(game, self.maya_id))
                 self.assertIsNone(self.hub.games.add_guest(game["id"], game["by"], who=game["players"][1])[0])
                 self.assertIsNotNone(computer.advance(self.hub, game))
@@ -1389,6 +1389,82 @@ class Tables(PlayCase):
     def endpoints(puzzle, word):
         first = (word["y"] - 1) * puzzle["size"] + word["x"] - 1
         return [first, first + (len(word["word"]) - 1) * (word["dx"] + word["dy"] * puzzle["size"])]
+
+    def test_coop_word_search_shared_grid(self):
+        from gzhub import tables
+        kindle = self.kindle(self.maya)
+        status, lobby = self.will.ask("/play/api/start", {"kind": "wordcoop", "invite": [self.maya_id]})
+        self.assertEqual(status, 200)
+        gid = lobby["id"]
+        cards = {c["kind"]: c for c in self.maya.ask("/play/api/board")[1]["games"]}
+        self.assertEqual((cards["words"]["badge"], cards["wordcoop"]["badge"]), ("Invite", "Invite"))
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        path = "/api/v1/games/%d/table" % gid
+        web = "/play/api/%d" % gid
+        first = kindle(path)[1]["table"]
+        self.assertEqual(first["title"], "Co-op Word Search")
+        self.assertTrue(all(not s["text"] for s in first["seats"]))
+        self.assertTrue(all(set(w) == {"word"} for w in first["areas"][0]["words"]))
+        puzzle = tables.load(self.hub.db, gid)[0]["puzzle"]
+        actions = [dict(act="claim", pick=self.endpoints(puzzle, w), rev=first["rev"]) for w in puzzle["words"]]
+        mine = self.will.ask(web + "/act", actions[0])[1]["table"]
+        self.assertIn("1 of 8 found", mine["status"])
+        # Another player selected this word on the same revision.
+        late = kindle(path, actions[0])[1]["table"]
+        self.assertEqual(late["rev"], mine["rev"])
+        self.assertIn("Already found", late["status"])
+        self.assertEqual(late["areas"], mine["areas"])
+        for action in actions[1:]:
+            end = kindle(path, action)[1]["table"]
+        self.assertEqual(end["state"], "over")
+        self.assertEqual(end["status"], "Solved together! Team · 8 of 8 found")
+        self.assertFalse(end["areas"][0]["act"])
+        self.assertIsNone(end["winner"])
+        self.assertEqual(self.will.ask(web)[1]["table"]["status"], end["status"])
+        self.assertEqual(self.hub.games.game(gid)["result"], {"winner": 0, "solved": True})
+        for player in [self.will_id, self.maya_id]:
+            stats = self.hub.games.person_stats(player)
+            self.assertEqual(stats["recent"][0]["how"], "solved")
+            self.assertEqual(stats["versus"], [])
+
+    def test_coop_teammate_can_continue(self):
+        from gzhub import tables
+        g, rng = tables.GAMES["wordcoop"], random.Random(7)
+        for n in range(2, 7):
+            s = g.new(n, {}, rng)
+            p = s["puzzle"]
+            g.act(s, 0, "claim", self.endpoints(p, p["words"][0]), rng)
+            g.resign(s, 0)
+            self.assertIsNone(g.result(s))
+            self.assertEqual(g.waits(s), list(range(1, n)))
+            for i, word in enumerate(p["words"][1:]):
+                g.act(s, 1 + i % (n-1), "claim", self.endpoints(p, word)[::-1], rng)
+            self.assertEqual(g.result(s), {"winner": None, "solved": True})
+            self.assertEqual(g.waits(s), [])
+        s = g.new(2, {}, rng)
+        g.resign(s, 0)
+        g.resign(s, 1)
+        self.assertFalse(g.result(s)["solved"])
+
+    def test_coop_word_search_with_computer(self):
+        from gzhub import tables
+        status, game = self.will.ask("/play/api/start", {"kind": "wordcoop", "computer": "team"})
+        self.assertEqual(status, 200)
+        gid = game["id"]
+        path = "/play/api/%d" % gid
+        self.assertEqual(self.hub.games.game(gid)["setup"]["computer"], "team")
+        self.hub.db.run("UPDATE games SET created_at=created_at-3600 WHERE id=?", (gid,))
+        self.assertIn("0 of 8 found", self.will.ask(path)[1]["table"]["status"])
+        for count in range(2, 9, 2):
+            state = tables.load(self.hub.db, gid)[0]
+            p = state["puzzle"]
+            w = next(w for w in p["words"] if w["word"] not in state["claims"])
+            move = dict(act="claim", pick=self.endpoints(p, w))
+            current = self.will.ask(path + "/act", move)[1]["table"]
+            self.assertIn("%d of 8 found" % count, current["status"])
+            self.assertEqual(self.will.ask(path)[1]["table"]["rev"], current["rev"])
+        self.assertEqual(current["state"], "over")
+        self.assertIn("Solved together!", current["status"])
 
     def test_word_search_race(self):
         from gzhub import tables
@@ -5113,7 +5189,11 @@ class BoardGames(PlayCase):
     def test_the_board(self):
         b, cards = self.board()
         self.assertEqual([c["kind"] for c in b["games"]], gameboard.GAMES)
-        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", len(hub_games.TABLE_KINDS) - 7), ("cards", 6)])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
+        self.assertEqual(cards["words"]["modes"], ["wordcoop", "wordrace"])
+        self.assertNotIn("computer_time", cards["words"])
+        self.assertEqual(cards["wordcoop"]["parent"], "words")
+        self.assertEqual(cards["wordrace"]["parent"], "words")
+        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", len(hub_games.TABLE_KINDS) - 8), ("cards", 6)])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
         self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["maze"]["note"], cards["mancala"]["note"]), ("none", "Choose a theme", None, None))
         self.assertEqual((b["going"], b["trophies"]["won"], b["trophies"]["of"], b["trophies"]["next"]["title"]), ([], 0, 54, "Ten down"))
         self.assertEqual((len(b["week"]["days"]), b["week"]["run"], b["friends"]), (7, 0, {"waiting": 0, "invites": 0, "open": 0, "names": []}))

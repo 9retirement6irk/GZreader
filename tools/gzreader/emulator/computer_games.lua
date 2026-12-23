@@ -11,7 +11,7 @@ add({fn=function()
     end
     plugin().store.practice = {}
 end,after=2})
-for k in ("sharedhive sharedcross wordrace mahjongturns fivedice fourinarow dotsandboxes checkers categoryrush crazyeights gofish rummy lastcard propertysets tripoly propertylane bingo wordguess hangman"):gmatch("%w+") do
+for k in ("sharedhive sharedcross wordrace wordcoop mahjongturns fivedice fourinarow dotsandboxes checkers categoryrush crazyeights gofish rummy lastcard propertysets tripoly propertylane bingo wordguess hangman"):gmatch("%w+") do
     add({fn=function(E)
         E.w = require("gzreader_practice").open(plugin(), k, "versus")
         assert(E.w.room.practice and not E.w.watcher)

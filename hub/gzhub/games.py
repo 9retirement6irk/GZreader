@@ -145,7 +145,7 @@ KEEP_OVER = 14 * 86400    # a finished game is listed this long
 MAX_DECK = 500            # items in a game's deck
 DRAW_WHO = ("any", "creator", "turn")  # who may ask the hub to draw (setup.draw; "any" unless set)
 RESERVED = ("draw", "join", "decline", "uninvite", "skip", "lobby", "settings", "closed", "settled", "table", "start", "left")  # event kinds only the hub puts on a list
-TABLE_KINDS = ("fivedice", "fourinarow", "categoryrush", "dotsandboxes", "checkers", "propertylane", "crazyeights", "gofish", "rummy", "sharedhive", "wordrace", "sharedcross", "mahjongturns", "lastcard", "propertysets", "tripoly")  # the table games the hub referees (gzhub/tables.py: `setup.table`, the rules' number)
+TABLE_KINDS = ("fivedice", "fourinarow", "categoryrush", "dotsandboxes", "checkers", "propertylane", "crazyeights", "gofish", "rummy", "sharedhive", "wordrace", "wordcoop", "sharedcross", "mahjongturns", "lastcard", "propertysets", "tripoly")  # the table games the hub referees (gzhub/tables.py: `setup.table`, the rules' number)
 KINDS = ("bingo", "mancala", "wordtiles", "mosaic", "hangman", "battleship", "wordguess", "challenge") + TABLE_KINDS  # the games GZreader plays online (the household's settings turn each on or off)
 EVERY = (3, 120)  # seconds between the hub's own draws (setup.every), at least and at most
 GLANCE_LIMIT = 2048  # a game's glance, bytes of JSON
@@ -293,6 +293,11 @@ class Games:
             others = [p for p in game["players"] if p != user_id]
             if not others or (isinstance(game["result"], dict) and game["result"].get("closed")):
                 continue  # (a room nobody joined, or one closed on the hub: not a game played)
+            if game["kind"] == "wordcoop":
+                # Record a team finish without putting teammates in head-to-head standings.
+                if (game["result"] or {}).get("solved") and len(lately) < recent:
+                    lately.append(dict(game, how="solved"))
+                continue
             won = self.winner_of(game)
             how = "won" if won == user_id else "lost" if won in others else "drawn"
             kind = online["kinds"].setdefault(game["kind"], {"played": 0, "won": 0, "lost": 0, "drawn": 0})
