@@ -4,14 +4,14 @@ GZreader runs on most Kindles, on Kobos and on two Nooks. Each kind of device ha
 
 | Device | Package | You use it with |
 | --- | --- | --- |
-| Kindle 2, Keyboard (3), DX, DX Graphite | `kindle-legacy` | keyboard and 5-way |
+| Kindle Keyboard (3), DX | `kindle-legacy` | keyboard and 5-way |
 | Kindle 4 | `kindle` | 5-way and Menu |
 | Kindle Touch | `kindle` | touch |
 | Paperwhite 3 | `kindlepw2` or `kindlehf` (by firmware) | touch |
-| Kindle Scribe | `kindlehf` | touch and pen |
+| Kindle Scribe and Scribe Colorsoft | `kindlehf` | touch and pen |
 | Nook 1st Edition *(test build)* | `nook-1st-edition` | its colour touchscreen |
 
-Checked only in GZreader's emulator so far: the Nook Simple Touch (`nook`), the Kobo Clara HD and Libra 2 (`kobo`). Reports from real devices are welcome.
+So far, only the emulator has been used to check the Kindle 2 and DX Graphite (`kindle-legacy`), the Nook Simple Touch (`nook`), the Kobo Clara HD and Libra 2 (`kobo`). Reports from real devices are welcome.
 
 ## Should work
 
@@ -20,9 +20,9 @@ These use the same support as the Kindles above but haven't been tried. [Tell us
 | Kindle | Package |
 | --- | --- |
 | Paperwhite 1 | `kindle` |
-| Paperwhite 2, Voyage, Oasis 1–3, Kindle 2014 and 2016 | `kindlepw2` |
-| Paperwhite 4 and 5, Kindle 2019 and 2022 | `kindlepw2` (firmware 5.16.2 or older) or `kindlehf` (5.16.3 or newer) |
-| Paperwhite 6, Kindle 2024, Colorsoft, Scribe Colorsoft | `kindlehf` |
+| Paperwhite 2, Voyage, Oasis 1–2, Kindle 2014 and 2016 | `kindlepw2` |
+| Paperwhite 4 and 5, Oasis 3, Kindle 2019 and 2022 | `kindlepw2` (firmware 5.16.2.1.1 or older) or `kindlehf` (5.16.3 or newer) |
+| Paperwhite 6, Kindle 2024, Colorsoft | `kindlehf` |
 
 Every Kobo KOReader runs on uses the `kobo` package. More: [Kobo](Kobo).
 
