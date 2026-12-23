@@ -29,11 +29,13 @@ Built from the other project's source or documentation and tested against a stan
 - Music Assistant and ToothSpin (speakers under House).
 - PinePods (podcasts).
 - A member connecting a service themselves: the browser's sealing is opened by gzreader_hubvault.lua in a test, but no real Kindle has connected that way yet.
+- A member adding a feed to their own daily paper on the hub (Add a feed on their page): the same sealing, opened in a test only.
 - BookOrbit: Library Dock upload, the story guide file, Reading Wrapped's numbers, Browse → Magazines, related books on a book's page.
 - Voice notes: recording was untested on hardware when first built (#669); check the later voice PRs' descriptions for what the owner has since reported.
 - CalDAV event creation (#701): Radicale only.
 - The daily paper made on the hub: stand-in feeds, pages and pictures only; never real news sites, nor through a reverse proxy's timeouts.
 - The hub's AI gateway: a stand-in Claude and OpenAI-style service only (the usage numbers come from their `usage` blocks as documented).
+- The daily paper's sections the hub's AI writes (#797, a horoscope say): a stand-in AI only; how well a real model keeps to the JSON asked for is unknown.
 
 ## Unresolved
 

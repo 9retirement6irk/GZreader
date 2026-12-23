@@ -792,9 +792,11 @@ class Database:
 
     def ask_connect(self, device_id, payload, by_user):
         """A sign-in for the device to connect with (`payload`: {service, epk, sealed}, sealed for it in its person's
-        browser). One of the same service still waiting is replaced. Returns its id."""
+        browser). One of the same service still waiting is replaced (not a feed for the daily paper: each is one of
+        its own). Returns its id."""
         with self.lock:
-            for row in self.all("SELECT id, payload FROM device_actions WHERE device_id = ? AND action = 'connect' AND state = 'waiting'", (device_id,)):
+            waiting = self.all("SELECT id, payload FROM device_actions WHERE device_id = ? AND action = 'connect' AND state = 'waiting'", (device_id,))
+            for row in waiting if payload["service"] != "paper_feed" else []:
                 try:
                     if json.loads(row["payload"] or "{}").get("service") == payload["service"]:
                         self.run("DELETE FROM device_actions WHERE id = ?", (row["id"],))

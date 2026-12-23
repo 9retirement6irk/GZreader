@@ -1535,6 +1535,29 @@ class MemberConnect(HubCase):
         self.assertIn("did as asked: connect BookOrbit (connected)", log)
         self.assertNotIn("6f" * 10, log)
 
+    def test_a_feed_for_their_own_paper(self):
+        # her page → Daily paper: Add a feed, once her Kindle can take one
+        page = html.unescape(self.member.get("/users/%d?s=paper" % self.maya)[1])
+        self.assertIn("they can't take a feed yet", page)
+        self.checkin(pubkey=self.PUB)
+        page = html.unescape(self.member.get("/users/%d?s=paper" % self.maya)[1])
+        for part in ('data-connect="paper_feed"', "<h3>Add a feed</h3>", 'data-field="url" required', 'data-field="topic"',
+                     "locked in this browser for \"Maya's Kindle\" alone", "Change or remove them on your Kindle.", "static/connect.js"):
+            self.assertIn(part, page)
+        self.assertNotIn("<form", page[page.index("<h3>Add a feed</h3>"):page.index("data-status")])
+        self.assertNotIn('data-connect="paper_feed"', html.unescape(self.web.get("/users/%d?s=paper" % self.maya)[1]))   # (a manager: the vault)
+        # sent: each feed its own (two waiting, none replaced), never to another's Kindle
+        self.assertEqual(self.send({"service": "paper_feed", "offers": [self.offer(device=self.wills_dev, pub="04" + "cd" * 64)]})[0], 400)
+        self.assertEqual(self.send({"service": "paper_feed", "offers": [self.offer()]}), (200, {"sent": ["Maya's Kindle"]}))
+        self.assertEqual(self.send({"service": "paper_feed", "offers": [self.offer(sealed="6f" * 60)]})[0], 200)
+        actions = self.checkin()["actions"]
+        self.assertEqual([(a["action"], a["service"], a["sealed"]) for a in actions], [("connect", "paper_feed", "5e" * 60), ("connect", "paper_feed", "6f" * 60)])
+        self.assertIn("<b>Add a feed to the daily paper</b> · sent to it", html.unescape(self.member.get("/users/%d?s=kindles" % self.maya)[1]))
+        self.checkin(actions_done=[{"id": actions[0]["id"], "ok": True, "note": "added to the paper"}])
+        log = " ".join(r["text"] for r in self.hub.db.all("SELECT text FROM activity"))
+        self.assertIn("Maya sent a feed for their daily paper to \"Maya's Kindle\".", log)
+        self.assertNotIn("5e" * 10, log)
+
 
 class DailyPaper(HubCase):
     """Each person's daily paper: set at the hub or on a device, the same on all of that person's devices. Their own feeds only ever sealed."""
@@ -1648,7 +1671,7 @@ class DailyPaper(HubCase):
         status, _t, _h = member.request("POST", "/credentials/paper", body={"person": self.me, "sealed": self.FEEDS2, "count": 1},
                                         headers={"Content-Type": "application/json", "X-CSRF-Token": member.csrf()})
         self.assertEqual(status, 404)
-        self.assertIn("Add or change them on your Kindle.", member.get("/")[1])
+        self.assertIn("Change or remove them on your Kindle.", member.get("/")[1])   # (adding one: Add a feed, below it)
         # devices: only one that holds the key gets the sealed list, or may put one there
         token = self.enrol()[1]["token"]
         got = self.checkin(token, paper={"rev": 0, "feeds_rev": 0, "key": False})["paper"]
