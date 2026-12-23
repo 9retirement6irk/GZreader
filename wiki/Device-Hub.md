@@ -334,7 +334,8 @@ On a phone, the board shows three cards across. Open a game to use the full widt
   - **Crazy Eights** for two to six. Only you see your hand. Match suit or rank, or play an eight to name the suit. First out wins.
   - **Go Fish** for two to six. Ask a friend for a rank you hold. Collect all four to make a book. Most books wins.
   - **Rummy** for two to six. Draw a card, discard one and group your hand into sets and runs. The hub finds your best groups.
-  - **Hive Together** on Words lets two to six players fill one shared list. Everyone can enter words at the same time.
+  - Open Word search for **Word Search Race**, Spelling Hive for **Hive Together**, Crossword for **Crossword Together** or Mahjong for **Mahjong Turns**. The same menus still offer solo play and challenges.
+  - **Hive Together** lets two to six players fill one shared list. Everyone can enter words at the same time.
   - **Word Search Race** for two to six. Play on one shared grid. Choose the first and last letters of a word to claim it. The first correct claim earns a point.
   - **Crossword Together** for two to six. Choose a clue and fill the same crossword at the same time. Everyone sees the letters from each solved clue.
   - **Mahjong Turns** for two to six. Share a stack of tiles with two to six players. Take one matching pair per turn. Most pairs wins.
