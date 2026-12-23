@@ -31407,17 +31407,19 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
         ;(function()
             local Again = require("gzreader_gameagain")
-            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers"
-                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes,checkers"
-                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes,checkers"
-                and table.concat(Again.choices("checkers", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes"
-                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes"
-                and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes"
-                and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush"
-                and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush" and table.concat(Again.choices("bingo", 6), ",") == "categoryrush"
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane"
+                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes,checkers,propertylane"
+                and table.concat(Again.choices("checkers", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,propertylane"
+                and table.concat(Again.choices("propertylane", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers"
+                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes,propertylane"
+                and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes,propertylane"
+                and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush,propertylane" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush,propertylane"
+                and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush,propertylane" and table.concat(Again.choices("propertylane", 5), ",") == "bingo,fivedice,categoryrush"
+                and table.concat(Again.choices("bingo", 6), ",") == "categoryrush"
                 and table.concat(Again.choices("categoryrush", 7), ",") == "bingo" and table.concat(Again.choices("bingo", 8), ",") == ""
                 and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
-                "Play again: the other games that take that many (with one other: all twelve; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes; up to five: Bingo, Five Dice, Category Rush; up to seven: Bingo, Category Rush; more: Bingo)")
+                "Play again: the other games that take that many (with one other: all thirteen; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes, Property Lane; up to five: Bingo, Five Dice, Category Rush, Property Lane; up to seven: Bingo, Category Rush; more: Bingo)")
             check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
                 and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
             local saved = {}
@@ -31443,7 +31445,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 UI.scheduled[timer] = nil
                 timer()
                 check(asked and asked.title == "You won!\nBattleship with Maya · You 17 · Maya 0"
-                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Checkers with Maya|Not now",
+                    and rows(asked) == "Play again with Maya|Word Tiles with Maya|Mancala with Maya|Mosaic with Maya|Hangman with Maya|Bingo with Maya|Five Letters with Maya|Five Dice with Maya|Four in a Row with Maya|Category Rush with Maya|Dots and Boxes with Maya|Checkers with Maya|Property Lane with Maya|Not now",
                     "it asks: Play again, another game with Maya (each game for two), or Not now (" .. tostring(asked and asked.title) .. ")")
                 local by = {}
                 for _i, r in ipairs(asked.buttons) do by[r[1].text] = r[1] end
@@ -31532,7 +31534,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
                 if not drawn5 then missing5[#missing5 + 1] = k end
             end
-            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 12 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 13 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
                 "every game Play again can offer has a picture on its tile, Five Letters and the table games too (none for: " .. table.concat(missing5, ",") .. ")")
         end)()
         -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
@@ -32520,6 +32522,212 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             check(#wdev_k.store.games.history == before_k + 1 and wdev_k.store.games.history[1].k == "checkers" and wdev_k.store.games.stats.checkers_hub_wins == 1,
                 "the winner's history has the game")
         end
+    end)()
+    -- Property Lane (the hub's gzhub/tables_propertylane.py): forty spaces round a board; a space is pressed to see its
+    -- card and what may be done with it. The hub rolls the dice, so the game here goes by what the hub offers
+    ;(function()
+        local TablesL, GSL, GFL, TSL = require("gzreader_tablegames"), require("gzreader_gameboardscreen"), require("gzreader_gamefriends"), require("gzreader_tablescreen")
+        local RoomL = TablesL.room("propertylane")
+        check(RoomL.KIND == "propertylane" and RoomL.SEAT_CHOICES[5] == 6 and RoomL.setup().seats == 2 and RoomL.setup(4).seats == 4 and RoomL.setup(9).seats == 6 and TablesL.VIEW >= 6
+            and GFL.MAX.propertylane == 5 and GSL.gameName("propertylane") == "Property Lane" and GSL.tabOf("propertylane") == 3
+            and require("gzreader_gameagain").note("propertylane") == "Buy places, charge rent, build houses" and TablesL.ORDER[6] == "propertylane",
+            "Property Lane is a table for two to six: five friends asked at most, a card on the Tables tab")
+        -- where its spaces are drawn, without drawing them: round a square from the corner at the foot on the right,
+        -- the corners bigger, no space over another and none in the middle
+        local cells_l, area_l, ring_l, apart_l = {}, 0, true, true
+        for i_l = 0, 39 do
+            local x_l, y_l, w_l, h_l, side_l = TSL.trackCell(i_l, 5, 7, 16, 10)
+            cells_l[i_l] = { x_l, y_l, w_l, h_l, side_l }
+            area_l = area_l + w_l * h_l
+            if x_l < 5 or y_l < 7 or x_l + w_l > 5 + 122 or y_l + h_l > 7 + 122 then ring_l = false end
+            if x_l >= 5 + 16 and x_l + w_l <= 5 + 106 and y_l >= 7 + 16 and y_l + h_l <= 7 + 106 then ring_l = false end
+        end
+        for i_l = 0, 39 do
+            for j_l = i_l + 1, 39 do
+                local one_l, two_l = cells_l[i_l], cells_l[j_l]
+                if one_l[1] < two_l[1] + two_l[3] and two_l[1] < one_l[1] + one_l[3] and one_l[2] < two_l[2] + two_l[4] and two_l[2] < one_l[2] + one_l[4] then apart_l = false end
+            end
+        end
+        local function cellL(at_l) return table.concat(cells_l[at_l], ",", 1, 4) .. "," .. tostring(cells_l[at_l][5]) end
+        check(area_l == 122 * 122 - 90 * 90 and ring_l and apart_l and cellL(0) == "111,113,16,16,nil" and cellL(1) == "101,113,10,16,0" and cellL(9) == "21,113,10,16,0"
+            and cellL(10) == "5,113,16,16,nil" and cellL(11) == "5,103,16,10,1" and cellL(19) == "5,23,16,10,1" and cellL(20) == "5,7,16,16,nil" and cellL(21) == "21,7,10,16,2"
+            and cellL(29) == "101,7,10,16,2" and cellL(30) == "111,7,16,16,nil" and cellL(31) == "111,23,16,10,3" and cellL(39) == "111,103,16,10,3",
+            "its forty spaces go round a square, clockwise from the corner at the foot on the right: the corners bigger, none over another, none in the middle")
+        -- the 5-way on its board, without drawing it: along the sides and round the corners, into the middle's buttons
+        local acts_l = { "act:build:13", "act:sell:13" }
+        local function goL(key_l, side_l) return TSL.trackMove(key_l, side_l, acts_l) end
+        local round_l, back_l, on_l = true, true, "sp:0"
+        for n_l = 0, 39 do
+            local next_l = goL(on_l, ({ "w", "n", "e", "s" })[math.floor(n_l / 10) + 1])
+            if next_l ~= "sp:" .. ((n_l + 1) % 40) then round_l = false end
+            on_l = next_l or on_l
+        end
+        for n_l = 40, 1, -1 do
+            local next_l = goL(on_l, ({ "e", "s", "w", "n" })[math.ceil(n_l / 10)])
+            if next_l ~= "sp:" .. (n_l - 1) then back_l = false end
+            on_l = next_l or on_l
+        end
+        check(round_l and back_l and on_l == "sp:0", "the 5-way goes right round the board space by space, and back the other way")
+        check(goL("sp:0", "e") == nil and goL("sp:0", "s") == nil and goL("sp:10", "w") == nil and goL("sp:10", "s") == nil and goL("sp:20", "n") == nil and goL("sp:20", "w") == nil
+            and goL("sp:30", "e") == nil and goL("sp:30", "n") == nil and goL("sp:5", "s") == nil and goL("sp:15", "w") == nil and goL("sp:25", "n") == nil and goL("sp:35", "e") == nil
+            and goL("rules", "n") == nil and goL("sp:40", "n") == nil and goL("sp:x", "n") == nil,
+            "off the board's edge there's nothing that way (the nearest button is gone to instead)")
+        check(goL("sp:5", "n") == "act:build:13" and goL("sp:15", "e") == "act:build:13" and goL("sp:25", "s") == "act:build:13" and goL("sp:35", "w") == "act:build:13"
+            and TSL.trackMove("sp:5", "n", {}) == nil and TSL.trackMove("sp:15", "e") == nil and goL("act:build:13", "s") == "act:sell:13" and goL("act:sell:13", "n") == "act:build:13"
+            and goL("act:build:13", "n") == nil and goL("act:sell:13", "s") == nil and goL("act:build:13", "w") == nil and goL("act:nothing", "s") == nil,
+            "from a side towards the middle: the first of the buttons there, when there are any; up and down through them, and out of them to whatever is nearest")
+        -- two Kindles on the hub
+        local wl, ml
+        RoomL.start(will, function(r) wl = r end, 2)
+        RoomL.open(maya, wl and wl.id or 0, true, function(r) ml = r end)
+        TablesL.fetch(will, wl, function() end)
+        TablesL.fetch(maya, ml, function() end)
+        local function areaL(view, kind_l)
+            for _i, each_l in ipairs(type(view) == "table" and type(view.areas) == "table" and view.areas or {}) do if each_l.type == kind_l then return each_l end end
+        end
+        local function offersL(view)
+            local ids_l = {}
+            for _i, button_l in ipairs(type(view.buttons) == "table" and view.buttons or {}) do ids_l[button_l.id] = true end
+            return ids_l
+        end
+        -- (what a view lets its player do with their places: { at (the space, from 0), id, label } each)
+        local function ownActs(view)
+            local out_l = {}
+            for place_l, space_l in ipairs((areaL(view, "track") or { spaces = {} }).spaces) do
+                for _k, act_l in ipairs(type(space_l.acts) == "table" and space_l.acts or {}) do out_l[#out_l + 1] = { at = place_l - 1, id = act_l.id, label = act_l.label } end
+            end
+            return out_l
+        end
+        local form_w, form_m = areaL(wl.view, "form") or { rows = { {}, {} } }, areaL(ml.view, "form") or { rows = { {}, {} } }
+        local not_hers
+        TablesL.act(maya, ml, "go", nil, function(sd) not_hers = sd end)
+        check(wl.view.state == "playing" and wl.view.my_turn == true and ml.view.my_turn == false and wl.view.status == "Yours to set up: press a line to change it. Then press Start."
+            and ml.view.status == "will sets the game up." and form_w.rows[1].v == "Harbour Town" and form_w.rows[1].act == "opt:theme" and form_w.rows[1].press == true
+            and form_w.rows[2].act == "opt:length" and form_w.rows[2].v == "Until one player is left" and form_m.rows[1].act == nil and form_m.rows[1].v == "Harbour Town"
+            and #wl.view.buttons == 1 and wl.view.buttons[1].id == "go" and #ml.view.buttons == 0 and not_hers == "Whoever made the game starts it.",
+            "whoever made the game sets it up: the theme and how it ends are lines to press, with Start; the other is only shown them")
+        TablesL.act(will, wl, "opt:theme", nil, function() end)
+        TablesL.fetch(maya, ml, function() end)
+        check((areaL(wl.view, "form") or { rows = { {} } }).rows[1].v == "Outer Space" and wl.view.note == "You chose the theme Outer Space."
+            and (areaL(ml.view, "form") or { rows = { {} } }).rows[1].v == "Outer Space" and ml.view.note == "will chose the theme Outer Space."
+            and (areaL(ml.view, "text") or {}).t == "Outer Space: from Dust Crater to Milky Way.", "a press on the Theme line goes to the next theme, on both Kindles")
+        TablesL.act(will, wl, "go", nil, function() end)
+        TablesL.fetch(maya, ml, function() end)
+        local bw_l, bm_l = areaL(wl.view, "track") or { spaces = {}, players = { {}, {} }, marks = {} }, areaL(ml.view, "track") or {}
+        check(wl.view.v == 6 and #bw_l.spaces == 40 and bw_l.mine == 0 and bm_l.mine == 1 and bw_l.players[1].cash == 1500 and bw_l.players[2].cash == 1500
+            and bw_l.spaces[1].t == "Launch Pad" and #bw_l.spaces[1].w == 2 and wl.view.seats[1].text == "$1500" and wl.view.my_turn ~= ml.view.my_turn
+            and bw_l.marks[1] == "W" and bw_l.marks[2] == "M" and bw_l.spaces[4].p == 60 and bw_l.spaces[4].g == 0 and bw_l.spaces[6].k == "station" and bw_l.money == "$",
+            "started: forty spaces, both on the first corner with 1500, and the hub chose who goes first")
+        -- the game by what the hub offers: whoever's turn it is rolls, buys what they land on, ends the turn; until a
+        -- place is bought
+        local moves_l, agree_l, alone_l, bought_l = 0, true, true, nil
+        while moves_l < 200 and not bought_l do
+            TablesL.fetch(will, wl, function() end)
+            TablesL.fetch(maya, ml, function() end)
+            if wl.view.state ~= "playing" then break end
+            local dev_l, room_l, idle_dev_l, idle_l = will, wl, maya, ml
+            if ml.view.my_turn then dev_l, room_l, idle_dev_l, idle_l = maya, ml, will, wl end
+            local can_l = offersL(room_l.view)
+            local pw_l, pm_l = areaL(wl.view, "track").players, areaL(ml.view, "track").players
+            for seat_l = 1, 2 do if pw_l[seat_l].cash ~= pm_l[seat_l].cash or pw_l[seat_l].at ~= pm_l[seat_l].at then agree_l = false end end
+            if next(offersL(idle_l.view)) ~= nil or #ownActs(idle_l.view) > 0 then alone_l = false end
+            local do_l = can_l.buy and "buy" or can_l.roll and "roll" or can_l.pass and "pass" or can_l["end"] and "end" or nil
+            if not do_l then
+                -- (owing more than there is, which a few turns hardly ever bring: whatever raises money)
+                local raise_l = ownActs(room_l.view)[1]
+                do_l = raise_l and raise_l.id or "bust"
+            end
+            TablesL.act(dev_l, room_l, do_l, nil, function() end)
+            moves_l = moves_l + 1
+            if do_l == "buy" then bought_l = { dev = dev_l, room = room_l, idle_dev = idle_dev_l, idle = idle_l } end
+        end
+        check(bought_l ~= nil and agree_l and alone_l,
+            "played by what the hub offers until a place is bought (" .. moves_l .. " moves): both Kindles agree on the money and where everyone is, and whoever waits is offered nothing")
+        if bought_l then
+            local view_l = bought_l.room.view
+            local seat_l = view_l.me
+            local track_l = areaL(view_l, "track")
+            local where_l = track_l.players[seat_l + 1].at
+            local deed_l = track_l.spaces[where_l + 1]
+            local mine_l = ownActs(view_l)
+            local had_l = track_l.players[seat_l + 1].cash
+            local half_l = math.floor(deed_l.p / 2)
+            check(deed_l.o == seat_l and deed_l.st == "Yours." and track_l.focus == where_l and #mine_l == 1 and mine_l[1].id == "mortgage:" .. where_l and mine_l[1].at == where_l
+                and mine_l[1].label == "Mortgage (+$" .. half_l .. ")" and tostring(view_l.note):find("You bought " .. deed_l.t .. " for $" .. deed_l.p .. ".", 1, true) == 1,
+                "bought: the place is its buyer's, the board points at it, and it comes with what its owner may do with it (" .. tostring(view_l.note) .. ")")
+            local not_theirs
+            -- (the other looks at the table as it is now, then tries the same: it isn't theirs to do)
+            TablesL.fetch(bought_l.idle_dev, bought_l.idle, function() end)
+            TablesL.act(bought_l.idle_dev, bought_l.idle, "mortgage:" .. where_l, nil, function(sd) not_theirs = sd end)
+            TablesL.act(bought_l.dev, bought_l.room, "mortgage:" .. where_l, nil, function() end)
+            TablesL.fetch(bought_l.idle_dev, bought_l.idle, function() end)
+            local now_l, seen_l = areaL(bought_l.room.view, "track"), areaL(bought_l.idle.view, "track")
+            check(not_theirs == "It isn't your turn." and now_l.spaces[where_l + 1].m == true and now_l.spaces[where_l + 1].st == "Yours, mortgaged."
+                and now_l.players[seat_l + 1].cash == had_l + half_l and (ownActs(bought_l.room.view)[1] or {}).id == "redeem:" .. where_l and seen_l.spaces[where_l + 1].m == true
+                and tostring(seen_l.spaces[where_l + 1].st):find("'s, mortgaged.", 1, true) ~= nil and #ownActs(bought_l.idle.view) == 0,
+                "mortgaged by its owner, and by nobody else: half its price back, the button is now to pay it off, and the other Kindle shows it mortgaged ("
+                .. tostring(not_theirs) .. "; " .. tostring(now_l.spaces[where_l + 1].st) .. "; " .. tostring(seen_l.spaces[where_l + 1].st) .. ")")
+        end
+        -- what happened, as a list to read: only at a table that says so (`log`), and with more than a line of it
+        check(TSL.said({ log = true, said = { "will rolled 1 and 2.", "will bought Mill Lane for $60.", "will ended the turn." } })
+                == "will ended the turn.\nwill bought Mill Lane for $60.\nwill rolled 1 and 2."
+            and TSL.said({ said = { "one", "two" } }) == nil and TSL.said({ log = true, said = { "one" } }) == nil and TSL.said({ log = true }) == nil and TSL.said(nil) == nil
+            and wl.view.log == true and type(wl.view.said) == "table" and #wl.view.said >= 4,
+            "what happened is offered as a list, newest first, by a table that says so and has more than a line of it")
+        -- Will's table on its screen (nothing is drawn here): which space is shown, a button that asks first, the list
+        local saved_l = { ges = package.loaded["ui/gesturerange"], text = package.loaded["ui/widget/textwidget"], box = package.loaded["ui/widget/container/inputcontainer"],
+            confirm = package.loaded["ui/widget/confirmbox"], viewer = package.loaded["ui/widget/textviewer"] }
+        local ok_l, err_l = pcall(function()
+            package.loaded["ui/widget/container/inputcontainer"] = widgetClass()
+            if type(saved_l.ges) ~= "table" then package.loaded["ui/gesturerange"] = magic() end
+            if type(saved_l.text) ~= "table" then package.loaded["ui/widget/textwidget"] = magic() end
+            local page_l = TSL.show(will, { room = wl, on_close = function() end })
+            package.loaded["ui/widget/container/inputcontainer"] = saved_l.box
+            local made_l = { id = "board", type = "track", focus = 3 }
+            local p1_l = page_l:trackPick(made_l)
+            local none_l = p1_l.at == nil and p1_l.focus == 3
+            page_l:trackPress(p1_l, 7)
+            local shown_l = p1_l.at == 7 and page_l:trackPick(made_l) == p1_l
+            page_l:trackPress(p1_l, 9)
+            local other_l = p1_l.at == 9
+            page_l:trackPress(p1_l, 9)
+            local let_go_l = p1_l.at == nil
+            page_l:trackPress(p1_l, 11)
+            local p2_l = page_l:trackPick({ id = "board", type = "track", focus = 12 })
+            check(page_l.room == wl and none_l and shown_l and other_l and let_go_l and p2_l ~= p1_l and p2_l.at == nil and p2_l.focus == 12,
+                "the space shown is the one the hub points at until another is pressed; that one is kept from one drawing to the next, let go when pressed again, and dropped when the hub points somewhere new")
+            local asked_l, sent_l = nil, {}
+            package.loaded["ui/widget/confirmbox"] = { new = function(_s, o) asked_l = o; return o end }
+            page_l.act = function(_self, id_l) sent_l[#sent_l + 1] = id_l; return true end
+            page_l:press({ id = "bust", label = "Go bankrupt", ask = "Go bankrupt? Everything you own goes to Maya, and you are out of the game." })
+            local held_l = #sent_l == 0 and asked_l ~= nil and asked_l.text == "Go bankrupt? Everything you own goes to Maya, and you are out of the game." and asked_l.ok_text == "Go bankrupt"
+            if asked_l then asked_l.ok_callback() end
+            page_l:press({ id = "end", label = "End turn" })
+            check(held_l and #sent_l == 2 and sent_l[1] == "bust" and sent_l[2] == "end",
+                "a button the hub says to ask about first (Go bankrupt) is sent only once its player says yes; any other at once")
+            page_l.act = nil
+            local list_l
+            package.loaded["ui/widget/textviewer"] = { new = function(_s, o) list_l = o; return o end }
+            page_l:happened()
+            check(list_l ~= nil and list_l.title == "What happened" and list_l.text == TSL.said(wl.view) and list_l.text:find(wl.view.said[#wl.view.said], 1, true) == 1,
+                "the line of what just happened opens the list of it, the newest first")
+            page_l:onCloseWidget()
+        end)
+        package.loaded["ui/gesturerange"], package.loaded["ui/widget/textwidget"] = saved_l.ges, saved_l.text
+        package.loaded["ui/widget/container/inputcontainer"], package.loaded["ui/widget/confirmbox"] = saved_l.box, saved_l.confirm
+        package.loaded["ui/widget/textviewer"] = saved_l.viewer
+        check(ok_l, "Property Lane's table on its screen ran to its end " .. tostring(err_l))
+        -- Maya gives up: Will has won, and his history has the game
+        HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. wl.id .. "/table", { act = "resign" })
+        TablesL.fetch(will, wl, function() end)
+        TablesL.fetch(maya, ml, function() end)
+        local over_l = select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. wl.id))
+        local before_l = #will.store.games.history
+        TablesL.record(will, wl)
+        check(wl.view.state == "over" and ml.view.state == "over" and wl.view.status == "You won!" and wl.view.note == "Maya gave up." and ml.view.status == "will won."
+            and tonumber(over_l.game.result.winner) == me and #ownActs(wl.view) == 0 and next(offersL(wl.view)) == nil and areaL(wl.view, "track").players[2].gone == "gave up"
+            and #will.store.games.history == before_l + 1 and will.store.games.history[1].k == "propertylane" and will.store.games.stats.propertylane_hub_wins == 1,
+            "Maya gives up: Will has won, nothing is left to press, and his history has the game (" .. tostring(wl.view.status) .. " " .. tostring(wl.view.note) .. ")")
     end)()
     -- closing a game from Your games (gzreader_gamefriends.lua): whoever started it, or a manager of the hub; the
     -- hub says which games those are, asks nothing itself, and ends the game for everyone with nobody winning

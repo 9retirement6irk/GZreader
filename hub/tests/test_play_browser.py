@@ -1470,7 +1470,7 @@ def main():
         # A board of squares: Will starts Checkers from its card and Maya joins on her phone. The hub says who goes
         # first, with the dark pieces; each sees their own pieces at the foot of the board. A piece is pressed, then
         # the square it goes to. A jump must be made, and a piece that can jump again does
-        from gzhub import tables_checkers
+        from gzhub import tables_checkers, tables_propertylane
         hub.table_rng = random.Random(6)
         w.goto(base + "/play#checkers")
         w.wait_for_selector(".gbsheet button[data-kind=checkers]")
@@ -1615,6 +1615,242 @@ def main():
         m.locator(".tools button", has_text="Rules").tap()
         m.wait_for_selector(".gbsheet .trules")
         check(m.locator(".gbsheet .trules").count() == 6 and "A KING." in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
+        m.keyboard.press("Escape")
+
+        step_is("Property Lane")
+        # A board to go round: Will starts Property Lane for two from its card and Maya joins on her phone. Will sets
+        # the game up (a press on a line changes it) and starts it. The hub's dice are loaded here, so the game is the
+        # same every time: a street bought, mortgaged and paid off; rent; a card; a space pressed shows its card;
+        # Maya buys two stations with two doubles. Then Will, made short of money, owes rent: he mortgages to pay
+        # it, owes again with nothing left to raise, and goes bankrupt, which asks first
+        import time
+
+        class LoadedDice:
+            """The hub's dice, loaded: the numbers to come, in order. A deck isn't shuffled, and whoever sat down first
+            goes first."""
+            def __init__(self, *rolls):
+                self.rolls = list(rolls)
+
+            def randint(self, _low, _high):
+                return self.rolls.pop(0)
+
+            def shuffle(self, _items):
+                pass
+
+            def choice(self, items):
+                return items[0]
+        hub.table_rng = LoadedDice(1, 2, 2, 1, 2, 2, 1, 2, 1, 1, 5, 5, 1, 2, 1, 1, 5, 5)
+        lane = tables.GAMES["propertylane"]
+        w.goto(base + "/play#propertylane")
+        w.wait_for_selector(".gbsheet button[data-kind=propertylane][data-seats='2']")
+        check(lane.WHAT in w.locator(".gbsheet .gbwhat").inner_text() and w.locator(".gbsheet button[data-kind=propertylane]").count() == 5
+              and w.locator(".gbcard[data-card=propertylane] svg.gbpic rect").count() == 6, "its card says what the game is, with open games for 2 to 6, and has its picture")
+        w.click(".gbsheet button[data-kind=propertylane][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None and not u.endswith("/play/%d" % ck_id))
+        lane_id = int(w.url.rsplit("/", 1)[1])
+        w.wait_for_selector(".playboard.ttable")
+        m.goto(base + "/play/%d" % lane_id)
+        m.wait_for_selector("text=Join this game")
+        m.locator("button", has_text="Join this game").tap()
+
+        def lane_state():
+            return tables.load(hub.db, lane_id)[0]
+
+        def space(page, at, more=""):
+            return page.locator(".ttrack .tspace%s[data-space='%d']" % (more, at))
+
+        def did(page, act):
+            # (a button of the table's, or of the space shown, pressed; then the hub's table is waited for)
+            before = tables.load(hub.db, lane_id)[1]
+            key = page.locator("button[data-act='%s']" % act)
+            key.wait_for(timeout=30000)
+            (key.tap if page is m else key.click)()
+            for _try in range(200):
+                if tables.load(hub.db, lane_id)[1] > before:
+                    return True
+                page.wait_for_timeout(50)
+            return False
+
+        def told(page, text):
+            # (the page has heard of it: the line is in its note)
+            page.wait_for_function("(t) => ((document.querySelector('.tnote') || {}).textContent || '').indexOf(t) >= 0", arg=text, timeout=30000)
+
+        def money(page):
+            return page.locator(".tseat").all_inner_texts()
+
+        def whereabouts(page, more=""):
+            # (the list under the board of who is where: a token, a name and a place, a line each)
+            return [" ".join(text.split()) for text in page.locator(".tplayers li" + more).all_inner_texts()]
+        # set up: Will's page has the two lines to press, and Start; Maya's phone says what's set
+        w.wait_for_selector("button.tformrow.press", timeout=30000)
+        m.wait_for_selector(".tform")
+        check(w.locator("button.tformrow.press .tformv").all_inner_texts() == ["Harbour Town", "Until one player is left"]
+              and w.locator(".status").inner_text() == "Yours to set up: press a line to change it. Then press Start."
+              and m.locator("button.tformrow").count() == 0 and m.locator(".tformrow .tformv").all_inner_texts() == ["Harbour Town", "Until one player is left"]
+              and m.locator(".status").inner_text() == "will sets the game up." and m.locator("button[data-act=go]").count() == 0
+              and w.locator("button[data-act=go]").inner_text() == "Start", "set up: Will chooses the theme and how the game ends; Maya's phone only says what's set")
+        check(did(w, "opt:theme"), "a press on the Theme line goes to the hub")
+        w.wait_for_function("() => (document.querySelector(\"button[data-act='opt:theme'] .tformv\") || {}).textContent === 'Outer Space'")
+        told(m, "will chose the theme Outer Space.")
+        check("Outer Space: from Dust Crater to Milky Way." in w.locator(".playboard").inner_text() and m.locator(".tformrow .tformv").all_inner_texts()[0] == "Outer Space",
+              "the next theme, with its first and last streets; Maya's phone hears of it")
+        check(did(w, "go"), "Start goes to the hub")
+        w.wait_for_selector(".ttrack button.tspace")
+        m.wait_for_selector(".ttrack button.tspace", timeout=30000)
+        check(w.locator(".ttrack button.tspace").count() == 40 and w.locator(".tspace.corner").count() == 4 and w.locator(".tspace .tband").count() == 22
+              and w.locator(".tspace .tsign").count() == 6 and space(w, 0).locator(".ttoken").count() == 2 and space(w, 0).locator(".ttoken.me").inner_text() == "W"
+              and space(m, 0).locator(".ttoken.me").inner_text() == "M" and w.locator(".status").inner_text() == "Your turn: roll the dice."
+              and m.locator(".status").inner_text() == "will's turn." and w.locator(".tools button[data-act]").all_inner_texts() == ["Roll"]
+              and m.locator(".tools button[data-act]").count() == 0 and money(w) == ["You $1500", "Maya $1500"] and money(m) == ["will $1500", "You $1500"]
+              and whereabouts(w) == ["W You: on Launch Pad", "M Maya: on Launch Pad"],
+              "started: forty spaces round the board, both tokens on the first corner, 1500 each, and Will to roll")
+        check(space(w, 3).get_attribute("aria-label") == "Rubble Ridge, $60. Nobody owns it." and space(w, 0).get_attribute("aria-label") == "Launch Pad. Here: You, Maya."
+              and space(m, 0).get_attribute("aria-label") == "Launch Pad. Here: will, You." and space(w, 4).inner_text().strip() == "\u2212200"
+              and w.locator(".tpanel").inner_text().strip() == "Press a space to see what it is.", "each space says what it is, what it costs and who is on it")
+        fits(m, "Property Lane")
+        shot(m, "play-propertylane-start-phone")
+        # Will rolls 1 and 2: a street nobody owns. Its card is in the board's middle; he buys it
+        check(did(w, "roll"), "Will's roll goes to the hub")
+        w.wait_for_selector(".tools button[data-act=buy]")
+        check(w.locator(".troll").get_attribute("aria-label") == "The dice: 1 and 2" and "shown" in space(w, 3).get_attribute("class") and "last" in space(w, 3).get_attribute("class")
+              and space(w, 3).locator(".ttoken.me").count() == 1 and space(w, 0).locator(".ttoken").count() == 1 and w.locator(".tdeed").inner_text() == "Rubble Ridge"
+              and w.locator(".tstate").inner_text() == "Nobody owns it." and w.locator(".tfact").count() == 7 and w.locator(".tfact").first.inner_text() == "Price $60"
+              and w.locator("button.tact").count() == 0 and w.locator(".status").inner_text() == "Rubble Ridge is for sale at $60. You have $1500."
+              and w.locator(".tools button[data-act]").all_inner_texts() == ["Buy ($60)", "Don't buy"],
+              "rolled: the dice, his token moved, and where he landed in the board's middle with what it costs and earns; Buy or Don't buy")
+        told(m, "will rolled 1 and 2, landed on Rubble Ridge.")
+        check(space(m, 3).locator(".ttoken").inner_text() == "W" and m.locator(".tdeed").inner_text() == "Rubble Ridge" and m.locator(".tools button[data-act]").count() == 0,
+              "Maya's phone shows it by itself, with nothing for her to press")
+        check(did(w, "buy"), "Buy goes to the hub")
+        w.wait_for_selector(".ttrack .tspace[data-space='3'] .towner")
+        check(space(w, 3).locator(".towner").inner_text() == "W" and w.locator(".tstate").inner_text() == "Yours." and w.locator("button.tact").all_inner_texts() == ["Mortgage (+$30)"]
+              and money(w) == ["You $1440", "Maya $1500"] and space(w, 3).get_attribute("aria-label") == "Rubble Ridge, $60. Yours. Here: You."
+              and w.locator(".tools button[data-act]").all_inner_texts() == ["End turn"], "bought: his letter on it, 60 less, and its card now has a button to mortgage it")
+        m.wait_for_selector(".ttrack .tspace[data-space='3'] .towner", timeout=30000)
+        check(m.locator(".tstate").inner_text() == "will's." and m.locator("button.tact").count() == 0 and space(m, 3).locator(".towner").inner_text() == "W",
+              "on Maya's phone it's Will's, and nothing of it is hers to press")
+        # another space pressed: its card instead; pressed again, back to where the roll ended
+        space(w, 5).click()
+        w.wait_for_selector(".ttrack .tspace.shown[data-space='5']")
+        check(w.locator(".tdeed").inner_text() == "Alpha Spaceport" and w.locator(".tstate").inner_text() == "Nobody owns it." and w.locator("button.tact").count() == 0
+              and w.locator(".tfact").all_inner_texts() == ["Price $200", "Rent $25 with one station, $50 with two", "$100 with three, $200 with all four", "Mortgage $100"]
+              and space(w, 5).get_attribute("aria-pressed") == "true" and space(w, 3).get_attribute("aria-pressed") == "false"
+              and w.evaluate("document.activeElement && document.activeElement.getAttribute('data-space')") == "5",
+              "a space pressed: its card in the middle, and still where the keyboard is")
+        w.keyboard.press("Enter")
+        w.wait_for_selector(".ttrack .tspace.shown[data-space='3']")
+        check(w.locator(".tdeed").inner_text() == "Rubble Ridge" and w.locator("button.tact").count() == 1, "pressed again: back to where the roll ended")
+        space(m, 39).tap()
+        m.wait_for_selector(".ttrack .tspace.shown[data-space='39']")
+        check(m.locator(".tdeed").inner_text() == "Milky Way" and m.locator(".tfact").first.inner_text() == "Price $400" and m.locator(".tfact").last.inner_text() == "A set with Cosmos Heights",
+              "Maya looks at a street on her phone while she waits")
+        fits(m, "Property Lane, a card shown")
+        # mortgaged, and paid off again for a tenth more
+        check(did(w, "mortgage:3"), "Mortgage goes to the hub")
+        w.wait_for_selector(".ttrack .tspace.mort[data-space='3']")
+        check(w.locator(".tstate").inner_text() == "Yours, mortgaged." and w.locator("button.tact").all_inner_texts() == ["Pay off the mortgage ($33)"] and money(w) == ["You $1470", "Maya $1500"],
+              "mortgaged: half its price back, and the button is now to pay it off")
+        check(did(w, "redeem:3"), "paying it off goes to the hub")
+        w.wait_for_selector("button.tact[data-act='mortgage:3']")
+        check(w.locator(".ttrack .tspace.mort").count() == 0 and money(w) == ["You $1437", "Maya $1500"], "paid off, for a tenth more")
+        shot(w, "play-propertylane-desktop")
+        check(did(w, "end"), "End turn goes to the hub")
+        # Maya lands on it: rent, and each page says it with the other's name
+        m.wait_for_selector(".tools button[data-act=roll]", timeout=30000)
+        check(did(m, "roll"), "Maya's roll goes to the hub")
+        m.wait_for_selector(".tools button[data-act=end]")
+        told(w, "paid you $4 rent")
+        check("You rolled 2 and 1, landed on Rubble Ridge, paid will $4 rent." in m.locator(".tnote").inner_text()
+              and "Maya rolled 2 and 1, landed on Rubble Ridge, paid you $4 rent." in w.locator(".tnote").inner_text() and money(w) == ["You $1441", "Maya $1496"]
+              and space(w, 3).locator(".ttoken").count() == 2, "rent: 4 from Maya to Will, said on each page with the other's name")
+        check(did(m, "end"), "Maya ends her turn")
+        # a double and a card: the first corner and 200, then another roll
+        w.wait_for_selector(".tools button[data-act=roll]", timeout=30000)
+        check(did(w, "roll"), "Will rolls a double")
+        w.wait_for_selector(".tcard")
+        said = tables_propertylane.themes.by_id("space").get("cards", {}).get("L1") or tables_propertylane.CARDS["L1"][2]
+        check(w.locator(".tcard").inner_text() == "Signal: %s Go on to Launch Pad and collect $200." % said and space(w, 0).locator(".ttoken.me").count() == 1
+              and w.locator(".status").inner_text() == "You rolled a double: roll again." and w.locator(".tools button[data-act]").all_inner_texts() == ["Roll again"]
+              and money(w) == ["You $1641", "Maya $1496"] and "You rolled 2 and 2, drew a Signal card, reached Launch Pad (+$200)." in w.locator(".tnote").inner_text(),
+              "a double onto a deck's space: the card is read out in the middle, done, and he rolls again")
+        m.wait_for_selector(".tcard", timeout=30000)
+        check(m.locator(".tcard").inner_text().startswith("Signal: ") and space(m, 0).locator(".ttoken").inner_text() == "W", "Maya's phone shows the card too")
+        check(did(w, "roll"), "Will rolls again")
+        w.wait_for_selector(".tools button[data-act=end]")
+        check(w.locator(".tcard").count() == 0 and "You rolled 1 and 2, landed on Rubble Ridge." in w.locator(".tnote").inner_text(), "on his own street: nothing to pay")
+        check(did(w, "end"), "Will ends his turn")
+        # Maya: two doubles, a station bought each time; then a street she leaves
+        m.wait_for_selector(".tools button[data-act=roll]", timeout=30000)
+        for act, then in (("roll", "buy"), ("buy", "roll"), ("roll", "buy"), ("buy", "roll"), ("roll", "pass"), ("pass", "end")):
+            check(did(m, act), "Maya: " + act)
+            m.wait_for_selector(".tools button[data-act=%s]" % then, timeout=30000)
+        check(space(m, 5).locator(".towner").inner_text() == "M" and space(m, 15).locator(".towner").inner_text() == "M" and money(m) == ["will $1641", "You $1096"]
+              and space(m, 18).locator(".ttoken.me").count() == 1 and m.locator(".tdeed").inner_text() == "Booster Lane" and m.locator("button.tact").count() == 0,
+              "Maya's two doubles: two stations bought, and a street left for the bank")
+        space(m, 5).tap()
+        m.wait_for_selector("button.tact[data-act='mortgage:5']")
+        check(m.locator(".tstate").inner_text() == "Yours." and m.locator("button.tact").all_inner_texts() == ["Mortgage (+$100)"], "a place of her own pressed: what she may do with it")
+        fits(m, "Property Lane, her place shown")
+        shot(m, "play-propertylane-phone")
+        check(did(m, "end"), "Maya ends her turn")
+        # (Will is made short of money, on the hub: the table is kept one number on, and the pages are opened again)
+        w.wait_for_selector(".tools button[data-act=roll]", timeout=30000)
+        state, rev, seats = tables.load(hub.db, lane_id)
+        state["cash"][seats.index(will_id)] = 30
+        tables.save(hub.db, lane_id, state, rev + 1, seats, int(time.time()))
+        w.reload()
+        m.reload()
+        w.wait_for_selector(".tools button[data-act=roll]", timeout=30000)
+        m.wait_for_selector(".ttrack button.tspace", timeout=30000)
+        check(money(w) == ["You $30", "Maya $1096"], "(Will has 30 now)")
+        # he lands on a station of Maya's two: 50, and he has 30. Going bankrupt asks first; he mortgages his street instead
+        check(did(w, "roll"), "Will rolls onto Maya's station")
+        w.wait_for_selector(".tools button[data-act=bust]")
+        m.wait_for_function("() => (document.querySelector('.status') || {}).textContent === 'Waiting for will, who owes you $50.'", timeout=30000)
+        check(w.locator(".status").inner_text() == "You owe Maya $50 and have $30. Press your places to sell houses or mortgage, until you have it."
+              and "You rolled 1 and 1, landed on Alpha Spaceport, couldn't pay Maya $50 rent." in w.locator(".tnote").inner_text()
+              and w.locator(".tools button[data-act]").all_inner_texts() == ["Go bankrupt"] and "plain" in w.locator(".tools button[data-act=bust]").get_attribute("class")
+              and m.locator(".tools button[data-act]").count() == 0, "owing more than he has: the game waits for him, and says so on both pages")
+        asked = []
+        w.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+        w.click(".tools button[data-act=bust]")
+        w.wait_for_timeout(300)
+        check(asked == ["Go bankrupt? Everything you own goes to Maya, and you are out of the game."] and lane_state()["debts"] == [[0, 1, 50]] and lane_state()["bust"] == [],
+              "Go bankrupt asks first; not now, and nothing has happened: %r" % asked)
+        space(w, 3).click()
+        w.wait_for_selector("button.tact[data-act='mortgage:3']")
+        check(w.locator("button.tact").all_inner_texts() == ["Mortgage (+$30)"], "his street pressed: he can mortgage it")
+        check(did(w, "mortgage:3"), "the mortgage goes to the hub")
+        w.wait_for_selector(".tools button[data-act=roll]")
+        told(m, "paid you $50")
+        check(money(w) == ["You $10", "Maya $1146"] and w.locator(".status").inner_text() == "You rolled a double: roll again." and lane_state()["debts"] == []
+              and "You mortgaged Rubble Ridge, paid Maya $50." in w.locator(".tnote").inner_text() and "will mortgaged Rubble Ridge, paid you $50." in m.locator(".tnote").inner_text(),
+              "with the mortgage he has enough: the rent is paid at once, and both pages say so")
+        # the double's second roll: her other station, and nothing left to raise. He goes bankrupt
+        check(did(w, "roll"), "Will rolls again, onto Maya's other station")
+        w.wait_for_selector(".tools button[data-act=bust]:not(.plain)")
+        check(w.locator(".status").inner_text() == "You owe Maya $50 and have $10. You can't raise that much." and w.locator(".tools button[data-act]").all_inner_texts() == ["Go bankrupt"],
+              "owing again with nothing left to raise: Go bankrupt is what's left")
+        shot(w, "play-propertylane-owing-desktop")
+        asked = []
+        w.once("dialog", lambda d: (asked.append(d.message), d.accept()))
+        w.click(".tools button[data-act=bust]")
+        m.wait_for_selector(".again", timeout=30000)
+        w.wait_for_selector(".again", timeout=30000)
+        check(len(asked) == 1 and w.locator(".status").inner_text() == "Maya won." and m.locator(".status").inner_text() == "You won!"
+              and "You went bankrupt, owing Maya $50." in w.locator(".tnote").inner_text() and "will went bankrupt, owing you $50." in m.locator(".tnote").inner_text()
+              and hub.games.game(lane_id)["result"]["winner"] == maya_id and lane_state()["over"] == {"winner": 1, "why": "last"},
+              "bankrupt: the last one left has won, and both pages say who and why")
+        check(w.locator(".ttrack button.tact").count() == 0 and w.locator(".tools button[data-act]").count() == 0 and m.locator(".tools button[data-act]").count() == 0
+              and space(w, 3).locator(".towner").inner_text() == "M" and "mort" in space(w, 3).get_attribute("class") and w.locator(".ttrack .ttoken").count() == 1
+              and whereabouts(w, ".gone") == ["W You: bankrupt"] and whereabouts(m) == ["W will: bankrupt", "M You: on Booster Lane"] and money(m) == ["will bankrupt", "You $1156"],
+              "what he had is Maya's, his street still mortgaged; his token is off the board, and nothing is left to press")
+        fits(m, "Property Lane at the end")
+        shot(w, "play-propertylane-over-desktop")
+        shot(m, "play-propertylane-over-phone")
+        m.locator(".tools button", has_text="Rules").tap()
+        m.wait_for_selector(".gbsheet .trules")
+        check(m.locator(".gbsheet .trules").count() == len(lane.RULES.split("\n\n")) == 10 and "MORTGAGES." in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
         m.keyboard.press("Escape")
 
         step_is("Five Letters and Groups")

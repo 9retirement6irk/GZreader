@@ -1,12 +1,13 @@
 --[[--
 A table the device hub referees, drawn: Five Dice, Four in a Row, Category
-Rush, Dots and Boxes, Checkers and the games after them
+Rush, Dots and Boxes, Checkers, Property Lane and the games after them
 (gzreader_tablegames.lua; the hub's gzhub/tables.py).
 
 One screen for all of them. The hub says what is on the table for this
 player (the view: a status line, what just happened, and `areas`: dice, a
 score sheet, a board, a form to fill in, a round's answers, a square of
-dots, a board of squares with pieces on it, text…) and
+dots, a board of squares with pieces on it, a board of spaces to go
+round, text…) and
 what they may do (an area's `act`s, the `buttons`). This screen draws that and sends back what was pressed, with
 the table's number as it was seen (`rev`), so a second press on a table
 that has moved on does nothing. What the player picks for a button that
@@ -18,7 +19,9 @@ bottom the table's buttons, Rules and Leave.
 
 - Touch: tap a die to keep it, a box on the sheet to fill it, a line of a
   form to write on it, a button. On a board of squares (Checkers) tap a
-  piece, then the square it goes to. The X closes.
+  piece, then the square it goes to. On a board to go round (Property
+  Lane) tap a space to see what it is, and what you can do with it.
+  The X closes.
 - Keys: the 5-way goes to the nearest thing that can be pressed in that
   direction; Press does it. Back closes.
 
@@ -64,6 +67,8 @@ local function shade(v) return Blitbuffer.gray(v) end
 --- The colours of the two sides' pieces on a colour screen (the dark ones, the light ones), and of a frame.
 Screen_.TONES = { "#e03131", "#fcc419" }
 Screen_.FRAME = "#1c7ed6"
+--- The streets' sets on a board to go round (Property Lane) on a colour screen, in the board's order.
+Screen_.SETS = { "#868e96", "#22b8cf", "#be4bdb", "#fd7e14", "#12b886", "#fab005", "#e64980", "#4c6ef5" }
 --- The dark squares of a board of squares (Checkers) on a colour screen.
 Screen_.SQUARE = "#7b8fa1"
 --- The tints of the other players' boxes in Dots and Boxes on a colour screen, by seat (your own are pale yellow).
@@ -107,6 +112,18 @@ function Screen_.lines(view)
     if type(view.status) == "string" and view.status ~= "" then out[#out + 1] = view.status end
     if view.state ~= "lobby" and type(view.note) == "string" and view.note ~= "" then out[#out + 1] = view.note end
     return out
+end
+
+--- What happened at a table that says its lines are for reading as a list (`log`), newest first, as one text; nil
+--- for a table that doesn't, or with only a line to show.
+function Screen_.said(view)
+    if type(view) ~= "table" or view.log ~= true or type(view.said) ~= "table" then return nil end
+    local lines = {}
+    for i = #view.said, 1, -1 do
+        if type(view.said[i]) == "string" and view.said[i] ~= "" then lines[#lines + 1] = view.said[i] end
+    end
+    if #lines < 2 then return nil end
+    return table.concat(lines, "\n")
 end
 
 --- The seats in a line: "You 63 · Maya 48", which one's turn it is (its place in the list, or nil), and every
@@ -310,6 +327,53 @@ function Screen_.boardMove(keys, key, side)
     return best
 end
 
+--- Where space `i` (0 to 39, from the corner at the foot on the right, clockwise) of a board to go round is drawn:
+--- x, y, w, h and its side (0 the foot, 1 the left, 2 the top, 3 the right; nil a corner). The board's corner is at
+--- (ox, oy); `corner` is a corner's side, `step` the short side of each of the nine spaces between two corners.
+function Screen_.trackCell(i, ox, oy, corner, step)
+    local far = corner + step * 9
+    if i % 10 == 0 then
+        return ox + ((i == 0 or i == 30) and far or 0), oy + ((i == 0 or i == 10) and far or 0), corner, corner, nil
+    end
+    if i < 10 then return ox + corner + (9 - i) * step, oy + far, step, corner, 0 end
+    if i < 20 then return ox, oy + corner + (19 - i) * step, corner, step, 1 end
+    if i < 30 then return ox + corner + (i - 21) * step, oy, step, corner, 2 end
+    return ox + far, oy + corner + (i - 31) * step, corner, step, 3
+end
+
+--- Where the 5-way goes on a board to go round, from `key` ("sp:<space>" a space, "act:<what>" a button in the
+--- board's middle) in a direction: along the side the space is on (round the corners too); from a side towards the
+--- middle, the first of the middle's buttons (`acts`, their names from the top) when there are any; up and down
+--- through those buttons. nil: nothing that way on the board (the nearest thing elsewhere is gone to instead).
+function Screen_.trackMove(key, side, acts)
+    acts = acts or {}
+    local at = tonumber(tostring(key):match("^sp:(%d+)$"))
+    if not at then
+        for n, name in ipairs(acts) do
+            if name == key then
+                if side == "n" then return acts[n - 1] end
+                if side == "s" then return acts[n + 1] end
+            end
+        end
+        return nil
+    end
+    if at > 39 then return nil end
+    -- (each side with its two corners: its first space, which way along it the numbers go up, which way the middle is)
+    local sides = { { 0, "w", "n" }, { 10, "n", "e" }, { 20, "e", "s" }, { 30, "s", "w" } }
+    local back = { n = "s", s = "n", e = "w", w = "e" }
+    local inward = false
+    for _i, line in ipairs(sides) do
+        local from, up, mid = line[1], line[2], line[3]
+        if (at >= from and at <= from + 10) or (from == 30 and at == 0) then
+            local n = (at == 0 and from == 30) and 10 or at - from
+            if side == up and n < 10 then return "sp:" .. (from + n + 1) % 40 end
+            if side == back[up] and n > 0 then return "sp:" .. (from + n - 1) end
+            if side == mid and n > 0 and n < 10 then inward = true end
+        end
+    end
+    return inward and acts[1] or nil
+end
+
 --- The pieces of a board of squares (`a`, the hub's area) that can move now: { ["<row>:<col>"] = true } (rows and
 --- columns from 1, as the board is drawn), how many there are, and the last of them (the only one, when there's one).
 function Screen_.boardMovers(a)
@@ -476,6 +540,28 @@ local function pageClass()
     function Page:boardPress(pick, name, count)
         if pick.at == name and count > 1 then pick.at = nil else pick.at = name end
         pick.was = name
+        self.note = ""
+        return self:redraw()
+    end
+
+    --- The space of a board to go round (`a`) that its player pressed, to see what it is: { at (0 to 39, or nil: the
+    --- one the hub points at is shown), focus }. Kept while the hub points at the same space; when it points
+    --- somewhere new (someone landed), that is shown.
+    function Page:trackPick(a)
+        local id = tostring(a.id or a.type)
+        local focus = tonumber(a.focus)
+        self.track_picks = self.track_picks or {}
+        local p = self.track_picks[id]
+        if not p or p.focus ~= focus then
+            p = { focus = focus }
+            self.track_picks[id] = p
+        end
+        return p
+    end
+
+    --- A space pressed: it's shown in the board's middle; pressed again, it's let go.
+    function Page:trackPress(pick, at)
+        if pick.at == at then pick.at = nil else pick.at = at end
         self.note = ""
         return self:redraw()
     end
@@ -1019,6 +1105,265 @@ local function pageClass()
         end,
     }
 
+    -- A board to go round (Property Lane): forty spaces round a square, the corners bigger. A street has its set's
+    -- band along the board's edge (two greys turn about; the set's colour on a colour screen), with its houses in it.
+    -- In a space: its price, a sign, or its owner's letter in a box (struck through when it's mortgaged), and whoever
+    -- stands there, as discs with their letters (this player's is the white one; a cell round one held in the jail,
+    -- not visiting). In the middle: the dice, the card
+    -- just turned over, and the space pressed (or the one the hub points at): what it is and, when it's this
+    -- player's to deal with, buttons for what they may do with it.
+    AREAS.track = {
+        want = function(_page, _a, w)
+            local side = math.min(w, S(1100))
+            return { want = side, min = math.floor(side * 0.55) }
+        end,
+        draw = function(page, bb, a, x, y, w, h)
+            local spaces = type(a.spaces) == "table" and a.spaces or {}
+            local marks = type(a.marks) == "table" and a.marks or {}
+            local mine = tonumber(a.mine)
+            local thin = math.max(1, S(1))
+            local corner = math.floor(math.min(w, h) * 1.6 / 12.2)
+            local step = math.floor((math.min(w, h) - corner * 2) / 9)
+            local whole = corner * 2 + step * 9
+            local ox, oy = x + math.floor((w - whole) / 2), y + math.floor((h - whole) / 2)
+            local band = math.max(4, math.floor(corner * 0.22))
+            local pick = page:trackPick(a)
+            local shown = pick.at or tonumber(a.focus)
+            local small = Font:getFace("smallinfofont", sizeFor(math.max(11, step * 0.3)))
+            local bold = Font:getFace("smallinfofontbold", sizeFor(math.max(11, step * 0.3)))
+            local rad = math.max(5, math.floor(step * 0.2))
+            -- (a face for `str` no wider than `room`: a size smaller when it wouldn't fit at `size`)
+            local function fitted(str, name, size, room)
+                local face = Font:getFace(name, sizeFor(size))
+                local probe = TextWidget:new{ text = str, face = face }
+                local wide = tonumber(probe:getSize().w)
+                probe:free()
+                if wide and wide > room then face = Font:getFace(name, sizeFor(math.max(7, size * room / wide))) end
+                return face
+            end
+            local letters = {}
+            local function letter(mark)
+                letters[mark] = letters[mark] or fitted(mark, "smallinfofontbold", math.max(9, rad * 1.25), rad * 1.5)
+                return letters[mark]
+            end
+            bb:paintRect(ox + S(3), oy + S(4), whole, whole, shade(0.6))
+            bb:paintRect(ox, oy, whole, whole, white)
+            local function centred(widget, cx, cy)
+                widget:paintTo(bb, cx - math.floor(widget:getSize().w / 2), cy - math.floor(widget:getSize().h / 2))
+            end
+            local players = type(a.players) == "table" and a.players or {}
+            local function token(cx, cy, seat)
+                local me = seat == mine
+                -- (held in the jail, not visiting it: a cell round the token)
+                if type(players[seat + 1]) == "table" and players[seat + 1].jail == true then
+                    local cell = rad + thin * 2
+                    bb:paintRect(cx - cell, cy - cell, cell * 2 + 1, cell * 2 + 1, white)
+                    bb:paintBorder(cx - cell, cy - cell, cell * 2 + 1, cell * 2 + 1, math.max(1, thin * 2), black)
+                end
+                if me then
+                    GC().disc(bb, cx, cy, rad, white)
+                    GC().circle(bb, cx, cy, rad, GC().YELLOW, nil)
+                    GC().disc(bb, cx, cy, rad, black, math.max(2, math.floor(rad * 0.3)))
+                else
+                    GC().disc(bb, cx, cy, rad, black)
+                end
+                local mark = tostring(marks[seat + 1] or "?")
+                centred(page:text(mark, letter(mark), rad * 3, me and black or white), cx, cy)
+            end
+            for i = 0, 39 do
+                local sp = type(spaces[i + 1]) == "table" and spaces[i + 1] or {}
+                local cx0, cy0, cw, ch, side = Screen_.trackCell(i, ox, oy, corner, step)
+                bb:paintBorder(cx0, cy0, cw + thin, ch + thin, thin, black)
+                -- what's left of the space beside its band
+                local ix, iy, iw, ih = cx0 + thin, cy0 + thin, cw - thin, ch - thin
+                local group = tonumber(sp.g)
+                if group and side then
+                    local bx, by, bw, bh = ix, iy, iw, band
+                    if side == 0 then by = cy0 + ch - band; ih = ih - band
+                    elseif side == 2 then iy = iy + band; ih = ih - band
+                    elseif side == 1 then bw, bh = band, ih; ix = ix + band; iw = iw - band
+                    else bx, bw, bh = cx0 + cw - band, band, ih; iw = iw - band end
+                    bb:paintRect(bx, by, bw, bh, shade(group % 2 == 0 and 0.62 or 0.3))
+                    GC().rect(bb, bx, by, bw, bh, Screen_.SETS[group % #Screen_.SETS + 1], nil)
+                    -- its houses, in the band: white squares; a hotel is one long one
+                    local built = tonumber(sp.h) or 0
+                    local q = math.max(3, math.floor(band * 0.5))
+                    local long = (side == 0 or side == 2) and bw or bh
+                    local count, len = built == 5 and 1 or built, built == 5 and q * 2 + thin * 2 or q
+                    local at0 = math.floor((long - count * len - (count - 1) * thin * 2) / 2)
+                    for k = 0, count - 1 do
+                        local hx, hy, hw, hh
+                        if side == 0 or side == 2 then hx, hy, hw, hh = bx + at0 + k * (len + thin * 2), by + math.floor((bh - q) / 2), len, q
+                        else hx, hy, hw, hh = bx + math.floor((bw - q) / 2), by + at0 + k * (len + thin * 2), q, len end
+                        bb:paintRect(hx - thin, hy - thin, hw + thin * 2, hh + thin * 2, black)
+                        bb:paintRect(hx, hy, hw, hh, white)
+                    end
+                end
+                -- who stands here: this player first; two at most on a side space, and how many more
+                local here, first = {}, nil
+                for _k, seat in ipairs(type(sp.w) == "table" and sp.w or {}) do
+                    if tonumber(seat) == mine then first = mine elseif tonumber(seat) then here[#here + 1] = tonumber(seat) end
+                end
+                if first then table.insert(here, 1, first) end
+                local fits = side == nil and 6 or 2
+                local showing = math.min(#here, #here > fits and fits - 1 or fits)
+                -- its label: a corner's name; else its owner's letter, a sign, or its price
+                local lx, ly = ix + math.floor(iw / 2), iy + math.floor(ih / 2)
+                local room = showing > 0 and rad * 2 + thin * 2 or 0
+                if side == 0 then ly = ly + math.floor(room / 2) elseif side == 2 then ly = ly - math.floor(room / 2)
+                elseif side == 1 then lx = lx - math.floor(room / 2) elseif side == 3 then lx = lx + math.floor(room / 2) end
+                local owner = tonumber(sp.o)
+                if side == nil then
+                    -- (a corner's name, as big as fits: its longest word across the corner, and its lines above
+                    -- whoever stands there; a name of three or four words is written smaller)
+                    local words, longest = tostring(sp.t or ""), ""
+                    for word in words:gmatch("%S+") do if #word > #longest then longest = word end end
+                    local discs = showing + (#here > showing and 1 or 0)
+                    local rows = discs > 3 and 2 or discs > 0 and 1 or 0
+                    local high = ch - thin * 4 - rows * (rad * 2 + thin) - (rows > 0 and thin * 2 or 0)
+                    local size, name = math.max(11, step * 0.3), nil
+                    for _try = 1, 4 do
+                        name = page:box(words, fitted(longest, "smallinfofont", size, cw - thin * 8), cw - thin * 4)
+                        local tall = tonumber(name:getSize().h)
+                        if not tall or tall <= high then break end
+                        size = size * 0.86
+                    end
+                    name:paintTo(bb, cx0 + thin * 3, cy0 + thin * 2)
+                elseif owner then
+                    local l = page:text(tostring(marks[owner + 1] or "?"), bold, iw)
+                    local bw2, bh2 = l:getSize().w + thin * 6, l:getSize().h + thin * 2
+                    bb:paintRect(lx - math.floor(bw2 / 2), ly - math.floor(bh2 / 2), bw2, bh2, white)
+                    bb:paintBorder(lx - math.floor(bw2 / 2), ly - math.floor(bh2 / 2), bw2, bh2, math.max(1, thin), black, thin * 2)
+                    centred(l, lx, ly)
+                    if sp.m == true then
+                        -- (mortgaged: struck through)
+                        bb:paintRect(lx - math.floor(bw2 / 2) - thin * 2, ly - thin, bw2 + thin * 4, thin * 2, black)
+                    end
+                elseif sp.k == "station" or sp.k == "works" then
+                    local q = math.max(8, math.floor(step * 0.42))
+                    local t = math.max(1, math.floor(q / 9))
+                    if sp.k == "station" then
+                        -- (rails and sleepers)
+                        bb:paintRect(lx - math.floor(q * 0.22) - t, ly - math.floor(q / 2), t * 2, q, black)
+                        bb:paintRect(lx + math.floor(q * 0.22) - t, ly - math.floor(q / 2), t * 2, q, black)
+                        for k = -1, 1 do bb:paintRect(lx - math.floor(q / 2), ly + k * math.floor(q * 0.3) - t, q, t * 2, black) end
+                    else
+                        -- (a wheel)
+                        GC().disc(bb, lx, ly, math.floor(q / 2), black, t * 2)
+                        bb:paintRect(lx - t, ly - math.floor(q / 2), t * 2, q, black)
+                        bb:paintRect(lx - math.floor(q / 2), ly - t, q, t * 2, black)
+                    end
+                else
+                    local text = sp.k == "luck" and "?" or sp.k == "fund" and "!" or sp.k == "tax" and ("-" .. tostring(tonumber(sp.pay) or ""))
+                        or (tonumber(sp.p) and tostring(sp.p)) or ""
+                    if text ~= "" then centred(page:text(text, (sp.k == "luck" or sp.k == "fund") and bold or small, iw), lx, ly) end
+                end
+                -- the tokens, towards the middle of the board
+                local tx, ty = ix + math.floor(iw / 2), iy + math.floor(ih / 2)
+                local along_x = side == nil or side == 0 or side == 2
+                if side == 0 then ty = iy + rad + thin elseif side == 2 then ty = iy + ih - rad - thin
+                elseif side == 1 then tx = ix + iw - rad - thin elseif side == 3 then tx = ix + rad + thin
+                else ty = cy0 + ch - rad - thin * 2 end
+                local total = showing + (#here > showing and 1 or 0)
+                for k = 1, total do
+                    local off = math.floor((k - (total + 1) / 2) * (rad * 2 + thin))
+                    local px, py = along_x and tx + off or tx, along_x and ty or ty + off
+                    if side == nil and total > 3 then
+                        -- (a corner with more than three: two rows)
+                        local row = k > 3 and 1 or 0
+                        local n_row = row == 0 and 3 or total - 3
+                        off = math.floor(((k - row * 3) - (n_row + 1) / 2) * (rad * 2 + thin))
+                        px, py = tx + off, ty - (1 - row) * (rad * 2 + thin)
+                    end
+                    if k <= showing then token(px, py, here[k])
+                    else centred(page:text("+" .. (#here - showing), small, rad * 4), px, py) end
+                end
+                if shown == i then
+                    local heavy = math.max(3, S(3))
+                    bb:paintBorder(cx0 + thin, cy0 + thin, cw - thin, ch - thin, heavy, black)
+                end
+                page:target("sp:" .. i, cx0, cy0, cw, ch, function() return page:trackPress(pick, i) end, a)
+            end
+            bb:paintBorder(ox, oy, whole + thin, whole + thin, math.max(2, S(2)), black)
+            -- the middle: the dice, the card just turned over, the space shown
+            local pad = math.max(S(6), math.floor(step * 0.22))
+            local mx, my, mw = ox + corner + pad, oy + corner + pad, step * 9 - pad * 2
+            local bottom = oy + corner + step * 9 - pad
+            local sp = shown and type(spaces[shown + 1]) == "table" and spaces[shown + 1] or nil
+            -- (the buttons for what may be done with the space, at the foot of the middle)
+            local acts = sp and type(sp.acts) == "table" and sp.acts or {}
+            local act_h = math.max(S(34), math.floor(step * 0.8))
+            -- (keys: the button the 5-way was on is gone, the last house sold: it stays in the middle, on the first
+            -- button still there, or goes to the space shown; not down to the table's buttons)
+            local on = page.focus_key
+            if type(on) == "string" and on:sub(1, 4) == "act:" then
+                local still, first
+                for _n, act in ipairs(acts) do
+                    if type(act) == "table" and type(act.id) == "string" then
+                        first = first or ("act:" .. act.id)
+                        if "act:" .. act.id == on then still = true end
+                    end
+                end
+                if not still then page.focus_key = first or (shown and "sp:" .. shown) or on end
+            end
+            for n = #acts, 1, -1 do
+                local act = acts[n]
+                if type(act) == "table" and type(act.id) == "string" then
+                    local by = bottom - act_h
+                    bb:paintRoundedRect(mx, by, mw, act_h, white, S(8))
+                    bb:paintBorder(mx, by, mw, act_h, math.max(2, S(2)), black, S(8))
+                    centred(page:text(tostring(act.label or act.id), bold, mw - S(12)), mx + math.floor(mw / 2), by + math.floor(act_h / 2))
+                    local id = act.id
+                    page:target("act:" .. id, mx, by, mw, act_h, function() return page:act(id) end, a)
+                    bottom = by - math.max(S(4), thin * 3)
+                end
+            end
+            local dice = type(a.dice) == "table" and a.dice or nil
+            if dice and tonumber(dice[1]) and tonumber(dice[2]) then
+                local size = math.max(S(22), math.floor(step * 0.8))
+                for n = 1, 2 do
+                    local dx = mx + (n - 1) * (size + pad)
+                    bb:paintRoundedRect(dx, my, size, size, white, math.floor(size * 0.18))
+                    bb:paintBorder(dx, my, size, size, math.max(2, thin * 2), black, math.floor(size * 0.18))
+                    for _k, at in ipairs(Screen_.PIPS[tonumber(dice[n])] or {}) do
+                        local col, row = (at - 1) % 3, math.floor((at - 1) / 3)
+                        GC().disc(bb, dx + math.floor(size / 4 * (col + 1)), my + math.floor(size / 4 * (row + 1)), math.max(2, math.floor(size * 0.085)), black)
+                    end
+                end
+                my = my + size + pad
+            end
+            if type(a.card) == "table" and type(a.card.x) == "string" and not pick.at and bottom - my > S(40) then
+                local text = page:box(tostring(a.card.t or "") .. ": " .. a.card.x, small, mw - pad * 2, math.floor((bottom - my) * 0.45))
+                local box_h = text:getSize().h + pad
+                bb:paintBorder(mx, my, mw, box_h, math.max(1, thin * 2), black, S(6))
+                text:paintTo(bb, mx + pad, my + math.floor(pad / 2))
+                my = my + box_h + pad
+            end
+            if sp and bottom - my > S(24) then
+                local name = page:text(tostring(sp.t or ""), Font:getFace("smallinfofontbold", sizeFor(math.max(13, step * 0.38))), mw)
+                name:paintTo(bb, mx, my)
+                my = my + name:getSize().h
+                local lines = {}
+                if type(sp.st) == "string" then lines[#lines + 1] = sp.st end
+                for _k, line in ipairs(type(sp.lines) == "table" and sp.lines or {}) do lines[#lines + 1] = tostring(line) end
+                if #lines > 0 and bottom - my > S(14) then page:box(table.concat(lines, "\n"), small, mw, bottom - my):paintTo(bb, mx, my) end
+            elseif not sp and bottom - my > S(24) then
+                page:box(_("Press a space to see what it is."), small, mw, bottom - my):paintTo(bb, mx, my)
+            end
+            -- (keys with no button of the table's to start on: the 5-way starts on the space this player stands on)
+            local me = mine and type(a.players) == "table" and a.players[mine + 1]
+            if type(me) == "table" and tonumber(me.at) then page.prefer_key = page.prefer_key or ("sp:" .. tonumber(me.at)) end
+        end,
+        -- (keys: along the board's sides and into its middle, not to whatever is nearest)
+        move = function(page, a, key, side)
+            local acts = {}
+            for _i, t in ipairs(page.targets) do if t.area == a and t.key:sub(1, 4) == "act:" then acts[#acts + 1] = t.key end end
+            -- (they were made from the foot up: from the top down here)
+            for n = 1, math.floor(#acts / 2) do acts[n], acts[#acts + 1 - n] = acts[#acts + 1 - n], acts[n] end
+            return Screen_.trackMove(key, side, acts)
+        end,
+    }
+
     -- A form to fill in (Category Rush): a line what's asked and what's put. A line with `press` is a choice that
     -- goes round its values at a press; one with `max` is typed: a press opens the keyboard for it. `head`: a big
     -- letter on a tile over the lines; `left`: the time the round has left, beside the tile.
@@ -1296,8 +1641,12 @@ local function pageClass()
         end
         local note = self.note ~= "" and self.note or lines[2] or ""
         if note ~= "" then
-            local b = self:box(note, Font:getFace("smallinfofont", 13), W - margin * 2, S(44))
+            -- (a game with much going on between one's turns, Property Lane: the line is a way into the list of what
+            -- happened, and says so with a mark at its end)
+            local more = self.note == "" and Screen_.said(view) ~= nil
+            local b = self:box(more and note .. "  \u{203A}" or note, Font:getFace("smallinfofont", 13), W - margin * 2, S(44))
             b:paintTo(bb, x + margin, y + top)
+            if more then self:target("said", x + margin, y + top, W - margin * 2, math.max(b:getSize().h, S(20)), function() return self:happened() end) end
             top = top + b:getSize().h
         end
         top = top + gap
@@ -1349,7 +1698,7 @@ local function pageClass()
         local used, board = gap * math.max(0, #drawn - 1), false
         for i, a in ipairs(drawn) do
             used = used + heights[i]
-            if a.type == "grid" or a.type == "board" then board = true end
+            if a.type == "grid" or a.type == "board" or a.type == "track" then board = true end
         end
         if board and used < room then ay = top + math.floor((room - used) / 3) end
         for i, a in ipairs(drawn) do
@@ -1460,8 +1809,16 @@ local function pageClass()
     end
 
     --- One of the table's buttons: with what's picked in the area it names, when it names one.
-    function Page:press(b)
+    function Page:press(b, sure)
         local pick
+        -- a button that can't be taken back (Property Lane's Go bankrupt): the hub words what to ask first
+        if type(b.ask) == "string" and b.ask ~= "" and not sure then
+            UIManager:show(require("ui/widget/confirmbox"):new{
+                text = b.ask, ok_text = tostring(b.label or b.id), cancel_text = _("Not now"),
+                ok_callback = function() self:press(b, true) end,
+            })
+            return true
+        end
         if type(b.pick) == "string" then
             -- a form's button (Done): everything on the form goes with it, as it stands on this Kindle. With lines
             -- still empty it asks first: Done can't be taken back
@@ -1492,6 +1849,13 @@ local function pageClass()
             if #pick == 0 then pick = require("gzreader_json").list({}) end
         end
         return self:act(b.id, pick)
+    end
+
+    --- What happened lately at the table, newest first (a table that says to offer it: see Screen_.said).
+    function Page:happened()
+        local text = Screen_.said(self:view())
+        if text then UIManager:show(require("ui/widget/textviewer"):new{ title = _("What happened"), text = text, justified = false }) end
+        return true
     end
 
     function Page:rules()
@@ -1684,6 +2048,39 @@ function Screen_.picture(bb, x, y, d, kind)
             local cx, cy = ox + p[2] * cell + math.floor(cell / 2), oy + p[1] * cell + math.floor(cell / 2)
             Screen_.piece(bb, cx, cy, rad, p[3])
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
+        end
+    elseif kind == "propertylane" then
+        -- a corner of the board: spaces round its edge with their sets' bands, a house on one, and a die
+        local side = math.floor(d * 0.86)
+        local ox, oy = x + math.floor((d - side) / 2), y + math.floor((d - side) / 2)
+        local cell = math.floor(side / 4)
+        local frame = math.max(1, thin * 2)
+        bb:paintRect(ox, oy, side, side, white)
+        bb:paintBorder(ox, oy, side, side, frame, black)
+        bb:paintRect(ox, oy + side - cell, side, frame, black)
+        bb:paintRect(ox + cell, oy, frame, side, black)
+        for k = 1, 3 do
+            bb:paintRect(ox + cell + k * cell, oy + side - cell, frame, cell, black)
+            bb:paintRect(ox, oy + k * cell - frame, cell, frame, black)
+        end
+        for k = 1, 3 do
+            local bx = ox + k * cell + frame
+            local grey = k == 3 and 0.3 or 0.62
+            bb:paintRect(bx, oy + side - math.floor(cell * 0.32), cell - frame, math.floor(cell * 0.32) - frame, shade(grey))
+            GC().rect(bb, bx, oy + side - math.floor(cell * 0.32), cell - frame, math.floor(cell * 0.32) - frame, Screen_.SETS[k == 3 and 4 or 2], nil)
+        end
+        -- (a house: a box with a roof)
+        local hx, hy, hw = ox + cell + math.floor(cell * 0.3), oy + side - math.floor(cell * 0.78), math.floor(cell * 0.44)
+        bb:paintRect(hx, hy, hw, math.floor(hw * 0.6), black)
+        for k = 0, math.floor(hw / 2) do bb:paintRect(hx + math.floor(hw / 2) - k, hy - math.floor(hw / 2) + k, k * 2 + 1, 1, black) end
+        local size = math.floor(side * 0.34)
+        local dx, dy = ox + cell + math.floor((side - cell - size) / 2), oy + math.floor((side - cell - size) / 2)
+        bb:paintRoundedRect(dx + thin * 2, dy + thin * 2, size, size, shade(0.55), math.floor(size * 0.18))
+        bb:paintRoundedRect(dx, dy, size, size, white, math.floor(size * 0.18))
+        bb:paintBorder(dx, dy, size, size, math.max(2, thin * 2), black, math.floor(size * 0.18))
+        for _k, at in ipairs(Screen_.PIPS[5]) do
+            local col, row = (at - 1) % 3, math.floor((at - 1) / 3)
+            GC().disc(bb, dx + math.floor(size / 4 * (col + 1)), dy + math.floor(size / 4 * (row + 1)), math.max(2, math.floor(size * 0.085)), black)
         end
     elseif kind == "categoryrush" then
         -- a list being filled in, and the round's letter on its tile
