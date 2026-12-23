@@ -25614,6 +25614,26 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         backend = function() return "bookorbit" end, api = fake.api }
     local saved_qc = N.quickCheck
     N.quickCheck = function() return false end
+    do
+        Touch.player = function() return false end
+        local original = { id = 104, fileSizeKb = 5120 }
+        local got
+        shown_d = nil
+        Open.chooseDownload(fake, original, function(b) got = b end)
+        check(not shown_d and got and got.gz_variant == "audioless_epub" and not got.fileSizeKb and not original.gz_variant,
+            "no sound: download Book only without asking or keeping the narrated size")
+        local plain = { id = 101 }
+        Open.chooseDownload(fake, plain, function(b) got = b end)
+        check(got == plain and not shown_d, "no sound: plain books download unchanged")
+        local rows, choice = BP.choices(narr5, nil)
+        check(#rows == 0 and choice == "audioless_epub", "no sound: the book page chooses the text EPUB silently")
+        rows, choice = BP.choices(narr5, { id = "a104" }, nil, true, "audio")
+        check(#rows == 0 and choice == "audioless_epub", "no sound: no audiobook or narration choice for a paired book")
+        rows, choice = BP.choices(nil, { id = "a104" }, nil, nil)
+        check(#rows == 0 and choice == nil, "no sound: Home stays on the ebook while its details load")
+        check(not Open.canAddNarration(fp, nb), "no sound: no Download with narration in the hold menu")
+        Touch.player = function() return true end
+    end
     local can1 = Open.canAddNarration(fp, nb)
     N.quickCheck = function() return true end
     local can2 = Open.canAddNarration(fp, nb)
