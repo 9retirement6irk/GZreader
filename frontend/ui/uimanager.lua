@@ -1309,7 +1309,8 @@ function UIManager:_repaint()
     if lock and lock.private() then lock.checkWindows() end
     if lock and lock.prompt and (dirty or self._refresh_stack[1]) then
         if not dirty then Screen:beforePaint() end
-        lock.paint(Screen)
+        -- Only a refresh with no widget paint may reuse the visible keypad.
+        lock.paint(Screen, not dirty and self._refresh_stack or nil)
         dirty = true
     end
 

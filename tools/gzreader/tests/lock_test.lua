@@ -131,6 +131,65 @@ assert(not L.dormant())
 order = {}
 L.paint(screen)
 assert(order[1] == "fill" and order[#order] ~= "sleep screen 0,0" and order[#order]:match("^text"), "awake: the keypad alone")
+-- A tap reuses the visible keypad. Any other paint must still hide the whole screen.
+local stack = {}
+local old_dirty = ui.setDirty
+ui.setDirty = function(_, _, mode, region) stack[#stack + 1] = { mode = mode, region = region } end
+package.loaded.device.screen = screen
+package.loaded["ui/geometry"] = { new = function(_, r) return r end }
+queued = {}
+local function paint(keys_expected, full, widget_painted)
+    order = {}
+    if widget_painted then L.paint(screen) else L.paint(screen, stack) end
+    stack = {}
+    local borders = 0
+    for _, op in ipairs(order) do if op == "paintBorder" then borders = borders + 1 end end
+    assert(borders == keys_expected and (order[1] == "fill") == full, "unexpected keypad repaint: " .. borders)
+end
+L.press("1")
+assert(#stack == 2 and stack[2].mode == "fast")
+paint(1, false)
+L.press("2")
+assert(#stack == 3 and stack[3].mode == "ui")
+paint(2, false)
+L.press("2")
+assert(#stack == 2, "one key refresh for a repeated digit")
+paint(1, false)
+L.hiding()
+paint(1, false)
+L.press("del")
+stack[#stack+1] = { region = {} }
+paint(11, true) -- a refresh from outside the keypad
+L.press("del")
+paint(11, true, true) -- a widget painted underneath the lock
+L.press("del")
+stack[1].region = {} -- merged rectangles lose their original identity
+paint(11, true)
+local band
+package.loaded["common/ui/background"] = {
+    library_path = function() return "paper" end,
+    paintScreenRegion = function(_, _, dy, _, sy, w, h)
+        assert(sy == dy and w == screen:getWidth())
+        band = h
+        return true
+    end,
+}
+L.paint(screen)
+assert(band == screen:getHeight())
+L.press("3")
+paint(2, false)
+assert(band < screen:getHeight() / 5, "only restore wallpaper behind the dots")
+package.loaded["common/ui/background"] = nil
+L.press("del")
+paint(11, true) -- wallpaper no longer available
+L.prompt = { stage = "access", digits = "", focus = 1 }
+L.press("1")
+paint(12, true) -- new Notes prompt starts with a full cover, including Cancel
+L.press("2")
+paint(2, false)
+L.press("back")
+assert(not L.prompt)
+ui.setDirty, queued, package.loaded.device.screen = old_dirty, nil, nil
 L.sleep()
 assert(L.prompt and dirty > 0, "no sleep screen (leave the screen as it is): the keypad drawn at once")
 enter(a)
