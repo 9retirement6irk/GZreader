@@ -101,6 +101,14 @@ CREATE TABLE IF NOT EXISTS vault_items (
     rev INTEGER NOT NULL,
     PRIMARY KEY (user_id, service)
 );
+-- what every device of the hub shares (server.py's SHARED: the Wi-Fi networks), sealed with the household key that
+-- the vault's page seals for each person (their vault item "house"): the hub can't read it
+CREATE TABLE IF NOT EXISTS shared_items (
+    service TEXT PRIMARY KEY,
+    label TEXT NOT NULL DEFAULT '',
+    sealed TEXT NOT NULL,
+    rev INTEGER NOT NULL
+);
 -- a person's own daily paper feeds: sealed under their vault key (gzhub/paper.py), with how many there are
 CREATE TABLE IF NOT EXISTS paper_feeds (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -741,6 +749,24 @@ class Database:
 
     def remove_vault_item(self, user_id, service):
         self.run("DELETE FROM vault_items WHERE user_id = ? AND service = ?", (user_id, service))
+
+    def shared_item(self, service):
+        """What every device of the hub shares (sealed): {service, label, sealed, rev}, or None."""
+        return self.one("SELECT service, label, sealed, rev FROM shared_items WHERE service = ?", (service,))
+
+    def put_shared_item(self, service, label, sealed, base):
+        """Replace what every device shares, if it's still what the sender started from (`base`: its rev, 0 for none).
+        Returns the new rev, or None when someone changed it meanwhile."""
+        with self.lock:
+            have = self.shared_item(service)
+            if base != (have["rev"] if have else 0):
+                return None
+            # (the vault's counter: a number never used twice)
+            self.run("UPDATE vault SET rev = rev + 1 WHERE id = 1")
+            row = self.one("SELECT rev FROM vault WHERE id = 1")
+            rev = row["rev"] if row else (have["rev"] if have else 0) + 1
+            self.run("INSERT OR REPLACE INTO shared_items (service, label, sealed, rev) VALUES (?, ?, ?, ?)", (service, label, sealed, rev))
+            return rev
 
     # ------------------------------------------------------------ actions asked of a device
     ACTIONS_KEPT = 20

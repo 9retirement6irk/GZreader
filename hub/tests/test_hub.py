@@ -1253,7 +1253,8 @@ class Vault(HubCase):
         # (a heading without one broke every page: PinePods' Podcasts)
         from gzhub import server
         placed = [service for _c, _n, services, _w in pages.CATEGORIES for service in services]
-        self.assertEqual(sorted(placed), sorted(server.VAULT_SERVICES))
+        # (the household key is kept like a sign-in but isn't one: the Wi-Fi networks' card has it, HouseholdWifi)
+        self.assertEqual(sorted(placed), sorted(s for s in server.VAULT_SERVICES if s not in server.UNLISTED))
         for cat, _name, _services, _what in pages.CATEGORIES:
             self.assertIn(cat, pages.ICONS)
         for service in server.VAULT_SERVICES:
@@ -3710,6 +3711,134 @@ class SignedRequests(HubCase):
                                                           headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.token})
         self.assertEqual(status, 200)
         self.assertIsNone(headers["X-GZ-Proof"])
+
+
+class HouseholdWifi(HubCase):
+    """The Wi-Fi networks every Kindle of the hub shares (gzreader_hubwifi.lua): one list, sealed with the household key that
+    the vault's page makes and seals for each person (their vault item "house"). The hub keeps both and can read neither."""
+
+    WIFI = "a1" * 90   # (shaped like a sealed list: the hub can't tell what's in it)
+    WIFI2 = "a2" * 95
+
+    def setUp(self):
+        super().setUp()
+        self.make_admin()
+        self.me = self.hub.db.user_by_name("will")["id"]
+        self.call("/credentials/start", {"salt": "0a" * 16, "iterations": 600000, "proof": "5e" * 39})
+        self.call("/credentials/person-key", {"person": self.me, "wrapped": SEALED})
+        self.token = self.enrol(pubkey=PUB)[1]["token"]
+        self.dev = self.hub.db.devices()[0]["id"]
+
+    def call(self, path, body=None):
+        headers = {"Content-Type": "application/json", "X-CSRF-Token": self.web.csrf()}
+        if body is None:
+            status, text, _h = self.web.get(path)
+        else:
+            status, text, _h = self.web.request("POST", path, body=body, headers=headers)
+        return status, (json.loads(text) if text.startswith("{") else text)
+
+    def device(self, path, body=None, token=None):
+        token = token or self.token
+        if body is None:
+            status, text, _h = Client(self.port).request("GET", path, headers={"Authorization": "Bearer " + token})
+            return status, json.loads(text)
+        return Client(self.port).api(path, body, token)
+
+    def test_the_household_key_and_the_list_every_kindle_shares(self):
+        send = lambda token=None, **body: self.device("/api/v1/vault/item", body, token)  # noqa: E731
+        # a Kindle that hasn't been handed its key: nothing to do with either
+        self.assertEqual(send(service="wifi", sealed=self.WIFI, base=0), (409, {"error": "no_key"}))
+        self.call("/credentials/device-key", {"device": self.dev, "pubkey": PUB, "epk": PUB2, "wrapped": SEALED})
+        # no household key yet: the vault's answer and the check-in as they were
+        status, got = self.device("/api/v1/vault")
+        self.assertEqual((status, "house" in got, "shared" in got), (200, False, False))
+        seen = self.device("/api/v1/checkin", {"battery": 50})[1]["vault"]
+        self.assertEqual(("house" in seen, "shared" in seen), (False, False))
+        # the vault's page seals it for each person: kept as their vault item "house"
+        self.assertEqual(self.call("/credentials/house", {"items": [{"person": self.me, "sealed": "c0" * 70}]}), (200, {}))
+        house = {item["service"]: item for item in self.hub.db.vault_items(self.me)}["house"]
+        self.assertEqual((house["label"], house["sealed"]), ("Household key", "c0" * 70))
+        # a Kindle gets it apart from its sign-ins (a GZreader before this one would call it a sign-in that didn't work)
+        got = self.device("/api/v1/vault")[1]
+        self.assertEqual(got["house"], {"sealed": "c0" * 70, "rev": house["rev"]})
+        self.assertNotIn("house", [item["service"] for item in got["items"]])
+        seen = self.device("/api/v1/checkin", {})[1]["vault"]
+        self.assertEqual((seen.get("house"), "shared" in seen), (True, False))
+        # the first list, sent from none (base 0)
+        self.assertEqual(send(service="wifi", sealed=self.WIFI, base=5, label="2 networks"), (409, {"error": "changed"}))
+        status, sent = send(service="wifi", sealed=self.WIFI, base=0, label="2 networks")
+        self.assertEqual(status, 200)
+        row = self.hub.db.shared_item("wifi")
+        self.assertEqual((row["sealed"], row["label"], row["rev"]), (self.WIFI, "2 networks", sent["rev"]))
+        self.assertEqual(self.device("/api/v1/vault")[1]["shared"], [{"service": "wifi", "sealed": self.WIFI, "rev": sent["rev"]}])
+        self.assertEqual(self.device("/api/v1/checkin", {})[1]["vault"]["shared"], sent["rev"])
+        # someone else's Kindle: the same list (everyone on the hub), opened with the household key sealed for its person
+        maya = self.hub.db.add_user("maya", "Maya")
+        self.call("/credentials/person-key", {"person": maya, "wrapped": SEALED})
+        _s, text, _h = self.web.post("/devices/add", {"csrf": self.web.csrf(), "person": str(maya)})
+        theirs = self.enrol(re.search(r'class="code">([A-Z0-9-]+)<', text).group(1), name="Maya's Kindle", pubkey=PUB2)[1]
+        self.call("/credentials/device-key", {"device": theirs["device"]["id"], "pubkey": PUB2, "epk": PUB, "wrapped": SEALED})
+        self.call("/credentials/house", {"items": [{"person": maya, "sealed": "c1" * 70}]})
+        got = self.device("/api/v1/vault", token=theirs["token"])[1]
+        self.assertEqual((got["person"], got["house"]["sealed"], got["shared"][0]["sealed"]), (maya, "c1" * 70, self.WIFI))
+        # sent from a list that isn't the hub's any more: refused, so nothing another Kindle sent is lost
+        self.assertEqual(send(theirs["token"], service="wifi", sealed=self.WIFI2, base=0), (409, {"error": "changed"}))
+        status, sent2 = send(theirs["token"], service="wifi", sealed=self.WIFI2, base=sent["rev"], label="3 networks")
+        self.assertEqual(status, 200)
+        self.assertGreater(sent2["rev"], sent["rev"])
+        # a Kindle can't send the household key, or a list that isn't one
+        self.assertEqual(send(service="house", sealed="c2" * 70, replace=True)[0], 400)
+        self.assertEqual(send(service="wifi", sealed="not hex", base=sent2["rev"])[0], 400)
+        self.assertEqual(send(service="wifi", sealed=self.WIFI, base="7")[0], 400)
+        self.assertEqual(send(service="wifi", sealed=self.WIFI)[0], 400)
+        self.assertEqual(self.hub.db.shared_item("wifi")["sealed"], self.WIFI2)
+        # the manager's page: the list, sealed, to open with the household key; changed there only from its rev
+        data = self.call("/credentials/data")[1]
+        self.assertEqual(data["shared"]["wifi"], {"sealed": self.WIFI2, "label": "3 networks", "rev": sent2["rev"]})
+        self.assertEqual(self.call("/credentials/shared", {"service": "wifi", "sealed": self.WIFI, "base": sent["rev"], "label": "1 network"}),
+                         (409, {"error": "changed"}))
+        status, saved = self.call("/credentials/shared", {"service": "wifi", "sealed": self.WIFI, "base": sent2["rev"], "label": "1 network"})
+        self.assertEqual((status, self.hub.db.shared_item("wifi")["rev"]), (200, saved["rev"]))
+        self.assertEqual(self.call("/credentials/shared", {"service": "memos", "sealed": self.WIFI, "base": saved["rev"]})[0], 400)
+        # the household key for someone without a vault key, or not sealed: refused
+        sam = self.hub.db.add_user("sam", "Sam")
+        self.assertEqual(self.call("/credentials/house", {"items": [{"person": sam, "sealed": "c3" * 70}]})[0], 400)
+        self.assertEqual(self.call("/credentials/house", {"items": [{"person": self.me, "sealed": "nope"}]})[0], 400)
+        self.assertEqual(self.call("/credentials/house", {"items": []})[0], 400)
+        # a new vault key for a person: the household key is sealed again with the rest of what's theirs
+        again = {item["service"]: "d0" * 60 for item in self.hub.db.vault_items(self.me)}
+        self.assertEqual(self.call("/credentials/person-rekey", {"person": self.me, "wrapped": SEALED, "items": again, "feeds": None})[0], 200)
+        self.assertEqual({item["service"]: item["sealed"] for item in self.hub.db.vault_items(self.me)}["house"], "d0" * 60)
+        # what's logged: what happened, never what's in it
+        text = "\n".join(self.log)
+        self.assertIn("vault: the household key was sealed for 1 person", text)
+        self.assertIn("vault: the shared list (wifi) was sent by a device", text)
+        self.assertIn("vault: the shared list (wifi) was changed at the hub", text)
+        said = json.dumps([dict(row) for row in self.hub.db.activity()])
+        self.assertIn("changed the Wi-Fi networks every Kindle of the hub shares", said)
+        self.assertIn("sealed the household key for Maya", said)
+        for hidden in (self.WIFI, self.WIFI2, "c0" * 70, "c1" * 70):
+            self.assertNotIn(hidden, text)
+            self.assertNotIn(hidden, said)
+
+    def test_the_card_on_a_managers_page(self):
+        # a manager's Users page: the Wi-Fi networks' card, opened by the vault's script once the padlock is open
+        text = self.web.get("/")[1]
+        self.assertIn('id="shared-wifi"', text)
+        self.assertIn("data-vault-wifi", text)
+        self.assertIn("Unlock the padlock at the top to see or change the Wi-Fi networks.", text)
+        # a member: not on their page
+        self.hub.db.add_user("sam", "Sam", pw_hash=auth.hash_password("another long password"))
+        sam = Client(self.port)
+        sam.post("/login", {"username": "sam", "password": "another long password"})
+        self.assertNotIn("data-vault-wifi", sam.get("/")[1])
+        # the page's script has the household key's and the list's labels the Kindle uses (gzreader_hubwifi.lua)
+        script = self.web.get("/static/vault.js")[1]
+        self.assertIn('"gzhub:shared:wifi"', script)
+        self.assertIn('"gzhub:item:" + who.id + ":house"', script)
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "plugins", "gzreader.koplugin", "gzreader_hubwifi.lua")) as handle:
+            kindle = handle.read()
+        self.assertIn('LABEL = "gzhub:shared:wifi"', kindle)
 
 
 class HubName(HubCase):

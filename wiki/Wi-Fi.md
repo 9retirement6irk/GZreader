@@ -20,3 +20,23 @@ On Kindle, if the Wi‑Fi service reports an error starting or checking a scan, 
 - While waiting for Wi-Fi, GZreader checks every five seconds whether the Kindle joined on its own. After 25 seconds it tries a saved network again if the radio is on.
 - Downloads turn off the Wi‑Fi chip's power saving so they go faster, and turn it back on afterwards.
 - The Kindle 2 and DX have no Wi‑Fi: they [sync with a computer](Sync-with-a-Computer).
+
+## Add a network from your phone
+
+Typing a long Wi‑Fi password on a Kindle's keyboard is slow. Once the Kindle is on any Wi‑Fi, open the [setup page](Setup-Page-and-Connections#the-setup-page) on your phone (quick panel → **Send books**, then scan the QR code) and use its **Wi‑Fi** tab:
+
+- **Saved on this Kindle** lists the networks the Kindle joins by itself, each with **Forget**, except the one it's on now (the page reaches the Kindle through it).
+- **Add a network**: pick a name in range, or type a hidden network's name exactly, and its password; leave the password empty for an open network. **Look for networks again** asks the Kindle to scan.
+
+The Kindle keeps its networks itself. The page never shows a saved password, and GZreader's log never has a network's name or password. The page needs the Kindle on Wi‑Fi already, so a Kindle's very first network is still typed on the Kindle.
+
+## Every Kindle on your hub shares its networks
+
+With a [Device hub](Device-Hub#wifi-networks-every-kindle-shares), every Kindle on the hub shares the Wi‑Fi networks saved on it, whoever's Kindle it is:
+
+- A network saved on one Kindle (in its own Wi‑Fi settings, or on the setup page) is saved on all the others at their next check‑in, and a changed password reaches them too.
+- A network forgotten on a Kindle comes off the hub's list: the other Kindles keep theirs, but a new Kindle doesn't get it.
+- The network a Kindle is on right now is never changed from the hub.
+- Only open and WPA networks whose password the Kindle can read are shared. Some firmware doesn't hand back the password of a network saved with Amazon's own setup: that one stays on its Kindle.
+
+The list is sealed with the household key before it leaves a Kindle: the hub keeps it but can't read it. Sharing starts once a manager has opened the padlock on the hub's page (that's when the household key is made), and each Kindle needs its own key from the hub, as for [sign-ins](Device-Hub#credentials-sign-ins-kept-for-each-persons-devices). **Settings → Device hub → Share Wi‑Fi networks** turns it off on a Kindle.

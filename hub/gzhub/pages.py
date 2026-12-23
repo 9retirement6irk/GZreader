@@ -1300,6 +1300,21 @@ def hub_backups_html(config, csrf, copies):
             % (icon("refresh", 20), escape(when), ('<table>%s</table>' % rows) if rows else '<p class="note">No copy yet.</p>', escape(config.prefix), hidden(csrf)))
 
 
+# (a Wi-Fi fan: the card's own picture, beside the icons)
+WIFI_ICON = ('<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
+             'stroke-linejoin="round" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19h.01"></path></svg>')
+
+
+def shared_wifi_html():
+    """A manager's card under the users: the Wi-Fi networks every Kindle of the hub shares (gzreader_hubwifi.lua on the
+    Kindle), sealed with the household key; the vault's script opens it while the padlock is open (data-vault-wifi)."""
+    return ('<div class="card pad" id="shared-wifi" style="margin-top:28px"><h2 style="display:flex;align-items:center;gap:8px">%sWi-Fi networks</h2>'
+            '<p class="note">Every Kindle on the hub shares the Wi-Fi networks saved on it: one saved on any Kindle (in its own Wi-Fi settings, '
+            'or on its phone setup page) is saved on the others at their next check-in, and a changed password reaches them too. The list is '
+            'sealed with the household key: only the Kindles, and this page with the padlock open, can read it.</p>'
+            '<div data-vault-wifi>%s</div></div>' % (WIFI_ICON, locked_html("the Wi-Fi networks")))
+
+
 def users_page(config, user, csrf, entries, view=None, section=None, notice=None, error=None, hub_backups=None):
     """Users: everyone's card (a member: their own), and each person's page (Kindles, sign-ins, daily paper, account).
 
@@ -1326,8 +1341,9 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
             % (escape(config.prefix), hidden(csrf), icon("plus", 18, 2),
                '<input type="password" name="password" placeholder="Password (optional)" aria-label="Password (optional, 12 characters or more)" autocomplete="new-password">'
                if config.password_login else "", icon("plus", 18, 2)))
-        parts.append('<section data-view="grid"%s><div class="grid">%s</div>%s</section>'
-                     % (" hidden" if view else "", "".join(cards), hub_backups_html(config, csrf, hub_backups) if hub_backups is not None else ""))
+        parts.append('<section data-view="grid"%s><div class="grid">%s</div>%s%s</section>'
+                     % (" hidden" if view else "", "".join(cards), shared_wifi_html(),
+                        hub_backups_html(config, csrf, hub_backups) if hub_backups is not None else ""))
     for entry in entries:
         parts.append(user_view(config, user, csrf, entry, people, entry["person"]["id"] == view, section if entry["person"]["id"] == view else None))
     body = '<div id="vault" data-prefix="%s" data-csrf="%s">%s</div>' % (escape(config.prefix), escape(csrf or ""), "".join(parts))

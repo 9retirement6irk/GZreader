@@ -52,6 +52,7 @@ store.hub = { server, token, id, name, owner, at (last check-in),
               changed = { name = true, auto_update = true },
               priv, pub (this device's key pair; priv is a secret),
               vault_off (don't take sign-ins from the hub),
+              wifi_key, wifi_seen, wifi_here, wifi_rev, wifi_house, wifi_off, wifi_at (the Wi-Fi networks every Kindle of the hub shares: gzreader_hubwifi.lua),
               vault = { rev, done = { [service] = rev }, failed = { [service] = rev },
                         has = { [service] = true } (the hub keeps one: as last seen),
                         links = { [address] = true } (calendar links here that are on the hub's list) } }
@@ -658,6 +659,9 @@ function Hub.apply(plugin, answer, sent)
     if v and v.key == true and not st.vault_off and tonumber(v.rev) and tonumber(v.rev) ~= (type(st.vault) == "table" and st.vault.rev or nil) then
         Hub.fetchVault(plugin)
     end
+    -- Wi-Fi networks shared by every Kindle of the hub (gzreader_hubwifi.lua): brought together when either side changed
+    local ok_wifi, err_wifi = pcall(function() require("gzreader_hubwifi").checkin(plugin, v) end)
+    if not ok_wifi then Log.warn("hub: Wi-Fi networks:", tostring(err_wifi)) end
 end
 
 ---------------------------------------------------------------- sign-ins from the hub
@@ -1432,7 +1436,7 @@ function Hub.settingsItems(plugin)
             { text = _("About the hub"), keep_menu_open = true, callback = function() info(Hub.aboutText()) end },
         }
     end
-    return {
+    local items = {
         {
             text_func = function()
                 local st = store(plugin)
@@ -1519,6 +1523,9 @@ function Hub.settingsItems(plugin)
             end,
         },
     }
+    -- (Share Wi-Fi networks: Kindles only)
+    require("gzreader_hubwifi").addSettings(plugin, items)
+    return items
 end
 
 return Hub

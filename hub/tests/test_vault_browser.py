@@ -76,6 +76,40 @@ async ([privateJwk, pubHex, vault]) => {
 }
 """
 
+# The household key (the vault's answer's `house`, sealed under the person's key) and with it the Wi-Fi networks every
+# Kindle of the hub shares (`shared`), opened the way gzreader_hubwifi.lua does.
+HOUSE_JS = DEVICE_JS.replace("""  const out = {};
+  for (const item of vault.items) {
+    out[item.service] = JSON.parse(new TextDecoder().decode(await open(vaultKey, item.sealed, "gzhub:item:" + vault.person + ":" + item.service)));
+  }
+  return out;""", """  const house = JSON.parse(new TextDecoder().decode(await open(vaultKey, vault.house.sealed, "gzhub:item:" + vault.person + ":house")));
+  const houseKey = await crypto.subtle.importKey("raw", unhex(house.key), "AES-GCM", false, ["decrypt"]);
+  return JSON.parse(new TextDecoder().decode(await open(houseKey, vault.shared[0].sealed, "gzhub:shared:wifi")));""")
+
+# GZreader's own Kindle side (gzreader_hubwifi.lua) for the same, with luajit: open the list, or seal one of its own
+WIFI_LUA = """
+local plugin, lib, what, priv, pub, dump, more = arg[1], arg[2], arg[3], arg[4], arg[5], arg[6], arg[7]
+package.path = plugin .. "/?.lua;" .. lib .. "/?.lua;" .. package.path
+local dk = require("dkjson")
+package.loaded["gzreader_json"] = { decode = function(s) return (dk.decode(s)) end, encode = function(v) return dk.encode(v) end, list = function(t) return t end }
+package.loaded["gzreader_log"] = { info = function() end, warn = function() end }
+package.loaded["gettext"] = function(s) return s end
+package.loaded["ffi/util"] = { template = function(s) return s end }
+package.loaded["ui/uimanager"] = {}
+local Vault, HubWifi, Spake = require("gzreader_hubvault"), require("gzreader_hubwifi"), require("gzreader_spake")
+local f = assert(io.open(dump)); local v = dk.decode(f:read("*a")); f:close()
+local key = Vault.openKey(priv, pub, v.key, v.device)
+local house = key and HubWifi.houseKey(key, v.person, v.house)
+if not house then print("NO HOUSE KEY"); os.exit(1) end
+if what == "open" then
+    local list = HubWifi.open(house, v.shared[1].sealed)
+    print(list and dk.encode(list.networks) or "NOT OPENED")
+else
+    local item = HubWifi.item({ [more] = { psk = "KINDLE-WIFI-PASS" } })
+    print(Spake.seal(house, dk.encode(item), HubWifi.LABEL))
+end
+"""
+
 NEW_KEY_JS = """
 async () => {
   const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
@@ -510,6 +544,71 @@ def main():
         check("CLAUDE-KEY-0001" not in "\n".join(log), "…which the hub's log doesn't have")
         line.get_by_text("Remove", exact=True).click()
         line.wait_for(state="detached")
+
+        # the household key: made when the vault opened, and sealed for each person as their vault item "house"; with it this
+        # page opens the Wi-Fi networks every Kindle of the hub shares (gzreader_hubwifi.lua), and changes them
+        houses = [[item for item in hub.db.vault_items(pid) if item["service"] == "house"] for pid in (me, maya)]
+        check(all(len(h) == 1 and h[0]["label"] == "Household key" for h in houses), "opening the vault made the household key, sealed for each person")
+        page.locator('a[data-go="grid"]:visible').click()
+        card = page.locator("[data-vault-wifi] [data-wifi]")
+        card.wait_for()
+        check("None yet" in card.inner_text(), "the users page's Wi-Fi networks: none yet")
+        card.locator('[name="name"]').fill("Example Home")
+        card.locator('[name="psk"]').fill("WIFI-PASS-0001")
+        card.locator("form[data-wifi-add] button").click()
+        page.locator('[data-vault-wifi] [data-network="Example Home"]').wait_for()
+        card = page.locator("[data-vault-wifi] [data-wifi]")
+        card.locator('[name="name"]').fill("Example Guest")
+        card.locator("form[data-wifi-add] button").click()
+        page.locator('[data-vault-wifi] [data-network="Example Guest"]').wait_for()
+        card = page.locator("[data-vault-wifi] [data-wifi]")
+        card.locator('[name="name"]').fill("Short")
+        card.locator('[name="psk"]').fill("1234")
+        card.locator("form[data-wifi-add] button").click()
+        check("8 to 63 characters" in card.locator(".err").inner_text() and page.locator('[data-vault-wifi] [data-network="Short"]').count() == 0,
+              "a password too short isn't saved")
+        row = hub.db.shared_item("wifi")
+        check(row is not None and row["label"] == "2 networks" and "WIFI-PASS" not in row["sealed"] and "Example" not in row["sealed"],
+              "the hub keeps the list sealed, and a count")
+        shared = page.evaluate(HOUSE_JS, [private, public, vault_of(mine["token"])])
+        check(shared == {"v": 1, "service": "wifi", "networks": [{"name": "Example Guest", "open": True}, {"name": "Example Home", "psk": "WIFI-PASS-0001"}]},
+              "a Kindle opens the household key with its person's key, and the list with that: exactly what was typed")
+        maya_house = vault_of(hers["token"])
+        check(maya_house["key"] is None or maya_house.get("house"), "…and someone else's Kindle gets the household key too, once it's handed its own")
+        page.locator('[data-vault-wifi] [data-network="Example Guest"]').get_by_text("Remove", exact=True).click()
+        page.locator('[data-vault-wifi] [data-network="Example Guest"]').wait_for(state="detached")
+        shared = page.evaluate(HOUSE_JS, [private, public, vault_of(mine["token"])])
+        check([n["name"] for n in shared["networks"]] == ["Example Home"] and hub.db.shared_item("wifi")["label"] == "1 network",
+              "taken off the list on the page: the Kindles' list has it no more")
+        hub.db.run("PRAGMA wal_checkpoint(FULL)")
+        raw = b""
+        for name in os.listdir(tmp.name):
+            if os.path.isfile(os.path.join(tmp.name, name)):
+                with open(os.path.join(tmp.name, name), "rb") as handle:
+                    raw += handle.read()
+        check(len(raw) > 1000 and b"WIFI-PASS-0001" not in raw and b"Example Home" not in raw and b"Example Guest" not in raw,
+              "the hub's database has neither a password nor a network's name")
+        if shutil.which("luajit") and os.path.exists(os.path.join(plugin, "gzreader_hubwifi.lua")):
+            # GZreader's own Kindle side opens the list this page sealed, and seals one of its own that this page opens
+            script = os.path.join(tmp.name, "wifi_side.lua")
+            with open(script, "w") as handle:
+                handle.write(WIFI_LUA)
+            lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "gzreader", "tests", "lib")
+            dump = os.path.join(tmp.name, "kindle-wifi.json")
+            with open(dump, "w") as handle:
+                json.dump(vault_of(kindle["token"]), handle)
+            out = subprocess.run(["luajit", script, plugin, lib, "open", kpriv, kpub, dump], capture_output=True, text=True)
+            check(out.returncode == 0 and json.loads(out.stdout.strip() or "null") == [{"name": "Example Home", "psk": "WIFI-PASS-0001"}],
+                  "GZreader's own code opens the list this page sealed " + (out.stdout + out.stderr)[:160])
+            out = subprocess.run(["luajit", script, plugin, lib, "seal", kpriv, kpub, dump, "Example Attic"], capture_output=True, text=True)
+            os.remove(dump)
+            status, sent = Client(port).api("/api/v1/vault/item", {"service": "wifi", "sealed": out.stdout.strip(), "base": hub.db.shared_item("wifi")["rev"],
+                                                                   "label": "1 network"}, kindle["token"])
+            look_for_kindles()
+            page.keyboard.press("Escape")
+            page.locator('[data-vault-wifi] [data-network="Example Attic"]').wait_for()
+            check(status == 200 and "password kept" in page.locator('[data-vault-wifi] [data-network="Example Attic"]').inner_text(),
+                  "…and this page opens the list a Kindle sealed " + (out.stderr or "")[:120])
 
         # a person's own daily paper feeds: typed here, sealed here, and all the hub gets is the sealed list
         go(me, "paper")
