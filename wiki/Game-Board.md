@@ -1,4 +1,4 @@
-The **game board** is a box of games on Home's bookshelf: a crossword, a word search, a word scramble, a maze, a sudoku, Bingo, Mosaic, Mancala, Word Tiles, Mahjong, Hangman, Battleship, Five Letters, Groups of Four, Spelling Hive, Letter Square, Pattern Tiles and Triangles, with achievements and a history. Everything is made on the device; only the AI's theme needs Wi‑Fi. Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles, Spelling Hive or Letter Square, or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
+Open the **game board** on Home’s bookshelf. Choose Words, Puzzles, Tables or Cards. Solve a crossword together, race through a word search or play Tripoly. Play offline against the computer in supported games, or invite friends to join from a Kindle or browser. Games with other people need a [device hub](Device-Hub). Word Tiles' word list and the dictionary themes' words (0.6 MB) aren't part of GZreader's updates: the first time you open Word Tiles, Spelling Hive or Letter Square, or choose **The dictionary…**, they're downloaded from GZreader's website (a message says so) and kept for playing offline. It's off until you turn it on.
 
 <img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/models/pw3/games.png" alt="The game board on a Paperwhite" width="300">
 
@@ -20,7 +20,8 @@ From the top:
 - **New invites** appear at each device hub check-in. With an updated hub and Wi-Fi connected, the board (including the Games tab), Friends and Your online games also check every 15 seconds while visible. The Kindle checks every two minutes elsewhere while awake. On a touch screen, tap **Open** on the bar at the top to see the invites in Friends. The bar goes away after eight seconds. A Kindle with keys shows a short message instead. Dismissing a notification leaves your invites in Friends.
 - If Wi-Fi stalls or the hub address temporarily fails to resolve, the board retries the games or people list once. Repeated taps while loading open only the last page you chose. After a failed invite check, automatic checks pause for two minutes or until fresh invite data arrives. You can still open Friends during the pause.
 - With Wi-Fi connected, opening the board checks your hub. Tiles show **Invite**, **Your turn** or **Invite + turn**. Puzzle challenges appear on the puzzle’s own tile. Open Friends to refresh the board while it’s open.
-- **Four tabs** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square, Hive Together, Co-op Word Search, Word Search Race, Crossword Together), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles, Mahjong Turns) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane) and **Cards** (Crazy Eights, Go Fish, Rummy, Last Card, Property Sets, Tripoly). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **Four tabs**. **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles), **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers, Property Lane) and **Cards** (Crazy Eights, Go Fish, Rummy, Last Card, Property Sets, Tripoly). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **Shared puzzles** open from the puzzle’s own card. Choose Word search or Crossword for Co-op or Race, Spelling Hive for Hive Together, or Mahjong for Mahjong Turns.
 - **The footer:** **Trophies** (how many you've won, the latest, and the next one with its progress), **This week** (days running, a square for each day, how many you've finished), and on a device joined to a [Device hub](Device-Hub) **Friends** (games waiting on you, invites, and the **Leaderboard** key). Tap a tile for its full page.
 
 On a colour screen each tab has its own colour, the play marks are blue, the trophy and its progress gold, and a day you played green.
@@ -29,7 +30,7 @@ On a colour screen each tab has its own colour, the play marks are blue, the tro
   - **Continue**, when you have a game going;
   - **Your online games**, in Bingo, Mosaic, Mancala, Word Tiles, Hangman and Battleship on a device joined to a [Device hub](Device-Hub): every game you have going there (it says how many wait on you);
   - **Theme…** changes the next game of Crossword, Word search, Scramble, Last Card, Property Sets or Property Lane. Each remembers its own choice. A saved hand or an existing room keeps its original theme. On the hub the host can still change the theme in the lobby.
-  - **Vs computer** starts a private game. On the Kindle it works offline. In a timed puzzle the computer tile shows the time to beat. In Hive Together and Crossword Together choose **Team up** to solve together instead.
+  - **Vs computer** starts a private game. On the Kindle it works offline. In a timed puzzle the computer tile shows the time to beat. In Hive Together and Co-op Crossword choose **Team up** to solve together instead.
   - **Difficulty…**, in the puzzles and word games, to choose how hard the next game is (see [Difficulty](#difficulty));
   - **New game with friends…** and **Open game (anyone on your hub can join)**, in the same games on a hub;
   - **New game vs computer** (in Bingo **New game on my own**; in the crossword, word search, scramble, maze and sudoku just **New game**). A word game's New game uses its theme again, with new words; one never played asks for a theme;
@@ -307,6 +308,8 @@ Choose **Cards → Rummy** for one round of closed Rummy for two to six. Everyon
 
 ## Tripoly
 
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/hub-tripoly.png" alt="Tripoly on the hub in a phone browser" width="220">
+
 Open **Cards → Tripoly** on the Kindle or the hub’s Play page. Play with two to six people or against the computer. A Kindle can save a computer game and resume it offline.
 
 Everyone starts with **100 chips**. Each round costs **8 chips**. Put one chip on each of the eight spaces around the board. The numbers show the chips available, including unclaimed chips from earlier rounds. The **Pot** in the middle holds poker bets. The board shows hearts until the winning suit is chosen.
@@ -342,9 +345,23 @@ Open **Words → Word search → Word Search Race** to play against the computer
 
 The first correct claim earns one point. Letters can belong to more than one word. Claimed words stay crossed off in the list and are circled on the Kindle grid. Most points wins when all eight are found.
 
-## Crossword Together
+## Crossword
 
-Choose **Words → Crossword Together** for two to six. Use **Next clue** to choose your highlighted word. Type your answer and press **Check**. Everyone sees correct letters as you solve clues. A wrong guess stays private. You can work on different clues at once.
+Under **Words → Crossword**, pick a mode just as in Word search.
+
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/crossword-menu.png" alt="Co-op Crossword, Crossword Race and Challenge friends on a Scribe" width="340">
+
+**On release 2026.12.23** the shared game is called **Crossword Together**. The menu shown here, including Crossword Race, is in [test builds](Updates-and-Test-Builds). Update both your hub and reader for online races.
+
+- **Co-op Crossword** lets you fill one grid together.
+- **Crossword Race** gives the first player to solve each clue one point on a shared grid. Two to six people can play. When the grid is full the highest score wins, and equal leaders tie.
+- **Challenge friends** gives everyone a separate copy of the same puzzle. The fastest finish wins. This option needs a connected hub.
+
+On a Kindle you can also choose **Team up** in Co-op or **Vs computer** in Race to play offline.
+
+### Co-op Crossword
+
+Choose **Words → Crossword → Co-op Crossword** for two to six. Use **Next clue** to choose your highlighted word. Type your answer and press **Check**. Everyone sees correct letters as you solve clues. A wrong guess stays private. You can work on different clues at once.
 
 The group finishes when all letters are filled. The hub records the team result as a draw.
 

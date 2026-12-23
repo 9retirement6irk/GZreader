@@ -35,8 +35,8 @@ Each release has one package per kind of device. [Installing](Installing) tells 
 | Package | For |
 | --- | --- |
 | `gzreader-kindle-legacy-<version>.zip` | Kindle 2, Keyboard (3), DX, DX Graphite |
-| `gzreader-kindle-<version>.zip` | Kindle 4, Kindle Touch |
-| `gzreader-kindlepw2-<version>.zip` | touch Kindles on firmware 5.16.2 or older |
+| `gzreader-kindle-<version>.zip` | Kindle 4, Kindle Touch, Paperwhite 1 (untested) |
+| `gzreader-kindlepw2-<version>.zip` | touch Kindles on firmware 5.16.2.1.1 or older |
 | `gzreader-kindlehf-<version>.zip` | touch Kindles on firmware 5.16.3 or newer |
 | `gzreader-kobo-<version>.zip` | Kobos (test build) |
 | `gzreader-nook-1st-edition-<version>.zip` | Nook 1st Edition (test build) |
