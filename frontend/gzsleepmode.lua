@@ -8,9 +8,12 @@
 -- overrides GZreader's choice (it did before: the saved type showed instead).
 --
 -- Where the picture comes from (gzreader_sleep_source): the screensavers
--- folder (nil, the default) or the pictures GZreader keeps from an Immich
--- album ("immich": gzreader_immich.lua fills M.immichDir()). With Immich, its
--- pictures come first and the folders are what's left when there are none.
+-- folder (nil, the default), the pictures GZreader keeps from an Immich
+-- album ("immich": gzreader_immich.lua fills M.immichDir()), or a wallpaper
+-- pack of the device hub's ("hub": gzreader_wallsync.lua fills M.hubDir(),
+-- the pack chosen on the hub's Sleep and wallpaper page). With Immich or the
+-- hub, their pictures come first and the folders are what's left when there
+-- are none.
 local M = {
     -- the Kindle's own places, after the folder chosen in the settings
     KINDLE_DIRS = { "/mnt/us/screensavers", "/opt/amazon/screen_saver/600x800" },
@@ -35,9 +38,16 @@ function M.immichDir()
     return require("datastorage"):getDataDir() .. "/gzreader-immich"
 end
 
---- "immich" or "folder": where a sleep screen picture comes from.
+--- Where GZreader keeps the pictures of the hub's wallpaper pack chosen for the sleep screen (gzreader_wallsync.lua).
+function M.hubDir()
+    if M.HUB_DIR then return M.HUB_DIR end -- (tests)
+    return require("datastorage"):getDataDir() .. "/gzreader-hub-sleep"
+end
+
+--- "immich", "hub" or "folder": where a sleep screen picture comes from.
 function M.source(settings)
-    return settings:readSetting("gzreader_sleep_source") == "immich" and "immich" or "folder"
+    local s = settings:readSetting("gzreader_sleep_source")
+    return (s == "immich" or s == "hub") and s or "folder"
 end
 
 --- The folders a random sleep screen picture is taken from, in order.
@@ -48,6 +58,7 @@ function M.pictureDirs(settings, prefix, kindle)
         if type(d) == "string" and d ~= "" and not seen[d] then seen[d] = true; dirs[#dirs + 1] = d end
     end
     if M.source(settings) == "immich" then add(M.immichDir()) end
+    if M.source(settings) == "hub" then add(M.hubDir()) end
     add(settings:readSetting(prefix .. "screensaver_dir") or settings:readSetting("screensaver_dir"))
     if kindle then for _i, d in ipairs(M.KINDLE_DIRS) do add(d) end end
     return dirs
@@ -56,26 +67,28 @@ end
 --- The sleep screen chosen, as Settings → Sleep and wallpaper → Wallpaper's
 --- tiles name them: "auto" (cover while reading, a picture from the folder
 --- elsewhere), "immich_auto" (the same with an Immich picture), "immich" (an
---- Immich picture always), or KOReader's screensaver_type ("cover",
---- "random_image", "readingprogress", "bookstatus", "disable"…).
+--- Immich picture always), "hub_auto" and "hub" (the same with a picture of
+--- the hub's pack), or KOReader's screensaver_type ("cover", "random_image",
+--- "readingprogress", "bookstatus", "disable"…).
 function M.current(settings)
-    local immich = M.source(settings) == "immich"
-    if settings:nilOrTrue("gzreader_sleep_auto") then return immich and "immich_auto" or "auto" end
+    local source = M.source(settings)
+    if settings:nilOrTrue("gzreader_sleep_auto") then return source == "folder" and "auto" or (source .. "_auto") end
     local t = settings:readSetting("screensaver_type") or "disable"
-    if t == "random_image" and immich then return "immich" end
+    if t == "random_image" and source ~= "folder" then return source end
     return t
 end
 
 --- Use the sleep screen `id` (one of M.current's names).
 function M.use(settings, id)
-    if id == "auto" or id == "immich_auto" then
+    local source = (id == "immich" or id == "immich_auto") and "immich" or (id == "hub" or id == "hub_auto") and "hub" or nil
+    if id == "auto" or id == "immich_auto" or id == "hub_auto" then
         settings:makeTrue("gzreader_sleep_auto")
     else
-        settings:saveSetting("screensaver_type", id == "immich" and "random_image" or id)
+        settings:saveSetting("screensaver_type", source and "random_image" or id)
         settings:makeFalse("gzreader_sleep_auto")
     end
-    if id == "immich" or id == "immich_auto" then
-        settings:saveSetting("gzreader_sleep_source", "immich")
+    if source then
+        settings:saveSetting("gzreader_sleep_source", source)
     else
         settings:delSetting("gzreader_sleep_source")
     end

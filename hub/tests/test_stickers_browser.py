@@ -124,7 +124,7 @@ def main():
         packs, rev0, index = served()
         check(tabs() == ["Whimsy", "Neon dream", "Planner", "Kid Pix", "+ New pack"] and len(names()) == 21 and names()[:3] == ["Rainbow", "Sun", "Cloud"]
               and page.inner_text("#stickers h1") == "Stickers" and page.locator("header .tab.on").inner_text().strip() == "Customization"
-              and page.locator(".subtab.on").inner_text().strip() == "Stickers" and page.locator(".subtab").count() == 5,
+              and page.locator(".subtab.on").inner_text().strip() == "Stickers" and page.locator(".subtab").count() == 6,
               "the page: the Kindle's sticker window, a tab a pack (GZreader's three), Kid Pix, + New pack; Whimsy's 21 stickers")
         check([(name, len(items)) for name, items in packs] == [("Whimsy", 21), ("Neon dream", 15), ("Planner", 17)],
               "…and a device is served the same packs")
@@ -242,8 +242,8 @@ def main():
         mpage.wait_for_selector("#stickers .tabx.new")
         check(mpage.eval_on_selector_all("#stickers .tabx", "els => els.map(e => e.textContent)") == ["+ New pack"]
               and "No sticker packs of your own yet" in mpage.inner_text("#stickers .sheet") and mpage.locator("#stickers .files").count() == 0
-              and mpage.locator("#stickers .foot").count() == 0 and mpage.locator(".subtab").count() == 4 and "Your own sticker packs" in mpage.inner_text("main"),
-              "a member's Stickers page: none of the household's packs, no Kid Pix, no files or putting back; four sub-tabs (no Daily paper)")
+              and mpage.locator("#stickers .foot").count() == 0 and mpage.locator(".subtab").count() == 5 and "Your own sticker packs" in mpage.inner_text("main"),
+              "a member's Stickers page: none of the household's packs, no Kid Pix, no files or putting back; five sub-tabs (no Daily paper)")
         mpage.click("#stickers .tabx.new")
         mpage.locator("#stickers input.inline-edit").fill("Maya's doodles")
         mpage.locator("#stickers input.inline-edit").press("Enter")

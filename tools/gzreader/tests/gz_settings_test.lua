@@ -706,6 +706,22 @@ if PLUGIN then
         P.choose("auto")
         check(P.current() == "auto" and store.gzreader_sleep_source == nil, "GZreader's own again, from the folder")
         store.gzreader_immich_album = nil
+        -- a wallpaper pack of the device hub's chosen for the sleep screen (its Sleep and wallpaper page): two more tiles
+        store.gzreader_sleep_source = "hub"
+        ids = {}
+        for _i, c in ipairs(P.choices()) do ids[#ids + 1] = c.id end
+        check(table.concat(ids, ",") == "auto,cover,random_image,hub_auto,hub,readingprogress,bookstatus,disable",
+            "with a pack of the hub's: cover while reading + the hub's, and the hub's always " .. table.concat(ids, ","))
+        P.choose("hub")
+        check(P.current() == "hub" and store.gzreader_sleep_auto == false and store.screensaver_type == "random_image" and store.gzreader_sleep_source == "hub",
+            "choosing the hub's always: a picture, from the hub's pack")
+        P.choose("hub_auto")
+        check(P.current() == "hub_auto" and store.gzreader_sleep_auto == true and store.gzreader_sleep_source == "hub", "choosing the cover and the hub's")
+        P.choose("auto")
+        ids = {}
+        for _i, c in ipairs(P.choices()) do ids[#ids + 1] = c.id end
+        check(P.current() == "auto" and store.gzreader_sleep_source == nil and not table.concat(ids, ","):find("hub", 1, true),
+            "GZreader's own again: from the folder, and no hub tiles without the hub's pictures")
         -- a calendar set up (Settings → Accounts and services → Calendar): two more tiles
         gzp.has_calendar = true
         ids = {}
