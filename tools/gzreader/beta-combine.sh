@@ -24,8 +24,10 @@ git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
 git checkout -q -B beta origin/main
 
-prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --jq \
-  '[.[] | select(any(.labels[]; .name == "beta")) | select(.head.repo.full_name == "'"$REPO"'")] | sort_by(.number) | .[] | "\(.number) \(.head.ref) \(.head.sha)"')
+# gh filters each page separately. Sort the combined stream so dependencies
+# on older pages are merged first. A page boundary can move during the read.
+prs=$(gh api "repos/$REPO/pulls?state=open&per_page=100" --paginate --jq \
+  '.[] | select(any(.labels[]; .name == "beta")) | select(.head.repo.full_name == "'"$REPO"'") | "\(.number) \(.head.ref) \(.head.sha)"' | sort -u -k1,1n)
 
 included=() left_out=()
 while read -r n ref sha; do
