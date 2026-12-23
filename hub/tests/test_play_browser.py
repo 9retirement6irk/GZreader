@@ -1444,10 +1444,9 @@ def main():
             page.wait_for_selector(".tdots button.tline", timeout=30000)
             before = state["lines"]
             draw(page, None)
-            for _try in range(100):
-                if lines_drawn() > before:
-                    break
-                page.wait_for_timeout(50)
+            # Completing a box leaves the same page in play. Wait for its new board before
+            # selecting another free line, even if the database already has this move.
+            page.wait_for_function("n => document.querySelectorAll('.tdots .tline.on').length === n", arg=before + 1)
         m.wait_for_selector(".again", timeout=30000)
         w.wait_for_selector(".again", timeout=30000)
         totals = rules.scores(tables.load(hub.db, dots_id)[0])
@@ -1852,6 +1851,25 @@ def main():
         m.wait_for_selector(".gbsheet .trules")
         check(m.locator(".gbsheet .trules").count() == len(lane.RULES.split("\n\n")) == 10 and "MORTGAGES." in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
         m.keyboard.press("Escape")
+
+        step_is("Crazy Eights")
+        hub.table_rng = random.Random(0)
+        w.goto(base + "/play#crazyeights")
+        w.click(".gbsheet button[data-kind=crazyeights][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector("button[data-act='play:8S']")
+        w.wait_for_selector(".thand")
+        check(w.locator(".tcard").count() == m.locator(".tcard").count() == 7 and not w.locator(".thand button").count(),
+              "both have seven cards, only the phone can play")
+        fits(m, "Crazy Eights")
+        shot(m, "play-eights-phone")
+        m.tap("button[data-act='play:8S']")
+        m.tap("button[data-act='suit:C']")
+        w.wait_for_selector("button[data-act='play:3C']")
+        w.click("button[data-act='play:3C']")
+        m.wait_for_selector(".tnote:has-text('3 of Clubs')")
 
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share

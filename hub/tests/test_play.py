@@ -964,6 +964,81 @@ class Tables(PlayCase):
     def acts(self, table):
         return [c["act"] for a in table["areas"] if a["type"] == "sheet" for row in a["rows"] for c in row["cells"] if c.get("act")]
 
+    def test_crazy_eights(self):
+        from gzhub import tables
+        rules = tables.GAMES["crazyeights"]
+        rng = random.Random(19)
+        for n in range(2, 7):
+            names = list("ABCDEF")[:n]
+            for _ in range(10):
+                state = rules.new(n, {}, rng)
+                self.assertEqual(len(state["hands"][0]), 7 if n == 2 else 5)
+                self.assertNotEqual(state["pile"][0][0], "8")
+                for _turn in range(500):
+                    cards = state["deck"] + state["pile"] + sum(state["hands"], [])
+                    self.assertEqual((len(cards), len(set(cards))), (52, 52))
+                    if rules.result(state):
+                        break
+                    seat = state["turn"]
+                    view = rules.view(state, seat, names)
+                    actions = [card["act"] for a in view["areas"] for card in a.get("cards", []) if "act" in card]
+                    actions.extend(b["id"] for b in view["buttons"])
+                    self.assertCountEqual(actions, rules.moves(state))
+                    rules.act(state, seat, rng.choice(actions), None, rng)
+                else:
+                    self.fail("round did not end")
+                self.assertFalse(state["hands"][rules.result(state)["winner"]])
+
+    def test_eights_draw_and_pass(self):
+        from gzhub import tables
+        rules = tables.GAMES["crazyeights"]
+        state = dict(n=2, turn=0, hands=[["7D"], ["4C"]], deck=[], pile=["8S", "AH"], suit="H", passed=[])
+
+        def act(name):
+            return rules.act(state, state["turn"], name, None, random.Random(1))
+
+        for name in ("play:7D", "play:4C", "suit:H", "pass"):
+            with self.assertRaises(tables.Refused):
+                act(name)
+        self.assertEqual(act("draw"), "drew a card")
+        self.assertEqual((state["turn"], state["pile"]), (0, ["AH"]))
+        act("play:8S")
+        with self.assertRaises(tables.Refused):
+            act("draw")
+        act("suit:D")
+        self.assertEqual((state["turn"], state["suit"]), (1, "D"))
+        act("draw")
+        self.assertEqual(state["turn"], 0)
+        act("play:7D")
+        self.assertEqual(rules.result(state), {"winner": 0})
+        state = dict(n=2, turn=0, hands=[["7D"], ["4C"]], deck=[], pile=["AH"], suit="H", passed=[])
+        act("pass")
+        act("pass")
+        self.assertEqual(rules.result(state), {"winner": None})
+
+    def test_eights_private_hands(self):
+        from gzhub import tables
+        self.hub.table_rng = random.Random(0)
+        kindle = self.kindle(self.maya)
+        status, lobby = self.will.ask("/play/api/start", {"kind": "crazyeights", "invite": [self.maya_id]})
+        self.assertEqual(status, 200)
+        gid = lobby["id"]
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        path = "/api/v1/games/%d/table" % gid
+        theirs = kindle(path)[1]["table"]
+        mine = self.will.ask("/play/api/%d" % gid)[1]["table"]
+        self.assertEqual((theirs["v"], theirs["my_turn"], mine["my_turn"]), (7, True, False))
+        hands = [{(c["t"], c["suit"]) for c in v["areas"][-1]["cards"]} for v in (theirs, mine)]
+        self.assertEqual((len(hands[0]), len(hands[1]), hands[0] & hands[1]), (7, 7, set()))
+        self.assertNotIn("act", json.dumps(mine["areas"]))
+        watching = tables.view(self.hub, self.hub.games.game(gid), None)
+        self.assertEqual([a["type"] for a in watching["areas"]], ["text"])
+        self.assertEqual(kindle(path, {"act": "play:QD", "rev": theirs["rev"]})[1]["error"], "bad_move")
+        choose = kindle(path, {"act": "play:8S", "rev": theirs["rev"]})[1]["table"]
+        self.assertEqual(kindle(path, {"act": "suit:C", "rev": theirs["rev"]})[1]["error"], "stale")
+        self.assertFalse(kindle(path, {"act": "suit:C", "rev": choose["rev"]})[1]["table"]["my_turn"])
+        self.assertTrue(self.will.ask("/play/api/%d" % gid)[1]["table"]["my_turn"])
+
     def test_what_five_dice_score(self):
         from gzhub import tables_fivedice as fd
         for box, dice, want in (("ones", [1, 1, 3, 4, 1], 3), ("sixes", [6, 6, 6, 6, 6], 30), ("fours", [1, 2, 3, 5, 6], 0),

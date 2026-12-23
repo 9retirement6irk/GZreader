@@ -1558,6 +1558,49 @@ local function pageClass()
     }
 
     -- A line or two of words.
+    -- A private hand. The hub only gives playable cards an action.
+    local function handLayout(a, w)
+        local n = #(type(a.cards) == "table" and a.cards or {})
+        local cols = math.max(1, math.min(n, math.max(4, math.floor(w / S(85)))))
+        return cols, math.max(1, math.ceil(n / cols))
+    end
+    AREAS.hand = {
+        want = function(_page, a, w)
+            local _, rows = handLayout(a, w)
+            return { want = rows * S(104), min = rows * S(36) }
+        end,
+        draw = function(page, bb, a, x, y, w, h)
+            local cols, rows = handLayout(a, w)
+            local cw, ch = math.min(math.floor(w / cols), S(124)), math.floor(h / rows)
+            local gap = S(3)
+            local bw, bh = cw - gap * 2, ch - gap * 2
+            if bw < 1 or bh < 1 then return end
+            local function line(str, bx, cy, size)
+                local t = page:text(str, Font:getFace("smallinfofontbold", sizeFor(size)), bw - S(6))
+                t:paintTo(bb, bx + math.floor((bw - t:getSize().w) / 2), cy - math.floor(t:getSize().h / 2))
+            end
+            for i, card in ipairs(type(a.cards) == "table" and a.cards or {}) do
+                local bx = x + math.floor((w - cols * cw) / 2) + (i - 1) % cols * cw + gap
+                local by = y + math.floor((i - 1) / cols) * ch + gap
+                local act = type(card.act) == "string" and card.act
+                bb:paintRoundedRect(bx, by, bw, bh, act and white or shade(0.10), S(6))
+                if act then
+                    page.prefer_key = page.prefer_key or "act:" .. act
+                    bb:paintBorder(bx, by, bw, bh, S(3), shade(1), S(6))
+                    GC().border(bb, bx, by, bw, bh, S(3), GC().BLUE, nil, S(6))
+                    page:target("act:" .. act, bx, by, bw, bh, function() return page:act(act) end)
+                end
+                local rank, suit = tostring(card.t or ""), tostring(card.suit or "")
+                if suit == "" or bh < S(47) then
+                    line(rank .. suit:sub(1, 1), bx, by + math.floor(bh / 2), math.min(S(17), bh * 0.58))
+                else
+                    line(rank, bx, by + math.floor(bh * 0.36), math.min(S(30), bh * 0.42))
+                    line(suit, bx, by + math.floor(bh * 0.74), math.min(S(14), bh * 0.24))
+                end
+            end
+        end,
+    }
+
     AREAS.text = {
         want = function(page, a, w)
             local b = page:box(tostring(a.t or ""), Font:getFace("smallinfofont", 14), w)
@@ -2048,6 +2091,21 @@ function Screen_.picture(bb, x, y, d, kind)
             local cx, cy = ox + p[2] * cell + math.floor(cell / 2), oy + p[1] * cell + math.floor(cell / 2)
             Screen_.piece(bb, cx, cy, rad, p[3])
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
+        end
+    elseif kind == "crazyeights" then
+        local w, h, r = math.floor(d * 0.55), math.floor(d * 0.76), math.floor(d * 0.06)
+        for i = 0, 1 do
+            local cx, cy = x + math.floor(d * (0.08 + 0.28 * i)), y + math.floor(d * (0.03 + 0.16 * i))
+            bb:paintRoundedRect(cx, cy, w, h, i == 0 and shade(0.55) or white, r)
+            if i == 0 then GC().rounded(bb, cx, cy, w, h, GC().BLUE, nil, r) end
+            bb:paintBorder(cx, cy, w, h, thin * 2, black, r)
+            if i == 1 then
+                for _, pos in ipairs({ 0.33, 0.67 }) do
+                    local mx, my = cx + math.floor(w / 2), cy + math.floor(h * pos)
+                    GC().disc(bb, mx, my, math.floor(h * 0.19), black)
+                    GC().disc(bb, mx, my, math.floor(h * 0.12), white)
+                end
+            end
         end
     elseif kind == "propertylane" then
         -- a corner of the board: spaces round its edge with their sets' bands, a house on one, and a die
