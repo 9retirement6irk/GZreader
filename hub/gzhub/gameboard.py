@@ -28,7 +28,7 @@ NAMES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "
          "mosaic": "Mosaic", "mancala": "Mancala", "wordtiles": "Word Tiles", "mahjong": "Mahjong", "hangman": "Hangman",
          "battleship": "Battleship", "wordguess": "Five Letters", "groups": "Groups of Four", "hive": "Spelling Hive",
          "square": "Letter Square", "pattern": "Pattern Tiles", "triangles": "Triangles"}
-MODES = {"words": ("wordcoop", "wordrace"), "hive": ("sharedhive",), "cross": ("sharedcross",), "mahjong": ("mahjongturns",)}
+MODES = {"words": ("wordcoop", "wordrace"), "hive": ("sharedhive",), "cross": ("sharedcross", "crossrace"), "mahjong": ("mahjongturns",)}
 ROOMS = ("bingo", "mosaic", "mancala", "wordtiles", "hangman", "battleship") + TABLE_KINDS
 # (the tables the hub referees, gzhub/tables.py: with people only, after the other games)
 for _kind in TABLE_KINDS:
@@ -279,7 +279,7 @@ def board(hub, me, now=None, manager=False):
             # (Challenge friends…, unless the household has challenges turned off)
             theirs = asked_to.get(kind, [])
             card.update(challenges=theirs, can_challenge="challenge" not in off)
-            if kind != "words":
+            if kind not in ("words", "cross"):
                 card["computer_time"] = challenges.took(challenges.PACE[kind])
             if "badge" not in card:
                 if any(r["invited"] for r in theirs):
