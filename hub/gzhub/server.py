@@ -2059,7 +2059,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/games":
             if get:
                 # (`may_close`: this person may close it from Your games: the maker's, or a manager's)
-                return self.json(200, {"me": me, "games": [dict(game, may_close=g.may_close(game, me, manager)) for game in g.mine(me)]})
+                # (`leave`: what leaving it would be, when they can, Leave game: {how, to, heir}; play.leave_plan)
+                from . import play
+                names = {p["id"]: p["name"] for p in g.people()}
+                return self.json(200, {"me": me, "games": [dict(game, may_close=g.may_close(game, me, manager),
+                                                                leave=play.leave_word(self.hub, game, me, names)) for game in g.mine(me)]})
             asked, turn = data.get("setup"), data.get("turn")
             if isinstance(data.get("kind"), str) and tables.is_table(data["kind"]):
                 # (a table the hub referees: its rules are the hub's, and the first turn is whoever they say)
@@ -2070,7 +2074,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 # (playing again: they're asked to the game after that one already; it's that one they answer)
                 return self.json(409, {"error": why, "game": g.next_of(data.get("after"), me)})
             return self.json(200, {"game": game}) if game else refuse(why)
-        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code|/settings|/close|/table|/start)?", path)
+        match = re.fullmatch(r"/api/v1/games/(\d+)(/events|/join|/draw|/decline|/uninvite|/glance|/skip|/guest|/code|/settings|/close|/table|/start|/leave)?", path)
         if not match:
             return self.json(404, {"error": "not_found"})
         game_id, part = int(match.group(1)), match.group(2)
@@ -2083,7 +2087,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         if game["kind"] == "challenge" and game["state"] != "over":
             game = g.settle(game_id) or game  # (one that's run its time ends when looked at)
         if part is None and get:
-            return self.json(200, {"me": me, "game": dict(game, my_keep=g.keep_of(game_id, me), may_close=g.may_close(game, me, manager))})
+            from . import play
+            return self.json(200, {"me": me, "game": dict(game, my_keep=g.keep_of(game_id, me), may_close=g.may_close(game, me, manager),
+                                                           leave=play.leave_word(self.hub, game, me))})
         if tables.is_table(game["kind"]) and not get and part in ("/events", "/draw", "/glance", "/skip"):
             # (a table the hub referees: a device says what its player did at /table, and puts nothing on the list itself)
             return self.json(409, {"error": "hub_referees"})
@@ -2097,6 +2103,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             if table is None:
                 return self.json(404 if why == "not_found" else 409, {"error": why, "why": tables.WHY.get(why)})
             return self.json(200, {"me": me, "table": table})
+        if part == "/leave" and not get:
+            # (Leave game, from a Kindle's Your online games: forfeit, or out of a room; play.leave. The hub knows each
+            # game's rule for giving up (its Play page's), so a Kindle needn't open a game to leave it)
+            from . import play
+            how, after = play.leave(self.hub, game, me)
+            if how is None:
+                return self.json(404 if after == "not_found" else 409, {"error": after})
+            self.note("game_leave", "%s left a game of %s (game %d) from a Kindle." % (self.who(me), self.GAME_NAMES.get(game["kind"], game["kind"]), game_id), me)
+            return self.json(200, {"left": how, "game": after})
         if part == "/start" and not get:
             # (Bingo's Start anyway: whoever made a room with Ready starts the calling without waiting for everyone)
             started, why = g.start_anyway(game_id, me)

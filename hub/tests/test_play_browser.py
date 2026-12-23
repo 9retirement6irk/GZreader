@@ -825,6 +825,82 @@ def main():
         w.wait_for_function("k => document.querySelector('.gbsheet') && !document.querySelector(k)", arg=key)
         check(hub.games.game(gid)["state"] == "over" and "Friends" in w.locator(".gbsheet h2").inner_text(), "Will closes it from Friends, and the list comes back without it")
 
+        step_is("Leaving a game")
+        # Leave game (the owner, 2026-12-21: "any player should be able to close a game their in, it should say leave
+        # game, and show a message that they are forfeiting"): beside every game you're in, in the lists; and on a
+        # game's own page where the game has no Give up. It says what leaving does before it's done.
+        gid = start("mancala")
+        join(gid)
+        m.wait_for_selector("text=Waiting for will.", timeout=30000)
+        check(m.locator("button:has-text('Give up')").count() == 1 and m.locator("button[data-leave]").count() == 0,
+              "a game for two has Give up on its page: that's what leaving it is, so there's no second key there")
+        m.goto(base + "/play")
+        m.wait_for_selector(".gbfriendshead")
+        m.locator(".gbfriendshead").tap()
+        key = ".gbsheet .gbrooms button[data-leave='%d']" % gid
+        m.wait_for_selector(key)
+        check(m.locator(key).inner_text() == "Leave game" and m.locator(".gbsheet .gbrooms button[data-close='%d']" % gid).count() == 0,
+              "Friends, a game Will started: Leave game for Maya, and no Close")
+        fits(m, "Friends with Leave game")
+        shot(m, "play-friends-leave-phone")
+        asked = []
+        m.once("dialog", lambda d: (asked.append(d.message), d.dismiss()))
+        m.locator(key).tap()
+        check(asked == ["Leave this game with will?\n\nYou forfeit the game, and will wins."] and hub.games.game(gid)["state"] == "playing",
+              "Leave game asks first, saying it's a forfeit and who wins; answering no leaves nothing: %r" % (asked,))
+        m.once("dialog", lambda d: d.accept())
+        m.locator(key).tap()
+        m.wait_for_function("k => document.querySelector('.gbsheet') && !document.querySelector(k)", arg=key)
+        got = hub.games.game(gid)
+        check(got["state"] == "over" and got["result"] == {"winner": will_id, "resigned": maya_id} and "Friends" in m.locator(".gbsheet h2").inner_text(),
+              "Maya leaves it from Friends: over on the hub, Will's win, and the list comes back without it: %r" % (got["result"],))
+        w.wait_for_selector("text=Maya gave up. You win!", timeout=30000)
+        # one that's yours to close has both keys, and they fit a phone's width
+        gid = start("mancala")
+        join(gid)
+        m.wait_for_selector("text=Waiting for will.", timeout=30000)
+        w.goto(base + "/play")
+        w.wait_for_selector(".gbfriendshead")
+        w.click(".gbfriendshead")
+        w.wait_for_selector(".gbsheet .gbrooms button[data-leave='%d']" % gid)
+        check(w.locator(".gbsheet .gbrooms button[data-close='%d']" % gid).count() == 1, "a game Will started with Maya in it: Leave game and Close game, both")
+        shot(w, "play-friends-leave-close-desktop")
+        w.set_viewport_size({"width": 390, "height": 844})
+        narrow = w.locator("html").evaluate("e => e.scrollWidth")
+        inside = w.locator(".gbsheet .gbrooms li").evaluate_all("l => l.every(e => e.scrollWidth <= e.clientWidth + 1)")
+        check(narrow <= 391 and inside, "Friends with Leave game and Close game fits a phone: %d" % narrow)
+        shot(w, "play-friends-leave-close-phone")
+        w.set_viewport_size({"width": 1100, "height": 900})
+        asked = []
+        w.once("dialog", lambda d: (asked.append(d.message), d.accept()))
+        w.click(".gbsheet .gbrooms button[data-leave='%d']" % gid)
+        w.wait_for_function("k => document.querySelector('.gbsheet') && !document.querySelector(k)", arg=".gbsheet .gbrooms button[data-leave='%d']" % gid)
+        got = hub.games.game(gid)
+        check(asked == ["Leave this game with Maya?\n\nYou forfeit the game, and Maya wins."] and got["result"] == {"winner": maya_id, "resigned": will_id},
+              "Will leaves his own game: a forfeit, Maya's win, not a closed game: %r" % (got["result"],))
+        # a Bingo room has no Give up: Leave game is on its page. Maya's out of the room, and back at the games
+        gid = start("bingo")
+        join(gid)
+        m.wait_for_selector("button[data-leave='%d']" % gid)
+        check(m.locator("button:has-text('Give up')").count() == 0 and m.locator("button[data-leave='%d']" % gid).inner_text() == "Leave game",
+              "a Bingo room's page: Leave game, in place of a Give up it doesn't have")
+        shot(m, "play-bingo-leave-phone")
+        asked = []
+        m.once("dialog", lambda d: (asked.append(d.message), d.accept()))
+        m.locator("button[data-leave='%d']" % gid).tap()
+        m.wait_for_url(base + "/play")
+        room = hub.games.game(gid)
+        check(asked == ["Leave this game with will?\n\nIt hasn't begun, so there's nothing to forfeit: you just leave it."]
+              and room["state"] == "playing" and room["players"] == [will_id],
+              "Maya leaves the room before a ball is called: nothing to forfeit, she's out of it and back at the games: %r" % (asked,))
+        w.wait_for_selector("text=Maya left the room.", timeout=30000)
+        # (Will, alone in his own room now: closing is all leaving would be, so Close game alone)
+        w.wait_for_function("() => !document.querySelector('button[data-leave]')")
+        check(w.locator("button[data-close='%d']" % gid).count() == 1, "alone in a room that's yours: Close game, and no Leave game beside it")
+        w.once("dialog", lambda d: d.accept())
+        w.click("button[data-close='%d']" % gid)
+        w.wait_for_selector("text=This game was closed on the hub. Nobody wins.")
+
         step_is("A challenge")
         # A challenge from the page: Will challenges Maya to a sudoku from its card; she answers on her phone; each
         # plays their own copy of the same puzzle; the hub ranks the times

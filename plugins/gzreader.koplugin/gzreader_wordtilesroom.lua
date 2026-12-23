@@ -481,9 +481,15 @@ function Room.send(plugin, room, kind, arg, done)
     end)
 end
 
+--- Can you give up: in a game that's on, and not out of it already?
+function Room.mayResign(room)
+    return not room.over and not room.resigned[room.me]
+end
+
 --- Give up: you're out (with one player left, the game is over). done(note).
 function Room.resign(plugin, room, done)
-    if room.over then return done(nil) end
+    -- (not twice: out already, the two still playing looked like all that were left, and their game was ended)
+    if not Room.mayResign(room) then return done(nil) end
     local req = { kind = "resign", body = { by = room.me } }
     if room.turn == room.me and #Room.active(room) > 2 then
         -- (on your turn: a move, so the turn goes on to the next player)

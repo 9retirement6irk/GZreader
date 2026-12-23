@@ -2646,6 +2646,68 @@ class GameServer(HubCase):
         self.call("will", path + "/close", {})
         self.assertEqual(self.call("will", path + "/start", {"anyway": True}), (409, {"error": "over"}))
 
+    def test_leaving_a_game(self):
+        """Leave game (the owner, 2026-12-21: "any player should be able to close a game their in, it should say leave
+        game"): POST /api/v1/games/<id>/leave. In a room that keeps no place for whoever left (Bingo), they're a player
+        no more: their seat is free again, what the hub held for them goes with them, and the room passes on when it
+        was theirs. A game that keeps their place (they gave up, and it goes on) only comes off their lists."""
+        will, maya, sam = self.ids["will"], self.ids["maya"], self.ids["sam"]
+        g = self.hub.games
+        listed = lambda who: {x["id"]: x for x in self.call(who, "/api/v1/games")[1]["games"]}
+        seats = lambda gid: [(r["user_id"], r["seat"]) for r in self.hub.db.all("SELECT user_id, seat FROM game_players WHERE game_id = ? ORDER BY seat", (gid,))]
+        room = self.call("will", "/api/v1/games", {"kind": "bingo", "invite": [maya, sam], "setup": {"rules": 1, "deck": {"size": 75}, "every": 3, "ready": True}})[1]["game"]
+        gid, path = room["id"], "/api/v1/games/%d" % room["id"]
+        self.call("maya", path + "/join", {"join": True})
+        self.call("sam", path + "/join", {"join": True})
+        nothing = "It hasn't begun, so there's nothing to forfeit: you just leave it."
+        self.assertEqual((listed("will")[gid]["leave"], listed("sam")[gid]["leave"]),
+                         ({"how": "room", "to": None, "heir": maya, "said": nothing + " You made it, so it passes to Maya."}, {"how": "room", "to": None, "heir": None, "said": nothing}))
+        # Maya leaves: a player no more, the seats closed up, the room off her list and no longer hers to see
+        status, left = self.call("maya", path + "/leave", {"leave": True})
+        self.assertEqual((status, left["left"], left["game"]["players"], left["game"]["by"]), (200, "room", [will, sam], will))
+        self.assertEqual((seats(gid), gid in listed("maya"), self.call("maya", path)[0], self.call("maya", path + "/leave", {"leave": True})[0]),
+                         ([(will, 0), (sam, 1)], False, 404, 404))
+        self.assertEqual(self.call("will", path + "/events?after=0")[1]["events"][-1], dict(self.call("will", path + "/events?after=0")[1]["events"][-1], kind="left", by=maya, body={"who": maya}))
+        # (not open, and she isn't asked any more: no way back in; opened, she takes the last seat)
+        self.assertEqual(self.call("maya", path + "/join", {"join": True})[0], 404)
+        g.set_open(gid, will, True)
+        self.assertEqual((self.call("maya", path + "/join", {"join": True})[0], seats(gid)), (200, [(will, 0), (sam, 1), (maya, 2)]))
+        # whoever made it leaves: it's the next player's, who the hub's own events are now put in the name of
+        status, left = self.call("will", path + "/leave", {"leave": True})
+        self.assertEqual((status, left["left"], left["game"]["players"], left["game"]["by"], seats(gid)), (200, "room", [sam, maya], sam, [(sam, 0), (maya, 1)]))
+        self.assertEqual(self.call("sam", path + "/events?after=0")[1]["events"][-1]["body"], {"who": will, "by": sam})
+        self.assertEqual((self.call("sam", path)[1]["game"]["may_close"], self.call("maya", path)[1]["game"]["may_close"]), (True, False))
+        self.assertEqual((self.call("maya", path + "/settings", {"every": 10})[0], self.call("sam", path + "/settings", {"every": 10})[0]), (404, 200))
+        for who in ("sam", "maya"):
+            self.call(who, path + "/events", {"kind": "ready", "body": {"ready": True}})
+        events = self.call("sam", path + "/events?after=0")[1]["events"]
+        self.assertEqual((events[-1]["kind"], events[-1]["by"], g.auto(gid, now=g.last_draw(gid) + 10)), ("draw", sam, 10))
+        # with balls called it's a forfeit, and still just out of the room; the last one out closes it
+        self.assertEqual(listed("maya")[gid]["leave"]["how"], "out")
+        self.assertEqual(self.call("maya", path + "/leave", {"leave": True})[1]["left"], "out")
+        self.assertEqual((listed("sam")[gid]["leave"]["how"], self.call("sam", path + "/leave", {"leave": True})[1]["left"]), ("close", "close"))
+        self.assertEqual((g.game(gid)["state"], g.game(gid)["result"]), ("over", {"closed": True, "by": sam}))
+        self.assertEqual(self.call("sam", path + "/leave", {"leave": True}), (409, {"error": "over"}))
+        # what the hub held for someone goes with them (a hand, a keep), and a turn that was theirs is nobody's
+        game = self.call("will", "/api/v1/games", {"kind": "mygame", "players": [maya, sam], "setup": {"hands": True, "deck": {"items": list("abcdefgh")}}, "turn": maya})[1]["game"]
+        other = game["id"]
+        self.assertEqual(self.call("maya", "/api/v1/games/%d/draw" % other, {"count": 3, "private": True})[0], 200)
+        self.assertEqual(self.call("maya", "/api/v1/games/%d/events" % other, {"kind": "word", "body": {}, "keep": {"a": 1}})[0], 200)
+        self.assertEqual((len(g.hand(other, maya)), g.keep_of(other, maya), g.game(other)["turn"]), (3, {"a": 1}, maya))
+        self.assertEqual((g.unseat(other, maya, turn=maya, set_turn=True)[1], g.unseat(other, maya, turn=99999, set_turn=True)[1], g.unseat(other, 99999)[1]),
+                         ("bad_turn", "bad_turn", "not_found"))
+        after, why = g.unseat(other, maya)
+        self.assertEqual((why, after["players"], after["turn"], g.hand(other, maya), g.keep_of(other, maya)), (None, [will, sam], None, [], None))
+        after, why = g.unseat(other, will, turn=sam, set_turn=True)
+        self.assertEqual((why, after["players"], after["turn"], after["by"]), (None, [sam], sam, sam))
+        # a game that keeps a place for whoever left: off their lists and their count of games going, and that's all
+        kept = self.call("will", "/api/v1/games", {"kind": "mygame", "players": [maya, sam], "setup": {}})[1]["game"]["id"]
+        going = g.person_stats(maya)["online"]["going"]
+        self.assertEqual((g.hide(kept, 99999), g.hide(kept, maya), g.hide(kept, maya)), (False, True, True))
+        self.assertEqual((kept in listed("maya"), kept in listed("will"), g.game(kept)["players"], g.hidden(maya), g.person_stats(maya)["online"]["going"]),
+                         (False, True, [will, maya, sam], {kept}, going - 1))
+        self.assertEqual(self.call("maya", "/api/v1/games/%d" % kept)[0], 200)  # (still theirs to look at, by its number)
+
     def test_the_maker_sets_the_call_time(self):
         """The game's maker changes how often the hub draws (Bingo's call time: the owner, 2026-12-21, "the host of the
         game can set the call time"), before it starts and while it's on; nobody else can."""

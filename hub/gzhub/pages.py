@@ -2381,7 +2381,7 @@ ACTIVITY_MARKS = {
     "person_added": ("People", ""), "person_renamed": ("People", ""), "person_removed": ("People", "warn"), "role": ("People", "warn"),
     "device_code": ("Kindles", ""), "device_joined": ("Kindles", "warn"), "device_left": ("Kindles", ""), "enrol_failed": ("Kindles", "warn"),
     "device_renamed": ("Kindles", ""), "device_moved": ("Kindles", ""), "device_removed": ("Kindles", ""), "device_auto_update": ("Kindles", ""),
-    "game_open": ("Games", ""), "game_shut": ("Games", ""), "game_settings": ("Games", ""), "game_close": ("Games", "warn"), "games_settings": ("Games", ""),
+    "game_open": ("Games", ""), "game_shut": ("Games", ""), "game_settings": ("Games", ""), "game_close": ("Games", "warn"), "game_leave": ("Games", ""), "games_settings": ("Games", ""),
     "hub_backup": ("Hub", ""), "hub_backup_downloaded": ("Hub", "warn"),
     "packs_exported": ("Packs", ""), "packs_imported": ("Packs", ""),
     "backup_made": ("Backups", ""), "backup_taken": ("Backups", "warn"), "backup_deleted": ("Backups", ""), "backup_every": ("Backups", ""),

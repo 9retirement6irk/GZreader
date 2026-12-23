@@ -28923,6 +28923,30 @@ print("Bingo's Ready and call time: everyone's Ready starts the calling; whoever
         local told1 = BR.apply(sa1, start_news)
         check(told2[1] and told2[1].text == "P1 started the calling." and #sa2.calls == 1 and #told1 == 0 and #sa1.calls == 1 and not BR.mayStart(sa1)
             and select(2, BR.callButton(sa1)) == "A ball every 8 seconds", "started anyway: the others are told who started it; the first ball is called and the hub calls on")
+        -- Leave game (the hub's `left`): someone's out of the room, and it goes on. When whoever made it leaves, the hub
+        -- says whose it is now, and its call time and Start anyway are theirs
+        local lv_events = { { seq = 1, by = 2, kind = "ready", body = { ready = true } }, { seq = 2, by = 3, kind = "ready", body = { ready = true } },
+            { seq = 3, by = 1, kind = "left", body = { who = 1, by = 2 } } }
+        local lv2 = BR.new({ id = 15, by = 1, players = { 1, 2, 3 }, invited = {}, state = "playing", hub_seed = 42, setup = setup }, 2)
+        local lv3 = BR.new({ id = 15, by = 1, players = { 1, 2, 3 }, invited = {}, state = "playing", hub_seed = 42, setup = setup }, 3)
+        local lv_before = BR.mayPace(lv2)
+        local lv_news2 = BR.apply(lv2, { events = lv_events, players = { 2, 3 } })
+        local lv_news3 = BR.apply(lv3, { events = lv_events, players = { 2, 3 } })
+        check(lv_before == false and #lv2.players == 2 and lv2.players[1] == 2 and lv2.players[2] == 3 and lv2.by == 2 and BR.mayPace(lv2) and not BR.mayPace(lv3) and lv3.by == 2
+            and lv_news2[#lv_news2 - 1].text == "P1 left the room." and lv_news2[#lv_news2].text == "The room is yours now." and lv_news3[#lv_news3].text == "The room is P2's now."
+            and BR.lines(lv2).earlier == "Ready: you, P3" and BR.lines(lv2).banner == "with P3",
+            "whoever made the room leaves: out of it on every Kindle, and the room (its call time) is the next player's: " .. tostring(lv_news3[#lv_news3] and lv_news3[#lv_news3].text))
+        -- (a Kindle that opens the room after they left has the hub's players without them: the same room from the first event)
+        local lv_late = BR.new({ id = 15, by = 2, players = { 2, 3 }, invited = {}, state = "playing", hub_seed = 42, setup = setup }, 3)
+        BR.apply(lv_late, { events = lv_events, players = { 2, 3 } })
+        check(#lv_late.players == 2 and lv_late.by == 2 and BR.lines(lv_late).earlier == "Ready: P2, you", "…and the same for a Kindle that opens the room afterwards")
+        -- (someone who left and came back needn't say Ready again: the hub still counts it)
+        local lv_back = BR.new({ id = 16, by = 1, players = { 1, 2 }, invited = {}, state = "playing", hub_seed = 42, setup = setup }, 1)
+        local back_news = BR.apply(lv_back, { events = { { seq = 1, by = 2, kind = "ready", body = { ready = true } }, { seq = 2, by = 2, kind = "left", body = { who = 2 } } }, players = { 1 } })
+        local back_alone = #lv_back.players
+        BR.apply(lv_back, { events = { { seq = 3, by = 2, kind = "join", body = {} } }, players = { 1, 2 } })
+        check(back_alone == 1 and back_news[#back_news].text == "P2 left the room." and lv_back.by == 1 and #lv_back.players == 2 and BR.lines(lv_back).earlier == "Ready: P2 · Not yet: you",
+            "someone else leaves: just out of the room; back again, they're still ready")
         -- a big room (Bingo takes twelve: eleven friends and you): the ready are counted, and of those it waits on
         -- the first three are named, you first
         local big = BR.new({ id = 9, by = 1, players = { 1, 2, 3, 4, 5, 6, 7 }, invited = { 8, 9, 10, 11, 12 }, state = "playing", hub_seed = 42, setup = setup }, 3)
@@ -31103,6 +31127,18 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
     local three = WR.new({ id = 97, by = me, players = { me, maya_id, 555 }, setup = { rules = WR.RULES, seats = 3 }, state = "playing" }, me)
     WR.apply(three, { events = { { seq = 1, kind = "move", by = me, body = { type = "resign" } } } })
     check(three.resigned[me] and three.turn == maya_id and not three.over, "three playing, one gives up on their turn: the next plays on")
+    -- (out already: no Give up for them, and pressing it again asks the hub for nothing. It used to count the two
+    -- still playing as all that were left, and end their game)
+    ;(function()
+        local asked_again, sent_again = "unasked", 0
+        local saved_request = HG.request
+        HG.request = function() sent_again = sent_again + 1 end
+        WR.resign(will, three, function(note) asked_again = note end)
+        HG.request = saved_request
+        local still_in = WR.new({ id = 96, by = me, players = { me, maya_id, 555 }, setup = { rules = WR.RULES, seats = 3 }, state = "playing" }, maya_id)
+        check(WR.mayResign(three) == false and asked_again == nil and sent_again == 0 and not three.over and WR.mayResign(still_in) == true,
+            "someone who gave up can't give up again (it ended the game for the two still playing); the others still can")
+    end)()
     WR.apply(three, { events = { { seq = 2, kind = "resign", by = 555 } } })
     check(three.over and three.final and three.winner == maya_id, "…and when one is left, they win")
     -- Battleship with someone on the hub: the hub keeps each fleet and says what a shot found (gzhub/games.py's keeps)
@@ -31486,6 +31522,14 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         check(#HR.guessers(three) == 3 and HR.next(three) == 3 and HR.after(three, 3) == 4 and HR.after(three, 4) == 2 and HR.next(first) == 2
             and HR.setup(3).seats == 3 and HR.setup().seats == 4 and HR.setup(9).seats == 4,
             "several guessers take turns in the order they sat down, whoever chose the word left out; the first guess is the first guesser's")
+        -- Leave game: one guesser of several leaves (the hub's `left`): out of the game, and the others guess on in turn
+        local gone = HR.new({ id = 8, by = 1, players = { 1, 2, 3, 4 }, setup = HR.setup(4), keeps = true, state = "playing", turn = 3 }, 2)
+        local gone_lines = HR.apply(gone, { events = { { seq = 1, by = 3, kind = "left", body = { who = 3 } } }, players = { 1, 2, 4 }, turn = 4, state = "playing" })
+        local late_room = HR.new({ id = 8, by = 1, players = { 1, 2, 4 }, setup = HR.setup(4), keeps = true, state = "playing", turn = 4 }, 4)
+        HR.apply(late_room, { events = { { seq = 1, by = 3, kind = "join", body = {} }, { seq = 2, by = 3, kind = "left", body = { who = 3 } } }, players = { 1, 2, 4 }, turn = 4, state = "playing" })
+        check(#HR.guessers(gone) == 2 and HR.next(gone) == 4 and HR.after(gone, 4) == 2 and HR.after(gone, 2) == 4 and #gone_lines == 1
+            and gone_lines[1] == HG.name(3) .. " left the game." and #HR.guessers(late_room) == 2 and HR.next(late_room) == 4 and not HR.over(gone),
+            "one guesser of several leaves: the rest take turns without them, on a Kindle in the room and one that opens it afterwards (" .. tostring(gone_lines[1]) .. ")")
         for l in ("ICRA"):gmatch(".") do gm:guess(l) end
         gw:fetch()
         check(hm.g.show == "ICE CREA_" and not HR.over(hm) and HR.mayResign(hm) and HR.mayResign(hw) and not HR.mayResign(three), "…letter by letter (a lone guesser, or the chooser, may give up; one of several just leaves)")
@@ -31888,6 +31932,103 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
             "the log says which game was closed, by its number, and how the hub answered")
         package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"] = saved_im, saved_cb
     end
+    -- Leave game from Your online games (gzreader_gamefriends.lua; the owner, 2026-12-21: "any player should be able to
+    -- close a game their in, it should say leave game, and show a message that they are forfeiting"): the hub says
+    -- what leaving each game would be and does it by the game's own rules; it's said before it's done
+    ;(function()
+        local GF, Manc = require("gzreader_gamefriends"), require("gzreader_mancalaroom")
+        local saved_im, saved_cb, saved_bd = package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"], package.loaded["ui/widget/buttondialog"]
+        local told, confirm, dialog
+        package.loaded["ui/widget/infomessage"] = { new = function(_s, o) told = o.text; return o end }
+        package.loaded["ui/widget/confirmbox"] = { new = function(_s, o) confirm = o; return o end }
+        package.loaded["ui/widget/buttondialog"] = { new = function(_s, o) dialog = o; return o end }
+        local function inList(dev, id, kind)
+            local found
+            GF.fetch(dev, kind, function(sorted)
+                for _k, name in ipairs({ "yours", "theirs", "done" }) do
+                    for _i, g in ipairs(sorted and sorted[name] or {}) do if g.id == id then found = g; found.under = name end end
+                end
+            end)
+            return found
+        end
+        local function hubGame(id) return select(2, HG.raw(SERVER, will.store.hub.token, "GET", "/api/v1/games/" .. id)).game end
+        -- a game Will started with Maya in it, and one Maya started with Will in it
+        local his, his_m, hers, hers_w
+        Manc.start(will, function(r) his = r end)
+        Manc.open(maya, his and his.id or 0, true, function(r) his_m = r end)
+        Manc.start(maya, function(r) hers = r end)
+        Manc.open(will, hers and hers.id or 0, true, function(r) hers_w = r end)
+        local w_his, m_his, m_hers = inList(will, his.id, "mancala"), inList(maya, his.id, "mancala"), inList(maya, hers.id, "mancala")
+        check(his_m and hers_w and w_his and m_his and m_hers and m_his.leave and m_his.leave.how == "forfeit" and m_his.leave.to == me and w_his.leave.how == "forfeit"
+            and w_his.leave.to == maya_id and GF.cardKey(m_his) == "leave" and GF.cardKey(w_his) == "leave" and GF.cardKey(m_hers) == "leave" and m_his.may_close == false,
+            "Your online games knows what leaving each game would be: with two, a forfeit to the other; every card of a game with someone in it says Leave game")
+        -- Maya leaves the one Will started: asked first, told she forfeits; nothing's done till she says so
+        local left_n = 0
+        GF.askLeaveOrClose(maya, m_his, maya_id, function() left_n = left_n + 1 end)
+        check(dialog == nil and confirm and confirm.text == "Leave Mancala with will?\n\nYou forfeit the game, and will wins." and confirm.ok_text == "Leave the game"
+            and confirm.cancel_text == "Cancel" and hubGame(his.id).state == "playing" and left_n == 0,
+            "Leave game asks first, and says it's a forfeit and who wins (" .. tostring(confirm and confirm.text):gsub("\n", " / ") .. ")")
+        confirm.ok_callback()
+        local g2 = hubGame(his.id)
+        check(left_n == 1 and told == "You left the game. will wins." and g2.state == "over" and tonumber(g2.result.winner) == me and tonumber(g2.result.resigned) == maya_id,
+            "Leave the game: over at the hub, and Will's win (" .. tostring(told) .. ")")
+        local lines
+        Manc.fetch(will, his, function(got) if got then lines = Manc.take(will, his, got) end end)
+        local was = inList(maya, his.id, "mancala")
+        check(lines and Manc.view(his).over == true and Manc.overText(his) == "Maya gave up. You win!" and was and was.under == "done" and GF.outcome(was, maya_id) == "lost"
+            and was.leave == nil and GF.cardKey(was) == nil, "Will's Kindle hears it as her giving up; it's among her finished games as Lost, with nothing more to leave")
+        told = nil
+        local left_twice
+        GF.leaveGame(maya, m_his, function(left) left_twice = left end)
+        check(left_twice == true and told == "That game is over already.", "leaving it again: it's over already")
+        -- her own game: hers to close too, so Leave game asks which, under what leaving does
+        confirm = nil
+        GF.askLeaveOrClose(maya, m_hers, maya_id, function() left_n = left_n + 1 end)
+        local rows = {}
+        for _i, row in ipairs(dialog and dialog.buttons or {}) do rows[#rows + 1] = row[1].text end
+        check(m_hers.may_close == true and confirm == nil and dialog and dialog.title == "Leave Mancala with will?\n\nYou forfeit the game, and will wins."
+            and table.concat(rows, " | ") == "Leave the game | Close it for everyone… | Cancel" and hubGame(hers.id).state == "playing",
+            "a game that's yours to close: Leave game says what leaving does, and has Close under it (" .. table.concat(rows, " | ") .. ")")
+        dialog.buttons[2][1].callback()
+        check(confirm and confirm.text == "Close Mancala with will?\n\nIt ends for everyone, and nobody wins. It can't be opened again." and hubGame(hers.id).state == "playing",
+            "…Close it for everyone asks as Close game does, and closes nothing yet")
+        local kept_before = maya.store.games.mancala_room and maya.store.games.mancala_room.id
+        dialog.buttons[1][1].callback()
+        local g3 = hubGame(hers.id)
+        check(left_n == 2 and g3.state == "over" and tonumber(g3.result.winner) == me and tonumber(g3.result.resigned) == maya_id and g3.result.closed == nil,
+            "…Leave the game forfeits it: Will wins, and it isn't a closed game")
+        check(kept_before == hers.id and maya.store.games.mancala_room == nil, "…and her Kindle no longer keeps it as the Mancala game to go back to")
+        -- a Bingo room: Will made it and leaves before a ball is called. It passes to Maya, on her Kindle too
+        local saved_pace = Room.EVERY
+        Room.EVERY = 8
+        local hall_w, hall_m
+        Room.start(will, function(r) hall_w = r end)
+        Room.open(maya, hall_w and hall_w.id or 0, true, function(r) hall_m = r end)
+        Room.EVERY = saved_pace
+        local w_hall = inList(will, hall_w.id, "bingo")
+        check(w_hall and w_hall.leave and w_hall.leave.how == "room" and w_hall.leave.heir == maya_id
+            and GF.leaveText(w_hall, me) == "Leave Bingo with Maya?\n\nIt hasn't begun, so there's nothing to forfeit: you just leave it. You made it, so it passes to Maya.",
+            "a Bingo room before the first ball: nothing to forfeit, and its maker is told who it passes to")
+        local out
+        GF.leaveGame(will, w_hall, function(left) out = left end)
+        local g4 = hubGame(hall_w.id)
+        Room.fetch(maya, hall_m, function(got) if got then Room.take(maya, hall_m, got) end end)
+        check(out == true and told == "You left the game." and g4 and g4.state == "playing" and #g4.players == 1 and tonumber(g4.players[1]) == maya_id and tonumber(g4.by) == maya_id
+            and #hall_m.players == 1 and hall_m.players[1] == maya_id and hall_m.by == maya_id and Room.mayPace(hall_m) and inList(will, hall_w.id, "bingo") == nil,
+            "Will leaves the room: he's out of it at the hub and it's off his list; it goes on as Maya's, on her Kindle too, call time and all")
+        local m_hall = inList(maya, hall_w.id, "bingo")
+        check(m_hall and tonumber(m_hall.by) == maya_id and m_hall.may_close == true and m_hall.leave.how == "close" and GF.cardKey(m_hall) == "close",
+            "…alone in it now, and hers: her card has Close game")
+        told = nil
+        GF.leaveGame(will, w_hall, function(left) out = left end)
+        check(out == false and told == "That game isn't on your hub any more, or your hub needs updating to leave games from here.", "leaving a room you're not in: said plainly (" .. tostring(told) .. ")")
+        HG.raw(SERVER, maya.store.hub.token, "POST", "/api/v1/games/" .. hall_w.id .. "/close", { close = true })
+        require("gzreader_log").flush()
+        local lf2 = io.open(WORK .. "/gzreader.log", "rb"); local llog = lf2 and lf2:read("*a") or ""; if lf2 then lf2:close() end
+        check(llog:find("friends: leaving game " .. his.id .. " -> 200 forfeit", 1, true) and llog:find("friends: leaving game " .. hall_w.id .. " -> 200 room", 1, true)
+            and llog:find("friends: leaving game " .. his.id .. " -> 409 over", 1, true), "the log says which game was left, by its number, how, and how the hub answered")
+        package.loaded["ui/widget/infomessage"], package.loaded["ui/widget/confirmbox"], package.loaded["ui/widget/buttondialog"] = saved_im, saved_cb, saved_bd
+    end)()
     -- the log: rooms by number, never a name or a ball
     require("gzreader_log").flush()
     local lf = io.open(WORK .. "/gzreader.log", "rb"); local logged = lf and lf:read("*a") or ""; if lf then lf:close() end

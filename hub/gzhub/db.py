@@ -220,6 +220,14 @@ CREATE TABLE IF NOT EXISTS game_next (
     by_user INTEGER,
     at INTEGER NOT NULL
 );
+-- Leave game (gzhub/games.py's `hide`, gzhub/play.py's leave): a game someone left that goes on without them. They
+-- keep their place in it (its list of moves is played again with them in it, out of the game), but it's off their lists
+CREATE TABLE IF NOT EXISTS game_left (
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, user_id)
+);
 -- a guest without a Kindle, asked to a game with a link to play on the hub's pages (gzhub/games.py's guest links,
 -- gzhub/play.py's guest page): what the link holds is kept only as its SHA-256, as a device's token is. The link is
 -- the guest's: it opens the games they play in or are asked to, and goes when they're forgotten (30 days unplayed)

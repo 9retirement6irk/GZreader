@@ -122,7 +122,10 @@ function Friends.sort(games, me, kind)
                 result = type(g.result) == "table" and g.result or nil,
                 challenge = type(g.challenge) == "table" and g.challenge or nil,
                 -- (`may_close`: the hub lets you close it from here: you started it, or you manage the hub)
-                seats = tonumber(g.seats), code = g.code == true, may_close = g.may_close == true and g.state ~= "over" }
+                seats = tonumber(g.seats), code = g.code == true, may_close = g.may_close == true and g.state ~= "over",
+                -- (`leave`: you can leave it, and what leaving would be, as the hub says: Friends.leaveText)
+                leave = type(g.leave) == "table" and g.state ~= "over" and type(g.leave.how) == "string"
+                    and { how = g.leave.how, to = tonumber(g.leave.to), heir = tonumber(g.leave.heir) } or nil }
             if g.state == "over" then
                 if mine then out.done[#out.done + 1] = item end
             elseif asked and not mine then
@@ -398,6 +401,121 @@ function Friends.askClose(plugin, g, me, after)
         end,
     })
     return true
+end
+
+--- Leave game (the owner, 2026-12-21: "any player should be able to close a game their in, it should say leave game,
+--- and show a message that they are forfeiting"). The hub says of each game you're in whether you can leave it and what
+--- leaving would be (`g.leave.how`), and does it by the game's own rules (POST …/leave):
+---   forfeit: two are playing: it ends, and the other (`to`) wins;   out: more are playing: you're out, it goes on;
+---   end: Hangman, your word: it ends for everyone and nobody wins;  room: it hasn't begun: you're just out of it;
+---   off: you gave up in it already: it comes off your list;         close: nobody else is in it: it closes.
+--- `heir`: you made it and it goes on, so it passes to them.
+
+--- What leaving game `g` will do, in a line or two (pure): said before it's done.
+function Friends.leaveSaid(g)
+    local lv = g.leave or {}
+    local said
+    if lv.how == "forfeit" then said = lv.to and T(_("You forfeit the game, and %1 wins."), HG().name(lv.to)) or _("You forfeit the game.")
+    elseif lv.how == "out" then said = _("You forfeit the game. It goes on without you.")
+    elseif lv.how == "end" then said = _("You forfeit the game, and it ends for everyone: nobody wins.")
+    elseif lv.how == "room" then said = _("It hasn't begun, so there's nothing to forfeit: you just leave it.")
+    elseif lv.how == "off" then said = _("You gave up in it already. It comes off your list of games.")
+    elseif lv.how == "close" then said = _("Nobody else is in it, so it closes.")
+    else said = _("You forfeit the game.") end -- (a word this GZreader doesn't know, from a newer hub)
+    if lv.heir then said = said .. " " .. T(_("You made it, so it passes to %1."), HG().name(lv.heir)) end
+    return said
+end
+
+--- The words that ask before leaving game `g` (pure).
+function Friends.leaveText(g, me)
+    local others = HG().namesOf(g.players, me)
+    local kind_name = Screen().gameName(g.kind)
+    local what = others ~= "" and T(_("%1 with %2"), kind_name, others) or kind_name
+    return T(_("Leave %1?\n\n%2"), what, Friends.leaveSaid(g))
+end
+
+--- What's said once it's left (pure): `how` as the hub did it.
+function Friends.leftText(g, how)
+    local lv = g.leave or {}
+    if how == "forfeit" then return lv.to and T(_("You left the game. %1 wins."), HG().name(lv.to)) or _("You left the game.") end
+    if how == "end" then return _("You left the game. It's over for everyone.") end
+    if how == "close" then return _("You left the game, and it closed.") end
+    return _("You left the game.")
+end
+
+--- Which key a game's card has (pure): "leave" (Leave game), "close" (Close game: yours to close, and nobody else
+--- is in it, or there's no leaving it: a challenge) or nil. One that's yours to close has Close under Leave game.
+function Friends.cardKey(g)
+    if g.state == "over" then return nil end
+    if g.leave and not (g.may_close and g.leave.how == "close") then return "leave" end
+    return g.may_close and "close" or nil
+end
+
+--- This Kindle's own note of game `g` as the one to come back to (its room's `<kind>_room`): gone with the game.
+function Friends.forget(plugin, g)
+    local store = HG().roomStore(plugin)
+    local key = tostring(g.kind) .. "_room"
+    if type(store) ~= "table" or type(store[key]) ~= "table" or tonumber(store[key].id) ~= g.id then return false end
+    store[key] = nil
+    if plugin.saveSoon then plugin:saveSoon() elseif plugin.save then plugin:save() end
+    return true
+end
+
+--- Leave game `g` at the hub. done(true) once it's left (or was over already), done(false) when it couldn't be,
+--- having said why.
+function Friends.leaveGame(plugin, g, done)
+    HG().request(plugin, "POST", "/api/v1/games/" .. g.id .. "/leave", { leave = true }, function(code, data)
+        local why = type(data) == "table" and data.error or nil
+        local how = type(data) == "table" and data.left or nil
+        Log.info("friends: leaving game", g.id, "->", tostring(code), tostring(how or why or ""))
+        if code == 200 then
+            Friends.forget(plugin, g) -- (the game board no longer offers to go back to it)
+            say(Friends.leftText(g, how))
+            return done(true)
+        end
+        if why == "over" then
+            say(_("That game is over already."))
+            return done(true)
+        end
+        if code == 404 then say(_("That game isn't on your hub any more, or your hub needs updating to leave games from here."))
+        elseif code == 409 then say(_("The game changed just now. Have another look at it."))
+        else say(HG().whyText(nil)) end
+        done(false)
+    end)
+end
+
+--- Ask, then leave game `g`: after() once it's left.
+function Friends.askLeave(plugin, g, me, after)
+    local ConfirmBox = require("ui/widget/confirmbox")
+    local box = ConfirmBox:new{
+        text = Friends.leaveText(g, me),
+        ok_text = _("Leave the game"),
+        cancel_text = _("Cancel"),
+        ok_callback = function()
+            Friends.leaveGame(plugin, g, function(left) if left and after then after() end end)
+        end,
+    }
+    UIManager:show(box)
+    return box
+end
+
+--- Leave game on a card (where the screen is touched, a card has room for one key). A game that's also yours to
+--- close (you started it, or you manage the hub) asks which, under what leaving does: leave it, or close it for
+--- everyone; any other asks only before leaving. after() once it's left or closed.
+function Friends.askLeaveOrClose(plugin, g, me, after)
+    if not g.may_close then return Friends.askLeave(plugin, g, me, after) end
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local d
+    d = ButtonDialog:new{ title = Friends.leaveText(g, me), title_align = "center", buttons = {
+        { { text = _("Leave the game"), callback = function()
+            UIManager:close(d)
+            Friends.leaveGame(plugin, g, function(left) if left and after then after() end end)
+        end } },
+        { { text = _("Close it for everyone…"), callback = function() UIManager:close(d); Friends.askClose(plugin, g, me, after) end } },
+        { { text = _("Cancel"), callback = function() UIManager:close(d) end } },
+    } }
+    UIManager:show(d)
+    return d
 end
 
 --- Take back the invites still waiting in game `g` (yours).
