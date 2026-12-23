@@ -1,6 +1,6 @@
 /* The Play tab (gzhub/play.py, static/play.js). The page's colours are the hub's own (pages.STYLE). */
 .play .playkinds { display: flex; flex-wrap: wrap; gap: 10px; }
-.play .playkinds button { min-height: 44px; }
+.play .playkinds button { min-height: 44px; flex: none; padding: 0 18px; white-space: nowrap; }
 .play ul.rooms { list-style: none; margin: 0; padding: 0; }
 .play ul.rooms li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .play ul.rooms li.yours a { font-weight: 700; }
