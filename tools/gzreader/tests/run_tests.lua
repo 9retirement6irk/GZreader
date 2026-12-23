@@ -13638,15 +13638,15 @@ print("Remote debugging (debug reports on)")
         "not sent: says why")
     -- a part refused: once more, then left out, and the parts after it still sent (on 2026-12-20 the firewall in
     -- front of the feed refused one part in six sends of seven; the parts after it were never sent)
-    local function partOf(body) return json.decode(body).eventName:match("%((%d)/3%)") end
+    local function partOf(sent_body) return json.decode(sent_body).eventName:match("%((%d)/3%)") end
     local tried = {}
-    local got = { R.sendLogs(logf, nil, function(_u, body) local k = partOf(body); tried[#tried + 1] = k; return k == "2" and 403 or 201 end) }
+    local got = { R.sendLogs(logf, nil, function(_u, sent_body) local k = partOf(sent_body); tried[#tried + 1] = k; return k == "2" and 403 or 201 end) }
     check(got[1] == 2 and got[2] == "http_403" and got[3] == 3 and table.concat(tried, " ") == "1 2 2 3",
         "a refused part: sent once more, then left out; the parts after it still sent (" .. table.concat(tried, " ") .. ")")
     tried = {}
     local refused_once = false
-    got = { R.sendLogs(logf, nil, function(_u, body)
-        local k = partOf(body)
+    got = { R.sendLogs(logf, nil, function(_u, sent_body)
+        local k = partOf(sent_body)
         tried[#tried + 1] = k
         if k == "2" and not refused_once then refused_once = true; return 403 end
         return 201
@@ -13654,7 +13654,7 @@ print("Remote debugging (debug reports on)")
     check(got[1] == 3 and got[2] == nil and got[3] == 3 and table.concat(tried, " ") == "1 2 2 3",
         "…refused once and taken the second time: all of it sent")
     tried = {}
-    got = { R.sendLogs(logf, nil, function(_u, body) local k = partOf(body); tried[#tried + 1] = k; if k == "1" then return 201 end end) }
+    got = { R.sendLogs(logf, nil, function(_u, sent_body) local k = partOf(sent_body); tried[#tried + 1] = k; if k == "1" then return 201 end end) }
     check(got[1] == 1 and got[2] == "unreachable" and got[3] == 3 and table.concat(tried, " ") == "1 2 2",
         "the network gone after the first part: tried once more, then stops, and says how many got there")
     R.PART, R.MAX_PARTS, R.RETRY_WAIT = was_part, was_max, was_wait
@@ -13724,10 +13724,10 @@ print("Remote debugging (debug reports on)")
     -- had made it, so each report made one in the background process that was never kept: a "new" Kindle each time.
     local keep_id, keep_device = gsettings.gzreader_usage_id, R.device
     gsettings.gzreader_usage_id, R.device = nil, nil
-    local names = WORK .. "/sent-as.txt"
-    os.remove(names)
+    local names_file = WORK .. "/sent-as.txt"
+    os.remove(names_file)
     R.sendLogs = function()
-        local nf = io.open(names, "ab")
+        local nf = io.open(names_file, "ab")
         nf:write(R.device or R.deviceName(), "\n")
         nf:close()
         return 1, nil, 1
@@ -13737,14 +13737,14 @@ print("Remote debugging (debug reports on)")
         plugin:sendLogToDeveloper(note)
         runLoop(function() return #texts >= 2 end, 15)
     end
-    local nf = io.open(names, "rb")
+    local nf = io.open(names_file, "rb")
     local as = nf and nf:read("*a") or ""
     if nf then nf:close() end
     local name1, name2 = as:match("^(%S+)\n(%S+)\n$")
     check(name1 and name1 == name2 and name1 == R.deviceName() and type(gsettings.gzreader_usage_id) == "string",
         "the Kindle's random ID made and kept before the background process: one name on every report (" .. as:gsub("\n", " ") .. ")")
     gsettings.gzreader_usage_id, R.device = keep_id, keep_device
-    os.remove(names)
+    os.remove(names_file)
     -- what it says: how much got there; Wi-Fi blamed only when the feed couldn't be reached
     texts = {}
     plugin:reportSent(6, "http_403", 8)
@@ -22353,6 +22353,226 @@ print("Connecting to Wi-Fi and updating GZreader: on the bar across the top, as 
     Dev.isTouchDevice, Dev.isKindle = kept.touch, kept.kindle
     package.loaded["gzreader_printbanner"], DB.update, Net._switch = kept.banner, kept.db_update, kept.switch
     if kept.mode == nil then G_reader_settings:delSetting("gzreader_wifi_mode") else G_reader_settings:saveSetting("gzreader_wifi_mode", kept.mode) end
+    UI.scheduled = kept.scheduled
+end)()
+
+print("Sending the diagnostic log to the developer: on the bar across the top, with the part it's at (touch screens)")
+;(function()
+    local RB = require("gzreader_reportbar")
+    local Remote = require("gzreader_remote")
+    local UIM = require("ui/uimanager")
+    local Dev = require("device")
+    local DB = require("gzreader_downloadbanner")
+    local Async = require("gzreader_async")
+    local NetS, LogS = require("gzreader_net"), require("gzreader_log")
+    local kept = { show = UIM.show, close = UIM.close, repaint = UIM.forceRePaint, stack = UIM._window_stack, touch = Dev.isTouchDevice,
+        banner = package.loaded["gzreader_printbanner"], db_update = DB.update, scheduled = UI.scheduled, path = RB.path, max = RB.MAX,
+        sync = Async.sync, usb = NetS.usb, connected = NetS.connected, send = Remote.sendLogs, export = LogS.exportTo,
+        part = Remote.PART, max_parts = Remote.MAX_PARTS, wait = Remote.RETRY_WAIT }
+    UI.scheduled = {}
+    local shown, made, said, repaints = {}, {}, {}, 0
+    UIM._window_stack = {}
+    UIM.show = function(_s, w) shown[#shown + 1] = w end
+    UIM.close = function(_s, w)
+        if w.closed then return end
+        w.closed = true
+        if w.onCloseWidget then w:onCloseWidget() end
+    end
+    UIM.forceRePaint = function() repaints = repaints + 1 end
+    local fits_up_to = 60
+    package.loaded["gzreader_printbanner"] = {
+        GONE_AFTER = 5,
+        new = function(_s, o)
+            o.set = function(self, tx, fr) self.text, self.frac = tx, fr; said[#said + 1] = tx end
+            o.finish = function(self, tx, good, after) self.done, self.ok, self.text, self.after = true, good, tx, after end
+            made[#made + 1] = o
+            return o
+        end,
+        fits = function(t) return #t <= fits_up_to end,
+    }
+    local updates = 0
+    DB.update = function() updates = updates + 1 end
+    Dev.isTouchDevice = function() return true end
+    RB.path = function() return WORK .. "/report-part" end
+    -- (the messages shown in the middle of the screen: not the bars)
+    local function messages()
+        local list = {}
+        for _i, w in ipairs(shown) do if not tostring(w.name or ""):match("banner$") and w.text then list[#list + 1] = w.text end end
+        return list
+    end
+    local function runDue()
+        local due = {}
+        for fn in pairs(UI.scheduled) do due[#due + 1] = fn end
+        for _i, fn in ipairs(due) do UI.scheduled[fn] = nil; fn() end
+        return #due
+    end
+    local function fresh()
+        shown, made, said, updates, repaints = {}, {}, {}, 0, 0
+        for fn in pairs(UI.scheduled) do UI.scheduled[fn] = nil end
+        RB.banner, RB.state = nil, nil
+        os.remove(RB.path())
+    end
+
+    -- what it says, and the part the background process notes
+    local w0, f0 = RB.words()
+    local w3, f3 = RB.words(3, 8)
+    local w1, f1 = RB.words(1, 1)
+    check(w0 == "Sending the diagnostic log to the developer…" and f0 == nil and w3 == "Sending the diagnostic log \u{00B7} part 3 of 8" and f3 == 0.25
+        and w1:find("part 1 of 1", 1, true) and f1 == 0, "report bar: what it says: being sent, then the part it's at and how far")
+    fresh()
+    local nothing_yet = RB.read()
+    RB.note(3, 8)
+    local rk, rn = RB.read()
+    RB.note("x", 8)
+    local sk = RB.read()
+    local pf = io.open(RB.path(), "w"); pf:write("9 8\n"); pf:close()
+    local over = RB.read()
+    pf = io.open(RB.path(), "w"); pf:write("3"); pf:close()
+    local half = RB.read()
+    check(nothing_yet == nil and rk == 3 and rn == 8 and sk == 3 and over == nil and half == nil,
+        "report bar: the background process notes the part it's sending (two numbers); nothing sensible noted: no part")
+
+    -- the sender says which part is going
+    local barlog = WORK .. "/barlog.txt"
+    local lines = {}
+    for k = 1, 3000 do lines[#lines + 1] = string.format("line %05d of a GZreader log\n", k) end
+    local lf = io.open(barlog, "wb"); lf:write(table.concat(lines)); lf:close()
+    Remote.PART, Remote.MAX_PARTS, Remote.RETRY_WAIT = 20000, 3, 0
+    local order = {}
+    local got = { Remote.sendLogs(barlog, "a note", function() order[#order + 1] = "post"; return 201 end,
+        function(k, of) order[#order + 1] = k .. "/" .. of end) }
+    check(got[1] == 3 and got[2] == nil and table.concat(order, " ") == "1/3 post 2/3 post 3/3 post",
+        "the sender says which part is about to go, before each (" .. table.concat(order, " ") .. ")")
+    order = {}
+    local tries = 0
+    got = { Remote.sendLogs(barlog, nil, function() tries = tries + 1; return tries == 2 and 403 or 201 end,
+        function(k) order[#order + 1] = k; error("the bar's gone") end) }
+    check(got[1] == 3 and table.concat(order, " ") == "1 2 3" and tries == 4,
+        "…once for a part sent twice, and a failure in the saying doesn't stop the sending")
+    Remote.PART, Remote.MAX_PARTS, Remote.RETRY_WAIT = kept.part, kept.max_parts, kept.wait
+    os.remove(barlog)
+
+    -- the bar
+    fresh()
+    RB.note(7, 8) -- (the last send's)
+    local started = RB.start()
+    local bar1 = made[1]
+    check(started == true and #made == 1 and bar1.name == "report banner" and bar1.text == "Sending the diagnostic log to the developer…" and bar1.frac == nil
+        and bar1.button == "Hide" and RB.state == "sending" and RB.read() == nil and #messages() == 0,
+        "report bar: sending starts: the bar says so, with Hide (the last send's part forgotten)")
+    runDue()
+    local text_at_start = bar1.text
+    RB.note(2, 8)
+    runDue()
+    check(text_at_start == "Sending the diagnostic log to the developer…" and bar1.text == "Sending the diagnostic log \u{00B7} part 2 of 8" and bar1.frac == 0.125,
+        "report bar: …then the part it's at, as the background process notes it")
+    local ok_said = RB.finish("Diagnostic log sent to the developer. Thank you!", true)
+    local fb = made[2]
+    check(ok_said == true and bar1.closed and fb and fb.name == "report banner" and fb.done and fb.ok == true and fb.after == nil
+        and fb.text == "Diagnostic log sent to the developer. Thank you!" and RB.state == nil and RB.read() == nil and #messages() == 0,
+        "report bar: sent: said on the bar for a few seconds, not in the middle of the screen")
+    runDue() -- (the look that was waiting: it finds the send over)
+    check(runDue() == 0, "report bar: …and nothing is looked at any more")
+    UIM:close(fb)
+    check(RB.banner == nil and updates >= 2, "report bar: gone: a download waiting for its bar is told (one strip at a time)")
+    -- Hide: the sending goes on, and what came of it is still said
+    fresh()
+    RB.start()
+    made[1].on_cancel()
+    local hidden_state = RB.state
+    RB.note(3, 8)
+    runDue()
+    RB.finish("Diagnostic log sent to the developer. Thank you!", true)
+    check(made[1].closed and hidden_state == "sending" and #said == 0 and #made == 2 and made[2].done and made[2].ok == true,
+        "report bar: Hide puts it away; sent is still said on the bar")
+    -- a problem: until it's tapped; one too long for the bar: in the middle, as before
+    fresh()
+    RB.start()
+    local short_problem = RB.finish("Couldn't send the log (timeout).", false)
+    check(short_problem == true and made[2].done and made[2].ok == false, "report bar: a problem that fits is said on the bar until it's tapped")
+    fresh()
+    RB.start()
+    local long = "Sent 6 of the 8 parts of the diagnostic log to the developer; the report server refused the others (http_403). Thank you!"
+    local long_said = RB.finish(long, false)
+    check(long_said == false and #made == 1 and made[1].closed and RB.banner == nil,
+        "report bar: one too long for the bar isn't cut short on it (the bar goes; said in a message)")
+    -- a send that never says how it ended doesn't leave the bar up
+    fresh()
+    RB.MAX = 3
+    RB.start()
+    runDue(); runDue()
+    local still = not made[1].closed
+    runDue()
+    check(still and made[1].closed and RB.state == nil and runDue() == 0, "report bar: no word of how it ended: the bar goes by itself")
+    RB.MAX = kept.max
+    -- Kindles with keys: no bar
+    Dev.isTouchDevice = function() return false end
+    fresh()
+    check(RB.start() == false and RB.finish("Diagnostic log sent to the developer. Thank you!", true) == false and #made == 0,
+        "report bar: not on a Kindle with keys (the messages, as before)")
+    Dev.isTouchDevice = function() return true end
+
+    -- Send to the developer, on a touch screen
+    Async.sync, NetS.usb, NetS.connected = false, false, function() return true end
+    LogS.exportTo = function(dir)
+        local p = dir .. "/fake-report.txt"
+        local fh = io.open(p, "wb"); fh:write("the log"); fh:close()
+        return p
+    end
+    Remote.sendLogs = function(_path, note, _post, progress)
+        if note ~= "it froze" then return nil, "wrong note" end
+        progress(1, 2); socket.sleep(0.6)
+        progress(2, 2); socket.sleep(0.6)
+        return 2, nil, 2
+    end
+    fresh()
+    local began = socket.gettime()
+    plugin:sendLogToDeveloper("it froze")
+    local took = socket.gettime() - began
+    check(took < 1 and #made == 1 and made[1].text == "Sending the diagnostic log to the developer…" and #messages() == 0
+        and NetS.holders["debug log"] and Async.local_jobs == 1,
+        string.format("Send to the developer on a touch screen: back at once (%.1f s), the bar says it's being sent (no message in the middle)", took))
+    runLoop(function() return #made >= 2 end, 15)
+    local parts_said = table.concat(said, " | ")
+    check(made[2] and made[2].done and made[2].ok == true and made[2].text == "Diagnostic log sent to the developer. Thank you!" and #messages() == 0
+        and parts_said:find("part 1 of 2", 1, true) and parts_said:find("part 2 of 2", 1, true) and not NetS.holders["debug log"] and Async.local_jobs == 0,
+        "…the bar follows the parts the background process sends, then says it's sent (" .. parts_said .. ")")
+    -- another background job running: sent here, each part on the bar as it goes
+    fresh()
+    Async.local_jobs = 1
+    Remote.sendLogs = function(_path, _note, _post, progress) progress(1, 1); return 1, nil, 1 end
+    plugin:sendLogToDeveloper("again")
+    Async.local_jobs = 0
+    check(#made == 2 and said[1] == "Sending the diagnostic log \u{00B7} part 1 of 1" and repaints >= 2 and made[2].ok == true and #messages() == 0,
+        "another background job running: sent here, with the bar drawn before and at each part")
+    -- most of it sent: too long for this bar, so in the middle as before; on a wider one, on the bar until tapped
+    fresh()
+    plugin:reportSent(6, "http_403", 8)
+    local mid = messages()
+    fits_up_to = 400
+    plugin:reportSent(6, "http_403", 8)
+    check(#mid == 1 and mid[1]:match("^Sent 6 of the 8 parts") and #made == 1 and made[1].done and made[1].ok == false
+        and made[1].text:match("^Sent 6 of the 8 parts of the diagnostic log to the developer; the report server refused the others %(http_403%)%. Thank you!$"),
+        "most of it sent: said whole in the middle where the bar is too narrow, on the bar (until tapped) where it fits")
+    fits_up_to = 60
+    -- one strip at a time
+    UIM._window_stack = { { widget = { name = "report banner" } } }
+    local waits = DB.otherStrip()
+    UIM._window_stack = {}
+    local Upd, WB = require("gzreader_update"), require("gzreader_wifibar")
+    check(waits and Upd.STRIPS["report banner"] and not WB.isMessage({ name = "report banner", text = "Sending…" }),
+        "the download bar waits while the report's bar is up; an update waiting for Home and the Wi-Fi bar's messages leave it out too")
+    local msrc = io.open(PLUGIN .. "/main.lua"):read("*a")
+    check(msrc:find("local bar = Bar.start()", 1, true) and msrc:find("build(bar and Bar.note or nil)", 1, true) and msrc:find("build(bar and Bar.now or nil)", 1, true)
+        and msrc:find('if require("gzreader_reportbar").finish(text, sent) then return end', 1, true),
+        "Send to the developer: the bar first, the parts noted for it, and what came of it on it")
+
+    os.remove(RB.path())
+    RB.banner, RB.state, RB.path, RB.MAX = nil, nil, kept.path, kept.max
+    Async.sync, NetS.usb, NetS.connected, Remote.sendLogs, LogS.exportTo = kept.sync, kept.usb, kept.connected, kept.send, kept.export
+    UIM.show, UIM.close, UIM.forceRePaint, UIM._window_stack = kept.show, kept.close, kept.repaint, kept.stack
+    Dev.isTouchDevice = kept.touch
+    package.loaded["gzreader_printbanner"], DB.update = kept.banner, kept.db_update
     UI.scheduled = kept.scheduled
 end)()
 
