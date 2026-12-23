@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 16
+SCHEMA = 17
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS guests (
     host INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     last_used INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS card_themes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    names TEXT NOT NULL,
+    UNIQUE(user_id, names)
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,

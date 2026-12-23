@@ -326,18 +326,23 @@ def result_for(result, seats):
     return out
 
 
-def with_theme(kind, setup, theme):
-    """Use only a preset belonging to this game. Custom names go through the lobby."""
+def with_theme(kind, setup, theme, hub=None, me=None):
+    """Snapshot only a preset or a set belonging to this player. Never accept a deck from a client."""
+    from . import table_themes
+    if hub and kind in table_themes.KINDS and isinstance(theme, str):
+        for entry in table_themes.collection(hub.db, me):
+            if entry["label"] == theme:
+                return dict(setup, theme=theme, card_labels=entry["names"])
     if kind in GAMES and theme in GAMES[kind].THEME_NAMES:
         return dict(setup, theme=theme)
     return setup
 
 
-def setup_for(kind, asked):
+def setup_for(kind, asked, hub=None, me=None):
     """A new table's setup from what a device asked for: its seats and the game's own choices. The rules' number is
     the hub's, whatever the device said."""
     asked = asked if isinstance(asked, dict) else {}
-    return with_theme(kind, GAMES[kind].setup(asked.get("seats"), asked), asked.get("theme"))
+    return with_theme(kind, GAMES[kind].setup(asked.get("seats"), asked), asked.get("theme"), hub, me)
 
 
 def begin(hub, game, now=None):
@@ -609,6 +614,10 @@ def move(hub, game_id, me, name, data, now):
             text = rules.resign(state, seat)
         else:
             text = rules.act(state, seat, name, data.get("pick"), dice_of(hub))
+            if name == "custom" and game["kind"] in ("lastcard", "propertysets") and not db.is_guest(me):
+                from . import table_themes
+                if not table_themes.save(db, me, state["theme"]):
+                    return "theme_limit"
     except Refused as refused:
         return refused.why
     finally:

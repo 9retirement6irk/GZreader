@@ -561,6 +561,7 @@ function Hub.apply(plugin, answer, sent)
     if type(st) ~= "table" then return end
     local dev = type(answer) == "table" and type(answer.device) == "table" and answer.device or {}
     st.at = os.time()
+    if type(answer) == "table" and type(answer.card_themes) == "table" then st.card_themes = answer.card_themes end
     -- (Home Assistant's notifications: those said to be shown are off the list; new ones shown: gzreader_hubnotices.lua)
     local Notices = require("gzreader_hubnotices")
     if type(sent) == "table" and sent.notices_shown then Notices.sent(plugin, sent.notices_shown) end

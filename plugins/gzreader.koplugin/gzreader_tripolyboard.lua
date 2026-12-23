@@ -1,4 +1,4 @@
--- Tripoly's public mat and the faces in a private hand or public showdown.
+-- Standard playing cards, including Tripoly's public mat and showdown.
 -- Keep the SVG local. Only known suit paths, ranks and numeric counts come from the table.
 local _ = require("gettext")
 local black = require("ffi/blitbuffer").COLOR_BLACK
@@ -94,7 +94,13 @@ local function court(rank)
 end
 
 local function face(c)
-    local code, rank = c.code, c.t
+    local rank = tostring(c.t or "")
+    local code = c.code or tostring(c.suit or ""):sub(1, 1)
+    -- Go Fish groups a rank into one target. Its suit is decorative.
+    if not suits[code] then
+        local i = ("A23456789TJQK"):find(rank == "10" and "T" or rank, 1, true) or 1
+        code = ("SHCD"):sub((i-1)%4+1, (i-1)%4+1)
+    end
     local red = code == "H" or code == "D"
     local ink = red and GC.on() and "#c81029" or "#10151e"
     local corner = text(14, 26, rank == "10" and 21 or 28, rank, ink) .. pip(code, 14, 39, 0.88)
@@ -125,11 +131,13 @@ local function paint(bb, x, y, w, h, view, body)
     if image then
         bb:blitFrom(image, x, y, 0, 0, w, h)
         image:free()
+        return true
     end
 end
 
 local function layout(a)
-    local rows = math.ceil(#a.cards / 9)
+    if #a.cards == 0 then return 1, 0 end
+    local rows = math.ceil(#a.cards / (a.id == "tripoly" and 9 or 7))
     return math.ceil(#a.cards / math.max(1, rows)), rows
 end
 
@@ -137,6 +145,10 @@ function Board.want(page, a, w)
     w = math.min(w, floor(page.dimen.h * 0.75))
     if a.mat then return { want = floor(w * 0.73), min = floor(w * 0.24) } end
     local _, rows = layout(a)
+    if a.id ~= "tripoly" then
+        local extra = a.upcard and 1 or 0
+        return { want = floor(w * (0.245 * rows + 0.27 * extra)), min = floor(w * (0.13 * rows + 0.12 * extra)) }
+    end
     return { want = floor(w * 0.18 * rows), min = floor(w * 0.10 * rows) }
 end
 
@@ -146,6 +158,16 @@ function Board.draw(page, bb, a, x, y, w, h)
         return paint(bb, x + floor((w - side) / 2), y, side, side, "400 400", mat(a))
     end
     local cols, rows = layout(a)
+    if type(a.upcard) == "table" then
+        local field = floor(h / (rows + 1))
+        local cw = floor(math.min(w * .19, field * .63))
+        if cw > 8 then
+            local cx, cy = x + floor((w - cw)/2), y + floor((field - cw*1.4)/2)
+            paint(bb, cx, cy, cw, floor(cw*1.4), "100 140", face(a.upcard))
+            bb:paintBorder(cx, cy, cw, floor(cw*1.4), math.max(1,floor(cw/42)), black, floor(cw/12))
+        end
+        y, h = y + field, h - field
+    end
     if rows == 0 then return end
     local ch = floor(h / rows)
     if a.caption then
@@ -154,7 +176,9 @@ function Board.draw(page, bb, a, x, y, w, h)
         caption:paintTo(bb, x, y + floor((ch - caption:getSize().h) / 2))
         x, w = x + floor(w * 0.40), floor(w * 0.60)
     end
-    local cw = math.min(floor(w / cols), floor(ch * 0.72))
+    local fish = page.room and page.room.kind == "gofish"
+    local badge = fish and floor(ch * .18) or 0
+    local cw = math.min(floor(w / cols), floor((ch - badge) * 0.72))
     local gap = math.max(2, floor(cw * 0.05))
     local bw, bh = cw - gap * 2, floor((cw - gap * 2) * 1.4)
     if bw < 8 then return end
@@ -162,7 +186,7 @@ function Board.draw(page, bb, a, x, y, w, h)
         local row = floor((i - 1) / cols)
         local count = math.min(cols, #a.cards - row * cols)
         local bx = x + floor((w - count * cw) / 2) + (i - 1) % cols * cw + gap
-        local by = y + row * ch + floor((ch - bh) / 2) - (card.selected and gap or 0)
+        local by = y + row * ch + floor((ch - badge - bh) / 2) - (card.selected and gap or 0)
         local act = type(card.act) == "string" and card.act
         local thick = math.max(2, floor(bw * 0.055))
         local inset = thick + 1
@@ -170,15 +194,20 @@ function Board.draw(page, bb, a, x, y, w, h)
         local bold = card.selected or (act and not act:match("^pick:"))
         GC.border(bb, bx, by, bw, bh, bold and thick or math.max(1, floor(bw / 55)),
             bold and "#095a98", black, floor(bw * 0.09))
+        if fish then
+            local label = page:text(card.suit, require("ui/font"):getFace("smallinfofontbold", 15), bw)
+            label:paintTo(bb, bx + floor((bw-label:getSize().w)/2), by + bh + floor((badge-label:getSize().h)/2))
+        end
         if card.selected then
             GC.rounded(bb, bx + floor(bw * 0.22), by + bh - thick * 2, floor(bw * 0.56), thick * 2,
                 "#095a98", black, floor(thick / 2))
         end
         if act then
             page.prefer_first = page.prefer_first or "act:" .. act
-            page:target("act:" .. act, bx, by, bw, bh, function() return page:act(act) end)
+            page:target("act:" .. act, bx, by, bw, bh + badge, function() return page:act(act) end)
         end
     end
 end
 
+Board.paint = paint
 return Board

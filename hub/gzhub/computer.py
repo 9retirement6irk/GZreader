@@ -35,7 +35,7 @@ def create(hub, me, kind, mode="versus", theme=None):
     with db.lock:
         bot = player(db)
         setup = dict(kind.setup(2) if getattr(kind, "SEAT_CHOICES", None) else kind.setup(), seats=2)
-        setup = tables.with_theme(kind.KIND, setup, theme)
+        setup = tables.with_theme(kind.KIND, setup, theme, hub, me)
         game, why = hub.games.create(me, kind.KIND, [bot], setup, me if kind.TURNS else None, computer=mode)
     if game:
         if tables.is_table(kind.KIND):
