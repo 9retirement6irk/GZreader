@@ -42,6 +42,7 @@ return {
             { short = "Diagnostics distinguish slow gestures from keypresses and show where book opening spent time", text = "Slow input warnings can identify the handler that took the most time. When a scheduled task stalls as a book opens, its warning includes available loading and layout times." },
             { short = "Pen pal and other direct AI requests reconnect once after an early TLS record error", text = "If the secure connection reports a bad record MAC before the question starts sending, GZreader tries a fresh connection once. It avoids repeating a question that may already have reached the service." },
             { short = "Scribe keeps wide pen and eraser updates small", text = "When a broad stroke or an eraser pass needs several screen updates, each strip now stays under the same size limit as a small pen stroke." },
+            { short = "Scribe Colorsoft refreshes coloured ink when you pause", text = "Coloured strokes get one colour refresh together when you pause. Erasing over shaded paper restores the tint in the erased area." },
         },
     },
     {

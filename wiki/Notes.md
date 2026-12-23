@@ -46,6 +46,7 @@ On Scribe, repeated screen timeouts trigger a full refresh. You can resume writi
 On touch and pen Kindles, tap **Draw** (or **✎** in a note) for a page to draw on, laid out like the Kindle Scribe's notebook.
 
 - **Tools** at the side: pen, fountain pen, marker, pencil, shader, highlighter, shapes, eraser and lasso. Tap a tool again for its widths and colours (colour on colour screens).
+- On Scribe Colorsoft, pause after writing in colour to let the screen refresh the ink. Erasing over shaded paper also refreshes the colour underneath. This uses **Pictures and highlights** or **Every page** in Colour refresh.
 - **Draw and hold**: draw a rough line, circle or box and keep the pen still at the end, and it becomes a clean one.
 - **Paper**: the Paper window has four tabs of pages that come with GZreader, each in groups (tap a group's name to see only it), your own papers when you have some, a tab for each pack you downloaded, and **+ Packs**:
   - **Paper**: **Recent** (the six papers you used last, from any tab), Lines (with Cornell and two columns), Grids and dots (with isometric grid and dots, and maths squares), Layouts (storyboard, brainstorm, mind map…, and music until you download the Music pack, which has it), Lists (the checklists, then the to-do and list pages), and planning pages in Goals and Reviews. The Scribe's own papers are here.
