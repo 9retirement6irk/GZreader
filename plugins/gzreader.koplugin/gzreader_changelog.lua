@@ -139,6 +139,7 @@ return {
             { short = "Tripoly in Cards", text = "Bid, play poker and win the Kitty in Michigan Rummy with friends or the computer." },
             { short = "Draw words in Word Search Race", text = "Use the pen or your finger to draw along a word, circle it on Kindle or tap both ends. The race keeps the same word list as Word search and crosses out each claim." },
             { short = "New Kindle layouts for three games", text = "Last Card marks playable cards with a check. Property Sets shows buildings and duplicate counts by district. Property Lane shows price, rent and cash after a purchase. Hold the Kindle upright for these layouts." },
+            { short = "Daily paper: shorter Kindle settings with hub choices greyed out", text = "Read and fetch come first, followed by Feeds, Stories, Reading and Home and tabs. After check-in the Kindle shows where the paper is made and greys out the choices the hub makes for you." },
         },
     },
     {

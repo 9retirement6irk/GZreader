@@ -1056,6 +1056,13 @@ function Daily.hubCfg(plugin)
     return { server = h.server, id = h.id, token = h.token }
 end
 
+--- Last check-in, for the menu only. Fetching still checks the live policy.
+function Daily.hubMaker(plugin)
+    if Daily.noWifi() or not Daily.hubCfg(plugin) then return nil end
+    local maker = plugin.store.hub.paper_maker
+    return type(maker) == "table" and maker or nil
+end
+
 --- What the hub is asked for: the day, this Kindle's time zone, the feeds, and how it wants its paper
 --- (`opts`: { full, pictures, ai, how }); its screen's size, for the pictures. Pure but for the screen.
 function Daily.hubAsk(feeds, now, opts)
@@ -1119,7 +1126,7 @@ function Daily.refresh(plugin, on_done)
     if Daily.noWifi() then return on_done(false, "usb") end
     if Daily.refreshing then return on_done(false, "busy") end
     local feeds = Daily.feeds(plugin)
-    if #feeds == 0 then return on_done(false, "no feeds") end
+    if #feeds == 0 and not Daily.hubMaker(plugin) then return on_done(false, "no feeds") end
     Daily.refreshing = true
     local now = os.time()
     Daily.tried_at = math.max(Daily.tried_at or 0, now)

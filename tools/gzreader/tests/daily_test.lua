@@ -734,7 +734,15 @@ package.loaded["common/gz_view"] = { redrawHome = function() redrawn = redrawn +
 registered[Daily.ROW_ID] = { id = Daily.ROW_ID, label = "Daily paper", size = "m" }
 plugin.store.daily.enabled = nil
 local rows = Paper.settingsItems(plugin)
-local function row(text) for _i, r in ipairs(rows) do if (r.text or (r.text_func and r.text_func())):find(text, 1, true) then return r end end end
+local function row(text)
+    for _i, r in ipairs(rows) do
+        if (r.text or (r.text_func and r.text_func())):find(text, 1, true) then return r end
+        for _, child in ipairs(r.sub_item_table or {}) do if child.text == text then return child end end
+    end
+end
+check(#rows == 7 and rows[2].text == "Read the paper" and rows[3].text_func():find("Fetch now", 1, true)
+    and rows[5].text == "Stories" and rows[6].text == "Reading" and rows[7].text == "Home and tabs",
+    "a short daily paper menu, reading and fetching first")
 check(row("Daily paper").checked_func() == false and row("Feeds").enabled_func() == false and row("Read the paper").enabled_func() == false,
     "off: the rest is greyed")
 check(row("Daily paper").help_text:find("internet address", 1, true), "the switch says what a feed's site learns")
@@ -781,17 +789,40 @@ row("Daily paper").callback()
 check(not Daily.enabled(plugin) and home.rows.enabled.daily_paper == false and not Paper.onShelf(plugin), "the paper turned off: its row and the shelf's newspaper go too")
 row("Daily paper").callback()
 local feed_rows = Paper.feedItems(plugin)
-local n_rows = #Daily.DEFAULT_FEEDS + #plugin.store.daily.feeds + 4
-check(#feed_rows == n_rows and feed_rows[1].text == "World: " .. Daily.DEFAULT_FEEDS[1].name, "Feeds: GZreader's by topic, yours, Add a feed, Add from a browser, Add from feeds.txt, About feeds")
-local was = feed_rows[1].checked_func()
-feed_rows[1].callback()
-check(feed_rows[1].checked_func() == (not was) and Daily.tried_at == nil, "a tick changes the feed; the paper is made again at the next look")
-local mine = feed_rows[#Daily.DEFAULT_FEEDS + 1]
+local n_rows = 1 + #plugin.store.daily.feeds + 4
+check(#feed_rows == n_rows and feed_rows[1].text == "Built-in feeds" and #feed_rows[1].sub_item_table == #Daily.DEFAULT_FEEDS, "Feeds: GZreader's by topic, yours, Add a feed, Add from a browser, Add from feeds.txt, About feeds")
+local was = feed_rows[1].sub_item_table[1].checked_func()
+feed_rows[1].sub_item_table[1].callback()
+check(feed_rows[1].sub_item_table[1].checked_func() == (not was) and Daily.tried_at == nil, "a tick changes the feed; the paper is made again at the next look")
+local mine = feed_rows[2]
 mine.callback()
 local unticked = mine.checked_func()
 mine.callback()
 check(unticked == false and mine.checked_func() == true, "a feed of yours unticked, and ticked again")
 check(mine.text == "Mine · ok.example.com" and not mine.text:find("SECRET", 1, true), "your feed is listed by name and site, not its address")
+;(function()
+    local old = plugin.store.hub
+    local hub = { server = "https://hub.example.com", token = "test" }
+    plugin.store.hub = hub
+    local full, order = row("Whole stories"), row("Story order")
+    check(full.enabled_func() and order.enabled_func() and feed_rows[1].enabled_func(), "joining a hub alone locks nothing")
+    hub.paper_maker = { order = "sections", full = false }
+    local before = plugin.store.daily.full
+    full.callback()
+    check(rows[1].mandatory_func() == "Made on hub" and not full.enabled_func() and not full.checked_func()
+        and plugin.store.daily.full == before and not order.enabled_func() and not feed_rows[1].enabled_func()
+        and not feed_rows[1].sub_item_table[1].enabled_func(), "hub overrides are grey without changing the local settings")
+    check(mine.enabled_func() and row("Pictures").enabled_func() and row("Weather").enabled_func()
+        and row("Type").enabled_func(), "personal feeds, pictures and reading preferences still work")
+    hub.paper_maker = { order = "kindle", full = true }
+    check(order.enabled_func() and full.enabled_func() and not feed_rows[1].enabled_func(), "hub permits local order and whole stories")
+    net.usb = true
+    check(feed_rows[1].enabled_func() and not Daily.hubMaker(plugin), "computer sync uses local feed choices")
+    net.usb = false
+    hub.paper_maker = nil
+    check(feed_rows[1].enabled_func() and rows[1].mandatory_func() == "Made on Kindle", "local controls restored when hub editions stop")
+    plugin.store.hub = old
+end)()
 local fh = io.open(WORK .. "/feeds.txt", "wb")
 fh:write("Tea | tea.example.com/feed\nhttps://ok.example.com/rss?key=SECRET\n")
 fh:close()
@@ -805,12 +836,15 @@ check(added == nil and where:find("feeds.txt", 1, true), "no feeds.txt: says whe
 net.usb = true
 rows = Paper.settingsItems(plugin)
 local names = {}
-for _i, r in ipairs(rows) do names[#names + 1] = r.text or (r.text_func and r.text_func()) or "?" end
+for _i, r in ipairs(rows) do
+    names[#names + 1] = r.text or (r.text_func and r.text_func()) or "?"
+    for _, child in ipairs(r.sub_item_table or {}) do names[#names + 1] = child.text end
+end
 local joined = table.concat(names, " | ")
 check(rows[1].text == "Daily paper" and rows[1].help_text:find("sync page", 1, true) and joined:find("Feeds", 1, true)
     and joined:find("Whole stories", 1, true) and not joined:find("Pictures", 1, true) and not joined:find("Weather", 1, true)
-    and not joined:find("QR code", 1, true) and not joined:find("Fetch now", 1, true) and rows[#rows].enabled == false
-    and names[#names]:find("Comes with each sync", 1, true),
+    and not joined:find("QR code", 1, true) and not joined:find("Fetch now", 1, true) and rows[3].enabled == false
+    and names[3]:find("Comes with each sync", 1, true),
     "a Kindle without Wi-Fi: the paper's settings, without pictures, weather or the phone page; it comes with each sync (" .. joined .. ")")
 net.usb = false
 
@@ -1361,7 +1395,9 @@ rows = Paper.settingsItems(plugin)
 plugin.store.daily.enabled = true
 local opened
 package.loaded["gzreader_phone"] = { open = function(_p, opts) opened = opts end }
-row("Set up from a browser").callback()
+for _, item in ipairs(row("Feeds").sub_item_table_func()) do
+    if item.text:find("Set up from a browser", 1, true) then item.callback() end
+end
 check(opened and opened.section == "paper", "Settings → Accounts and services → Daily paper → Set up from a browser opens the page at Daily paper")
 
 print("== wired in")
@@ -2052,7 +2088,7 @@ end)()
     local kept = mk(); Dz.arrange(kept, Dz.how(sp)); Dz.keep(kept)
     local rows = Paper.settingsItems(sp)
     local orow
-    for _i, r in ipairs(rows) do if r.text == "Story order" then orow = r end end
+    for _i, r in ipairs(rows[5].sub_item_table) do if r.text == "Story order" then orow = r end end
     check(orow and orow.text_func() == "Story order: Mixed, good news first" and orow.sub_item_table_func, "Settings → Daily paper → Story order, showing the choice")
     local sub = orow.sub_item_table_func()
     check(#sub == 5 and sub[1].text == "Mixed, good news first" and sub[2].text == "Mixed" and sub[3].text == "Newest first" and sub[4].text == "By section"
@@ -2077,7 +2113,7 @@ end)()
     net.usb = true
     local urows = Paper.settingsItems(sp)
     local has
-    for _i, r in ipairs(urows) do if r.text == "Story order" then has = true end end
+    for _i, r in ipairs(urows[5].sub_item_table) do if r.text == "Story order" then has = true end end
     check(has, "a Kindle without Wi-Fi has Story order too (the paper from the sync is put in it)")
     net.usb = false
     local dsrc3 = io.open(PLUGIN .. "/gzreader_daily.lua"):read("*a")
@@ -2141,7 +2177,9 @@ end)()
         and Dz.houseHow({ house = { style = "whatever", ai = "yes" } }, { style = "mixed", ai = true }).ai == true,
         "…an order the Kindle doesn't know: its own")
     local hk = mk(); hk.house = { style = "newest", ai = false }; Dz.keep(hk)
-    check(orow.text_func() == "Story order: set on the hub", "Settings → Daily paper → Story order says when the household set it on the hub")
+    check(orow.enabled_func() and orow.text_func() ~= "Story order: set on the hub", "a cached paper alone cannot lock the menu")
+    sp.store.hub = { server = "https://hub.example.com", token = "test", paper_maker = {} }
+    check(not orow.enabled_func() and orow.text_func() == "Story order: set on the hub", "Settings → Daily paper → Story order says when the household set it on the hub")
     check(dsrc3:find("local eff = Daily.houseHow(edition, how)\n            if how.ai and eff.ai then", 1, true)
         and dsrc3:find("if ordered then Daily.arrange(edition, how) end", 1, true),
         "this Kindle's own AI asked for the order only when the household's hub leaves it the order, and the lead put first after")
@@ -2239,7 +2277,7 @@ check(art:find("In brief (AI summary): The council voted.", 1, true) and art:fin
 check(not Paper.articleText({ title = "x", text = "The whole story." }):find("In brief", 1, true), "no summary: nothing added")
 -- settings and the setup page
 local arow
-for _i, r in ipairs(Paper.settingsItems(pl)) do if r.text == "AI edition" then arow = r end end
+for _i, r in ipairs(Paper.settingsItems(pl)[5].sub_item_table) do if r.text == "AI edition" then arow = r end end
 check(arow and arow.enabled_func() == true and arow.checked_func() == true and arow.help_text:find("headline and text are sent", 1, true), "Settings → Daily paper → AI edition, saying what's sent")
 arow.callback()
 check(Dz.aiWanted(pl) == false and arow.checked_func() == false, "unticked there")

@@ -2017,6 +2017,7 @@ function Paper.feedItems(plugin)
     local D = Daily()
     local st = D.store(plugin)
     local items = {}
+    local function localSources() return not D.hubMaker(plugin) end
     local last
     for _i, f in ipairs(D.DEFAULT_FEEDS) do
         if last and last ~= f.topic and items[#items] then items[#items].separator = true end
@@ -2024,19 +2025,29 @@ function Paper.feedItems(plugin)
         items[#items + 1] = {
             -- (its section turned off on the hub, on the person's page there: left out whatever the tick)
             text = D.topicLabel(f.topic) .. ": " .. f.name .. (D.sectionOff(plugin, f.topic) and " · " .. _("section off on the hub") or ""),
-            checked_func = function() return D.defaultOn(plugin, f) end,
+            enabled_func = function() return localSources() and not D.sectionOff(plugin, f.topic) end,
+            checked_func = function() return not D.sectionOff(plugin, f.topic) and D.defaultOn(plugin, f) end,
             callback = function()
+                if not localSources() or D.sectionOff(plugin, f.topic) then return end
                 D.setDefaultOn(plugin, f, not D.defaultOn(plugin, f))
                 changedFeeds(plugin)
             end,
         }
     end
-    if items[#items] then items[#items].separator = true end
+    local defaults = items
+    items = { {
+        text = _("Built-in feeds"), enabled_func = localSources,
+        mandatory_func = function() return not localSources() and _("Set on hub") or "" end,
+        help_text = _("When the hub makes the paper, choose its sources under Customization → Daily paper on the hub. Your Kindle keeps its own choices for local editions."),
+        sub_item_table = defaults, separator = true,
+    } }
     for i, f in ipairs(st.feeds) do
         items[#items + 1] = {
             text = feedLabel(f) .. (D.sectionOff(plugin, f.topic) and " · " .. _("section off on the hub") or ""),
-            checked_func = function() return f.enabled ~= false end,
+            enabled_func = function() return not D.sectionOff(plugin, f.topic) end,
+            checked_func = function() return f.enabled ~= false and not D.sectionOff(plugin, f.topic) end,
             callback = function()
+                if D.sectionOff(plugin, f.topic) then return end
                 if f.enabled == false then f.enabled = nil else f.enabled = false end
                 changedFeeds(plugin)
             end,
@@ -2056,7 +2067,9 @@ function Paper.feedItems(plugin)
     items[#items + 1] = { text = _("Add a feed"), keep_menu_open = true, callback = function(touchmenu)
         Paper.typeAddFeed(plugin, function() if touchmenu and touchmenu.updateItems then touchmenu:updateItems() end end)
     end }
-    items[#items + 1] = { text = _("Add from a browser (QR code)"), keep_menu_open = true, callback = function() Paper.browserSetup(plugin) end }
+    if not D.noWifi() then
+        items[#items + 1] = { text = _("Set up from a browser (QR code)"), keep_menu_open = true, callback = function() Paper.browserSetup(plugin) end }
+    end
     items[#items + 1] = { text = _("Add from feeds.txt"), keep_menu_open = true, callback = function(touchmenu)
         local added, where = Paper.importFile(plugin)
         if not added then return info(where) end
@@ -2198,14 +2211,23 @@ function Paper.orderItems(plugin)
     return items
 end
 
+local function hubOrder(plugin)
+    local D = Daily()
+    local maker = D.hubMaker(plugin)
+    if not maker then return false end
+    if maker.order then return maker.order ~= "kindle" end
+    -- Older hubs only report the override in the edition.
+    local edition = D.load()
+    return type(edition) == "table" and type(edition.house) == "table" and edition.house.style ~= nil
+end
+
 --- Story order's row: its choice in the menu.
 function Paper.orderText(plugin)
     local D = Daily()
     local label = ({ mixed_good = _("Mixed, good news first"), mixed = _("Mixed"), newest = _("Newest first"), sections = _("By section") })[D.orderStyle(plugin)]
     if D.aiOn(plugin) and D.aiOrders(plugin) then label = _("the AI's") end
     -- (the household set an order for everyone's paper on its hub: today's paper has it)
-    local ok, edition = pcall(D.load)
-    if ok and type(edition) == "table" and type(edition.house) == "table" and edition.house.style then label = _("set on the hub") end
+    if hubOrder(plugin) then label = _("set on the hub") end
     return T(_("Story order: %1"), label)
 end
 
@@ -2214,11 +2236,20 @@ function Paper.settingsItems(plugin)
     local D = Daily()
     local usb = D.noWifi()
     local function on() return D.enabled(plugin) end
-    local items = {
+    local function fullAllowed()
+        local maker = D.hubMaker(plugin)
+        return not maker or maker.full ~= false
+    end
+    return {
         {
             text = _("Daily paper"),
             help_text = usb and _("This Kindle syncs through a computer: each time you sync, the sync page fetches the feeds you tick (news sites' and blogs' lists of their newest stories) and GZreader puts them together as a paper to read on Home. A web page can only read a feed whose site allows it, so some feeds can't come this way (the sync page names them), and there are no pictures or weather. Fetching a feed tells its site the computer's internet address; nothing else is sent.")
+                or D.hubMaker(plugin) and _("The hub makes the paper and chooses the built-in feeds. Grey settings marked as managed by the hub can be changed there. When fetching a paper, the Kindle sends your selected feed addresses to the hub. If the hub is unavailable, the Kindle can fetch feeds itself, which tells each site its internet address.")
                 or _("Once a day GZreader fetches the feeds you tick (news sites' and blogs' lists of their newest stories) and puts them together as a paper to read on Home, also with Wi-Fi off afterwards. Fetching a feed tells its site this Kindle's internet address, as opening the site in a browser would; nothing else is sent."),
+            mandatory_func = function()
+                if usb then return _("Computer sync") end
+                return D.hubMaker(plugin) and _("Made on hub") or _("Made on Kindle")
+            end,
             checked_func = on,
             callback = function()
                 local st = D.store(plugin)
@@ -2232,130 +2263,118 @@ function Paper.settingsItems(plugin)
                 pcall(function() require("common/gz_view").redrawHome() end)
             end,
         },
-        {
-            text = _("On Home's bookshelf"),
-            help_text = _("The newspaper stands at the start of Home's bookshelf, among your books (Home's Bookshelf view). Tap it to read."),
-            enabled_func = on,
-            checked_func = function() return Paper.onShelf(plugin) end,
-            callback = function()
-                local st = D.store(plugin)
-                if st.shelf == false then st.shelf = nil else st.shelf = false end
-                plugin:save()
-                pcall(function() require("common/gz_view").redrawHome() end)
-            end,
-        },
-        {
-            text = _("Headlines as a row on Home"),
-            help_text = _("A wider newspaper with the day's headlines as one of Home's widgets, above the books. It takes a widget's room on Home; the newspaper on the shelf doesn't."),
-            enabled_func = on,
-            checked_func = function() return on() and Paper.onHome() end,
-            callback = function()
-                local ok, why = Paper.setOnHome(not Paper.onHome())
-                if not ok then
-                    info(why == "full" and _("Home has no room for it. Turn another widget off in Settings → Home → Widgets first.")
-                        or _("Home's widgets can't be changed from here just now. Use Settings → Home → Widgets."))
-                end
-            end,
-        },
-        {
-            text = _("Type"),
-            help_text = _("How the paper is set, on its pages and in its stories: a typeface, a size and (in stories) the line spacing. The paper's pages follow the size too: bigger type means fewer stories on a page and more pages, and fewer days in the weather box. The paper's name keeps its own face. The same can be changed with Aa, at the top left of the paper's pages or at the top of a story (on a Kindle with a keyboard: the Aa key; on a Kindle 4: Menu)."),
-            enabled_func = on,
-            sub_item_table_func = function() return Paper.fontItems(plugin) end,
-        },
-        {
-            text = _("Story order"),
-            text_func = function() return Paper.orderText(plugin) end,
-            help_text = _("How the day's stories follow one another: mixed with good news first (the usual), mixed, or by section; and in the AI edition, whether the AI chooses. A change applies to today's paper at once."),
-            enabled_func = on,
-            sub_item_table_func = function() return Paper.orderItems(plugin) end,
-        },
-        {
-            text = _("Whole stories"),
-            help_text = _("Many feeds carry only a sentence or two of each story. With this on, such a story's own web page is fetched with the paper and the article taken out of it, as a browser's reader view does, so the paper reads whole with Wi-Fi off. It makes the day's fetch longer (a page a story, up to five minutes in all on a slow Kindle, in the background). Stories behind a paywall, or on pages built by scripts, keep the feed's summary. A story's page can be on another site than its feed (Hacker News links anywhere); that site then also sees this Kindle's internet address."),
-            enabled_func = on,
-            checked_func = function() return on() and D.fullStories(plugin) end,
-            callback = function()
-                local st = D.store(plugin)
-                if st.full == false then st.full = nil else st.full = false end
-                plugin:save()
-                D.feedsChanged()
-            end,
-        },
-        {
-            text = _("AI edition"),
-            help_text = _("Each story gets a short summary written by the AI service you set up (Settings → Accounts and services → AI), and the paper becomes pages of articles: a headline, its picture and its summary, one after another. Open a story for the whole of it. For the summaries, each story's headline and text are sent to that service when the paper is fetched (about twenty stories a day, paid by use: a few cents a month with Claude's small model); nothing about you or your Kindle is. Needs an AI key; the next paper fetched is the first AI edition."),
-            enabled_func = function() return on() and require("gzreader_ai").ready(plugin) end,
-            checked_func = function() return on() and D.aiOn(plugin) end,
-            callback = function()
-                local st = D.store(plugin)
-                st.ai = (not D.aiWanted(plugin)) or nil
-                plugin:save()
-                require("gzreader_log").info("daily paper: AI edition", st.ai and "on" or "off")
-                -- (the AI's order goes with it; Paper.reorder reloads an open paper)
-                Paper.reorder(plugin)
-            end,
-        },
-        {
-            text = _("Pictures"),
-            help_text = _("Stories' pictures, fetched with the paper and shown in grey (in colour on a colour Kindle): in an opened story under its headline (24 stories at most), and for the lead story and a few more on the paper's pages. Pictures often come from another site than the feed's (a picture server), which then also sees this Kindle's internet address. Without them the paper is fetched faster and takes less room."),
-            enabled_func = on,
-            checked_func = function() return on() and D.pictures(plugin) end,
-            callback = function()
-                local st = D.store(plugin)
-                if st.pictures == false then st.pictures = nil else st.pictures = false end
-                plugin:save()
-                D.feedsChanged()
-            end,
-        },
-        { text = _("Weather"), enabled_func = on, sub_item_table_func = function() return Paper.weatherItems(plugin) end },
-        {
-            text = _("Today's calendar events"),
-            help_text = _("Today's events from the Calendar tab's calendars in a box at the top of the front page (all-day ones first). They are the ones the Calendar tab last synced, kept on this Kindle: nothing is fetched for it, and nothing about them leaves the Kindle. A tap on the box opens the Calendar tab. Nothing is shown on a day without events."),
-            enabled_func = on,
-            checked_func = function() return on() and Paper.calendarOn(plugin) end,
-            callback = function()
-                local st = D.store(plugin)
-                if st.calendar == false then st.calendar = nil else st.calendar = false end
-                plugin:save()
-            end,
-        },
-        { text = _("Feeds"), enabled_func = on, sub_item_table_func = function() return Paper.feedItems(plugin) end },
-        {
-            text = _("Set up from a browser (QR code)"),
-            help_text = _("Opens the setup page at Daily paper: scan the code with your phone (or open the address on a computer on the same Wi-Fi) to tick feeds and paste your own, instead of typing them here."),
-            keep_menu_open = true, separator = true,
-            callback = function() Paper.browserSetup(plugin) end,
-        },
         { text = _("Read the paper"), enabled_func = on, keep_menu_open = true, callback = function() Paper.show(plugin) end },
-        {
-            text = _("Paper tab"),
-            help_text = _("Its own tab in the tab bar: the paper between the status bar and the tab bar, like the other tabs, with no close button. It can also be turned on or moved in Settings → Home and tabs → Tab bar → Tabs."),
-            checked_func = function() return require("gzreader_tabs").shown(require("gzreader_tabs").PAPER_ID) end,
-            callback = function()
-                local Tabs = require("gzreader_tabs")
-                Tabs.setShown(Tabs.PAPER_ID, not Tabs.shown(Tabs.PAPER_ID), Tabs.offered()[2], info)
-            end,
-        },
-        { text_func = function() return T(_("Fetch now (%1)"), Paper.statusText(plugin)) end, enabled_func = on, keep_menu_open = true,
-          callback = function() Paper.refresh(plugin) end },
+        usb and { text_func = function() return T(_("Comes with each sync (%1)"), Paper.statusText(plugin)) end, enabled = false, separator = true }
+            or { text_func = function() return T(_("Fetch now (%1)"), Paper.statusText(plugin)) end, enabled_func = on, keep_menu_open = true, separator = true,
+                callback = function() Paper.refresh(plugin) end },
+        { text = _("Feeds"), enabled_func = on, sub_item_table_func = function() return Paper.feedItems(plugin) end },
+        { text = _("Stories"), enabled_func = on, sub_item_table = {
+            {
+                text = _("Story order"),
+                text_func = function() return Paper.orderText(plugin) end,
+                help_text = _("How the day's stories follow one another: mixed with good news first (the usual), mixed, or by section; and in the AI edition, whether the AI chooses. A change applies to today's paper at once."),
+                enabled_func = function() return on() and not hubOrder(plugin) end,
+                sub_item_table_func = function() return Paper.orderItems(plugin) end,
+            },
+            {
+                text = _("Whole stories"),
+                help_text = usb and _("Many feeds carry only a sentence or two of each story. With this on, the sync page also tries each such story's own page and GZreader takes the article out of it. Only pages whose sites let a web page read them come this way; the others keep the feed's summary.")
+                    or _("Many feeds carry only a sentence or two of each story. With this on, such a story's own web page is fetched with the paper and the article taken out of it, as a browser's reader view does, so the paper reads whole with Wi-Fi off. It makes the day's fetch longer (a page a story, up to five minutes in all on a slow Kindle, in the background). Stories behind a paywall, or on pages built by scripts, keep the feed's summary. A story's page can be on another site than its feed (Hacker News links anywhere); that site then also sees this Kindle's internet address."),
+                enabled_func = function() return on() and fullAllowed() end,
+                mandatory_func = function() return not fullAllowed() and _("Off on hub") or "" end,
+                checked_func = function() return on() and fullAllowed() and D.fullStories(plugin) end,
+                callback = function()
+                    local st = D.store(plugin)
+                    if not fullAllowed() then return end
+                    if st.full == false then st.full = nil else st.full = false end
+                    plugin:save()
+                    D.feedsChanged()
+                end,
+            },
+            {
+                text = _("AI edition"),
+                help_text = _("Each story gets a short summary written by the AI service you set up (Settings → Accounts and services → AI), and the paper becomes pages of articles: a headline, its picture and its summary, one after another. Open a story for the whole of it. For the summaries, each story's headline and text are sent to that service when the paper is fetched (about twenty stories a day, paid by use: a few cents a month with Claude's small model); nothing about you or your Kindle is. Needs an AI key; the next paper fetched is the first AI edition."),
+                enabled_func = function() return on() and require("gzreader_ai").ready(plugin) end,
+                checked_func = function() return on() and D.aiOn(plugin) end,
+                callback = function()
+                    local st = D.store(plugin)
+                    st.ai = (not D.aiWanted(plugin)) or nil
+                    plugin:save()
+                    require("gzreader_log").info("daily paper: AI edition", st.ai and "on" or "off")
+                    -- (the AI's order goes with it; Paper.reorder reloads an open paper)
+                    Paper.reorder(plugin)
+                end,
+            },
+            not usb and {
+                text = _("Pictures"),
+                help_text = _("Stories' pictures, fetched with the paper and shown in grey (in colour on a colour Kindle): in an opened story under its headline (24 stories at most), and for the lead story and a few more on the paper's pages. Pictures often come from another site than the feed's (a picture server), which then also sees this Kindle's internet address. Without them the paper is fetched faster and takes less room."),
+                enabled_func = on,
+                checked_func = function() return on() and D.pictures(plugin) end,
+                callback = function()
+                    local st = D.store(plugin)
+                    if st.pictures == false then st.pictures = nil else st.pictures = false end
+                    plugin:save()
+                    D.feedsChanged()
+                end,
+            } or nil,
+        } },
+        { text = _("Reading"), enabled_func = on, sub_item_table = {
+            {
+                text = _("Type"),
+                help_text = _("How the paper is set, on its pages and in its stories: a typeface, a size and (in stories) the line spacing. The paper's pages follow the size too: bigger type means fewer stories on a page and more pages, and fewer days in the weather box. The paper's name keeps its own face. The same can be changed with Aa, at the top left of the paper's pages or at the top of a story (on a Kindle with a keyboard: the Aa key; on a Kindle 4: Menu)."),
+                enabled_func = on,
+                sub_item_table_func = function() return Paper.fontItems(plugin) end,
+            },
+            {
+                text = _("Today's calendar events"),
+                help_text = _("Today's events from the Calendar tab's calendars in a box at the top of the front page (all-day ones first). They are the ones the Calendar tab last synced, kept on this Kindle: nothing is fetched for it, and nothing about them leaves the Kindle. A tap on the box opens the Calendar tab. Nothing is shown on a day without events."),
+                enabled_func = on,
+                checked_func = function() return on() and Paper.calendarOn(plugin) end,
+                callback = function()
+                    local st = D.store(plugin)
+                    if st.calendar == false then st.calendar = nil else st.calendar = false end
+                    plugin:save()
+                end,
+            },
+            not usb and { text = _("Weather"), enabled_func = on, sub_item_table_func = function() return Paper.weatherItems(plugin) end } or nil,
+        } },
+        { text = _("Home and tabs"), sub_item_table = {
+            {
+                text = _("On Home's bookshelf"),
+                help_text = _("The newspaper stands at the start of Home's bookshelf, among your books (Home's Bookshelf view). Tap it to read."),
+                enabled_func = on,
+                checked_func = function() return Paper.onShelf(plugin) end,
+                callback = function()
+                    local st = D.store(plugin)
+                    if st.shelf == false then st.shelf = nil else st.shelf = false end
+                    plugin:save()
+                    pcall(function() require("common/gz_view").redrawHome() end)
+                end,
+            },
+            {
+                text = _("Headlines as a row on Home"),
+                help_text = _("A wider newspaper with the day's headlines as one of Home's widgets, above the books. It takes a widget's room on Home; the newspaper on the shelf doesn't."),
+                enabled_func = on,
+                checked_func = function() return on() and Paper.onHome() end,
+                callback = function()
+                    local ok, why = Paper.setOnHome(not Paper.onHome())
+                    if not ok then
+                        info(why == "full" and _("Home has no room for it. Turn another widget off in Settings → Home → Widgets first.")
+                            or _("Home's widgets can't be changed from here just now. Use Settings → Home → Widgets."))
+                    end
+                end,
+            },
+            {
+                text = _("Paper tab"),
+                help_text = _("Its own tab in the tab bar: the paper between the status bar and the tab bar, like the other tabs, with no close button. It can also be turned on or moved in Settings → Home and tabs → Tab bar → Tabs."),
+                checked_func = function() return require("gzreader_tabs").shown(require("gzreader_tabs").PAPER_ID) end,
+                callback = function()
+                    local Tabs = require("gzreader_tabs")
+                    Tabs.setShown(Tabs.PAPER_ID, not Tabs.shown(Tabs.PAPER_ID), Tabs.offered()[2], info)
+                end,
+            },
+        } },
     }
-    if usb then
-        -- (through a computer: the page fetches what it can; no pictures, no weather, no phone setup page)
-        local out = {}
-        for _i, it in ipairs(items) do
-            local t = it.text
-            if t == _("Whole stories") then
-                it.help_text = _("Many feeds carry only a sentence or two of each story. With this on, the sync page also tries each such story's own page and GZreader takes the article out of it. Only pages whose sites let a web page read them come this way; the others keep the feed's summary.")
-            end
-            if t ~= _("Pictures") and t ~= _("Weather") and t ~= _("Set up from a browser (QR code)") and not (it.text_func and it.callback) then
-                out[#out + 1] = it
-            end
-        end
-        out[#out + 1] = { text_func = function() return T(_("Comes with each sync (%1)"), Paper.statusText(plugin)) end, enabled = false }
-        return out
-    end
-    return items
 end
 
 return Paper

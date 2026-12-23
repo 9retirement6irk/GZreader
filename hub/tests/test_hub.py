@@ -1648,6 +1648,7 @@ class DailyPaper(HubCase):
         if isinstance(answer.get("paper"), dict):
             self.assertNotIn("list", answer["paper"])
             self.assertIs(answer["paper"].pop("edition", None), self.hub.paper.settings()["on"])
+            answer["paper"].pop("controls", None)
         return answer
 
     def form(self, path, client=None, **fields):
@@ -3759,6 +3760,19 @@ class DailyPaperOnHub(HubCase):
                 return status, got
             time.sleep(0.2)
         return status, got
+
+    def test_only_household_feeds(self):
+        self.assertEqual(self.ask("will", feeds=[])[0], 400)
+        self.hub.paper.save(dict(self.hub.paper.settings(), feeds=[dict(self.FEEDS[0], on=True)]))
+        self.assertEqual(self.ask("will", feeds=[])[0], 200)
+
+    def test_reader_paper_controls(self):
+        def controls():
+            return self.call("will", "/api/v1/checkin", {"paper": {"rev": 0}})[1]["paper"]
+        self.hub.paper.save({"on": True, "order": "sections", "full": False})
+        self.assertEqual(controls()["controls"], {"order": "sections", "full": False})
+        self.hub.paper.save({"on": False})
+        self.assertNotIn("controls", controls())
 
     def test_readable_feeds_only_kept_for_an_edition(self):
         will = self.ids["will"]
