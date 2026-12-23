@@ -408,8 +408,10 @@ class Games:
                         (game_id, text, user_id, int(time.time())))
             return True, None
 
-    def skip(self, game_id, user_id):
-        """A late turn skipped by another player: the turn goes to the next seat after the late one's."""
+    def skip(self, game_id, user_id, to=None):
+        """A late turn skipped by another player: the turn goes to the next seat after the late one's. Or to `to`,
+        when whoever asks knows the game's rules and who is next still playing (play.skip_to): someone who gave up
+        or left keeps their seat, and the next seat used to be theirs however long they'd been gone."""
         with self.db.lock:
             game = self.game(game_id)
             if not game or user_id not in game["players"]:
@@ -421,6 +423,8 @@ class Games:
             seats = game["players"]
             late = game["turn"]
             nxt = seats[(seats.index(late) + 1) % len(seats)] if late in seats else seats[0]
+            if to is not None and to in seats and to != late:
+                nxt = to
             self.add_event(game_id, user_id, None, "skip", {"who": late}, turn=nxt, set_turn=True, hub=True)
             return self.game(game_id), None
 

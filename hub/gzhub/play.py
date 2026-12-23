@@ -2189,6 +2189,24 @@ def glance(hub, game_id, me):
         g.set_glance(game_id, me, kind.glance(game, all_events(g, game_id, game["seq"], me), **extra(hub, kind)))
 
 
+def skip_to(hub, game, me):
+    """Whose turn a late one's becomes when another player skips it (games.skip). In Word Tiles: the next player still
+    in the game, as its Kindles count it. Someone who gave up or left keeps their seat there, and it's never their
+    turn; given the next seat, the hub waited on them while everyone's Kindle said it was the next player's, whose
+    move the hub then refused. When the hub's turn has strayed onto someone who's out, it goes back to whose it is.
+    None for any other game (the next seat), or when there's nobody to say."""
+    if not game or game["kind"] != "wordtiles" or game["state"] == "over" or game["turn"] is None:
+        return None
+    g = hub.games
+    room = WordTiles.replay(dict(game, my_keep=g.keep_of(game["id"], me)), all_events(g, game["id"], game["seq"], me), me, game_words(hub))
+    if room["over"] or room["broken"]:
+        return None
+    late = game["turn"]
+    if room["turn"] is not None and room["turn"] != late:
+        return room["turn"]
+    return room["after"](late)
+
+
 # Leave game (the owner, 2026-12-21: "any player should be able to close a game their in, it should say leave game, and
 # show a message that they are forfeiting"). Anyone in a game that's on can leave it: from the lists of games (a
 # Kindle's Your online games, this page's) and from a game's own page. What leaving does depends on the game and how far
