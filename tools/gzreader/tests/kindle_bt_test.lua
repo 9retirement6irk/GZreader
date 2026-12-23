@@ -72,7 +72,8 @@ print("== after airplane mode: Bluetooth on again, the device reconnected")
     BT.readConfig = function() return CONFIG end
     local log, later, opened = {}, {}, {}
     local h = handle({ ["com.lab126.btfd"] = { BTstate = 0 } }, log)
-    local function open() local o = handle({}, log); opened[#opened + 1] = o; return o end
+    local live = { BTstate = 1, BTconnectedDevName = "" }
+    local function open() local o = handle({ ["com.lab126.btfd"] = live }, log); opened[#opened + 1] = o; return o end
     local function schedule(s, fn) later[#later + 1] = { s = s, fn = fn } end
     check(BT.after(h, { name = "Car Radio" }, open, schedule) == true, "says Bluetooth was turned on again")
     check(log[1] == "com.lab126.btfd BTenable 1:1", "BTenable 1:1 at once")
@@ -99,7 +100,31 @@ print("== after airplane mode: Bluetooth on again, the device reconnected")
     check(ok and #log == 1, "a handle that can't be opened later: no error")
 
     log, later = {}, {}
+    h = handle({ ["com.lab126.btfd"] = live }, log)
+    local idle = BT.before(handle({ ["com.lab126.btfd"] = { BTstate = 1 } }, log))
+    BT.after(h, idle, open, schedule)
+    check(#later == 0 and #log == 1, "a previously idle radio does not initiate a connection")
+    local old = { name = "Car Radio" }
+    BT.after(h, old, open, schedule)
+    BT.after(h, old, open, schedule)
+    local n = #log
+    later[1].fn()
+    check(#log == n, "superseded timer cannot connect")
+    live.BTstate = 2
+    later[2].fn()
+    check(#log == n and opened[#opened].closed, "already connected by the firmware")
+    live.BTstate, live.BTconnectedDevName = 1, "A different speaker"
+    BT.after(h, old, open, schedule)
+    later[#later].fn()
+    check(#log == n + 1, "respect a different active device during the delay")
+    live.BTstate, live.BTconnectedDevName = 0, ""
+    BT.after(h, old, open, schedule)
+    later[#later].fn()
+    check(#log == n + 2, "do not connect after the radio was switched off")
     local cranky = handle({}, log)
+    function cranky:set_string_property() return nil, "unavailable", 1 end
+    local count = #later
+    check(not BT.after(cranky, old, open, schedule) and #later == count, "a rejected enable never schedules a reconnect")
     function cranky:set_string_property() error("service down") end
     check(pcall(BT.after, cranky, { name = "Car Radio" }, open, schedule), "a lipc error while turning it on: no error")
 end)()
@@ -127,6 +152,7 @@ print("== asleep: Bluetooth off, back on at wake if it was on")
     check(BT.wake(open, schedule) == true and log[2] == "com.lab126.btfd BTenable 1:1", "waking: BTenable 1:1")
     check(not BT.asleep and BT.was_on == nil, "not asleep any more, nothing remembered")
     check(#later == 1 and later[1].s == BT.CONNECT_DELAY, "the reconnect waits a few seconds")
+    props["com.lab126.btfd"].BTstate, props["com.lab126.btfd"].BTconnectedDevName = 1, ""
     later[1].fn()
     check(log[3] == "com.lab126.btfd Connect AA:BB:CC:00:00:02", "then Connect to the device that was connected")
     check(BT.wake(open, schedule) == false and #log == 3, "a second wake event: nothing more")

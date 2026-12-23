@@ -74,6 +74,7 @@ return {
             { short = "Passcode: the digit you tap shows, the keypad is over your wallpaper, and the sleep screen shows while asleep", text = "With a passcode on, each key you tap turns black for a moment and its digit shows in the row of dots before it becomes a dot. The keypad shows over your Home wallpaper, and while the reader sleeps its sleep screen shows as usual: the keypad comes up on wake. With the passcode on Notes only, the Notes card stays on Home without its notes, and a tap, Write or Draw asks for the code first." },
             { short = "Keep the current Wi-Fi connection safe during sharing", text = "If the Kindle cannot identify its current network, GZreader waits before replacing or forgetting saved networks. A password change for the connection in use is tried again after switching networks." },
             { short = "Auto Wi-Fi reuses the last scan when retrying a saved network", text = "After a dropped connection, Auto keeps Wi-Fi on through the retry and turns it off again after use. When a transfer has finished, the Kindle can restore Wi-Fi power saving before going to sleep." },
+            { short = "Bluetooth respects the device you switched to", text = "After turning Wi-Fi off or waking, GZreader checks Bluetooth again before reconnecting audio. If you switched devices or turned Bluetooth off in the meantime, it leaves your choice alone." },
         },
     },
     {
