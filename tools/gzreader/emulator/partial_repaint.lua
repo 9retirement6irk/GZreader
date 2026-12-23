@@ -94,6 +94,11 @@ add({ fn = function(E)
     -- narrower here and there than the same stroke drawn again, so the comparisons start from this)
     local live_same = exact()
     E.say("live ink the same as drawn again:", tostring(live_same))
+    -- A selection can start partway through a row of the highlighter.
+    local x, y = math.floor(W * 0.5), math.floor(H * 0.32)
+    local ok, left, top, w, h = d:repaintArea({ x0 = x + 0.5, y0 = y + 0.25, x1 = x + 12.5, y1 = y + 8.75 }, true)
+    check(ok and left == x and top == y and w == 13 and h == 9 and exact(),
+        "fractional selection over the highlighter restores whole pixels just as a full repaint does")
     -- the eraser across the second pen line (away from the others' crossing)
     tap(E, "eraser")
 end, after = 2 })
