@@ -1111,6 +1111,62 @@ class Tables(PlayCase):
         self.assertIn("9 of Clubs", mine["areas"][0]["t"])
         self.assertNotIn("5 of Spades", mine["status"])
 
+    def test_shared_hive_deals(self):
+        from gzhub import tables, tables_sharedhive
+        rules = tables.GAMES["sharedhive"]
+        rng = random.Random(4)
+        self.assertEqual(len(tables_sharedhive.deals()), 64)
+        for letters, words in tables_sharedhive.deals():
+            self.assertEqual(len(set(letters)), 7)
+            self.assertTrue(all(letters[0] in w and len(w) >= 4 and set(w) <= set(letters) for w in words))
+            self.assertTrue(any(set(w) == set(letters) for w in words))
+        for n in range(2, 7):
+            state = rules.new(n, {}, rng)
+            rules.resign(state, 0)
+            self.assertEqual(rules.waits(state), list(range(1, n)))
+            for word in state["game"]["words"]:
+                rules.act(state, 1, "add", [word], rng)
+                if rules.result(state):
+                    break
+            self.assertEqual(rules.result(state), {"winner": None})
+            self.assertFalse(rules.waits(state))
+            self.assertGreaterEqual(state["game"]["score"], state["goal"])
+
+    def test_shared_hive_on_page_and_kindle(self):
+        from gzhub import tables
+        self.hub.table_rng = random.Random(1)
+        kindle = self.kindle(self.maya)
+        status, lobby = self.will.ask("/play/api/start", {"kind": "sharedhive", "invite": [self.maya_id]})
+        self.assertEqual(status, 200)
+        gid = lobby["id"]
+        self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
+        path = "/api/v1/games/%d/table" % gid
+        first = kindle(path)[1]["table"]
+        self.assertTrue(first["my_turn"])
+        words = tables.load(self.hub.db, gid)[0]["game"]["words"]
+        watch = tables.view(self.hub, self.hub.games.game(gid), None)
+        self.assertNotIn(words[0].upper(), json.dumps(watch))
+        self.assertFalse(watch["buttons"])
+
+        def send(word):
+            return {"act": "add", "pick": [word], "rev": first["rev"]}
+
+        bad = kindle(path, send("z"))[1]["table"]
+        self.assertEqual((bad["rev"], bad["status"]), (first["rev"], "Four letters at least."))
+        move = self.will.ask("/play/api/%d/act" % gid, send(words[0]))[1]["table"]
+        repeat = kindle(path, send(words[0]))[1]["table"]
+        self.assertEqual((repeat["rev"], repeat["status"]), (move["rev"], "You've found that one."))
+        both = kindle(path, send(words[1]))[1]["table"]
+        self.assertEqual(both["rev"], first["rev"] + 2)
+        self.assertEqual(set(both["areas"][-1]["t"].lower().split("  ·  ")), set(words[:2]))
+        self.assertEqual(both["areas"][-1], self.will.ask("/play/api/%d" % gid)[1]["table"]["areas"][-1])
+        for word in words[2:]:
+            end = kindle(path, send(word))[1]["table"]
+            if end["state"] == "over":
+                break
+        self.assertIn("Brilliant!", end["status"])
+        self.assertFalse(end["buttons"])
+
     def test_crazy_eights(self):
         from gzhub import tables
         rules = tables.GAMES["crazyeights"]
@@ -4448,7 +4504,7 @@ class BoardGames(PlayCase):
     def test_the_board(self):
         b, cards = self.board()
         self.assertEqual([c["kind"] for c in b["games"]], gameboard.GAMES)
-        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", 3 + len(hub_games.TABLE_KINDS))])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
+        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 10), ("puzzles", 6), ("tables", 2 + len(hub_games.TABLE_KINDS))])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
         self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["maze"]["note"], cards["mancala"]["note"]), ("none", "Choose a theme", None, None))
         self.assertEqual((b["going"], b["trophies"]["won"], b["trophies"]["of"], b["trophies"]["next"]["title"]), ([], 0, 54, "Ten down"))
         self.assertEqual((len(b["week"]["days"]), b["week"]["run"], b["friends"]), (7, 0, {"waiting": 0, "invites": 0, "open": 0, "names": []}))

@@ -167,6 +167,7 @@ Screen_.TAB_OF = {
     bingo = "tables", mancala = "tables", battleship = "tables",
 }
 for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.TAB_OF[kind] = "tables" end
+Screen_.TAB_OF.sharedhive = "words"
 Screen_.KEEP = 2 -- (how many games "Keep playing" shows)
 Screen_.tab_at = 1 -- (the tab showing: kept while GZreader runs, so coming back from a game shows the same one)
 

@@ -122,6 +122,7 @@ return {
             { short = "Crazy Eights for two to six on your hub", text = "Play on a Kindle or the hub's Play page. Only you see your hand. Match the suit or rank, or play an eight to choose the suit. First out wins." },
             { short = "Go Fish for two to six on your hub", text = "Ask a friend for a rank you hold. Collect all four to make a book. Most books wins." },
             { short = "Rummy for two to six on your hub", text = "Draw a card, discard one and group your hand into sets and runs. The hub finds your best groups." },
+            { short = "Hive Together for two to six on your hub", text = "Work together on a Spelling Hive. Everyone can add words to the same list and earn points towards Brilliant." },
         },
     },
     {

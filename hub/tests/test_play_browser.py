@@ -88,7 +88,7 @@ def main():
         check(w.locator("h1").inner_text() == "Games" and w.locator(".subtab.on").inner_text().strip() == "Play", "the Games tab opens on Play")
         # the game board, as a Kindle's: three tabs, a card each game
         check([t.inner_text().split()[0] for t in w.locator(".gbtab").all()] == ["Words", "Puzzles", "Tables"], "the board's tabs")
-        check(w.locator(".gbcard").count() == 9 and w.locator(".gbtab.on").get_attribute("data-tab") == "words", "the Words tab: nine games")
+        check(w.locator(".gbcard").count() == 10 and w.locator(".gbtab.on").get_attribute("data-tab") == "words", "the Words tab: ten games")
         check(w.locator(".gbfoot .gbtile").count() == 3, "Trophies, This week, Friends")
         w.keyboard.press("Tab")
         w.locator(".gbtab.on").focus()
@@ -1902,6 +1902,26 @@ def main():
         m.tap("button[data-act='drop:9C']")
         w.wait_for_selector("button[data-act='deck']")
         check("9 of Clubs" in w.locator(".playboard").inner_text(), "the new discard is on top")
+
+        step_is("Hive Together")
+        w.goto(base + "/play#sharedhive")
+        w.click(".gbsheet button[data-kind=sharedhive][data-seats='2']")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
+        m.goto(w.url)
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector(".tform input")
+        w.wait_for_selector(".tform input")
+        hive_id = int(w.url.rsplit("/", 1)[1])
+        words = tables.load(hub.db, hive_id)[0]["game"]["words"]
+        w.fill(".tform input", words[0])
+        w.click("button[data-act='add']")
+        m.wait_for_selector(".tnote:has-text('%s')" % words[0].upper())
+        m.fill(".tform input", words[1])
+        m.tap("button[data-act='add']")
+        w.wait_for_selector(".tnote:has-text('%s')" % words[1].upper())
+        check(all(word.upper() in w.locator(".playboard").inner_text() for word in words[:2]), "one word list across both screens")
+        fits(m, "Hive Together")
+        shot(m, "play-sharedhive-phone")
 
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share

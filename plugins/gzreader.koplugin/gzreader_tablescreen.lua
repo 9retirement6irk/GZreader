@@ -693,7 +693,7 @@ local function pageClass()
     function Page:flush()
         if self.closed or self.room.sending then return end
         local a = self:form()
-        if not a then return end
+        if not a or a.local_only then return end
         local d = self:drafts(a)
         for i, row in ipairs(a.rows) do
             local v = d.vals[i]
@@ -2091,6 +2091,14 @@ function Screen_.picture(bb, x, y, d, kind)
             local cx, cy = ox + p[2] * cell + math.floor(cell / 2), oy + p[1] * cell + math.floor(cell / 2)
             Screen_.piece(bb, cx, cy, rad, p[3])
             if p[4] then Screen_.crown(bb, cx, cy, rad * 0.5, rad * 0.3, (p[3] == 0 and not GC().on()) and white or black) end
+        end
+    elseif kind == "sharedhive" then
+        local r = math.floor(d * 0.14)
+        for i = 0, 6 do
+            local cx = x + math.floor(d * (0.5 + (i == 0 and 0 or 0.32 * math.cos(i * math.pi / 3))))
+            local cy = y + math.floor(d * (0.5 + (i == 0 and 0 or 0.32 * math.sin(i * math.pi / 3))))
+            GC().disc(bb, cx, cy, r, black)
+            if i > 0 then GC().disc(bb, cx, cy, r - thin * 2, white) end
         end
     elseif kind == "rummy" then
         local w, h, r = math.floor(d * 0.4), math.floor(d * 0.62), math.floor(d * 0.04)

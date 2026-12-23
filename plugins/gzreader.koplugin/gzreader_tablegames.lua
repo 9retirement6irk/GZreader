@@ -32,13 +32,14 @@ local T = require("ffi/util").template
 local Tables = {
     VIEW = 7, -- how the hub lays a table out for drawing (a hub that sends a newer one: this GZreader says to update)
     --- the games, in the board's order
-    ORDER = { "fivedice", "fourinarow", "categoryrush", "dotsandboxes", "checkers", "propertylane", "crazyeights", "gofish", "rummy" },
+    ORDER = { "fivedice", "fourinarow", "categoryrush", "dotsandboxes", "checkers", "propertylane", "crazyeights", "gofish", "rummy", "sharedhive" },
     GAMES = {
         fivedice = { min = 2, max = 6, seats = { 2, 3, 4 } },
         fourinarow = { min = 2, max = 2, seats = { 2 } },
         categoryrush = { min = 2, max = 8, seats = { 2, 3, 4, 5, 6 } },
         dotsandboxes = { min = 2, max = 4, seats = { 2, 3, 4 } },
         checkers = { min = 2, max = 2, seats = { 2 } },
+        sharedhive = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         rummy = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         gofish = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
         crazyeights = { min = 2, max = 6, seats = { 2, 3, 4, 5, 6 } },
@@ -64,6 +65,7 @@ function Tables.title(kind)
     if kind == "crazyeights" then return _("Crazy Eights") end
     if kind == "gofish" then return _("Go Fish") end
     if kind == "rummy" then return _("Rummy") end
+    if kind == "sharedhive" then return _("Hive Together") end
     if kind == "propertylane" then return _("Property Lane") end
     return nil
 end
@@ -78,6 +80,7 @@ function Tables.note(kind)
     if kind == "crazyeights" then return _("Match suit or rank. Eights are wild.") end
     if kind == "gofish" then return _("Ask for cards and collect sets of four") end
     if kind == "rummy" then return _("Make sets and runs") end
+    if kind == "sharedhive" then return _("One hive, one shared word list") end
     if kind == "propertylane" then return _("Buy places, charge rent, build houses") end
     return nil
 end
