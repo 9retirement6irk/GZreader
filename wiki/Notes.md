@@ -69,6 +69,8 @@ In a book, the quick panel's **Mark up** lets you draw on the page you're readin
 
 A planner (a note that is only its name, tags and one PDF) opens straight on its pages to write on, as a drawing does. **⋮ → Show as a note** opens the note itself.
 
+A note that is only a drawing opens straight on the drawing. That includes a drawing whose only text is what Memos read from it (the folded "Text from …" section under the drawing): that section isn't counted as words of yours, and it's kept when you save.
+
 ## Journal
 
 **Journal** makes an entry like the journaling mode of the [Memos fork](https://github.com/9retirement6irk/memos): how you feel (a face and seven steps from very unpleasant to very pleasant), the words for the feeling, what's behind it, what you did, the goals you met and the weather. An entry shows it all as a state of mind panel after the text.

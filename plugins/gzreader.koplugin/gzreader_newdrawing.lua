@@ -37,13 +37,65 @@ function NewDrawing.content(title, tags)
     return table.concat(parts, "\n\n")
 end
 
+--- `text` without the sections Memos adds under a drawing for what it read in
+--- it: a folded `<details>` whose `<summary>` is "Text from <the drawing's
+--- file>". Returns the rest, and those sections as they were (a list of
+--- their lines' text), to be put back when the note is saved. They aren't
+--- the note's own words: a note with only them is still only a drawing.
+function NewDrawing.split(text)
+    local lines = {}
+    for line in (tostring(text or "") .. "\n"):gmatch("(.-)\r?\n") do lines[#lines + 1] = line end
+    local keep, read = {}, {}
+    local i = 1
+    while i <= #lines do
+        local line = lines[i]
+        local open = line:match("^%s*<details[^>]*>%s*(.*)$")
+        local summary, j = nil, i
+        if open then
+            if open ~= "" then summary = open:match("^<summary>(.-)</summary>%s*$")
+            elseif lines[i + 1] then summary = lines[i + 1]:match("^%s*<summary>(.-)</summary>%s*$"); j = i + 1 end
+        end
+        local last
+        if summary and NewDrawing.readFrom(summary) then
+            for k = j + 1, #lines do
+                if lines[k]:match("^%s*</details>%s*$") then last = k; break end
+            end
+        end
+        if last then
+            local part = {}
+            for k = i, last do part[#part + 1] = lines[k] end
+            read[#read + 1] = table.concat(part, "\n")
+            i = last + 1
+        else
+            keep[#keep + 1] = line
+            i = i + 1
+        end
+    end
+    return table.concat(keep, "\n"), read
+end
+
+--- Is a folded section's title that of what was read in a drawing ("Text from drawing-….canvas.png")?
+function NewDrawing.readFrom(summary)
+    summary = tostring(summary or "")
+    return summary:match("^Text from %S") ~= nil or summary:match("%.canvas%.png%s*$") ~= nil
+end
+
+--- The note's text for `title` and `tags`, with the sections Memos read from its drawings (`read`, NewDrawing.split's) under them.
+function NewDrawing.contentWith(title, tags, read)
+    local text = NewDrawing.content(title, tags)
+    if type(read) ~= "table" or #read == 0 then return text end
+    return (text ~= "" and text .. "\n\n" or "") .. table.concat(read, "\n\n")
+end
+
 --- A note that is only a drawing's name and tags (what `content` writes: a
---- `# title` line, a line of #tags, either or neither): its title and tags.
+--- `# title` line, a line of #tags, either or neither): its title and tags,
+--- and the sections Memos read from its drawings (NewDrawing.split), if any.
 --- Anything else in it: nil (a note with words of its own).
 function NewDrawing.parse(text)
     local title, tags = "", {}
     local seen_tags = false
-    for line in (tostring(text or "") .. "\n"):gmatch("(.-)\r?\n") do
+    local body, read = NewDrawing.split(text)
+    for line in (body .. "\n"):gmatch("(.-)\r?\n") do
         local l = line:gsub("^%s+", ""):gsub("%s+$", "")
         if l ~= "" then
             local t = l:match("^#%s+(.+)$")
@@ -60,7 +112,7 @@ function NewDrawing.parse(text)
             end
         end
     end
-    return title, tags
+    return title, tags, read
 end
 
 --- `tags` with `tag` added, or taken off when it's there (a new list).
