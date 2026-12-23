@@ -69,6 +69,7 @@ local Screen = Device.screen
 local S = function(px) return Screen:scaleBySize(px) end
 
 local JournalScreen = FocusManager:extend{
+    _gz_private_note = true,
     name = "gz_journal",
     covers_fullscreen = true,
     settings = nil, -- Journal.settings(…)

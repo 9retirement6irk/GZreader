@@ -2604,6 +2604,8 @@ Notes.KEY_HINT = _("N note  \u{00B7}  J journal  \u{00B7}  K search  \u{00B7}  G
 
 --- The Notes tab (the tab bar's Notes button).
 function Notes.show(plugin)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Notes.show(plugin) end) then return end
     require("gzreader_tabs").closeOthers(Notes.TAB_ID)
     Notes._mood_prefix = Notes.journalSettings(plugin).moodTagPrefix -- (the faces beside entries' times)
     Notes.tag_colors = plugin.store and plugin.store.memos and plugin.store.memos.tag_colors -- (the tags' colours, from Memos)
@@ -2621,6 +2623,7 @@ function Notes.show(plugin)
     -- tile while reading on a smaller screen: gzreader_tabs.lua's Tabs.overBook)
     local bare = in_pane or Notes.fullscreen(plugin) or require("gzreader_tabs").overBook()
     local menu = Notes.Board:new{
+        _gz_private_note = true,
         width = in_pane and pw or nil, height = in_pane and ph or nil,
         title = Notes.title(),
         -- (touch: buttons in their place, Notes.actions)
@@ -3366,6 +3369,8 @@ end
 
 --- Open note `memo`. opts.as_note: as a note even when it's a flashcard deck or a planner.
 function Notes.showNote(plugin, memo, opts)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Notes.showNote(plugin, memo, opts) end) then return end
     Notes._mood_prefix = Notes.journalSettings(plugin).moodTagPrefix
     -- A note that is only a drawing (its name and tags, no words of its own) opens on
     -- its drawing, as a new one does: Done saves and comes back here (the owner, 2026-11-16).
@@ -3573,6 +3578,8 @@ end
 --- opts.show_note: its ⋮ has Show as a note (a planner opened straight from the board),
 --- which saves and opens the note itself.
 function Notes.writeOnPdf(plugin, memo, att, page, after, opts)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Notes.writeOnPdf(plugin, memo, att, page, after, opts) end) then return end
     local PdfMarkup = require("gzreader_pdfmarkup")
     local written = {}
     for _n, a in pairs(PdfMarkup.written(att, memo.attachments)) do written[#written + 1] = a end
@@ -3641,6 +3648,8 @@ end
 
 --- Opens note `memos/<uid>`: from the notes on the Kindle, else asked of Memos.
 function Notes.openLinkedNote(plugin, uid)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Notes.openLinkedNote(plugin, uid) end) then return end
     local name = "memos/" .. tostring(uid)
     for _i, m in ipairs(Notes.notes or {}) do
         if m.name == name then return Notes.showNote(plugin, m) end
@@ -3781,6 +3790,8 @@ end
 --- opts.floating a window over the screen (the quick panel's Quick note).
 --- opts.on_created(): after a new note was saved (queued).
 function Notes.edit(plugin, memo, opts)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Notes.edit(plugin, memo, opts) end) then return end
     local NoteEditor = require("gzreader_noteeditor")
     local show = opts and opts.floating and NoteEditor.showFloating or NoteEditor.show
     show{
@@ -3931,6 +3942,8 @@ end
 --- to write about. Saved as a private note with its mood and activities as
 --- tags, in your journal space if you have one.
 function Notes.journal(plugin)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Notes.journal(plugin) end) then return end
     if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end
     return require("gzreader_journalscreen").show{
         plugin = plugin,
@@ -3950,6 +3963,8 @@ end
 --- Save queues it and sends it in the background; closing the editor leaves
 --- you where you were.
 function Notes.quickNote(plugin)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Notes.quickNote(plugin) end) then return end
     if not Notes.client(plugin):isConnected() then return Notes.showConnect(plugin) end
     -- (a pen Kindle: the quick note opens on its sticky note to write on, the owner, 2026-12-01)
     local pen = false
@@ -4154,6 +4169,8 @@ end
 
 --- Your tags, most used first: pick one to see its notes (G; Filter → Tag).
 function Notes.showTags(plugin)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Notes.showTags(plugin) end) then return end
     local entries = {}
     for _i, t in ipairs(Notes.allTags(plugin)) do
         entries[#entries + 1] = { text = "#" .. t.tag, mandatory = count(t.count), tag = t.tag, icon = "label" }
@@ -4166,6 +4183,8 @@ end
 --- is on, also By meaning (the notes closest in meaning, Memos 26.12) and,
 --- with an AI key too, Ask your notes (Notes.askNotes).
 function Notes.showSearch(plugin)
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.guard(function() Notes.showSearch(plugin) end) then return end
     local InputDialog = require("ui/widget/inputdialog")
     local ai = Notes.ai(plugin)
     local d

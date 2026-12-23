@@ -628,6 +628,8 @@ end
 --- The notes kept on the Kindle (the Notes tab's copy), newest first, as rows;
 --- archived ones and notes with nothing to read left out.
 function Recipes.noteRows()
+    local lock = package.loaded.gzreader_lock
+    if lock and lock.private() then return {} end
     local cache = require("gzreader_memos").loadCache()
     local notes = {}
     for _i, m in ipairs(cache and cache.notes or {}) do

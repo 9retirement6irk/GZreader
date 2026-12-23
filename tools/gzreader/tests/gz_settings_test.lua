@@ -49,6 +49,7 @@ local gz = {
     sectionItems = function(_self, section)
         if section ~= "general" then return {} end
         return {
+            lock = { text = "Lock screen" },
             -- (gzreader_net.lua Net.menuItem)
             wifi = { text = "Wi-Fi", mandatory_func = function() return "Auto" end, sub_item_table = {
                 { text = "On", radio = true }, { text = "Off", radio = true },
@@ -230,6 +231,9 @@ if okb then
     end
     check(table.concat(lines, ",") == "2,5,6,7", "lines after Bluetooth, Sleep and wallpaper, Home and tabs, Accounts and services " .. table.concat(lines, ","))
     local general = find(items, "General").sub_item_table
+    local sleep = find(items, "Sleep and wallpaper")
+    local rows = sleep.sub_item_table or sleep.sub_item_table_func()
+    check(find(rows, "Lock screen") and not find(general, "Lock screen"), "Lock screen under Sleep and wallpaper")
     local gen = texts(general)
     print("    General: " .. gen)
     check(gen == "|About|Software update|Storage|Battery|Time and date|Language|Transfer|Add-ons|Printing|Setup Guide|",

@@ -360,7 +360,7 @@ function M.build(p)
         help_text = _("The Immich album the sleep screen and the Home background can show pictures from (the same as Accounts and services → Photos)."),
         sub_item_table_func = M.gzPage(p.gzreader, "immichSettingsItems"),
     }, "wallpaper") or nil
-    local sleep_wallpaper = compact({ sleep, wallpaper, photos }, 3)
+    local sleep_wallpaper = compact({ sleep, gz_general.lock, wallpaper, photos }, 4)
 
     ---------------------------------------------------------------- Audio
     local audio_rows, reader_rest = GzS.splitAudio(gz.reader or {})
