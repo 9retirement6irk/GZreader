@@ -357,6 +357,35 @@
 .play .tdots .tbox.taken { background: rgba(127, 127, 127, .16); }
 .play .tdots .tbox.mine { background: rgba(255, 224, 102, .5); }
 .play .tdots .tbox.new { box-shadow: inset 0 0 0 2px var(--ink); }
+/* a board of squares (tables.py's "board": Checkers): the dark squares are played on. What's in a square is placed
+   by its edges (inset), not sized in per cent: a per cent of a button's width comes to nothing */
+.play .tboard { display: grid; grid-template-columns: repeat(var(--cols, 8), minmax(0, 1fr)); width: min(100%, 480px); margin: 0 auto 10px; box-sizing: border-box;
+  border: 2px solid #111; border-radius: 8px; overflow: hidden; box-shadow: 3px 4px 0 rgba(0, 0, 0, .25); background: #efe6d5; }
+.play .tboard .tsq { position: relative; display: block; aspect-ratio: 1; width: auto; min-width: 0; min-height: 0; margin: 0; padding: 0; box-sizing: border-box;
+  border: 0; border-radius: 0; box-shadow: none; background: #efe6d5; font-size: 0; }
+.play .tboard .tsq.dk { background: #4a5560; }
+.play .tboard button.tsq { cursor: pointer; }
+/* where the last piece moved came from, and the square it's on now: a lighter square */
+.play .tboard .tsq.dk.from, .play .tboard .tsq.dk.last { background: #74889a; }
+/* where a piece was taken: a cross */
+.play .tboard .tsq.gone::before, .play .tboard .tsq.gone::after { content: ""; position: absolute; left: 28%; right: 28%; top: calc(50% - 1.5px); height: 3px; border-radius: 2px;
+  background: rgba(255, 255, 255, .6); transform: rotate(45deg); }
+.play .tboard .tsq.gone::after { transform: rotate(-45deg); }
+.play .tboard .tpiece { position: absolute; inset: 11%; border-radius: 50%; border: 2px solid #111; box-sizing: border-box;
+  box-shadow: inset -2px -3px 0 rgba(0, 0, 0, .22), 0 2px 0 rgba(0, 0, 0, .35); pointer-events: none; }
+.play .tboard .tpiece.dark { background: #e03131; }
+.play .tboard .tpiece.light { background: #ffd43b; }
+.play .tboard .tcrown { position: absolute; inset: 17%; width: 66%; height: 66%; fill: #111; }
+/* a piece you can move has a white ring; the one picked up is bigger, with a heavier ring */
+.play .tboard .tsq.can .tpiece { box-shadow: inset -2px -3px 0 rgba(0, 0, 0, .22), 0 0 0 3px #fff; }
+.play .tboard .tsq.picked .tpiece { inset: 7%; box-shadow: inset -2px -3px 0 rgba(0, 0, 0, .22), 0 0 0 3px #fff, 0 0 0 5px #111; }
+/* a square the picked piece can go to: a dot; with a ring round it where going there takes a piece */
+.play .tboard .tsq.to::before { content: ""; position: absolute; inset: 34%; left: 34%; right: 34%; top: 34%; height: auto; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #111;
+  transform: none; }
+.play .tboard .tsq.to.takes::before { inset: 20%; left: 20%; right: 20%; top: 20%; background: radial-gradient(circle closest-side, #fff 0 36%, #111 38% 44%, transparent 46% 72%, #111 74% 78%, #fff 80% 100%); }
+.play .tboard .tsq.to::after { content: none; }
+.play .tboard button.tsq:hover, .play .tboard button.tsq:focus-visible { background: #2f6fb0; }
+.play .tboard button.tsq:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
 /* a form to fill in and a round's answers (tables.py's "form" and "answers": Category Rush) */
 .play .tform, .play .tanswers { width: min(100%, 540px); margin: 4px auto 12px; }
 .play .tform { display: grid; gap: 8px; }

@@ -1466,6 +1466,157 @@ def main():
         check(m.locator(".gbsheet .trules").count() == 5 and "A BOX." in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
         m.keyboard.press("Escape")
 
+        step_is("Checkers")
+        # A board of squares: Will starts Checkers from its card and Maya joins on her phone. The hub says who goes
+        # first, with the dark pieces; each sees their own pieces at the foot of the board. A piece is pressed, then
+        # the square it goes to. A jump must be made, and a piece that can jump again does
+        from gzhub import tables_checkers
+        hub.table_rng = random.Random(6)
+        w.goto(base + "/play#checkers")
+        w.wait_for_selector(".gbsheet button[data-kind=checkers]")
+        check(tables.GAMES["checkers"].WHAT in w.locator(".gbsheet .gbwhat").inner_text() and w.locator(".gbsheet button[data-kind=checkers]").count() == 1
+              and w.locator(".gbsheet button[data-kind=checkers] b").inner_text() == "Open game" and w.locator(".gbcard[data-card=checkers] svg.gbpic circle").count() == 5,
+              "its card: what the game is, one open game (it's for two), and its picture")
+        w.click(".gbsheet button[data-kind=checkers]")
+        w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None and not u.endswith("/play/%d" % dots_id))
+        ck_id = int(w.url.rsplit("/", 1)[1])
+        w.wait_for_selector(".playboard.ttable")
+        m.goto(base + "/play/%d" % ck_id)
+        m.wait_for_selector("text=Join this game")
+        m.locator("button", has_text="Join this game").tap()
+        m.wait_for_selector(".tboard")
+        w.wait_for_selector(".tboard", timeout=30000)
+        ck_rules = tables.GAMES["checkers"]
+        state, _rev, seats = tables.load(hub.db, ck_id)
+        first, other = (w, m) if seats[state["first"]] == will_id else (m, w)
+        names = ("will", "Maya") if first is w else ("Maya", "will")
+
+        def ck_state():
+            return tables.load(hub.db, ck_id)[0]
+
+        def ck_at(page, row, col):
+            # (a square of the hub's board as this page shows it: the light side's is turned round)
+            return "%d,%d" % ((7 - row, 7 - col) if page is other else (row, col))
+
+        def ck_sq(page, row, col, more=""):
+            return page.locator(".tboard .tsq%s[data-at='%s']" % (more, ck_at(page, row, col)))
+
+        def ck_move(page, came, went):
+            # (the piece, unless it's picked up already, then the square: by where the hub has them. The piece is waited
+            # for as one that can move: after a jump that goes on, the page may not have drawn the new table yet)
+            before = ck_state()["moves"]
+            piece = ck_sq(page, *came, more=".can")
+            piece.wait_for(timeout=30000)
+            if "picked" not in piece.get_attribute("class"):
+                (piece.tap if page is m else piece.click)()
+            target = ck_sq(page, *went, more=".to")
+            target.wait_for()
+            (target.tap if page is m else target.click)()
+            for _try in range(200):
+                if ck_state()["moves"] > before:
+                    return True
+                page.wait_for_timeout(50)
+            return False
+        first.wait_for_selector(".tboard button.tsq.can")
+        check(first.locator(".tsq").count() == 64 and first.locator(".tsq.dk").count() == 32 and first.locator(".tpiece.dark").count() == 12 and first.locator(".tpiece.light").count() == 12
+              and first.locator("button.tsq.can").count() == 4 and first.locator(".tsq.to").count() == 0 and first.locator(".tsq.picked").count() == 0
+              and first.locator(".status").inner_text() == "Your turn: choose a piece, then the square it goes to.",
+              "whoever is first: twelve pieces a side on the dark squares, and the four in front to choose from; nothing picked yet")
+        check(first.locator(".tsq[data-at='7,0'] .tpiece.dark").count() == 1 and first.locator(".tsq[data-at='0,1'] .tpiece.light").count() == 1
+              and other.locator(".tsq[data-at='7,0'] .tpiece.light").count() == 1 and other.locator(".tsq[data-at='0,1'] .tpiece.dark").count() == 1
+              and other.locator(".tboard button").count() == 0 and other.locator(".status").inner_text() == "%s's turn." % names[0],
+              "each sees their own pieces at the foot of the board; the other has nothing to press")
+        check(first.locator(".tseat").all_inner_texts() == (["You 12", "%s 12" % names[1]] if first is w else ["%s 12" % names[1], "You 12"])
+              and first.locator(".tseat.turn .tdisc.dark").count() == 1 and other.locator(".tseat:not(.turn) .tdisc.light").count() == 1,
+              "who has which pieces and how many, by their names; whose turn it is underlined")
+        check(ck_sq(first, 5, 2).get_attribute("aria-label") == "C6: your piece. Press to pick it up" and ck_sq(first, 5, 2).get_attribute("aria-pressed") == "false"
+              and ck_sq(first, 2, 1).get_attribute("aria-label") == "B3: their piece" and ck_sq(other, 5, 2).get_attribute("aria-label") == "F3: their piece"
+              and ck_sq(first, 4, 3).get_attribute("aria-hidden") == "true", "each square says what's on it, by its letter and number as its player sees the board")
+        fits(m, "Checkers")
+        # a piece pressed is picked up, and the squares it can go to are marked; pressed again, it's put down
+        (ck_sq(first, 5, 2).tap if first is m else ck_sq(first, 5, 2).click)()
+        first.wait_for_selector(".tboard .tsq.picked")
+        check(ck_sq(first, 5, 2).get_attribute("aria-pressed") == "true" and first.locator("button.tsq.to").count() == 2 and first.locator(".tsq.to.takes").count() == 0
+              and ck_sq(first, 4, 3).get_attribute("aria-label") == "Move to D5" and ck_sq(first, 4, 1).get_attribute("aria-label") == "Move to B5"
+              and first.locator("button.tsq.can").count() == 4 and first.evaluate("document.activeElement && document.activeElement.getAttribute('data-at')") == "5,2",
+              "a piece pressed: picked up, its two squares marked, and still where the keyboard is")
+        if first is w:
+            w.keyboard.press("Enter")
+        else:
+            ck_sq(first, 5, 2).tap()
+        first.wait_for_selector(".tboard .tsq.picked", state="detached")
+        check(first.locator("button.tsq.to").count() == 0 and ck_state()["moves"] == 0, "pressed again: put down, and nothing has moved")
+        shot(first, "play-checkers-start-" + ("desktop" if first is w else "phone"))
+        # the first move, and the other's answer, which leaves a piece to be taken
+        check(ck_move(first, (5, 2), (4, 3)), "the first move goes to the hub")
+        other.wait_for_selector(".tboard button.tsq.can", timeout=30000)
+        check(ck_sq(first, 4, 3, ".last").locator(".tpiece.dark").count() == 1 and ck_sq(first, 5, 2, ".from").count() == 1 and first.locator(".tboard button").count() == 0
+              and ck_sq(other, 4, 3, ".last").locator(".tpiece.dark").count() == 1 and ck_sq(other, 5, 2, ".from").count() == 1
+              and "You moved a piece." in first.locator(".tnote").inner_text() and "%s moved a piece." % names[0] in other.locator(".tnote").inner_text()
+              and "the last one moved" in ck_sq(other, 4, 3).get_attribute("aria-label"),
+              "a piece moved: on both pages, each from its own side, with where it came from and where it is marked")
+        check(ck_move(other, (2, 5), (3, 4)), "the other's move goes to the hub")
+        # a jump must be made: the only piece that can is picked up already, and the square beyond is ringed
+        first.wait_for_selector(".tboard button.tsq.to.takes", timeout=30000)
+        check(first.locator(".status").inner_text() == "Your turn: you must jump. Choose the piece, then where it lands." and first.locator("button.tsq.can").count() == 1
+              and "picked" in ck_sq(first, 4, 3).get_attribute("class") and first.locator("button.tsq.to").count() == 1
+              and ck_sq(first, 2, 5).get_attribute("aria-label") == "Jump to F3, taking a piece",
+              "a jump to make: only that piece can move, it's picked up already, and where it lands is marked: " + first.locator(".status").inner_text())
+        shot(first, "play-checkers-jump-" + ("desktop" if first is w else "phone"))
+        check(ck_move(first, (4, 3), (2, 5)), "the jump goes to the hub")
+        other.wait_for_selector(".tboard button.tsq.can", timeout=30000)
+        check(ck_rules.left(ck_state())[seats.index(will_id if other is w else maya_id)] == 11 and first.locator(".tpiece.light").count() == 11 and other.locator(".tpiece.light").count() == 11
+              and ck_sq(first, 3, 4, ".gone").count() == 1 and ck_sq(other, 3, 4, ".gone").count() == 1 and ck_sq(other, 2, 5, ".last").locator(".tpiece.dark").count() == 1
+              and "You took a piece." in first.locator(".tnote").inner_text() and "%s took a piece." % names[0] in other.locator(".tnote").inner_text()
+              and other.locator(".tseat").all_inner_texts() == (["%s 12" % names[0], "You 11"] if first is w else ["You 11", "%s 12" % names[0]]),
+              "the piece jumped over is off both boards, a cross where it stood, and the count by its owner's name is one less")
+        # the other must take it back, with either of two pieces: nothing is picked up for them
+        check(other.locator(".status").inner_text() == "Your turn: you must jump. Choose the piece, then where it lands." and other.locator("button.tsq.can").count() == 2
+              and other.locator(".tsq.picked").count() == 0 and other.locator(".tsq.to").count() == 0, "two pieces can jump: the player chooses which")
+        check(ck_move(other, (1, 6), (3, 4)), "the jump back goes to the hub")
+        first.wait_for_selector(".tboard button.tsq.can", timeout=30000)
+        check(first.locator(".tpiece.dark").count() == 11 and first.locator(".tpiece.light").count() == 11 and ck_sq(first, 2, 5, ".gone").count() == 1, "eleven a side")
+        shot(m, "play-checkers-phone")
+        # the rest by chance, each move one of those the rules allow, pressed on the page of whoever's turn it is
+        rng, again_seen, kings_seen = random.Random(165), 0, 0
+        for _move in range(400):
+            state = ck_state()
+            seat = ck_rules.turn(state)
+            if seat is None:
+                break
+            page = w if seats[seat] == will_id else m
+            came, went = rng.choice(sorted((piece, (to[0], to[1])) for piece, tos in tables_checkers.legal(state).items() for to in tos))
+            ck_sq(page, *came, more=".can").wait_for(timeout=30000)
+            if state.get("must"):
+                # (a piece that jumped and can jump again: it's the only one, picked up already)
+                again_seen += 1 if (page.locator(".status").inner_text() == "Your turn again: jump again with the same piece." and page.locator("button.tsq.can").count() == 1
+                                    and "picked" in ck_sq(page, *state["must"]).get_attribute("class")) else -100
+            if not ck_move(page, came, went):
+                check(False, "a move pressed on the page didn't reach the hub: %r to %r" % (came, went))
+                break
+            kings_seen = max(kings_seen, sum(1 for row in ck_state()["board"] for p in row if p and p[1]))
+        m.wait_for_selector(".again", timeout=30000)
+        w.wait_for_selector(".again", timeout=30000)
+        state = ck_state()
+        left = ck_rules.left(state)
+        won = w if seats[state["won"]] == will_id else m
+        lost = m if won is w else w
+        kings = sum(1 for row in state["board"] for p in row if p and p[1])
+        check(state["moves"] == 39 and sorted(left) == [1, 10] and again_seen == 2 and kings_seen >= 1, "the game by chance: 39 moves, two jumps that went on, a king: %r" % ((state["moves"], left, again_seen, kings_seen),))
+        check(w.locator(".tpiece").count() == 11 and m.locator(".tpiece").count() == 11 and w.locator(".tpiece.king").count() == kings and m.locator(".tcrown").count() == kings
+              and w.locator(".tboard button").count() == 0 and m.locator(".tboard button").count() == 0,
+              "at the end both pages show the pieces left and the kings crowned, with nothing to press")
+        check(won.locator(".status").inner_text() == "You won!" and lost.locator(".status").inner_text() == ("will" if won is w else "Maya") + " won."
+              and lost.locator(".tnote").inner_text().endswith("left the other side no move.") and hub.games.game(ck_id)["result"] == {"winner": will_id if won is w else maya_id},
+              "whoever can't move loses, with a piece still on the board: both pages say who won and why: " + lost.locator(".tnote").inner_text())
+        fits(m, "Checkers at the end")
+        shot(w, "play-checkers-over-desktop")
+        shot(m, "play-checkers-over-phone")
+        m.locator(".tools button", has_text="Rules").tap()
+        m.wait_for_selector(".gbsheet .trules")
+        check(m.locator(".gbsheet .trules").count() == 6 and "A KING." in m.locator(".gbsheet").inner_text(), "its rules open in a sheet")
+        m.keyboard.press("Escape")
+
         step_is("Five Letters and Groups")
         # On your own: Five Letters and Groups of Four, in the record Will's Kindles share
         solo.change(hub.db, will_id, lambda games: (None, games.update(wordguess={"played": 1, "game": {"answer": "CRANE", "guesses": ["SLATE"]}}) or True))

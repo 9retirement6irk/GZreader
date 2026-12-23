@@ -18,7 +18,7 @@ From the top:
 - **Keep playing:** the games you have going (up to two; the line above says how many there are in all), each one tap from its game. It isn't shown when nothing is going.
 - **Invites** appears just below Keep playing when someone invites you, even if you have no game going. Tap the row or select it with the 5-way and press to see who asked and choose **Play** or **Not now**.
 - With Wi-Fi connected, opening the board checks your hub. Tiles show **Invite**, **Your turn** or **Invite + turn**. Puzzle challenges appear on the puzzle’s own tile. Open Friends to refresh the board while it’s open.
-- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
+- **Three tabs:** **Words** (crossword, word search, scramble, Word Tiles, Hangman, Five Letters, Groups of Four, Spelling Hive, Letter Square), **Puzzles** (maze, sudoku, Mosaic, Mahjong, Pattern Tiles, Triangles) and **Tables** (Bingo, Mancala, Battleship, Five Dice, Four in a Row, Category Rush, Dots and Boxes, Checkers). Tap a tab, **swipe** left or right, or use the **page keys**; with the 5-way, moving off the end of a row goes to the next tab. The board comes back to the tab you left.
 - **The footer:** **Trophies** (how many you've won, the latest, and the next one with its progress), **This week** (days running, a square for each day, how many you've finished), and on a device joined to a [Device hub](Device-Hub) **Friends** (games waiting on you, invites, and the **Leaderboard** key). Tap a tile for its full page.
 
 On a colour screen each tab has its own colour, the play marks are blue, the trophy and its progress gold, and a day you played green.
@@ -261,6 +261,22 @@ A square of dots, six by six. Take turns joining two dots that are next to each 
 - **Leave** keeps the game for later, or gives up. With two at the table giving up is the other's win; with more, the game goes on without you and your boxes stay yours on the board.
 - The hub keeps the board and checks each line, as in [Five Dice](#five-dice). It needs the hub updated to a version that has it, and this GZreader on every Kindle that plays.
 
+## Checkers
+
+The old game for two, on the dark squares of a board of eight by eight, twelve pieces each. Take all of the other side's pieces, or leave them no move. For two people on your [Device hub](Device-Hub): its card on the **Tables** tab opens **New game with friends…**, **Open game** and **Your online games**.
+
+1. **The hub chooses who goes first.** They have the dark pieces (red on a colour screen); the other has the light ones (yellow). You see the board from your own side: your pieces start at the foot of it, whichever you have. The number by each name is the pieces that player has left.
+2. **On your turn, tap one of your pieces, then the square it goes to.** A piece you can move has a white ring round it. The one you tapped stands on a white square in a heavy frame, and each square it can go to has a dot. Tap another piece to pick that one up instead, or the same piece again to put it down.
+3. **A piece moves one square on a slant, forward,** to an empty square.
+4. **Jump to take.** When one of the other side's pieces is next to yours on a slant with an empty square beyond it, your piece jumps over it and it comes off the board. The square a jump lands on has a ring round its dot. **You must jump when you can**: then only the pieces that can jump have a ring. If the same piece can jump again from where it lands, it must, in the same turn: it's picked up for you, and only where it lands is left to tap.
+5. **A king.** A piece that reaches the far row is crowned (a crown is drawn on it) and its move ends there. A king moves and jumps backward as well as forward, still one square at a time.
+6. **The end.** You win when the other side has no pieces left, or can't move on their turn. Forty moves each with nothing taken and no plain piece moved is a draw.
+
+- **What just happened is marked:** the piece that moved last has a frame in its square, each square it left has an empty frame, and a cross is where a piece was taken. A jump of two or three made while you were away can be followed from them.
+- **With keys:** the 5-way goes through the pieces you can move as the board is read, left to right and on to the next row; up and down go to the nearest row with something to press. **Press** picks a piece up and puts the 5-way on the first square it can go to; **Press** there moves it. Going off the foot of the board reaches **Rules** and **Leave**.
+- **Leave** keeps the game for later, or gives up: the other player wins.
+- The hub keeps the board and checks each move, as in [Five Dice](#five-dice). It needs the hub updated to a version that has it, and this GZreader on every Kindle that plays: an older one says the game needs a newer GZreader.
+
 ## Playing with people on your hub
 
 If a room closes before you join, GZreader refreshes the list. Once the hub reports a game over, the device stops sending moves for it.
@@ -268,7 +284,7 @@ If a room closes before you join, GZreader refreshes the list. Once the hub repo
 On a device joined to a [Device hub](Device-Hub), the menu of **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman** and **Battleship** also has:
 
 - **Your online games**: every game of that kind you have on the hub, as **Invites to you**, **Your turn**, **Their turn** and **Finished lately**. Tap one to open its table. You can have several going at once, with the same person or different people.
-- **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 11; Hangman: up to 3; Battleship: 1; Five Letters: 1; Five Dice: up to 5; Four in a Row: 1; Category Rush: up to 7; Dots and Boxes: up to 3), then **Invite**. In Word Tiles, **A turn within** sets how long each turn may take: a day, 3 days (the first choice), a week, or no limit. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
+- **New game with friends…**: tick who to ask (Word Tiles: up to 3; Mancala: 1; Bingo: up to 11; Hangman: up to 3; Battleship: 1; Five Letters: 1; Five Dice: up to 5; Four in a Row: 1; Category Rush: up to 7; Dots and Boxes: up to 3; Checkers: 1), then **Invite**. In Word Tiles, **A turn within** sets how long each turn may take: a day, 3 days (the first choice), a week, or no limit. The game is made with them asked; it starts once they say yes. Until then it's under Their turn, where you can also **Cancel the invite**.
 - Each game is a card: its board in miniature (Word Tiles), who's playing, whose turn it is, the scores and how long ago. Finished games say whether you won.
 - **A turn that takes too long**: in a Word Tiles game with a turn limit, once someone's turn has taken longer, any other player can choose **More → Skip their turn**. It counts as a pass for them, and the turn goes to the next player still in the game.
 - **Leave game**: in **Your online games**, every game you're in that's still going has **Leave game** on its card. It asks first and says what leaving does:
