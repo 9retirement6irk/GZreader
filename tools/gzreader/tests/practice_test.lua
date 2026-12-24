@@ -133,6 +133,28 @@ P.update(sets,"start")
 sets.hands={{13,14,4,5},{1,2,3,4}}
 sets.deck={1,2,3,4}
 sets.plots={{4,5,6},{7,1,2,3}}
+do
+    local hand=P.update(sets).areas[1]
+    assert(hand.rent==2 and hand.bank_value==2 and not hand.banking)
+    local colour=true
+    package.loaded.gzreader_gamecolour={on=function() return colour end}
+    local art=require("gzreader_cardart")
+    local function face(title,area)
+        return art.face(title,"A&B",{"West","A&B"},false,area)
+    end
+    for _,title in ipairs({"Home","Shop","Park"}) do
+        local body=face(title,hand)
+        assert(body:find("A&amp;B") and body:find(art.districts[2]) and body:find("1 POINT"))
+        assert(not face(title,{}):find("<circle"))
+    end
+    assert(face("Bid",hand):find("PAY 2") and face("Rent",hand):find("UP TO 2"))
+    colour=false
+    assert(not face("Park",hand):find(art.districts[2]))
+    local bank=face("Shop",P.update(sets,"bank").areas[1])
+    assert(bank:find("2 COINS") and not bank:find("1 POINT"))
+    P.update(sets,"bank")
+    package.loaded.gzreader_cardart,package.loaded.gzreader_gamecolour=nil,nil
+end
 P.update(sets,"play:1")
 assert(sets.cash[1]==4 and sets.cash[2]==0)
 P.update(sets,"bank")
