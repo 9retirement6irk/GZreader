@@ -127,7 +127,7 @@ class ComputerPlay(PlayCase):
 
     def test_race_resume_and_private_seats(self):
         from gzhub import computer, tables
-        for kind in ("sharedcross", "sharedhive", "wordrace"):
+        for kind in ("sharedcross", "crossrace", "sharedhive", "wordrace"):
             game, _ = computer.create(self.hub, self.will_id, play.rules(kind))
             gid = game["id"]
             self.hub.db.run("UPDATE games SET created_at=created_at-3600 WHERE id=?", (gid,))
@@ -1533,6 +1533,27 @@ class Tables(PlayCase):
         self.assertEqual((end["state"], end["winner"]), ("over", 1))
         self.assertFalse(end["areas"][0]["act"])
 
+    def test_cross_race(self):
+        from gzhub import tables
+        rules, rng = tables.GAMES["crossrace"], random.Random(12)
+        s = rules.new(6, {}, rng)
+        s["focus"] = [0] * 6
+        rules.act(s, 1, "solve:0", ["?"], rng)
+        self.assertEqual(s["points"], [0] * 6)
+        word = s["puzzle"]["words"][0]["word"]
+        rules.act(s, 3, "solve:0", [word], rng)
+        with self.assertRaises(tables.Refused):
+            rules.act(s, 1, "solve:0", [word], rng)
+        self.assertEqual(s["points"], [0, 0, 0, 1, 0, 0])
+        while not rules.result(s):
+            i = rules.current(s, 4)
+            rules.act(s, 4, "solve:%d" % i, [s["puzzle"]["words"][i]["word"]], rng)
+        self.assertEqual(rules.result(s)["winner"], 4)
+        self.assertEqual(len(rules.view(s, 2, list("ABCDEF"))["seats"]), 6)
+        s["points"] = [1, 0, 1, 0, 2, 0]
+        s["out"] = [4]
+        self.assertIsNone(rules.result(s)["winner"])
+
     def test_shared_cross_rounds(self):
         from gzhub import tables, puzzles
         g, rng = tables.GAMES["sharedcross"], random.Random(12)
@@ -1558,10 +1579,15 @@ class Tables(PlayCase):
                 self.assertFalse(g.waits(state))
 
     def test_shared_cross_page_and_kindle(self):
+        for kind in ("sharedcross", "crossrace"):
+            with self.subTest(kind=kind):
+                self.cross_page_and_kindle(kind)
+
+    def cross_page_and_kindle(self, kind):
         from gzhub import tables
         self.hub.table_rng = random.Random(0)
         kindle = self.kindle(self.maya)
-        status, lobby = self.will.ask("/play/api/start", {"kind": "sharedcross", "invite": [self.maya_id]})
+        status, lobby = self.will.ask("/play/api/start", {"kind": kind, "invite": [self.maya_id]})
         self.assertEqual(status, 200)
         gid = lobby["id"]
         self.assertEqual(kindle("/api/v1/games/%d/join" % gid, {})[0], 200)
@@ -1583,6 +1609,8 @@ class Tables(PlayCase):
         square = both["areas"][0]["marked"][0]
         chosen = kindle(path, {"act": "square", "pick": square})[1]["table"]
         self.assertIn(square, chosen["areas"][0]["marked"])
+        if kind == "crossrace":
+            self.assertEqual(tables.load(self.hub.db, gid)[0]["points"], [1, 1])
 
     def test_mahjong_turns(self):
         from gzhub import tables, tilegames as mj
@@ -1638,6 +1666,42 @@ class Tables(PlayCase):
             self.assertEqual(len(got["table"]["areas"][0]["tiles"]), 78 - i * 2)
         self.assertEqual(tables.load(self.hub.db, gid)[0]["scores"], [1, 1])
 
+    def test_card_theme_collection(self):
+        from gzhub import tables, table_themes
+        from unittest.mock import patch
+        csrf = self.web.csrf()
+        url = "/card-themes"
+        data = dict(action="save", Title="Winter", First="Snow", Second="Ice", Third="Wind", Fourth="Rain")
+        self.assertEqual(self.web.post(url, data)[0], 403)
+        names = ["Winter", "Snow", "Ice", "Wind", "Rain"]
+        with patch.object(self.hub.ai, "ask", return_value=(200, {"text": "\n".join(names)})) as ask:
+            status, preview, _ = self.web.post(url, dict(csrf=csrf, action="generate", wish="a cold day"))
+            self.assertEqual(status, 200)
+            self.assertIn('value="Winter"', preview)
+            self.assertEqual(ask.call_args[0][0]["user_id"], self.will_id)
+        self.web.post(url, dict(data, csrf=csrf, First="Rain"))
+        self.assertFalse(table_themes.collection(self.hub.db, self.will_id))
+        for _ in range(2):
+            self.assertEqual(self.web.post(url, dict(data, csrf=csrf))[0], 303)
+        kindle = self.kindle()
+        endpoint = "/api/v1/games/card-theme"
+        self.assertEqual(kindle(endpoint, dict(names="invalid"))[0], 400)
+        status, saved = kindle(endpoint, dict(names="\n".join(names)))
+        self.assertEqual(status, 200)
+        entry, = kindle("/api/v1/checkin", {})[1]["card_themes"]
+        self.assertEqual(saved, dict(card_themes=[entry], selected=entry["label"]))
+        self.assertEqual(entry["names"], names)
+        self.assertNotIn("Winter", self.maya.get(url)[1])
+        self.maya.post(url, dict(csrf=self.maya.csrf(), action="delete", id=entry["id"]))
+        asked = dict(theme=entry["label"], card_labels=["fake"])
+        self.assertNotIn("card_labels", tables.setup_for("lastcard", asked, self.hub, self.maya_id))
+        self.assertEqual(tables.setup_for("lastcard", asked, self.hub, self.will_id)["card_labels"], names)
+        status, game = self.will.ask("/play/api/start", dict(kind="propertysets", theme=entry["label"], computer="versus"))
+        self.assertEqual(status, 200, game)
+        self.assertEqual(self.web.post(url, dict(csrf=csrf, action="delete", id=entry["id"]))[0], 303)
+        self.assertEqual(kindle("/api/v1/checkin", {})[1]["card_themes"], [])
+        self.assertEqual(tables.load(self.hub.db, game["id"])[0]["theme"], names)
+
     def test_start_preset(self):
         from gzhub import tables
         for key, preset, fields in (("lastcard", "Night Sky", {"computer": "versus"}),
@@ -1669,6 +1733,7 @@ class Tables(PlayCase):
             self.assertEqual(s["turn"], next_seat)
             self.assertEqual(len(s["hands"][1]), 3 if card == 16 else 1)
             self.assertEqual(bool(s.get("backwards")), card == 8)
+            self.assertEqual(g.view(s, 0, ["A", "B", "C"])["areas"][0]["backwards"], card == 8)
 
     def test_property_actions(self):
         from gzhub import tables
@@ -1676,15 +1741,21 @@ class Tables(PlayCase):
         s = rules.new(2, {}, rng)
         rules.act(s, 0, "startgame", None, rng)
         s.update(plots=[[3, 4, 5], [6, 0, 1, 2]], hands=[[12, 13, 3, 4], [0, 3, 5, 6]])
+        hand = rules.view(s, 0, ["A", "B"])["areas"][0]
+        self.assertEqual((hand["bank_value"], hand["rent"], hand["banking"]), (2, 2, False))
+        self.assertNotIn("bank_value", rules.view(s, None, ["A", "B"])["areas"][0])
         rules.act(s, 0, "play:0", None, rng)
         self.assertEqual(s["cash"], [4, 0])
         rules.act(s, 1, "bank", None, rng)
+        self.assertTrue(rules.view(s, 1, ["A", "B"])["areas"][0]["banking"])
+        self.assertFalse(rules.view(s, 0, ["A", "B"])["areas"][0]["banking"])
         rules.act(s, 1, "play:0", None, rng)
         rules.act(s, 0, "play:1", None, rng)
         self.assertEqual(s["cash"], [2, 4])
         self.assertEqual(s["plots"], [[3, 4, 5, 6], [0, 1, 2]])
         # A room dealt before the update is still playable.
         old = dict(n=2, setting=False, theme=s["theme"], turn=0, plots=[[], []], market=[1, 2, 3, 4], deck=[5])
+        self.assertNotIn("bank_value", rules.view(old, 0, ["A", "B"])["areas"][0])
         rules.act(old, 0, "buy:2", None, rng)
         self.assertEqual(old["plots"][0], [3])
 
@@ -5214,11 +5285,14 @@ class BoardGames(PlayCase):
     def test_the_board(self):
         b, cards = self.board()
         self.assertEqual([c["kind"] for c in b["games"]], gameboard.GAMES)
+        self.assertEqual(cards["cross"]["modes"], ["sharedcross", "crossrace"])
+        self.assertEqual(cards["crossrace"]["parent"], "cross")
         self.assertEqual(cards["words"]["modes"], ["wordcoop", "wordrace"])
         self.assertNotIn("computer_time", cards["words"])
+        self.assertNotIn("computer_time", cards["cross"])
         self.assertEqual(cards["wordcoop"]["parent"], "words")
         self.assertEqual(cards["wordrace"]["parent"], "words")
-        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", len(hub_games.TABLE_KINDS) - 8), ("cards", 6)])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
+        self.assertEqual([(t["id"], t["count"]) for t in b["tabs"]], [("words", 9), ("puzzles", 6), ("tables", len(hub_games.TABLE_KINDS) - 9), ("cards", 6)])  # (Bingo, Mancala, Battleship, and the tables the hub referees)
         self.assertEqual((cards["cross"]["how"], cards["cross"]["note"], cards["maze"]["note"], cards["mancala"]["note"]), ("none", "Choose a theme", None, None))
         self.assertEqual((b["going"], b["trophies"]["won"], b["trophies"]["of"], b["trophies"]["next"]["title"]), ([], 0, 54, "Ten down"))
         self.assertEqual((len(b["week"]["days"]), b["week"]["run"], b["friends"]), (7, 0, {"waiting": 0, "invites": 0, "open": 0, "names": []}))

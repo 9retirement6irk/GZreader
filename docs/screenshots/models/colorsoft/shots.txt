@@ -1,4 +1,5 @@
 home
+board
 paper
 games
 catalog

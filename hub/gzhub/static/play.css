@@ -477,7 +477,7 @@
 .play .tcat .ttail { flex: none; max-width: 40%; font-size: 13px; color: var(--soft); text-align: right; }
 .play .tcat .tpts { flex: 0 0 1.6em; font-weight: 700; text-align: right; }
 .gbsheet .gbwhat { margin: 0 0 4px; font-size: 15px; }
-.gbsheet .trules { margin: 0 0 12px; font-size: 15px; line-height: 1.45; }
+.gbsheet .trules { white-space: pre-line; margin: 0 0 12px; font-size: 15px; line-height: 1.45; }
 /* a challenge's results (play.js's challengeDraw) */
 .play .chres h2, .play .chleft h2 { margin: 0 0 6px; }
 .play .playboard.chdone { pointer-events: none; }
@@ -707,22 +707,32 @@ body:has(.gbback) { overflow: hidden; }
 }
 .play [data-board=tripoly] > .note { text-align: center; margin: .3rem 0; }
 .play .tmat.tripoly { display: block; width: min(100%, 26rem); margin: .4rem auto; padding: 0; border: 0; font-family: Georgia, serif; }
-.play .thand.tripoly { gap: .65rem .35rem; margin: .6rem auto; max-width: 43rem; padding: .25rem; }
-.play .thand.tripoly .tcard {
+.play .thand.deck { gap: .65rem .35rem; margin: .6rem auto; max-width: 43rem; padding: .25rem; }
+.play .thand.deck .tcard {
   position: relative; display: block; padding: 0; min-width: 0; min-height: 0; aspect-ratio: 5 / 7;
   width: min(4.35rem, calc((100% - 2.8rem) / 9)); border: 1px solid #444; border-radius: 7%;
   font-family: Georgia, serif; background: #fff; box-shadow: 0 2px 2px #0003;
 }
-.play .thand.tripoly .tcard svg { display: block; width: 100%; height: 100%; }
-.play .thand.tripoly button.tcard:not([aria-pressed=false]) { border-color: #095a98; box-shadow: 0 0 0 2px #095a98; }
-.play .thand.tripoly button.tcard:hover { background: #edf8ff; }
-.play .thand.tripoly .selected { transform: translateY(-.25rem); }
-.play .thand.tripoly .selected::after {
+.play .thand.deck .tcard svg { display: block; width: 100%; height: 100%; }
+.play .thand.deck button.tcard:not([aria-pressed=false]) { border-color: #095a98; box-shadow: 0 0 0 2px #095a98; }
+.play .thand.deck button.tcard:hover { background: #edf8ff; }
+.play .thand.deck .selected { transform: translateY(-.25rem); }
+.play .thand.deck .selected::after {
   content: ""; position: absolute; inset: auto 22% 0; height: 7%; border-radius: 3px 3px 0 0; background: #095a98;
 }
 @container (max-width: 34rem) {
-  .play .thand.tripoly .tcard { width: calc((100% - 1.75rem) / 6); max-width: 4.35rem; }
+  .play .thand.deck .tcard { width: calc((100% - 1.75rem) / 6); max-width: 4.35rem; }
 }
+.play .thand.standard .tcard { width: min(5.4rem, calc((100% - 2.1rem) / 7)); }
+@container (max-width: 34rem) {
+  .play .thand.standard .tcard { width: min(5rem, calc((100% - 1.4rem) / 5)); }
+}
+.play .upcard { margin: .5rem auto 1rem; width: min(6.25rem, 27%); padding: 2px; background: white;
+  border-radius: 6%; box-shadow: 0 0 0 1px #555, 2px 3px white, 2px 3px 0 1px #888, 4px 6px 4px #0004; }
+.play .upcard svg { display: block; width: 100%; font-family: Georgia, serif; }
+.play .thand.fish { row-gap: 1.8rem; padding-bottom: 1.65rem; }
+.play .fish-count { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  font: bold .9rem/1.3 system-ui; color: white; background: #183754; border-radius: 0 0 8px 8px; padding: .1rem .45rem; }
 .thand .tcard strong:not(:only-child) { font-size: 1.65rem; }
 .play .tletters { display: grid; max-width: 29rem; margin: 0 auto .7rem; }
 .play .tletters.wsgrid { max-width: none; }
@@ -733,3 +743,61 @@ body:has(.gbback) { overflow: hidden; }
 .play .tletters .found { background: #78b59266; }
 .play .tletters [aria-pressed=true] { color: white; background: #1c5fa8; }
 .play .tletters .blocked { background: #222; }
+
+/* Illustrated decks. The outer ring, independent of suit, marks playable cards. */
+.play .thand.illustrated { gap: .7rem .45rem; max-width: 37rem; }
+.play .thand.illustrated .tcard {
+  display: block; flex: none; background: #fffbec; border: 0; min-width: 0; min-height: 0;
+  width: min(6.8rem, calc((100% - 1.8rem) / 5)); height: auto; padding: 0; border-radius: 7%;
+  box-shadow: 0 0 0 1px #4446, 0 3px 4px #0002;
+}
+.play .thand.illustrated.propertysets {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 8.5rem)); gap: .8rem; padding: .25rem; margin-block: .4rem;
+}
+.play [data-board=propertysets] > .note { text-align: center; margin: .4rem 0; }
+.play .thand.illustrated.propertysets .tcard {
+  width: 100%; background: #fffefa;
+  box-shadow: 0 0 0 1px #0004, 0 2px 3px #0002;
+}
+.play .thand.illustrated.propertysets button.tcard { box-shadow: 0 0 0 1px #14181e, 0 3px 0 #14181e; }
+.play .thand.illustrated.propertysets button.tcard:active { transform: translateY(2px); }
+@container (max-width: 30rem) {
+  .play .thand.illustrated.propertysets { grid-template-columns: repeat(2, minmax(0, 8rem)); }
+  .play [data-board=propertysets] table.tsheet :is(th, td) { padding-block: 2px; }
+}
+.play .thand.illustrated svg { width: 100%; display: block; }
+.play .thand.illustrated button.tcard { box-shadow: 0 0 0 2px #0c6cba, 0 4px 4px #0004; }
+.play .thand.illustrated button.tcard:hover { transform: translateY(-3px); }
+.play .thand.illustrated.tdiscard .tcard { width: min(8.25rem, 40%); box-shadow: 1px 3px 0 #a8916c, 2px 6px 8px #0003; }
+.play .thand.illustrated:not(.tdiscard):has(button) > span { opacity: .68; }
+
+.play .playboard:has(.rally) { container-type:inline-size; max-width:36rem; margin-inline:auto; }
+.play .rally { position:relative; aspect-ratio:600/490; overflow:hidden; color:white; border-radius:12px 12px 0 0;
+  background:radial-gradient(ellipse,#ff6343,#be1d26 59%,#631426); font:bold 3.5cqw Arial,sans-serif; }
+.rally>svg { width:100%; display:block; }
+.rally>div,.play .rally button { position:absolute; }
+.play .rally .rback { display:grid; place-items:center; width:8.6%; min-width:0; min-height:0; height:auto;
+  aspect-ratio:5/7; border-radius:9%; padding:0; border:.5cqw solid ivory; box-shadow:0 0 0 1px black,0 3px 3px #0005;
+  background:repeating-linear-gradient(50deg,#1c253b 0 3px,#304064 3px 4px); color:white; font:italic 900 3cqw Arial; }
+.play .rally .stock { width:15.2%; font-size:5cqw; }
+.play .rally button.stock { outline:.85cqw solid #ffda58; }
+.rback::before { content:""; position:absolute; width:62%; aspect-ratio:1; transform:rotate(45deg); background:#d7402a; border:1px solid white; border-radius:15%; }
+.rback::after { content:"LC"; position:relative; transform:rotate(-13deg); letter-spacing:-.08em; }
+.rseat,.rturn,.rmatch { white-space:nowrap; max-width:90%; text-overflow:ellipsis; overflow:hidden; }
+.rseat { display:flex; align-items:center; gap:1cqw; background:#181c25; border-radius:6cqw; padding:.6cqw; max-width:26%; box-shadow:0 0 0 1px white; }
+.rseat span { overflow:hidden; text-overflow:ellipsis; }
+.rseat svg,.rseat b { flex:none; width:6cqw; }
+.rseat b { border-radius:50%; background:white; color:#151515; line-height:6cqw; text-align:center; }
+.rseat.active,.rturn { background:#ffda59; color:#151515; }
+.rturn { padding:1.3cqw 4cqw; border:2px solid black; border-radius:5px; box-shadow:0 2px black; font-size:4cqw; font-style:italic; }
+.rmatch { font-size:4cqw; }
+.play .rally .thand.tdiscard { width:17.5%; top:54%; left:60%; transform:translate(-50%,-50%) rotate(9deg); padding:0; margin:0; background:none; }
+.play .rally .thand.tdiscard .tcard { width:100%; }
+.play .rack { background:linear-gradient(#861923,#491020); color:white; border-radius:0 0 12px 12px; overflow:hidden; }
+.play .rack .thand { margin:0; padding:6cqw 2cqw 5cqw; gap:4cqw 2%; }
+.play .rack .thand.illustrated .tcard { width:17%; opacity:1; position:relative; }
+.play .rack .thand.illustrated button.tcard { box-shadow:0 0 0 .6cqw #ffda59,0 0 0 .85cqw #111; }
+.play .rack button.tcard:after { content:"✓"; position:absolute; right:-7%; top:-9%; background:#ffda59; color:black;
+  border:1px solid black; width:5cqw; line-height:5cqw; border-radius:50%; font:bold 4cqw/5cqw Arial; }
+.rcount { background:#20161b; padding:1.5cqw; text-align:center; font:bold 3.1cqw Arial; }
+.playcard:has(.rally) > .status { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }

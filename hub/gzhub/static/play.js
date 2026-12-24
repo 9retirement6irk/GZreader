@@ -288,7 +288,7 @@
     PIC.mahjong(g);
     svg("path", { d: "M74 57h18l-6 -6m6 6l-6 6", stroke: "#111", "stroke-width": 3, fill: "none" }, g);
   };
-  PIC.sharedcross = PIC.cross;
+  PIC.sharedcross = PIC.crossrace = PIC.cross;
   PIC.wordcoop = function (g) {
     PIC.words(g);
     [66, 82].forEach(function (cx) {
@@ -909,11 +909,16 @@
         preset.addEventListener("change", function () { remember("theme-" + c.kind, preset.value); });
         wrap.appendChild(label);
         wrap.appendChild(preset);
+        if (!guestLink && (c.kind === "lastcard" || c.kind === "propertysets")) {
+          var make = el("a", null, "Manage card themes");
+          make.href = prefix + "/card-themes";
+          wrap.appendChild(make);
+        }
         box.appendChild(wrap);
       }
       function selectedTheme() { return preset && preset.value; }
-      var shared = c.kind === "sharedcross" || c.kind === "sharedhive";
-      var options = c.kind === "wordcoop" ? ["team"] : shared ? ["team", "versus"] : ["versus"];
+      var shared = c.kind === "crossrace" || c.kind === "sharedhive";
+      var options = c.kind === "wordcoop" || c.kind === "sharedcross" ? ["team"] : c.kind === "sharedhive" ? ["team", "versus"] : ["versus"];
       options.forEach(function (mode) {
         var cpu = el("button", "gbtilebtn");
         cpu.type = "button";
@@ -1711,11 +1716,32 @@
     });
     (middle[n] || []).forEach(function (y) { pip(g, c.code, 50, y, y > 70 ? -size : size); });
   }
+  function standardCard(card, c, fish) {
+    // Go Fish groups cards by rank. The suit on the front is decorative.
+    var i = "A23456789TJQK".indexOf(c.t === "10" ? "T" : c.t);
+    cardFace(card, { t: c.t, suit: c.suit, act: c.act, code: fish ? "SHCD"[i % 4] : c.suit[0] });
+    if (fish) {
+      card.setAttribute("aria-label", c.t + " " + c.suit);
+      card.appendChild(el("b", "fish-count", c.suit));
+    }
+  }
   AREAS.hand = function (t, a, board) {
     if (a.id === "tripoly" && a.mat) return tripolyMat(a, board);
     if (a.caption) board.appendChild(el("p", "note", a.caption));
     var hand = el("div", a.mat ? "tmat" : "thand");
+    var fish = t.kind === "gofish";
+    var classic = (fish || t.kind === "crazyeights" || t.kind === "rummy") && a.cards.length && a.cards[0].suit;
+    if (classic || a.id === "tripoly") hand.classList.add("deck");
+    if (classic) hand.classList.add("standard");
+    if (fish && classic) hand.classList.add("fish");
     if (a.id === "tripoly") hand.classList.add("tripoly");
+    if (a.upcard) {
+      var top = el("div", "upcard");
+      standardCard(top, a.upcard, false);
+      board.appendChild(top);
+    }
+    var themed = (t.kind === "lastcard" || t.kind === "propertysets") && window.cardArt;
+    if (themed) hand.classList.add("illustrated", t.kind);
     if (a.id === "discard") {
       hand.classList.add("tdiscard");
       hand.setAttribute("role", "group");
@@ -1729,6 +1755,10 @@
       if (c.act && typeof c.selected === "boolean") card.setAttribute("aria-pressed", String(c.selected));
       if (a.id === "tripoly") {
         cardFace(card, c);
+      } else if (classic) {
+        standardCard(card, c, fish);
+      } else if (themed) {
+        window.cardArt(card, c.t, c.suit, a.suits || [], t.kind === "lastcard", a);
       } else {
         var action = a.id === "discard" && /^(\d+) (.+)$/.exec(c.t);
         card.appendChild(el("strong", null, action ? action[1] : c.t));
@@ -1751,9 +1781,13 @@
     head.appendChild(el("th"));
     a.cols.forEach(function (c) { head.appendChild(el("th", (c.me ? "me" : "") + (c.turn ? " turn" : ""), c.me ? "You" : c.t)); });
     table.appendChild(head);
-    a.rows.forEach(function (r) {
+    a.rows.forEach(function (r, row) {
       var tr = el("tr", (r.bold ? "bold" : "") + (r.rule ? " rule" : ""));
-      tr.appendChild(el("th", null, r.t));
+      var heading = el("th", null, r.t);
+      if (t.kind === "propertysets" && row < 4 && window.cardArt) {
+        heading.style.borderLeft = "8px solid " + window.cardArt.districts[row];
+      }
+      tr.appendChild(heading);
       r.cells.forEach(function (c, i) {
         var td = el("td", a.cols[i] && a.cols[i].me ? "me" : null);
         if (c.act) {
@@ -2236,10 +2270,83 @@
     });
     board.appendChild(row);
   }
+  // The seats run clockwise starting just after the viewer at the bottom.
+  function rally(t, board) {
+    var pile = t.areas.find(a => a.id === "discard");
+    var hand = t.areas.find(a => a.id === "lastcard");
+    if (!pile || !pile.cards.length || !hand || !window.cardArt) return false;
+    var field = el("div", "rally");
+    board.appendChild(field);
+    function at(node, x, y, angle) {
+      node.style.left = x / 6 + "%";
+      node.style.top = y / 4.9 + "%";
+      node.style.transform = "translate(-50%,-50%) rotate(" + angle + "deg)";
+      field.appendChild(node);
+      return node;
+    }
+    var rays = svg("svg", {viewBox:"0 0 600 490", "aria-hidden":"true"}, field);
+    for (var r = 0; r < 38; r++) {
+      svg("path", {d:"M-25 -570L0 -" + (155 + r % 5 * 37) + " 33 -550Z",
+        transform:"translate(300 263) rotate(" + r*360/38 + ")", fill:"#270721", opacity:r%2 ? .32 : .14}, rays);
+    }
+    var arc = svg("g", {transform:"translate(120 124)" + (pile.backwards ? " translate(360 0) scale(-1 1)" : "")}, rays);
+    [0,180].forEach(function (angle) {
+      svg("path", {transform:"rotate("+angle+" 180 145)", fill:"#ffcf62",
+        d:"M18 119C44 -5 257 -34 331 83L351 66 340 127 282 103 307 94C256 -3 63 2 18 119Z"}, arc);
+    });
+    function back(x,y,angle,cls,draw) {
+      var node = at(el(draw ? "button" : "div","rback "+cls),x,y,angle);
+      if (draw) {
+        node.type="button";
+        node.setAttribute("aria-label",draw.label);
+        node.onclick = function () { tableSend(t,draw.id); };
+      } else node.setAttribute("aria-hidden","true");
+    }
+    var others = t.seats.slice(t.me+1).concat(t.seats.slice(0,t.me));
+    var sides = others.length >= 3;
+    var across = others.length - (sides ? 2 : 0);
+    others.forEach(function (p,i) {
+      var side = sides && (i===0 || i===others.length-1);
+      var x = side ? (i ? 518 : 82) : (i-(sides ? 1 : 0)+.5)*600/across;
+      var n = p.out ? 0 : Math.min(5,parseInt(p.text,10)||0);
+      for (var j=0;j<n;j++) {
+        var d = j-(n-1)/2;
+        back(side ? (i ? 545 : 55)+d*5 : x+d*24,side ? 232+d*22 : 87+d*d,
+          (side ? (i ? -75 : 75) : 0)+6*d,"");
+      }
+      var seat = at(el("div","rseat"+(p.turn ? " active" : "")),x,side ? 120 : 33,0);
+      var badge = svg("svg",{viewBox:"0 0 40 40","aria-hidden":"true"},seat);
+      var id = (t.me+i+1)%t.seats.length;
+      svg("circle",{cx:20,cy:20,r:20,fill:["#e57940","#80b3dc","#c895d4","#60c69e","#ffce63","#fa8491"][id]},badge);
+      svg("path",{fill:"#fff6dc",stroke:"#141521","stroke-width":2,d:[
+        "M5 6L15 12H25L35 6 31 27 20 35 9 27Z","M6 9L20 14 34 9V22A14 14 0 0 1 6 22Z",
+        "M12 17Q4 -2 14 4L20 15 26 4Q36 -2 28 17Q40 34 20 35Q0 34 12 17"][id%3]},badge);
+      svg("path",{d:"M14 19V22M26 19V22M18 26H22L20 28Z",stroke:"#141521","stroke-width":3},badge);
+      seat.appendChild(el("span",null,p.name));
+      seat.appendChild(el("b",null,p.out ? "–" : p.text));
+    });
+    var draw = (t.buttons || []).find(b => b.id==="draw" && b.label!=="Pass");
+    for (var k=3;k>=0;k--) back(230+k,265+k*3,-9,"stock",k===0 && draw);
+    AREAS.hand(t,pile,field);
+    var who = others.find(p => p.turn);
+    at(el("div","rturn",t.state==="over" ? "GAME OVER" : t.my_turn ? "YOUR TURN" : (who ? who.name + "’s turn" : "Waiting")),300,418,-3);
+    at(el("div","rmatch",t.status),300,466,0);
+    var rack = el("div","rack");
+    board.appendChild(rack);
+    AREAS.hand(t,hand,rack);
+    var cards = rack.querySelectorAll(".tcard");
+    if (cards.length<=5) cards.forEach(function (c,i) {
+      var d=i-(cards.length-1)/2;
+      c.style.transform="translateY("+ (d*d*3-(c.tagName==="BUTTON"?10:0)) +"%) rotate("+d*6+"deg)";
+    });
+    rack.appendChild(el("div","rcount","You · "+cards.length+(cards.length===1?" card":" cards")+(pile.theme ? "   /   "+pile.theme : "")));
+    return true;
+  }
   function tableBoard(s, board) {
     var t = s.table;
     board.classList.add("ttable");
     if (t.note && t.state !== "lobby") board.appendChild(el("p", "tnote", t.note));
+    if (t.kind === "lastcard" && rally(t, board)) return;
     if (t.state !== "lobby") tableSeats(t, board);
     (t.areas || []).forEach(function (a) { (AREAS[a.type] || function () {})(t, a, board); });
   }
@@ -2247,6 +2354,7 @@
   async function makeTableTheme(t, b) {
     var model = window.LanguageModel;
     var game = gameId, answer = "";
+    var saving = !guestLink && (t.kind === "lastcard" || t.kind === "propertysets");
     if (model && model.create) {
       var wish = window.prompt("Describe the theme for your browser's AI.");
       if (!wish) return;
@@ -2262,6 +2370,7 @@
     }
     if (gameId !== game || !state.table || state.table.rev !== t.rev) return;
     var text = window.prompt((answer ? "Check the names before sharing." : "Enter your own theme. AI generation needs a supported browser or Kindle.") +
+      (saving ? " Save to Customization and share at this table." : "") +
       " Enter the title and four short names separated by commas.", answer.trim().split(/\r?\n/).join(", "));
     if (text && text.trim()) tableSend(t, b.id, text.split(",").map(function (s) { return s.trim(); }).join("\n"));
   }
