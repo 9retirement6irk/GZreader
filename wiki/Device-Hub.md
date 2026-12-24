@@ -173,6 +173,12 @@ On **Users** a manager adds the household (the last card):
 - A person's **Account** has rename, manager or member, password and remove.
 - **Managers** see and manage every device. **Members** see their own page.
 
+### Removing a game guest
+
+Open **Users → Guest profiles** or follow **Guest profiles** under **Games → Players**. Managers see every guest and who invited them. Members see only their own guests. The computer and household accounts stay off this list.
+
+Choose **Remove guest → Confirm removal** to cancel pending invitations, disable the guest’s links and free up their name. If they’re playing, finish or close those games first. The profile links to any of those games you can open.
+
 ## Adding a device
 
 1. In the hub, press **Add a Kindle** on the person's card. It shows a code (good for 15 minutes).
