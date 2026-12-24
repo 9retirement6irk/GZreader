@@ -1419,6 +1419,39 @@ def shared_wifi_html():
             '<div data-vault-wifi>%s</div></div>' % (WIFI_ICON, locked_html("the Wi-Fi networks")))
 
 
+def guest_profiles(config, user, csrf, profiles, removed=False, error=None):
+    pre = escape(config.prefix)
+    parts = ['<div class="userhead"><a href="%s/" class="iconbtn" aria-label="Back to users">%s</a>'
+             '<h1>Guest profiles</h1></div>' % (pre, icon("back", 20, 2))]
+    if error:
+        parts.append('<p class="flash err" role="alert">%s</p>' % escape(error))
+    elif removed:
+        parts.append('<p class="flash ok" role="status">Guest profile removed.</p>')
+    if not profiles:
+        parts.append('<p class="note">No guest profiles yet.</p>')
+    parts.append('<div class="grid">')
+    for guest in profiles:
+        name = escape(guest["name"])
+        parts.append('<section id="guest-%d" class="card pad" style="overflow-wrap:anywhere"><h2>%s</h2>'
+                     '<p>Guest of %s<br><span class="note">Last active %s</span></p>'
+                     % (guest["user_id"], name, escape(guest["host_name"]), ago(guest["last_used"])))
+        if guest["playing"]:
+            parts.append('<p>Finish or close this guest’s games before removing them.</p>')
+            for game in guest["games"]:
+                parts.append('<p><a href="%s/games/%d">%s #%d</a></p>'
+                             % (pre, game["id"], escape(game_name(game["kind"])), game["id"]))
+        else:
+            parts.append('<details><summary>Remove guest</summary>'
+                         '<p>Remove <b>%s</b>? This cancels pending invitations and disables all their guest links.</p>'
+                         '<form method="post" action="%s/users/guests/remove">%s'
+                         '<input type="hidden" name="profile" value="%s">'
+                         '<button class="danger">Confirm removal</button></form></details>'
+                         % (name, pre, hidden(csrf), escape(guest["profile"])))
+        parts.append('</section>')
+    parts.append('</div>')
+    return page(config, "Guest profiles", "".join(parts), user, csrf, "users")
+
+
 def users_page(config, user, csrf, entries, view=None, section=None, notice=None, error=None, hub_backups=None):
     """Users: everyone's card (a member: their own), and each person's page (Kindles, sign-ins, daily paper, account).
 
@@ -1434,6 +1467,8 @@ def users_page(config, user, csrf, entries, view=None, section=None, notice=None
         parts.append('<p class="flash ok" role="status">%s</p>' % escape(notice))
     if error:
         parts.append('<p class="flash err" role="alert">%s</p>' % escape(error))
+    parts.append('<p><a class="button plain" href="%s/users/guests">%sGuest profiles</a></p>'
+                 % (escape(config.prefix), icon("users", 18)))
     parts.append('<p class="flash" id="vault-notice" role="status" hidden></p>')
     if manager:
         cards = [user_card(config, user, csrf, entry, entry["person"]["id"] == user["id"]) for entry in entries]
@@ -1741,8 +1776,9 @@ def games_page(config, user, csrf, people, games, recent=None, household=None, n
                        escape("%d played · %d won%s" % (p["played"], p["won"], (" · %d going" % p["going"]) if p["going"] else "")))
                     for p in sorted(players or [], key=lambda p: (p["guest"], p["name"].lower())))
     people_card = ('<div class="card pad" id="players" style="margin-top:24px"><h2 style="display:flex;align-items:center;gap:8px">%sPlayers</h2>'
-                   '<div class="playerlist">%s</div><p class="note">Games played with people on the hub. Open someone for their stats.</p></div>'
-                   % (icon("users", 20), chips)) if chips else ""
+                   '<div class="playerlist">%s</div><p class="note">Games played with people on the hub. Open someone for their stats.</p>'
+                   '<a href="%s/users/guests">Guest profiles</a></div>'
+                   % (icon("users", 20), chips, escape(config.prefix))) if chips else ""
     settings = ""
     if household is not None:
         ticks = "".join('<label class="tick"><input type="checkbox" name="on_%s" value="1"%s>%s%s</label>'
