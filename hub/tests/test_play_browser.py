@@ -94,7 +94,8 @@ def main():
         w.locator(".gbtab.on").focus()
         w.keyboard.press("ArrowRight")
         w.wait_for_selector(".gbtab.on[data-tab=puzzles]")
-        check(w.locator(".gbcard").count() == 6, "the Puzzles tab, by the arrow key")
+        check(w.locator(".gbcard").count() == 7 and w.locator(".gbcard[data-card=meowdoku] use").count() == 1,
+              "the Puzzles tab, by the arrow key, includes Meowdoku")
         w.click(".gbtab[data-tab=tables]")
         w.click(".gbcard[data-card=mancala]")
         w.wait_for_selector(".gbsheet")
@@ -652,6 +653,26 @@ def main():
         sent(w, w.mouse.up)
         w.wait_for_selector("text=Out! You found the way.")
         shot(w, "play-maze-desktop")
+
+        step_is("Meowdoku")
+        new_game(m, "meowdoku", level="normal")
+        cats = kept(maya_id, "meowdoku")["meowdoku"]
+        check(m.locator(".mtrack svg").count() == 10 and m.locator(".mcell").count() == 100,
+              "one cat per color on a ten by ten board")
+        fits(m, "Meowdoku")
+        cell = ".mcell[data-cell='%d']" % (cats["answer"].index("C") + 1)
+        m.tap(cell)
+        m.wait_for_selector(cell + "[data-state=x]")
+        m.tap("[data-tool=cat]")
+        m.tap(cell)
+        m.wait_for_selector(cell + "[data-state=C]")
+        check(m.locator(".mcell[data-state=X]").count() >= 18, "row and column crossed off")
+        check(m.locator(".mcell use[href='#cat-1']").first.evaluate("e => e.getBBox().width > 0"), "cat artwork visible")
+        m.tap("[data-tool=hint]")
+        m.wait_for_selector(":nth-match(.mtrack .found, 2)")
+        shot(m, "play-meowdoku-phone")
+        m.reload()
+        m.wait_for_selector(cell + "[data-state=C]")
 
         step_is("the sudoku")
         # the sudoku, on Maya's phone: a square, then a number on the pad (or the keys)

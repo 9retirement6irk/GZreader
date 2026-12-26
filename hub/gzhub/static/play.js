@@ -157,6 +157,9 @@
     svg("circle", { cx: 31, cy: 13, r: 2.6, fill: "#111" }, g);
     svg("rect", { x: 67, y: 64, width: 4, height: 4, fill: "#999" }, g);
   };
+  PIC.meowdoku = function (g) {
+    svg("use", { href: "#cat-1", x: 16, y: 3, width: 68, height: 68 }, g);
+  };
   PIC.sudoku = function (g) {
     for (var k = 0; k <= 6; k++) {
       var w = k % 3 === 0 ? 1.8 : 0.6;
@@ -3816,6 +3819,177 @@
     var a = el("button", "plain", "Start again");
     a.addEventListener("click", function () { if (window.confirm("Back to the start of the maze?")) soloSend("clear"); });
     tools.appendChild(a);
+  };
+
+  // Meowdoku. Pencil marks are reversible. A guess either finds a cat or costs a fish.
+  var meow;
+  SOLO_FRESH.meowdoku = function () { meow = {tool:"mark", last:0, note:""}; };
+  function catIcon(parent, shape) {
+    var icon = svg("svg", { viewBox:"0 0 100 100", "aria-hidden":"true" }, parent);
+    svg("use", { href:"#cat-" + shape, width:100, height:100 }, icon);
+    return icon;
+  }
+  SOLO.meowdoku = function (s, board) {
+    if (!meow) SOLO_FRESH.meowdoku();
+    var g = s.game, n = g.n, fill = g.fill.split(""), found = {}, buttons = [];
+    var names = ["pink", "green", "orange", "violet", "teal", "brown", "slate", "yellow", "blue", "magenta"];
+    var box = el("div", "meow");
+    box.style.setProperty("--n", n);
+    board.appendChild(box);
+    var stats = el("div", "mstats");
+    function stat(title, value) {
+      var badge = el("div", "", title);
+      badge.appendChild(el("b", "", value));
+      stats.appendChild(badge);
+    }
+    stat("Level", g.stage);
+    var lives = el("div", "mfish");
+    lives.setAttribute("aria-label", g.lives + " of 3 lives left");
+    for (var k = 0; k < 3; k++) {
+      var fish = catIcon(lives, 2);
+      if (k >= g.lives) fish.style.opacity = ".16";
+    }
+    stats.appendChild(lives);
+    stat("Score", g.score);
+    box.appendChild(stats);
+    var rules = el("div", "mrules");
+    ["One per color", "One per row and column", "No touching, even diagonally"].forEach(function (rule, k) {
+      var item = el("div"), demo = el("span");
+      demo.setAttribute("aria-hidden", "true");
+      for (var i = 0; i < 9; i++) {
+        var blocked = k === 0 ? i < 4 || i === 6 : k === 1 ? i % 3 === 1 || Math.floor(i / 3) === 1 : true;
+        var square = el("i", blocked || i === 4 ? "dark" : "");
+        if (i === 4) catIcon(square, 1);
+        else if (blocked) catIcon(square, 3);
+        demo.appendChild(square);
+      }
+      item.appendChild(demo);
+      item.appendChild(el("b", "", rule));
+      rules.appendChild(item);
+    });
+    box.appendChild(rules);
+    var track = el("div", "mtrack"), grid = el("div", "mgrid");
+    fill.forEach(function (v, i) { if (v === "C") found[g.regions[i]] = true; });
+    track.setAttribute("aria-label", Object.keys(found).length + " of " + n + " cats found");
+    for (var j = 0; j < n; j++) {
+      var slot = el("span", found[j] ? "found" : "");
+      slot.style.color = g.palette[j];
+      catIcon(slot, found[j] ? 1 : 5);
+      track.appendChild(slot);
+    }
+    box.appendChild(track);
+    grid.setAttribute("aria-label", "Find the " + n + " cats");
+    box.appendChild(grid);
+    var feedback = el("p", "mnote");
+    feedback.setAttribute("role", "status");
+    function message() {
+      feedback.textContent = g.done ? "All " + n + " cats found! Level complete." : !g.lives ? "Out of fish! Retry this level." :
+        meow.note || (meow.tool === "cat" ? "Choose a square to look for a cat." : "Tap to mark or erase. Double-tap to find a cat.");
+    }
+    message();
+    function paint(b, i) {
+      var v = fill[i];
+      clear(b);
+      b.dataset.state = v;
+      b.setAttribute("aria-label", "Row " + (Math.floor(i / n) + 1) + ", column " + (i % n + 1) + ", " + names[g.regions[i]] +
+        ", " + (v === "C" ? "cat" : v === "X" ? "ruled out" : v === "x" ? "marked" : "empty"));
+      if (v !== ".") catIcon(b, v === "C" ? 1 : v === "X" ? 3 : 4);
+    }
+    function play(i, action) {
+      if (soloBusy || !g.lives || g.done || (s.challenge && !challengeLive())) return;
+      if (action !== "hint" && (fill[i] === "X" || fill[i] === "C")) return;
+      meow.note = "";
+      if (action === "mark") {
+        fill[i] = fill[i] === "." ? "x" : ".";
+        paint(buttons[i], i);
+        message();
+        soloPush(action, {i:i + 1});
+      } else {
+        meow.last = 0;
+        var keyboard = buttons[i] && buttons[i].matches(":focus-visible");
+        soloPush(action, action === "hint" ? {} : {i:i + 1}, function (result) {
+          meow.note = result.miss ? "No cat there. You lost a fish." : action === "hint" ? "One cat revealed." : "Found a cat! +25";
+          meow.focus = result.i;
+          setTimeout(function () {
+            if (queueBusy || soloBusy) return;
+            soloDraw();
+            var recent = keyboard && root.querySelector(".mcell.recent");
+            if (recent) recent.focus();
+          }, 0);
+        });
+      }
+    }
+    var drag;
+    fill.forEach(function (v, i) {
+      var b = el("button", "mcell");
+      b.type = "button";
+      b.dataset.cell = i + 1;
+      b.style.backgroundColor = g.palette[g.regions[i]];
+      b.disabled = g.done || !g.lives;
+      if (meow.focus === i + 1) b.classList.add("recent");
+      buttons.push(b);
+      paint(b, i);
+      b.addEventListener("click", function (e) {
+        if (e.detail && drag && drag.moved) return;
+        var now = Date.now();
+        var twice = e.detail && meow.last === i + 1 && now - meow.time < 415;
+        meow.last = i + 1;
+        meow.time = now;
+        play(i, twice ? "cat" : meow.tool);
+      });
+      b.addEventListener("pointerdown", function () {
+        drag = {start:i, mark:fill[i] !== "x", moved:false};
+      });
+      b.addEventListener("keydown", function (e) {
+        var next = {ArrowLeft:i-1, ArrowRight:i+1, ArrowUp:i-n, ArrowDown:i+n}[e.key];
+        if (next !== undefined) { e.preventDefault(); if (buttons[next]) buttons[next].focus(); }
+        else if (e.key.toLowerCase() === "c") play(i, "cat");
+        else if (e.key.toLowerCase() === "x") play(i, "mark");
+      });
+      grid.appendChild(b);
+    });
+    grid.addEventListener("pointermove", function (e) {
+      if (!drag || !e.buttons || meow.tool !== "mark") return;
+      var target = document.elementFromPoint(e.clientX, e.clientY);
+      var cell = target && target.closest(".mcell");
+      if (!cell) return;
+      var i = Number(cell.dataset.cell) - 1;
+      if (drag.start === i && !drag.moved) return;
+      function stroke(k) { if (fill[k] === (drag.mark ? "." : "x")) play(k, "mark"); }
+      if (!drag.moved) { stroke(drag.start); drag.moved = true; meow.last = 0; }
+      stroke(i);
+    });
+    if (g.lives && !g.done) {
+      var actions = el("div", "mactions");
+      [["mark", "Mark", 4], ["cat", "Find cat", 1], ["hint", "Hint"]].forEach(function (a) {
+        var btn = el("button", "plain");
+        btn.dataset.tool = a[0];
+        if (a[2]) { catIcon(btn, a[2]); btn.setAttribute("aria-pressed", String(a[0] === meow.tool)); }
+        btn.appendChild(el("span", "", a[1]));
+        btn.addEventListener("click", function () {
+          if (a[0] === "hint") { play(null, "hint"); return; }
+          meow.last = 0;
+          meow.note = "";
+          meow.tool = a[0];
+          Array.from(actions.querySelectorAll("[aria-pressed]")).forEach(function (key) {
+            key.setAttribute("aria-pressed", String(key === btn));
+          });
+          message();
+        });
+        actions.appendChild(btn);
+      });
+      box.appendChild(actions);
+    }
+    box.appendChild(feedback);
+  };
+  SOLO_TOOLS.meowdoku = function (s, tools) {
+    if (!s.game || s.game.done) return;
+    var retry = el("button", s.game.lives ? "plain" : "", s.game.lives ? "Start again" : "Retry level");
+    retry.addEventListener("click", function () {
+      if (queueBusy || (s.game.lives && !window.confirm("Clear this board and get three fish back?"))) return;
+      soloSend("clear", {}, SOLO_FRESH.meowdoku);
+    });
+    tools.appendChild(retry);
   };
 
   // The sudoku: choose a square, then a number (the pad, or the keys).

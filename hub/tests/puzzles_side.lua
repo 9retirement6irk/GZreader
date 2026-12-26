@@ -127,6 +127,9 @@ for _i, c in ipairs(cases) do
             local pz = onSet(made.set)
             r = { kind = made.kind, day = made.set.day, title = made.set.title }
             if made.kind == "sudoku" then r.sudoku = Pz.daySudoku(pz).given
+            elseif made.kind == "meowdoku" then
+                local m = require("gzreader_meowdoku").game(made.set)
+                r.regions, r.answer = m.regions, m.answer
             elseif made.kind == "maze" then
                 local size = made.set.maze_size
                 r.maze, r.size = list(Pz.dayMaze(pz, size.cols, size.rows).cells), list({ size.cols, size.rows })
@@ -160,7 +163,7 @@ for _i, c in ipairs(cases) do
         for id in pairs(st.unlocked) do r.unlocked[#r.unlocked + 1] = id end
         table.sort(r.unlocked)
         for _j, h in ipairs(st.history) do r.history[#r.history + 1] = list({ h.k, h.s or false, h.src or false }) end
-        for _j, kind in ipairs({ "cross", "words", "scramble", "maze", "sudoku" }) do
+        for _j, kind in ipairs({ "cross", "words", "scramble", "maze", "sudoku", "meowdoku" }) do
             local how, set = Board.progress(plugin, kind)
             r.progress[kind] = how
             if set then
@@ -177,6 +180,7 @@ for _i, c in ipairs(cases) do
                     r.scramble_done, r.scramble_at = Pz.scrambleDone(sc), sc.at
                 end
                 if kind == "sudoku" then r.sudoku_fill = Pz.daySudoku(pz).fill end
+                if kind == "meowdoku" then r.meowdoku_fill = require("gzreader_meowdoku").game(set).fill end
                 if kind == "maze" then
                     local fixed = set.maze_size or {}
                     local at = select(2, Pz.dayMaze(pz, fixed.cols or 12, fixed.rows or 15))
