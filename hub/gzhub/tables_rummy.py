@@ -139,7 +139,11 @@ class Rummy(tables.Rules):
                 if c in legal:
                     card["act"] = "drop:" + c
                 cards.append(card)
-            areas.append(dict(type="hand", cards=cards))
+            hand_view = dict(type="hand", cards=cards)
+            if state["pile"]:
+                top = state["pile"][-1]
+                hand_view["upcard"] = dict(t=face(top), suit=SUITS[top[1]])
+            areas.append(hand_view)
             lines = ["Unmatched points • %d" % points]
             for group in groups:
                 if group[0][1] == group[1][1]:

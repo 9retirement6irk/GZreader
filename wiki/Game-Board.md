@@ -283,6 +283,8 @@ The old game for two, on the dark squares of a board of eight by eight, twelve p
 
 ## Crazy Eights
 
+Crazy Eights, Go Fish and Rummy use traditional card faces with corner ranks, suit pips and two-ended court portraits. Hearts and diamonds are red on colour screens. Crazy Eights and Rummy show the top discard above your hand when the pile has a card.
+
 On **Cards**, invite up to five friends or start an open game. Anyone can join from a Kindle or the hub’s **Play** page. Each player sees their own hand and a count beside each name.
 
 - Two players get seven cards each. With three to six players, everyone gets five.
@@ -294,6 +296,7 @@ On **Cards**, invite up to five friends or start an open game. Anyone can join f
 
 Choose **Cards → Go Fish** on a Kindle or the hub’s Play page. With two or three players everyone gets seven cards. With four to six everyone gets five.
 
+- One face represents each rank. The number below it shows how many you have. The pictured suit is decorative.
 - Pick someone to ask, then press a rank in your hand. If only one person has cards to ask for, you go straight to picking a rank.
 - They give you every card of that rank. If they have none, you draw from the pond if you can. Find what you asked for either way and you get another turn.
 - Four of one rank make a book. Empty hands draw one card while the pond lasts. Once all cards are in books, whoever has most books wins.
@@ -371,11 +374,19 @@ Choose **Puzzles → Mahjong Turns**. Select two matching free tiles. Free tiles
 
 After you take a pair the next person plays. If the board has no available pairs the hub shuffles the remaining tiles. Most pairs wins when the board is clear. Equal leaders tie.
 
+## Card themes
+
+On a connected reader, open **Cards → Last Card → Theme…** or **Cards → Property Sets → Theme…**. Choose **Generate a theme…** and describe it to your configured AI. Review the title and four names, then choose **Save theme**. The next new game uses that set.
+
+On the hub, go to **Customization → Card themes**. Generate a set or type your own names. Edit the preview and press **Save theme**. Choose it in the **Theme** list before starting either game. The four suits in Last Card are the four districts in Property Sets. The illustrations come from the built-in artwork. The rules and values stay the same.
+
+Your collection follows you to your readers at check-in and works offline against the computer. Deleting a set on the hub leaves saved hands and existing tables intact. Guests do not get your collection.
+
 ## Last Card
 
 Choose **Cards → Last Card**. The host chooses the theme and presses **Start**. Two to six players start with five cards each.
 
-Use **AI theme** to generate a title and four suit names from a short description. A Kindle uses your configured AI provider. The web page uses the browser’s built-in language model when available, and also accepts names entered by hand. Review the names before sharing. They apply to this game only.
+Use **AI theme** to generate a title and four suit names from a short description. A Kindle uses your configured AI provider. The web page uses the browser’s built-in language model when available, and also accepts names entered by hand. Review the names before sharing. When you approve a set as host, the hub saves it to your [card themes](#card-themes). Large numbers identify the cards, with the effect above the suit name.
 
 - Match the **suit or number** on the single card in the middle. Tap an outlined card in your hand to cover it. In portrait on Kindle, a check marks each playable card. Tap **Card effects** to review special cards. Your card sets the match for the next player. Matching both works like any other play.
 - A **1** skips the next player. A **3** reverses direction and acts as a skip with two players. A **5** gives the next player two cards. A **7** always fits and lets you call the next suit.
@@ -399,7 +410,7 @@ Everyone takes twelve turns. Highest score wins. Equal leaders tie. Games alread
 
 In portrait on Kindle, when you can buy a property, the centre shows the price and base rent. Check the cash you would have left below the board before choosing **Buy** or **Pass**. Use **Deed** for details of the selected space and **More…** for rules and leaving the game.
 
-On the setup screen, **AI theme** works as in Last Card. Choose a title and four district names. The hub uses those names for streets, stations, utilities, taxes and decks. Choose **Theme** to return to the built-in names. Only names change. Prices, cards and rules stay fixed.
+On the setup screen, **AI theme** makes names for this Property Lane game only. Choose a title and four district names. The hub uses those names for streets, stations, utilities, taxes and decks. Choose **Theme** to return to the built-in names. Only names change. Prices, cards and rules stay fixed.
 
 A board to go round, with places to buy. Roll the dice, buy what you land on and collect rent when the others land there; build houses on a whole set and the rent grows. The last player with money left wins, or the richest when the game is up. For two to six people on your [Device hub](Device-Hub): its card on the **Tables** tab opens **New game with friends…**, **Open game** (for 2 to 6) and **Your online games**.
 
@@ -553,4 +564,4 @@ With a [Device hub](Device-Hub), your games, history and achievements are the sa
 
 ## Privacy
 
-Everything stays on the device. Only **Generate a theme with AI** sends something to your AI service: what you typed in its box, or, when you leave it empty, the titles and authors of your recent books.
+Offline play works without a hub. Online play shares moves and scores with the hub. The hub stores approved card themes under your account and shares the selected labels with the table. An AI theme request sends your description to the configured service. For word puzzles, leaving the request empty can send recent book titles and authors instead.

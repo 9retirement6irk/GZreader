@@ -245,7 +245,10 @@ def board(hub, me, now=None, manager=False):
                         what=tables.GAMES[kind].WHAT if kind in TABLE_KINDS else None,
                         rooms=sorted(rooms.get(kind, []), key=lambda r: (not r["my_turn"], not r["invited"], r["can_join"], -r["updated"])))
             if kind in TABLE_KINDS and tables.GAMES[kind].THEME_NAMES:
-                card["table_themes"] = tables.GAMES[kind].THEME_NAMES
+                card["table_themes"] = list(tables.GAMES[kind].THEME_NAMES)
+                if kind in ("lastcard", "propertysets"):
+                    from . import table_themes
+                    card["table_themes"].extend(entry["label"] for entry in table_themes.collection(hub.db, me))
             if asked:
                 card["badge"] = "Invite + turn" if yours else "Invite"
             elif yours:

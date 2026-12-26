@@ -694,21 +694,35 @@ function Screen_.askLevel(plugin, kind, h)
     return dialog
 end
 
-function Screen_.askTableTheme(plugin, kind, h)
+function Screen_.askTableTheme(plugin, kind, h, first)
     local themes = require("gzreader_tablethemes")
     local now = themes.index(plugin, kind)
     local title = T(_("%1 · Theme"), Screen_.gameName(kind))
     local items, buttons, dialog = {}, {}
     local function back() Screen_.gameMenu(plugin, kind, h) end
-    for i, name in ipairs(themes.names[kind]) do
+    local names = themes.options(plugin, kind)
+    local function add(text, checked, fn)
         local function choose()
             UIManager:close(dialog)
-            themes.set(plugin, kind, i)
-            back()
+            fn()
         end
-        items[i] = { text = _(name), checked = i == now, callback = choose }
-        buttons[i] = { { text = (i == now and "✓ " or "") .. _(name), callback = choose } }
+        items[#items+1] = { text = text, checked = checked, callback = choose }
+        buttons[#buttons+1] = { { text = (checked and "✓ " or "") .. text, callback = choose } }
     end
+    local HG = require("gzreader_hubgames")
+    first = first or 1
+    if first == 1 and kind ~= "propertylane" and HG.available(plugin) and not HG.guest(plugin) then
+        add(_("Generate a theme…"), false, function() themes.create(plugin, kind, back) end)
+    end
+    local function turn(at) return function() Screen_.askTableTheme(plugin,kind,h,at) end end
+    if first > 1 then add(_("Previous"),false,turn(first-5)) end
+    for i=first,math.min(first+4,#names) do
+        add(i<=#themes.names[kind] and _(names[i]) or names[i], i==now, function()
+            themes.set(plugin,kind,i)
+            back()
+        end)
+    end
+    if #names>first+4 then add(_("More…"),false,turn(first+5)) end
     buttons[#buttons + 1] = { { text = _("Cancel"), callback = function() UIManager:close(dialog); back() end } }
     dialog = Screen_.pickSheet(title, _("For your next new game."), items, back)
         or require("ui/widget/buttondialog"):new{ title = title, buttons = buttons }
@@ -740,7 +754,7 @@ function Screen_.gameMenu(plugin, kind, h)
     end
     local themes = require("gzreader_tablethemes")
     if themes.names[kind] then
-        local chosen = themes.names[kind][themes.index(plugin, kind)]
+        local chosen = themes.options(plugin, kind)[themes.index(plugin, kind)]
         buttons[#buttons + 1] = row(T(_("Theme: %1…"), _(chosen)), function() Screen_.askTableTheme(plugin, kind, h) end, { group = "setting" })
     end
     if h.pick then buttons[#buttons + 1] = row(h.theme and T(_("Theme: %1…"), h.theme) or _("Theme…"), h.pick, { group = "setting" }) end

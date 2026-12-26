@@ -137,7 +137,9 @@ function Paint:header(y)
         right = right-self.gap
     end
     local practice = self.page.room.practice
-    local theme = practice and require("gzreader_tablethemes").names[self.kind][practice.theme] or self.a.theme
+    local presets = require("gzreader_tablethemes")
+    local theme = practice and (practice.deck_title or presets.names[self.kind][practice.theme]) or self.a.theme
+    self.suits = practice and (practice.custom_suits or presets.suits[practice.theme]) or self.a.suits
     if type(theme)=="string" then self:label(theme,x+w*.62,y+floor(d/2),right-x-w*.62,self:u(16),1) end
     y = y+d+self:u(12)
     bb:paintRect(x,y,w,self.thick,black)
@@ -269,29 +271,18 @@ function Paint:card(c,x,y,w,h,top)
         end
     end
     local name,suit = tostring(c.t or ""),tostring(c.suit or "")
-    local rank,effect = name:match("^(%d+) (.+)$")
-    local last = self.kind=="lastcard"
-    local special = name=="Rent" or name=="Bid"
-    local cx = x+floor(w/2)
-    if h < self:u(74) then
-        self:label(name,x+pad,y+h*.3,w-2*pad,min(h*.33,self:u(17)),nil,ink)
-        self:label(suit,x+pad,y+h*.71,w-2*pad,min(h*.27,self:u(15)),nil,ink)
-        return
-    end
-    if last then
-        self:label(rank or name,x+pad,y+h*.15,w/2,min(h*.19,w*.27),0,ink)
+    local inset = self.thick+1
+    if h>=self:u(74) and require("gzreader_cardart").draw(bb,x+inset,y+inset,w-2*inset,h-2*inset,
+            name,suit,self.suits,self.kind=="lastcard") then
         if action then
             local d=min(floor(h*.16),floor(w*.23))
             GC.disc(bb,x+w-pad-floor(d/2),y+floor(h*.15),floor(d/2),black)
             icon(bb,"check",x+w-pad-d,y+floor(h*.15-d/2),d,white)
         end
-    elseif special then
-        bb:paintRoundedRect(x+pad,y+pad,w-2*pad,floor(h*.17),ink,self:u(4))
-        self:label(name,x+pad,y+pad+h*.085,w-2*pad,min(h*.13,self:u(18)),nil,white)
+        return
     end
-    self:symbol(last and suit or name,cx,y+floor(h*(last and .46 or .48)),floor(min(w*.51,h*.32)),ink)
-    self:label(suit,x+self.thin,y+h*(effect and .75 or .816),w-2*self.thin,min(h*.14,w*.19),nil,ink)
-    if effect then self:label(effect:upper(),x,y+h*.9,w,min(h*.091,w*.13),nil,ink) end
+    self:label(name,x+pad,y+h*.3,w-2*pad,min(h*.33,self:u(17)),nil,ink)
+    self:label(suit,x+pad,y+h*.71,w-2*pad,min(h*.27,self:u(15)),nil,ink)
 end
 
 function Paint:hand(y,bottom,cards,cols)
