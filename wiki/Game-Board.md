@@ -401,6 +401,10 @@ Choose **Cards → Property Sets** for two to six. The host picks a theme and pr
 
 Play one of your four private cards each turn. A replacement comes from the deck. Your buildings, coins and score are public. In portrait on Kindle, each district shows Home, Shop and Park in order. Filled symbols are yours in your column. Small numbers count duplicates. The score is beside each name.
 
+The band on a **Property** card names the district. Its colour matches the district row on colour screens. The building and its base point value appear below. **Action** cards have a slanted title. Rent shows the most you can collect per rival this turn.
+
+The circled **2** in either corner is the card’s value in coins. Choose **Bank a card** to see the bank value in place of the normal effect. Choose **Cancel** to go back without spending your turn.
+
 - Build a property for one point. A Home, Shop and Park in the same district earn five extra points. Two different buildings left over in a district earn one extra point per pair.
 - Choose **Bank a card**, then tap any card to turn it into two coins. Each pair of coins is worth one point.
 - **Rent** collects one coin plus one per finished district from each other player, up to what they have.

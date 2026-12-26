@@ -1,13 +1,13 @@
-// Draw the same four emblems on the shelf, the discard and each player's hand.
+// Shared artwork for Last Card and Property Sets. Match gzreader_cardart.lua.
 // Only these fixed paths become geometry. Theme text is always a text node.
 (function () {
   "use strict";
-  // Paths in a 60-unit square. Body, gilding and engraved lines.
+  // Paths in a 60-unit square (buildings use the top 36 units). Body, accent and lines.
   const plates = {
-    Home: ["M8 51V25L30 8 52 25V51ZM39 15V8H46V21Z", "M2 27L30 4 58 27 54 31 30 12 6 31ZM24 51V34Q30 29 36 34V51Z", "M3 52H57M11 55H49M12 32H20V43H12ZM40 32H48V43H40ZM12 37H20M40 37H48M16 32V43M44 32V43M26 23A4 4 0 1 0 34 23A4 4 0 1 0 26 23M30 19V27M15 48H19M41 48H45M32 42H33"],
-    Shop: ["M8 19H52V51H8ZM11 8H49L56 22H4Z", "M4 21H56V25Q51 33 46 25Q41 33 36 25Q30 33 24 25Q19 33 14 25Q9 33 4 25ZM36 33H46V51H36Z", "M2 52H58M10 55H50M12 33H31V45H12ZM21 33V45M15 39L18 36M25 42L28 39M40 36H43V41H40ZM14 21L18 9M24 21L26 9M36 21L34 9M46 21L42 9M11 5H49"],
-    Park: ["M12 38Q-2 34 8 22Q5 12 17 12Q25-3 36 10Q49 6 49 21Q63 30 48 37Z", "M26 49L26 34 15 23 28 30 30 16 33 29 45 19 34 34 34 49Z", "M3 51Q30 45 57 51M9 55H51M14 15L19 18M35 14L38 17M11 28L16 31M44 31L48 27M5 40H21V44H5ZM8 44V49M18 44V48M42 47L39 41M46 46L50 40M53 48V43"],
-    Rent: ["M7 21L30 6 53 21ZM9 25H51V49H9Z", "M5 20H55V25H5ZM5 48H55V53H5ZM16 36A14 14 0 1 0 44 36A14 14 0 1 0 16 36", "M30 26V46M36 31C25 25 21 35 30 36S35 47 24 41M14 28V45M46 28V45M11 56H49M28 15H32"],
+    Home: ["M7 32V16L20 4H40L53 16V32Z", "M3 17L19 3H40L56 17H30L19 8 8 17ZM15 32V20H22V32ZM42 4V1H47V9Z", "M2 33H58M30 17V33M35 21H40V27H35ZM44 21H49V27H44ZM20 12V16"],
+    Shop: ["M7 32V11H53V32ZM9 4H51V11H9Z", "M8 9H52L56 16Q51 23 46 16Q41 23 36 16Q30 23 24 16Q19 23 14 16Q9 23 4 16ZM37 22H47V32H37Z", "M2 33H58M13 22H31V28H13ZM14 16L17 9M24 16L25 9M36 16L35 9M46 16L43 9M21 22V28"],
+    Park: ["M6 22H29V27H6ZM6 16H29V20H6Z", "M39 25C27 26 27 15 33 12C32 0 49-2 50 11C60 14 55 27 45 25Z", "M2 33H58M10 27V33M25 27V33M42 32V11M36 16L42 22 50 15M5 27H30"],
+    Rent: ["M2 18L46 7 58 37 14 50ZM4 26L51 16 57 46 10 55Z", "M5 19H55V49H5ZM17 34A13 13 0 1 0 43 34A13 13 0 1 0 17 34", "M30 24V44M36 29C25 23 21 33 30 34S35 45 24 39M10 34H14M46 34H50"],
     Bid: ["M7 47L31 23 37 29 13 53Q6 54 7 47ZM20 18L33 5 53 25 40 38Z", "M17 20L35 2 39 6 21 24ZM35 38L53 20 57 24 39 42ZM26 49H53L57 54H22Z", "M22 55H57M30 46H50M27 19L43 35M33 13L49 29M7 15L13 21M5 27H11M47 9L52 4"],
     Reef: ["M25 51L26 38Q9 37 9 27L3 18 8 16 14 23 14 9 20 9 20 27 26 30 27 4H33L34 21 40 17 43 8 49 10 46 20 34 29 34 38 46 34 50 23 56 25 51 40 34 46 35 51Z","M9 55Q30 42 51 55Z","M30 10V42M17 29L23 33M39 41L47 38"],
     Wave: ["M3 45Q14 44 21 23C30-2 54 5 57 25Q43 15 38 29Q36 43 57 43L50 50H10Z","M18 36Q32 1 52 19Q37 13 30 34Q27 41 16 44Z","M5 54Q13 49 21 54T37 54T53 54M5 36L10 32M12 19L16 15M41 33Q45 38 53 35"],
@@ -39,12 +39,13 @@
   const aliases = { Rose: "Flower", Lily: "Flower", Fern: "Leaf", Ivy: "Leaf" };
   const emblems = ["Gem", "Crown", "Star", "Leaf", "Moon", "Sun", "Wave", "Sail"];
   const colors = ["#00665d", "#964027", "#244b87", "#793865"];
-  function draw(root, title, suit, suits, last) {
+  const districts = ["#077b56", "#1662ae", "#c43340", "#83419b"];
+  function draw(root, title, suit, suits, last, hand = {}) {
     const rank = last ? title.split(" ")[0] : title;
     const power = last ? title.slice(rank.length).trim() : "";
     const index = Math.max(0, suits.indexOf(suit));
     const action = !last && (title === "Bid" || title === "Rent");
-    const ink = action ? "#492d22" : colors[index % 4];
+    const ink = colors[index % 4];
     const gold = "#efb850", cream = "#fffbec", dark = "#171d29";
     const motif = Object.prototype.hasOwnProperty.call(aliases, suit) ? aliases[suit] : suit;
     const offset = Array.from(suits.join("")).length % emblems.length;
@@ -60,7 +61,9 @@
       add("path", {d, fill, stroke, "stroke-width": width, transform: transform || ""});
     }
     function text(x, y, size, word, color) {
-      add("text", {x, y, "font-size": size, fill: color}).textContent = word;
+      const node = add("text", {x, y, "font-size": size, fill: color});
+      node.textContent = word;
+      return node;
     }
     const image = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     image.setAttribute("viewBox", "0 0 100 140");
@@ -72,6 +75,52 @@
     root.setAttribute("aria-label", title + " · " + suit);
     if (root.tagName !== "BUTTON") root.setAttribute("role", "img");
     root.appendChild(image);
+    if (!last) {
+      // Keep the two coin indices clear of the district stripe. A market
+      // hand from an older room has no bank and therefore no indices.
+      const black = "#14181e", white = "#fffefa";
+      const band = action ? (title === "Rent" ? "#cf243a" : "#f4af21") : districts[index % 4];
+      const value = hand.bank_value, banking = hand.banking;
+      const caption = action ? "ACTION" : "PROPERTY";
+      const district = suit.toUpperCase();
+      const rent = title === "Rent";
+      const effect = banking ? ["BANK", value + " COINS"] : !action ? ["1 POINT"] :
+        rent ? [hand.rent ? "UP TO " + hand.rent : "COLLECT", "PER RIVAL"] : ["PAY 2", "OR BANK"];
+      image.setAttribute("font-family", "Arial, sans-serif");
+      root.setAttribute("aria-label", title + " · " + suit + " · " + effect.join(" ") +
+        (value && !banking ? " · Bank for " + value + " coins" : ""));
+      add("rect", {width: 100, height: 140, rx: 7, fill: white});
+      add("rect", {x: 4, y: 4, width: 92, height: 132, rx: 4, fill: white, stroke: black, "stroke-width": 2});
+      text(value ? 61 : 50, 21, action ? 14 : 11, caption, black);
+      if (action) {
+        path("M5 30H95V103H5Z", band, black, 1.8);
+        // A tilted title and a white cutout distinguish actions even in greyscale.
+        path("M5 40L95 30V58L5 68Z", white, black, 2);
+        text(50, 57, 23, title.toUpperCase(), black).setAttribute("transform", "rotate(-6 50 49)");
+        art.forEach((d,i) => path(d, [white, "#ffce45", "none"][i], black, 3, "translate(31 65) scale(.63)"));
+      } else {
+        path("M5 30H95V55H5Z", band, black, 1.8);
+        text(50, 48, Math.min(18, 83 / Math.max(1, Array.from(district).length)), district, white);
+        text(50, 73, 18, title.toUpperCase(), black);
+        art.forEach((d,i) => path(d, [white, band, "none"][i], black, 2.6, banking ? "translate(25 75) scale(.82)" : "translate(20 75)"));
+      }
+      if (value) {
+        for (const angle of [0, 180]) {
+          const transform = "rotate(" + angle + " 50 70)";
+          add("circle", {cx: 17, cy: 17, r: 10.5, fill: banking ? black : white, stroke: black, "stroke-width": 2, transform});
+          text(17, 23, 17, value, banking ? white : black).setAttribute("transform", transform);
+        }
+      }
+      const x = value ? 38 : 50;
+      if (effect.length === 1) {
+        path(value ? "M10 114H68" : "M21 114H79", "none", black, 1.5);
+        text(x, 129, 12, effect[0], black);
+      } else {
+        text(x, 117, 13, effect[0], black);
+        text(x, 130, 11, effect[1], black);
+      }
+      return;
+    }
     add("rect", {width: 100, height: 140, rx: 7, fill: cream});
     if (last && figures[Number(rank)-1]) {
       image.setAttribute("font-family", "Arial, sans-serif");
@@ -101,12 +150,13 @@
     text(50, 109, Math.min(17, 95 / Array.from(suit).length), suit, dark);
   }
   window.cardArt = draw;
+  window.cardArt.districts = districts;
   function preview(box, names) {
     box.textContent = "";
     ["1 Skip", "3 Turn", "Home", "Shop"].forEach((title, i) => {
       const card = document.createElement("div");
       box.appendChild(card);
-      draw(card, title, names[i], names, i < 2);
+      draw(card, title, names[i], names, i < 2, {bank_value: 2});
     });
   }
   const edit = document.getElementById("deckeditor");

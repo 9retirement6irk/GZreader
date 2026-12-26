@@ -2150,6 +2150,8 @@ def main():
         w.click("button[data-act='startgame']")
         w.click("button[data-act='bank']")
         w.wait_for_selector("button[data-act='bank']:text-is('Cancel')")
+        check(w.locator('.propertysets button[aria-label*="BANK 2 COINS"]').count() == 4 and
+              w.locator(".propertysets svg circle").count() == 8, "both corners show the value of each bankable card")
         w.click("button[data-act='play:0']")
         m.tap("button[data-act='bank']")
         m.wait_for_selector("button[data-act='bank']:text-is('Cancel')")
@@ -2158,6 +2160,10 @@ def main():
         check(w.locator(".tsheet tr").last.locator("td").all_text_contents() == ["2", "2"], "both banked a card")
         check(m.locator(".propertysets svg").count() == 4 and "Leaf" in m.locator(".tsheet").inner_text(),
               "Property Sets uses the saved deck from Last Card")
+        check(w.locator('.propertysets button[aria-label*="Bank for 2 coins"]').count() == 4 and
+              w.locator('.tsheet th[style*="border-left"]').count() == 4, "return to play with matching district colours")
+        check(m.locator(".propertysets .tcard").evaluate_all(
+            "cards => cards.filter(c => c.offsetTop === cards[0].offsetTop).length") == 2, "two cards per row on a phone")
         fits(m, "Property Sets")
         shot(m, "play-propertysets-phone")
 

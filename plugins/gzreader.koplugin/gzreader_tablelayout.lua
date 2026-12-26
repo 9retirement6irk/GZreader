@@ -274,8 +274,8 @@ function Paint:card(c,x,y,w,h,top)
     local name,suit = tostring(c.t or ""),tostring(c.suit or "")
     local inset = self.thick+1
     if h>=self:u(74) and require("gzreader_cardart").draw(bb,x+inset,y+inset,w-2*inset,h-2*inset,
-            name,suit,self.suits,self.kind=="lastcard") then
-        if action then
+            name,suit,self.suits,self.kind=="lastcard",self.handArea) then
+        if action and self.kind=="lastcard" then
             local d=min(floor(h*.16),floor(w*.23))
             GC.disc(bb,x+w-pad-floor(d/2),y+floor(h*.15),floor(d/2),black)
             icon(bb,"check",x+w-pad-d,y+floor(h*.15-d/2),d,white)
@@ -328,7 +328,7 @@ function Paint:sets(y,bottom)
     y=y+self:u(42)
     local notice = self.note
     if notice=="" and self.page.room.practice and self.v.areas[2].t~="Home / Shop / Park" then notice=self.v.areas[2].t end
-    local h = bottom-y-self:u(48)-floor(min(self:u(167),(bottom-y)*.315))-(notice~="" and self:u(39) or 0)
+    local h = bottom-y-self:u(48)-floor(min(self:u(188),(bottom-y)*.36))-(notice~="" and self:u(39) or 0)
     local label = floor(w*(#cols>3 and .19 or .30))
     local col = floor((w-label)/#cols)
     local rh = floor(h/6)
@@ -339,6 +339,10 @@ function Paint:sets(y,bottom)
         local pad = self.gap
         if row>0 then
             bb:paintRect(x+pad,y+row*rh,w-2*pad,self.thin,row==1 and black or self.grey)
+            if row<=4 and GC.on() then
+                GC.rect(bb,x+pad,cy-floor(rh*.33),self:u(6),floor(rh*.66),require("gzreader_cardart").districts[row])
+                pad=pad+self:u(10)
+            end
             if #cols<=3 and row<=4 then
                 self:symbol(r.t,x+pad+self:u(12),cy,min(self:u(24),floor(rh*.66)),black)
                 pad=pad+self:u(32)
