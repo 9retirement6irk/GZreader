@@ -1379,7 +1379,7 @@ print("== pen pressure and tilt (a Kindle with a pen)")
     -- strokes
     Sketch.range = { p_seen = 0, t_seen = 0, n = 0 }
     local sk = Sketch.new{ canvas = CANVAS, per_unit = 2, pen_only = true }
-    local function pen(x, y, pr, tx) return { slot = 4, id = 4, x = x, y = y, tool = Sketch.TOOL_PEN, pressure = pr, tilt_x = tx } end
+    local function pen(x, y, pr, tx, ty) return { slot = 4, id = 4, x = x, y = y, tool = Sketch.TOOL_PEN, pressure = pr, tilt_x = tx, tilt_y = ty } end
     local function up() return { slot = 4, id = -1, tool = Sketch.TOOL_PEN, pressure = 0 } end
     local segs = {}
     local function draw(frames)
@@ -1415,7 +1415,7 @@ print("== pen pressure and tilt (a Kindle with a pen)")
     -- …with the pencil: wider from there, kept in the drawing, and read back
     sk.writing = "pencil"
     draw({ { pen(100, 600, 2048, 0) }, { pen(200, 600, 2048, 0) }, { pen(300, 600, 2048, 60) }, { pen(400, 600, 2048, 60) },
-        { pen(500, 600, 2048, 60) }, { pen(600, 600, 2048, 60) }, { up() } })
+        { pen(500, 600, 2048, 60) }, { pen(600, 600, 2048, 0, 60) }, { up() } })
     sk.writing = "pen"
     local shade = sk:live()[3]
     local first_r, last_r = segs[1][5], segs[#segs][5]
@@ -1434,6 +1434,10 @@ print("== pen pressure and tilt (a Kindle with a pen)")
     for _i, x in ipairs(back:live()) do if x.kind == "pencil" then sb = x end end
     check(sb and sb.points[1][4] == 0 and math.abs(sb.points[#sb.points][4] - shade.points[#shade.points][4]) < 0.01,
         "…and read back: an opened drawing shows the shading as wide as it was")
+    local final = shade.points[#shade.points]
+    check(final[5] > 0.5 and segs[#segs][11] == final[5] and el2.customData.gzLean
+        and #el2.customData.gzLean == #el2.points and math.abs(sb.points[#sb.points][5] - final[5]) < 0.01,
+        "turning a tilted pencil turns the contact edge live and after reopening")
     -- turned off: uniform, as a pen without pressure
     sk.pressure_on = false
     draw({ { pen(100, 700, 600) }, { pen(300, 700, 4095) }, { pen(500, 700, 4095) }, { up() } })
@@ -1772,6 +1776,70 @@ end)()
         "a drawing with the pencil as a picture (an earlier beta's): pen, pencil, pencil; the picture and its file dropped, the strokes shown again when saved")
 end)()
 
+print("== writing widths and graphite")
+;(function()
+    for _, unit in ipairs({0.92, 1.7, 2}) do
+        local page = {fit = {per_unit = unit}, per_unit = unit * 2}
+        local distinct = true
+        for _, kind in ipairs(Sketch.TOOL_IDS) do
+            local last = 0
+            for _, size in ipairs(Sketch.WIDTHS) do
+                local w = Sketch.nibWidth(kind, size, page)
+                local r = Sketch.toolRadius(kind, Sketch.radiusFor(w, unit), 0.5)
+                if r <= last or w ~= Sketch.nibWidth(kind, size, {per_unit = unit}) then distinct = false end
+                last = r
+            end
+        end
+        check(distinct, "five distinct sizes on fitted paper, unchanged by zoom at " .. unit)
+    end
+    local opts = {canvas=CANVAS, per_unit=2}
+    local sk = Sketch.new(opts)
+    for _,kind in ipairs(Sketch.TOOL_IDS) do
+        local last, distinct = 0, true
+        for _,size in ipairs(Sketch.WIDTHS) do
+            local width = Sketch.nibWidth(kind, size)
+            local radius = Sketch.toolRadius(kind, sk:radius(width), 0.5, 0)
+            if radius <= last then distinct = false end
+            last = radius
+            sk.writing, sk.width = kind, width
+            local y = 200+#sk.strokes*25
+            run(sk, {{finger(0,150,y)}, {finger(0,230,y)}, {lift(0)}})
+        end
+        check(distinct, kind .. " has five increasing tip sizes at 300 dpi")
+    end
+    local back = Sketch.fromScene(Drawing.decode(Drawing.encode(sk:scene())), opts)
+    local same = #back.strokes == #sk.strokes
+    local phase, layers = nil, 0
+    for i,st in ipairs(back.strokes) do
+        local old = sk.strokes[i]
+        if st.kind ~= old.kind or math.abs(old.width-st.width) > 0.001 or old.tooth ~= st.tooth then same=false end
+        if st.kind == "pencil" and st.tooth ~= phase then layers,phase=layers+1,st.tooth end
+    end
+    check(same and layers==5, "wide washes and each pencil pass retain their size and grain on reopening")
+    local mid = Sketch.grainDensity("pencil",0.5,1)
+    local function coverage(weight, dx, dy, ux, uy)
+        local n = 0
+        local density = Sketch.grainDensity("pencil", weight, 1)
+        for y = 0, 63 do for x = 0, 63 do
+            if Sketch.sideHit(x, y, density, dx, dy, 1, ux / 20, uy / 20) then n = n + 1 end
+        end end
+        return n
+    end
+    local ridge = coverage(0.5, -8, 0, 1, 0)
+    check(ridge > 2 * coverage(0.5, 8, 0, 1, 0) and ridge == coverage(0.5, 0, -8, 0, 1)
+        and coverage(0.5, 0, -12, 1, 0) == 0, "side shading has a rotating dark edge and a narrow contact across the lead")
+    check(coverage(0.1, -8, 0, 1, 0) < ridge and coverage(0.9, -8, 0, 1, 0) > ridge,
+        "pressing the tilted pencil fills in more of the tooth")
+    local first,both,edge=0,0,0
+    for y=0,80 do for x=0,80 do
+        local hit = Sketch.grainHit(x,y,mid,0,32)
+        if hit then first=first+1 end
+        if hit or Sketch.grainHit(x+85,y+98,mid,0,32) then both=both+1 end
+        if Sketch.grainHit(x,y,mid,900,32) then edge=edge+1 end
+    end end
+    check(first>500 and both>first and both<6200 and edge<first/4, "a second shading pass deepens a soft-edged patch")
+end)()
+
 -- the pencil's grain
 ;(function()
     local lo, hi, sum, same = 1, 0, 0, true
@@ -1828,6 +1896,60 @@ print("== writing turned into text (handwriting to text)")
     s2.hw = true
     run(s2, { { hover(300, 300) }, { pen(300, 300) }, { pen(320, 310) }, { pen(340, 300) }, { hover(340, 300) }, { penGone() } }, 0)
     check(s2:live()[1] and s2:live()[1].hw == true, "a stroke written with the text tool's Write is marked to be read")
+end)()
+
+print("== one eraser pass over text, stamps and shapes")
+;(function()
+    for _,parts in ipairs({false,true}) do
+        local opts = { canvas = CANVAS, per_unit = 2, pen_slot = PEN_SLOT }
+        local sk = Sketch.new(opts)
+        sk.tool, sk.erase_parts = "sticker", parts
+        local stamp = sk:addPicture("data:image/png;base64,iVBORw0KGgo=", "image/png", 30, 30, 70, 100)
+        stamp.customData = { gzSticker=true }
+        local photo = sk:addPicture("data:image/jpeg;base64,AA==", "image/jpeg", 40, 40, 100, 100)
+        local shape = { type="rectangle", x=180, y=80, width=60, height=40, strokeWidth=2 }
+        local locked = { type="ellipse", x=280, y=80, width=60, height=40, locked=true }
+        for _,el in ipairs({shape,locked}) do
+            table.insert(sk.locked,el)
+            table.insert(sk.base.elements,el)
+        end
+        sk:addText({type="text", x=120, y=80, width=30, height=40, text="Hello"})
+        sk.strokes = { {points={{700,100},{700,300}},width=2,kind="pen"} }
+        local before = #sk.history
+        sk:frame({pen(420,300,ERASER)},0)
+        sk:frame({hover(420,300,ERASER)},0.1)
+        check(#sk.history == before, "empty centre of a hollow shape is safe")
+        sk:frame({pen(50,300,ERASER)},1)
+        local out = sk:frame({pen(800,300,ERASER)},1.1)
+        sk:frame({hover(800,300,ERASER)},1.2)
+        check(out.redraw and not out.area and #sk.history == before+1 and #sk.locked==2
+            and sk.locked[1]==photo and sk.locked[2]==locked and #sk:liveTexts()==0
+            and #sk:live()==(parts and 2 or 0), "eraser end overrides stamp tool and keeps photos and locked shapes")
+        local saved = Sketch.fromScene(sk:scene(),opts)
+        check(#saved.locked==2 and #saved:liveTexts()==0, "erased objects stay gone on reopening")
+        check(sk:undo() and #sk:liveTexts()==1 and sk.locked[1]==stamp and sk.locked[3]==shape
+            and #sk:live()==1, "one undo restores the pass in layer order")
+        check(sk:redo() and #sk.locked==2 and #sk:liveTexts()==0, "redo removes all objects again")
+    end
+end)()
+
+print("== sticker recognition and shape fills")
+;(function()
+    local sk = Sketch.new{canvas=CANVAS, per_unit=2, pen_slot=PEN_SLOT}
+    local url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQ"
+    sk:addPicture(url, "image/png", 40, 40, 80, 80)
+    local photo = sk:addPicture(url, "image/png", 40, 40, 80, 80)
+    photo.customData = { gzSticker=false }
+    sk.tool, sk.side_button, sk.shortcut = "text", true, "eraser"
+    sk:frame({pen(160,260)},1)
+    sk:frame({hover(160,260)},1.1)
+    check(#sk.locked==1 and sk.locked[1]==photo, "pen shortcut erases an older stamp but keeps a tagged photo")
+    local circle = {type="ellipse",x=150,y=100,width=80,height=80,backgroundColor="#ff0000"}
+    table.insert(sk.locked,circle)
+    sk.tool,sk.side_button = "eraser",false
+    sk:frame({finger(0,380,380)},2)
+    sk:frame({lift(0)},2.1)
+    check(#sk.locked==1 and sk:undo() and sk.locked[2]==circle, "finger eraser hits a shape's fill")
 end)()
 
 print("== erase just the touched parts")

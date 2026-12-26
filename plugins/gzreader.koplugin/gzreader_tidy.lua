@@ -64,7 +64,7 @@ local function itemsOf(strokes)
     local items = {}
     for _i, st in ipairs(strokes) do
         local pts = {}
-        for j, p in ipairs(st.points) do pts[j] = { p[1], p[2], p[3], p[4] } end
+        for j, p in ipairs(st.points) do pts[j] = { p[1], p[2], p[3], p[4], p[5] } end
         local b = Tidy.box(pts)
         if b then items[#items + 1] = { st = st, pts = pts, b = b } end
     end

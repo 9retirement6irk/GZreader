@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Notebook ink and tool sizes", text = "Each writing tool remembers its size. Pencil shading builds up in layers, and a pause lets the Scribe Colorsoft restore colours and paper lines around the ink." },
+            { short = "Erase stickers, text and shapes", text = "Sweep the eraser over stickers, text boxes and shapes in drawings. One Undo restores the whole pass, including any ink you erased." },
+        },
+    },
+    {
         version = "2026.12.23",
         changes = {
             { short = "Home greets you by name", text = "The widget board uses your first name from the device hub, even offline. The clock updates when you return from a book. You can add Calculator to the quick panel, and the top bar now shows more updates and connection messages." },

@@ -227,10 +227,14 @@ local function oneOf(key, list, default)
 end
 
 --- The pen's width new drawings start with (the last one chosen).
-function DrawScreen.lastWidth()
-    local v = G_reader_settings and tonumber(G_reader_settings:readSetting("gzreader_drawing_width"))
-    for _i, w in ipairs(Sketch.WIDTHS) do if w == v then return v end end
-    return 2
+local function widthKey(kind)
+    if not kind or kind == "pen" then return "gzreader_drawing_width" end
+    if kind == "highlighter" then return "gzreader_drawing_hl_width" end
+    return "gzreader_drawing_width_" .. kind
+end
+
+function DrawScreen.lastWidth(kind)
+    return oneOf(widthKey(kind), Sketch.WIDTHS, 2)
 end
 
 function DrawScreen:init()
@@ -274,11 +278,12 @@ function DrawScreen:init()
     self.toolbar_side = DrawScreen.side()
     self.toolbar_hidden = false
     self.flyout = nil -- "pen" (its widths) or "eraser" (Clear page), open beside the toolbar
-    self.tool, self.width = "pen", DrawScreen.lastWidth()
+    self.tool = "pen"
     self.writing = DrawScreen.lastWriting()
     -- (the highlighter has a button of its own, and its own width)
     if self.writing == "highlighter" then self.tool, self.writing = "highlighter", "pen" end
-    self.hl_width = oneOf("gzreader_drawing_hl_width", Sketch.WIDTHS, 2)
+    self.width = DrawScreen.lastWidth(self.writing)
+    self.hl_width = DrawScreen.lastWidth("highlighter")
     self.erase_parts = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_erase_parts") == true
     self.eraser_width = oneOf("gzreader_drawing_eraser_width", Sketch.ERASER_WIDTHS, 4)
     -- the sticker last put down (the Stickers tool stamps it: a tap at its usual size, a drag at the drag's)
@@ -737,7 +742,8 @@ function DrawScreen:syncTool()
     local hw = self.tool == "text" and self.write_text == true
     sk.tool = (hl or hw) and "pen" or self.tool
     sk.writing = hl and "highlighter" or hw and "pen" or self.writing
-    sk.width = hl and self.hl_width or hw and 2 or self.width
+    sk.width = hl and Sketch.nibWidth("highlighter", self.hl_width, sk) or hw and 2
+        or self.tool == "shape" and self.width or Sketch.nibWidth(self.writing, self.width, sk)
     sk.hw = hw or nil
     sk.color = self.color
     sk.hl_color = self.hl_color
@@ -1181,6 +1187,33 @@ function DrawScreen:toolIcon(id)
     return id == "highlighter" and "highlighter" or id == "eraser" and "eraser" or id
 end
 
+-- Render all five samples at the same scale for a given tool. A broad
+-- shader or a zoomed page would otherwise fill several buttons completely.
+local function widthSample(bb, bx, by, rect, kind, size, sk)
+    local function radius(w, pressure)
+        return Sketch.toolRadius(kind, sk:radius(Sketch.nibWidth(kind, w, sk)), pressure, 0)
+    end
+    local scale = math.min(1, rect.h * 0.25 / radius(Sketch.WIDTHS[#Sketch.WIDTHS], 0.65))
+    local w = math.floor(rect.w * 0.72)
+    local x0 = bx + math.floor((rect.w - w) / 2)
+    local grey = kind == "shader" and Blitbuffer.COLOR_GRAY_9 or Blitbuffer.COLOR_BLACK
+    local grain = Sketch.grainDensity(kind, 0.5)
+    for i = 0, w-1 do
+        local u = i / (w-1)
+        local wave = math.sin(u * math.pi * 2)
+        local cy = by + math.floor(rect.h * (0.5 - 0.105 * wave))
+        local weight = kind == "fountain" and 0.42 - 0.23 * wave or 0.5
+        local r = math.max(1, math.floor(scale * radius(size, weight) + 0.5))
+        if grain then
+            for dy = -r, r do
+                if Sketch.grainHit(i, dy, grain, dy*dy, r) then bb:setPixel(x0+i, cy+dy, grey) end
+            end
+        else
+            bb:paintRect(x0+i, cy-r, 1, 2*r+1, grey)
+        end
+    end
+end
+
 function DrawScreen:paintButton(bb, x, y, b)
     local t, r = b.tool, b.rect
     local sel, on = self:selected(t), self:enabled(t)
@@ -1243,7 +1276,8 @@ function DrawScreen:paintButton(bb, x, y, b)
         self:icon(icon, isz, not on):paintTo(bb, bx + math.floor((r.w - isz) / 2), by + math.floor((r.h - isz) / 2))
         if t.id == "pen" then
             -- the pen's width, as a dot in the corner
-            local d = math.max(2, math.min(S(9), self.sketch:radius(self.width)))
+            local d = math.max(2, math.min(S(9), Sketch.toolRadius(self.writing,
+                self.sketch:radius(Sketch.nibWidth(self.writing, self.width, self.sketch)), 0.5)))
             if sel then bb:invertRect(bx + S(2), by + S(2), r.w - S(4), r.h - S(4)) end
             if self.color then
                 -- (its colour too: a square, drawn after the button is inverted)
@@ -1260,10 +1294,7 @@ function DrawScreen:paintButton(bb, x, y, b)
         bb:paintRectRGB32(bx + m, by + m, r.w - 2 * m, r.h - 2 * m, DrawScreen.rgb32(t.color))
         if sel then bb:paintBorder(bx, by, r.w, r.h, Size.border.thick, Blitbuffer.COLOR_BLACK, S(6)) end
     elseif t.width then
-        -- a thickness: a short line as thick as the pen draws it
-        local h = math.max(2, 2 * self.sketch:radius(t.width) + 1)
-        local w = math.floor(r.w * 0.6)
-        bb:paintRoundedRect(bx + math.floor((r.w - w) / 2), by + math.floor((r.h - h) / 2), w, h, Blitbuffer.COLOR_BLACK, math.floor(h / 2))
+        widthSample(bb, bx, by, r, self.writing, t.width, self.sketch)
         if sel then bb:invertRect(bx, by, r.w, r.h) end
     elseif t.passive then
         textAt(bb, bx, by, r.w, r.h, self:label(t), 16, true)
@@ -1478,7 +1509,12 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint, clip)
             tr, tg, tb = t32.r, t32.g, t32.b
         end
     end
-    local grainHit = Sketch.grainHit
+    local grainHit, sideHit = Sketch.grainHit, Sketch.sideHit
+    local lean = grain and seg[10] and seg[10] > 0 and seg[11]
+    local ux, uy
+    if lean then ux, uy = math.cos(lean) / r, math.sin(lean) / r end
+    local tooth = grain and seg[9] and seg[9].tooth or 0
+    local gx, gy = tooth % 256, math.floor(tooth / 256)
     local sw, sh = screen_bb and screen_bb:getWidth() or 0, screen_bb and screen_bb:getHeight() or 0
     local function darken(bb, x, y, bw, bh)
         if x < 0 or y < 0 or x >= bw or y >= bh then return end
@@ -1537,7 +1573,7 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint, clip)
         prev = nil
     end
     local visited = 0
-    for n, p in ipairs(Sketch.stamps(seg[1], seg[2], seg[3], seg[4], grain and 1.4 * r or r)) do
+    for n, p in ipairs(Sketch.stamps(seg[1], seg[2], seg[3], seg[4], grain and (lean and 0.85 or 1.4) * r or r)) do
         local under = screen_bb and self:underControls(p[1], p[2], r) or false
         -- (the first disc of this piece: only when the piece starts where the last one ended)
         local q = prev
@@ -1575,7 +1611,12 @@ function DrawScreen:inkGray(seg, screen_bb, rows, tint, clip)
             for k = ka, kb do
                 -- (the grain goes by the page's pixel: the same wherever the stroke is drawn from)
                 local x = px + k
-                local hit = not grain or grainHit(x, py, grain, (k - dx) * (k - dx) + dy * dy, r)
+                local hit = true
+                if lean then
+                    hit = sideHit(x + gx, py + gy, grain, k - dx, dy, seg[10], ux, uy)
+                elseif grain then
+                    hit = grainHit(x + gx, py + gy, grain, (k - dx) * (k - dx) + dy * dy, r)
+                end
                 local on_page = hit and x >= 0 and py >= 0 and x < cw and py < ch
                 -- what the ink becomes here (nil: as it is): this tool's grey where it's lighter;
                 -- the shader, a step deeper once in each stroke
@@ -1687,9 +1728,10 @@ local function strokeSegments(sk, st, each, first, last)
         if seg then
             seg[1], seg[2], seg[3], seg[4] = a[1] + c.x, a[2] + c.y, b[1] + c.x, b[2] + c.y
             seg[5], seg[6], seg[7], seg[8], seg[9] = pr, st.color, gray, Sketch.grainDensity(st.kind, w, t), st
+            seg[10], seg[11] = t, b[5]
             each(seg)
         else
-            out[#out + 1] = { a[1] + c.x, a[2] + c.y, b[1] + c.x, b[2] + c.y, pr, st.color, gray, Sketch.grainDensity(st.kind, w, t), st }
+            out[#out + 1] = { a[1] + c.x, a[2] + c.y, b[1] + c.x, b[2] + c.y, pr, st.color, gray, Sketch.grainDensity(st.kind, w, t), st, t, b[5] }
         end
     end
     return out
@@ -2469,7 +2511,7 @@ function DrawScreen:eraseShown(area, screen, live_only)
     local wx, wy = px + c.x, py + c.y -- (on the drawing screen; on the screen: + ox, oy)
     screen.bb:blitFrom(self.canvas_bb, wx + self.ox, wy + self.oy, px, py, pw, ph)
     local fast, live = PenMode.ink(screen, { { x = wx + self.ox, y = wy + self.oy, w = pw, h = ph } }, self:liveInk())
-    if live then return true end
+    if live and (live_only or not self:colourCleanup()) then return true end
     -- Undo/Redo have no pen lift to finish a monochrome preview. Let
     -- their caller repaint both the area and the controls normally.
     if live_only then return false end
@@ -2494,6 +2536,7 @@ function DrawScreen:eraseShown(area, screen, live_only)
     end
     wait.grey = wait.grey or false
     wait.erased = true
+    if live then wait.colour = true end
     return true
 end
 --- Pixels of page a rubbed-out stroke's place may have to be shown in pen
@@ -2610,8 +2653,12 @@ function DrawScreen:hook()
                 Log.info("drawing: the pen's side button", held and ("held (" .. DrawScreen.shortcut() .. ")") or "let go",
                     input.stylus_eraser_active and "BTN_STYLUS" or input.stylus_highlighter_active and "BTN_STYLUS2" or "")
             end
+            if held and not screen.sketch.side_button then
+                local id = DrawScreen.shortcut()
+                screen.sketch.shortcut = id
+                screen.sketch.shortcut_width = Sketch.nibWidth(id, DrawScreen.lastWidth(id), screen.sketch)
+            end
             screen.sketch.side_button = held
-            screen.sketch.shortcut = DrawScreen.shortcut()
         end
         local ok, err = pcall(screen.onContacts, screen, det, tevs)
         if not ok then Log.warn("drawing: input:", tostring(err)) end
@@ -2812,7 +2859,7 @@ function DrawScreen:apply(out)
             -- they'll be: no refresh after, which flashed the page at every stroke; the owner, 2026-11-17)
             -- (and a colour on a colour screen: its points are drawn black while the pen moves)
             if seg[7] and (not seg[8] or (seg[6] and self.has_color)) then grey = true end
-            if seg[6] and self.has_color and self.pen_fast then coloured = true end
+            if seg[6] and self.has_color then coloured = true end
             local r = seg[5]
             x0 = math.min(x0 or math.huge, seg[1] - r, seg[3] - r)
             y0 = math.min(y0 or math.huge, seg[2] - r, seg[4] - r)
@@ -2884,11 +2931,13 @@ function DrawScreen:apply(out)
         local d = self._stroke_area
         -- (over a picture: its greys shown properly again; only where the stroke is, not anywhere on its page)
         local over = d and self:inkRefresh(d) ~= "a2"
-        local clean = d and (self._stroke_grey or over)
+        local clean = d and (self._stroke_grey or over or (d.colour and self:colourCleanup()))
         if self._stroke_live and d then
-            -- Every rectangle already carried the final pixels. A second
-            -- colour waveform here makes the finished line blink.
-            clean, d.colour = false, nil
+            -- DU accepts RGB pixels but can leave both coloured ink and the
+            -- ruling inside its update rectangles faint. Coalesce one proper
+            -- region refresh at idle. Plain black on white needs no extra work.
+            clean = over or d.colour
+            if over then d.colour = true end
         end
         self._stroke_live, self._live_preview = nil, nil
         if d then
@@ -2998,13 +3047,14 @@ end
 function DrawScreen:cleanStroke(d, grey, redrive)
     local area = Geom:new{ x = d.x0 + self.ox, y = d.y0 + self.oy, w = d.x1 - d.x0, h = d.y1 - d.y0 }
     local mode = "ui"
-    if redrive and self:tintedUnder(d) then
+    local colour = d.colour and self:colourCleanup()
+    if redrive and not colour and self:tintedUnder(d) then
         mode = "flashpartial"
         self._tint_redrawn = (self._tint_redrawn or 0) + 1
     end
     -- The colour REAGL path already drives the whole region. [partial] avoids
     -- counting strokes as page turns and promoting them to flashing updates.
-    if redrive and (d.colour or (d.erased and mode == "flashpartial")) and self:colourCleanup() then
+    if colour or (redrive and d.erased and mode == "flashpartial" and self:colourCleanup()) then
         UIManager:setDirty(self, function() return "[partial]", area, true end)
     elseif grey then
         UIManager:setDirty(self, function() return mode, area end)
@@ -3776,7 +3826,7 @@ function DrawScreen:setTool(tool, width)
     self.tool = tool
     if width then
         self.width = width
-        if G_reader_settings then G_reader_settings:saveSetting("gzreader_drawing_width", width) end
+        if G_reader_settings then G_reader_settings:saveSetting(widthKey(self.writing), width) end
     end
     self:syncTool()
 end
@@ -3790,6 +3840,7 @@ function DrawScreen:setWriting(id)
         self:setTool("highlighter")
     else
         self.writing = id
+        self.width = DrawScreen.lastWidth(id)
         self:setTool("pen")
     end
     Log.info("drawing: writing with the", id)
@@ -4299,6 +4350,7 @@ function DrawScreen:stampSticker(x, y, box)
     if not url then return self:pickSticker() end
     local sx, sy = sk:toScene(x, y)
     local el = sk:addPicture(url, "image/png", w, h, sx, sy)
+    el.customData = { gzSticker = true }
     self:touched()
     Log.info("drawing: a sticker,", item.file, box and "sized by a drag" or "at its usual size")
     -- (only where it went)
@@ -4339,6 +4391,7 @@ function DrawScreen:addPictures(files)
         if data and #data > 0 then
             local pl = places[i]
             els[#els + 1] = sk:addPicture("data:" .. (f.type or "image/jpeg") .. ";base64," .. b64(data), f.type or "image/jpeg", pl.w, pl.h, pl.cx, pl.cy)
+            els[#els].customData = { gzSticker = false }
             added = added + 1
         end
     end
@@ -4378,6 +4431,7 @@ end
 
 function DrawScreen:setPaper(id)
     self.sketch:setPaper(id)
+    self:syncTool()
     self:touched()
     Log.info("drawing: paper", id)
     self:redrawAll()
