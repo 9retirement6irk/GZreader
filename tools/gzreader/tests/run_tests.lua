@@ -23719,20 +23719,20 @@ print("A pen pal on a drawing's page (gzreader_drawask.lua): ✦ and the AI writ
         and io.open(PLUGIN .. "/fonts/Caveat-OFL.txt") ~= nil,
         "pen pal: answers in Caveat (shipped with its licence)")
     check(Ask.clean("   \n ") == nil and Ask.clean(nil) == nil, "pen pal: an empty answer is none")
-    -- the eraser takes an answer off (one Undo); a typed text box stays
-    local Sketch = require("gzreader_sketch")
-    local typed = { x = 0, y = 600, width = 100, height = 20, text = "typed" }
-    sk.texts[#sk.texts + 1] = typed
-    check(Sketch.answerAt(sk, 100, 220) == a1 and Sketch.answerAt(sk, 50, 1210) == nil and Sketch.answerAt(sk, 5, 5) == nil,
-        "pen pal: the eraser finds an answer under it (not a typed text box)")
+    local testPage = require("gzreader_sketch").new{canvas={x=0,y=0,w=1000,h=1400},per_unit=2}
+    testPage.tool = "eraser"
+    testPage.texts = { a1, { x=0, y=600, width=100, height=20, text="typed" } }
+    testPage:frame({{slot=0,id=1,x=100,y=220,tool=0}},1)
+    testPage:frame({{slot=0,id=1,x=50,y=1210,tool=0}},1.1)
+    testPage:frame({{slot=0,id=-1,x=50,y=1210,tool=0}},1.2)
+    check(#testPage:liveTexts()==0 and testPage:undo() and #testPage:liveTexts()==2,
+        "pen pal: a sweep removes both the answer and typed text, one undo restores both")
     -- where it's wired in
     local dsrc = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
-    local ssrc = io.open(PLUGIN .. "/gzreader_sketch.lua"):read("*a")
     check(dsrc:find('elseif t.id == "ask" then self:setFlyout(nil); require("gzreader_drawask").tap(self)', 1, true) ~= nil
         and dsrc:find('if require("gzreader_drawask").available(self.plugin) then icons[#icons + 1] = { id = "ask", icon = "ask"', 1, true) ~= nil
         and dsrc:find('require("gzreader_drawask").face(el, size) or Font:getFace("cfont", size)', 1, true) ~= nil
         and dsrc:find('pcall(require("gzreader_drawask").resume, self)', 1, true) ~= nil
-        and ssrc:find('local el = Sketch.answerAt(self, px, py)', 1, true) ~= nil and ssrc:find("self:removeText(el)", 1, true) ~= nil
         and io.open(PLUGIN .. "/icons/draw/ask.svg") ~= nil,
         "pen pal: ✦ in the drawing's top bar, answers in the handwriting font, waiting ones asked when a page opens, the eraser takes them off")
     check(dsrc:find("DrawScreen.inkText(self.canvas_bb, tw", 1, true) ~= nil and dsrc:find("dst:colorblitFrom(mask, x, y, 0, 0, w, h, Blitbuffer.COLOR_BLACK)", 1, true) ~= nil,
