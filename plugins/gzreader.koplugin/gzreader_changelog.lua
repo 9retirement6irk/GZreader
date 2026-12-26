@@ -16,6 +16,7 @@ return {
             { short = "Remove guest profiles on the Hub", text = "Open Users → Guest profiles to remove a game guest and revoke their links. Members can remove their own guests. Managers can remove any guest." },
             { short = "Meowdoku joins the Puzzles tab", text = "Find one cat in each region, row and column. Cats cannot touch, even at corners. Mark squares with a cross, try a hint or challenge friends on the reader and hub." },
             { short = "Erase stickers, text and shapes", text = "Sweep the eraser over stickers, text boxes and shapes in drawings. One Undo restores the whole pass, including any ink you erased." },
+            { short = "Notebook ink and tool sizes", text = "Each writing tool remembers its size. Pencil shading builds up in layers, and a pause lets the Scribe Colorsoft restore colours and paper lines around the ink." },
         },
     },
     {

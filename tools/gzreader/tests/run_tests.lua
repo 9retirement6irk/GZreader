@@ -17859,7 +17859,7 @@ print("Notes (Memos v0.31)")
             -- tilt per tool (sketch_test.lua has the numbers): the redraw uses each point's tilt as the live ink does
             check(dsrcs:find("local t = b[4] and (a[4] and (a[4] + b[4]) / 2 or b[4]) or nil", 1, true) ~= nil
                 and dsrcs:find("local pr = Sketch.toolRadius(st.kind, r, w, t)", 1, true) ~= nil
-                and dsrcs:find("Sketch.grainDensity(st.kind, w, t), st }", 1, true) ~= nil,
+                and dsrcs:find("Sketch.grainDensity(st.kind, w, t), st, t, b[5] }", 1, true) ~= nil,
                 "drawing: a page drawn again gives each stroke the width and shade of its tilt, as when it was drawn")
             -- a shape's outline follows the pen (sketch_test.lua has the model's part; emulator/shape_preview.lua the screen's)
             check(dsrcs:find("self:paintShapePreview(bb, x + c.x, y + c.y)", 1, true) ~= nil
@@ -18153,20 +18153,31 @@ print("Notes (Memos v0.31)")
             check(refused == true and #dirty == n_dirty + 1 and d._settle == nil, "…pen mode refused just then: shown the ordinary way")
             d.pen_fast, d._settle, PM.queued = true, nil, false
             PM.ink = function() return true, true end
-            check(d:eraseShown(area, screen) and d._settle == nil, "live colour erasing needs no second region refresh")
+            d.colourCleanup = function() return false end
+            check(d:eraseShown(area, screen) and d._settle == nil, "live erase respects disabled colour refresh")
             PM.on = true
             d._shown = { undo = sk:canUndo(), redo = sk:canRedo() }
             d.colourCleanup = function() return true end
-            local function finish(live)
-                d._stroke_area = { x0 = 100, y0 = 120, x1 = 180, y1 = 190, colour = true }
-                d._stroke_grey, d._stroke_live = true, live
+            check(d:eraseShown(area, screen) and d._settle.erased and d._settle.colour, "live erasing restores paper colours at idle")
+            d._settle = nil
+            local function finish(live, colour, x)
+                d._stroke_area = { x0 = x, y0 = 120, x1 = x+80, y1 = 190, colour = colour }
+                d._stroke_grey, d._stroke_live = colour, live
                 d:apply({ stroke_done = true, segments = {}, taps = {} })
             end
-            local prior = planned
-            finish(true)
-            check(planned == prior and not d._settle.x0 and not d._stroke_live, "live colour ink skips the second pass at pen lift")
-            finish(false)
-            check(planned == prior + 1 and d._settle.x0 == 100 and d._settle.colour, "a fallback during the stroke keeps the colour cleanup")
+            local prior, refreshed = planned, #dirty
+            finish(true, false, 100)
+            check(planned == prior and not d._settle.x0 and not d._stroke_live, "live black on blank paper stays in pen mode")
+            finish(true, true, 100)
+            check(planned == prior+1 and d._settle.colour and #dirty == refreshed,
+                "live coloured ink waits for a pause without refreshing at pen lift")
+            sk.locked = { { type="image", locked=true, x=0, y=0, width=500, height=650 } }
+            finish(true, false, 280)
+            check(d._settle.x0 == 100 and d._settle.x1 == 360 and #dirty == refreshed,
+                "black over ruled paper joins the same pending colour region")
+            sk.locked, d._settle = {}, nil
+            finish(false, true, 100)
+            check(d._settle.x0 == 100 and d._settle.colour, "a fallback during the stroke keeps the colour cleanup")
             DS.eraseShown = real_shown
             -- In a live pen session the tool strip and small history edits
             -- can use the exact same submission path as the previous stroke.
@@ -18577,9 +18588,9 @@ print("Notes (Memos v0.31)")
             check(fake:inkRefresh({ x0 = 250, y0 = 200, x1 = 270, y1 = 220 }) == "a2" and fake:inkRefresh({ x0 = 249, y0 = 200, x1 = 270, y1 = 220 }) == "fast"
                 and fake:inkRefresh() == "fast",
                 "drawing ink: the stroke's area on the drawing screen measured against the canvas (A2 just beside the sticker, DU 1 pixel over)")
-            check(dsrc:find('local over = d and self:inkRefresh(d) ~= "a2"', 1, true) ~= nil and dsrc:find('local clean = d and (self._stroke_grey or over)', 1, true) ~= nil
+            check(dsrc:find('local over = d and self:inkRefresh(d) ~= "a2"', 1, true) ~= nil and dsrc:find('local clean = d and (self._stroke_grey or over or (d.colour and self:colourCleanup()))', 1, true) ~= nil
                 and dsrc:find('Log.info("drawing: ink refresh:", n.quick, "strokes quick (A2),", n.picture, "over a picture (DU)")', 1, true) ~= nil,
-                "drawing ink: a stroke's area cleaned up after only when it crossed a picture; the counts logged when the drawing closes")
+                "drawing ink: clean up greys, colours and strokes over pictures, log the counts on close")
         end)()
         -- a tint under the ink (a planner page's shaded box): shown again in full at the pause, so the pen's quick updates leave no pale blocks
         ;(function()
@@ -18767,7 +18778,7 @@ print("Notes (Memos v0.31)")
                 local s1, s2, s3 = { kind = "shader" }, { kind = "shader" }, { kind = "shader" }
                 local segs = {
                     { 6, 8, 30, 14, 4, "#ffd43b", HL.gray, nil, { kind = "highlighter" } },
-                    { 4, 20, 26, 24, 3, "#e03131", PE.gray, SketchC.grainDensity("pencil", 0.6, 0.3), { kind = "pencil" } },
+                    { 4, 20, 26, 24, 3, "#e03131", PE.gray, SketchC.grainDensity("pencil", 0.6, 0.3), { kind = "pencil", tooth = 407 }, 0.3, 1.2 },
                     { 10, 6, 34, 22, 5, "#1971c2", SH.gray, nil, s1 },
                     { 30, 24, 46, 34, 5, "#1971c2", SH.gray, nil, s1 }, -- (partly off the page)
                 }
