@@ -1133,6 +1133,7 @@ end
 function Puzzles.finished(plugin, day)
     local p = Puzzles.state(plugin, day)
     local out = { sudoku = false, words = false, cross = false, maze = false, scramble = false }
+    if p.meowdoku then out.meowdoku = require("gzreader_meowdoku").done(p.meowdoku) end
     if type(p.sudoku) == "table" and p.sudoku.fill and p.sudoku.fill == p.sudoku.answer then out.sudoku = true end
     if type(p.words) == "table" and type(p.words.found) == "string" then
         local n = 0

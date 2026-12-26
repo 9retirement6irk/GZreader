@@ -7,6 +7,13 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Meowdoku joins the Puzzles tab", text = "Find one cat in each region, row and column. Cats cannot touch, even at corners. Mark squares with a cross, try a hint or challenge friends on the reader and hub." },
+            { short = "Crossword has Co-op, Race and Challenge friends", text = "Choose Co-op Crossword to fill a grid together or Crossword Race to score a point for each clue you solve first. Challenge friends still gives everyone their own copy of the puzzle to finish as fast as possible." },
+        },
+    },
+    {
         version = "2026.12.23",
         changes = {
             { short = "Home greets you by name", text = "The widget board uses your first name from the device hub, even offline. The clock updates when you return from a book. You can add Calculator to the quick panel, and the top bar now shows more updates and connection messages." },

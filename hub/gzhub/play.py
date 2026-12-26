@@ -22,6 +22,7 @@ import re
 import time
 
 from . import challenges, gameboard, solo, tables
+from .solo import data as play_data
 from . import games as hubgames  # (not `games`: that's a person's record in the puzzles' functions here)
 
 KIND_RULES = {}
@@ -2605,6 +2606,12 @@ def page_html(pages, config, user, csrf, game_id=None, solo=None, challenge=None
     prefix = pages.escape(config.prefix)
     # (the list of games: under the Games tab's heading and its own tabs; a game or puzzle has its own heading)
     head = "" if game_id or solo else '<style>%s</style><div class="userhead"><h1>Games</h1></div>%s' % (pages.NOTES_STYLE, pages.games_tabs(config, "play"))
+    if not game_id and solo in (None, "meowdoku"):
+        # Fixed vector drawings exported from the reader, never supplied by a player.
+        faces = play_data()["cats"]
+        head += '<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>' + "".join(
+            '<symbol id="cat-%d" viewBox="0 0 100 100">%s</symbol>' % (i, face)
+            for i, face in enumerate(faces, 1) if solo or i == 1) + '</defs></svg>'
     body = (head + '<style>%s</style>'
             '<div id="play" class="play" data-prefix="%s" data-csrf="%s"%s><p class="note">Loading…</p>'
             '<noscript><p class="note">Playing here needs JavaScript.</p></noscript></div>'

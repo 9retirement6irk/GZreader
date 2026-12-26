@@ -20,7 +20,7 @@ The page has a tab for each thing:
 - **Podcasts**: your PinePods address and an API key (on Kindles that can play sound). → [Podcasts](Podcasts)
 - **Music**: Sign in with Plex. → [Music](Music)
 - **Immich**: your photos for the sleep screen (below).
-- **AI**: your AI key (below).
+- **AI**: your own key or a service shared through the hub (below).
 - **Hub**: join your [Device hub](Device-Hub).
 - **Wi‑Fi** (Kindles): the networks the Kindle joins by itself; add one with its password from your phone, or forget one. With a hub, every Kindle on it gets the networks. → [Wi‑Fi](Wi-Fi#add-a-network-from-your-phone)
 - **Send books**: pick books on your phone and they go straight to Downloads.
@@ -57,7 +57,7 @@ That page only passes the sign-in to your device on your home network; it's usel
 
 ## AI
 
-**Settings → Accounts and services → AI** (or the setup page's **AI** tab) takes one key of your own:
+If your [device hub](Device-Hub) offers AI, you can use its service without putting a key on each Kindle. To connect directly, open **Settings → Accounts and services → AI** or the **AI** tab on the setup page. Choose one of these services.
 
 - **Claude**: a key from console.anthropic.com.
 - **An OpenAI-style service**: its address, a key and a model (yours or a provider's).

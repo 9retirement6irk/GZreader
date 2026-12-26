@@ -561,6 +561,37 @@
 .play .supad button { min-height: 48px; padding: 0; font-size: 20px; border-radius: 10px; box-shadow: none; }
 .play .supad button.plain { grid-column: span 1; font-size: 13px; }
 
+/* Meowdoku */
+.play .meow { width: min(100%, clamp(354px, 100svh - 476px, 540px)); margin: auto; color: #633f40; }
+.play .meow svg { display: block; pointer-events: none; width: 100%; height: 100%; }
+.play .mstats, .play .mactions, .play .mtrack, .play .mfish { display: flex; align-items: center; justify-content: center; }
+.play .mstats { justify-content: space-around; text-align: center; font-weight: 600; font-size: 14px; }
+.play .mstats b { display: block; font-size: 22px; line-height: 1.15; }
+.play .mfish { border-radius: 22px; padding: 1px 9px; background: #fff4e5; }
+.play .mfish svg { width: 29px; height: 29px; }
+.play .mrules { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 10px auto; }
+.play .mrules > div { display: flex; gap: 5px; align-items: center; padding: 6px; background: #f9f1eb; border-radius: 8px; }
+.play .mrules b { font-size: clamp(11px, 3.1cqw, 13px); line-height: 1.17; font-weight: 600; }
+.play .mrules span { display: grid; grid-template-columns: repeat(3, 1fr); flex: 0 0 clamp(26px, 8cqw, 38px); gap: 1px; }
+.play .mrules i { display: block; aspect-ratio: 1; background: #e7cfbd; border-radius: 1px; }
+.play .mrules i.dark { background: #a36749; }
+.play .mtrack { margin: auto; width: 79%; }
+.play .mtrack span { position: relative; width: 10%; aspect-ratio: 1; }
+.play .mtrack span.found::after { content: ""; background: currentColor; position: absolute; right: 0; bottom: 3%; width: 29%; height: 29%; border-radius: 50%; border: 1px solid white; }
+.play .mgrid { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: clamp(2px, .68cqw, 4px); margin: 4px auto 12px; touch-action: none; user-select: none; }
+.play .mgrid .mcell { aspect-ratio: 1; touch-action: none; min-width: 0; min-height: 0; width: 100%; margin: 0; padding: 0; border: none; border-radius: 12%; box-shadow: none; opacity: 1; }
+.play .mcell:focus-visible, .play .mcell.recent { outline: 2px solid #33263a; outline-offset: -2px; }
+.play .mactions { gap: 7px; }
+.play .mactions button { display: flex; gap: 4px; justify-content: center; align-items: center; background: #fcf5ef; color: #543637; padding: 4px 10px; border: 1.5px solid #a1725c; box-shadow: 0 2px #895947; min-height: 42px; font-size: 14px; }
+.play .mactions button[aria-pressed=true] { background: #ffe294; border-color: #533829; box-shadow: 0 2px #533829; }
+.play .mactions button svg { width: 26px; height: 26px; }
+.play .mnote { font-size: 13px; line-height: 1.3; margin: 12px auto 0; text-align: center; }
+@container (max-width: 330px) {
+  .play .mrules > div { padding: 4px; }
+  .play .mrules span { display: none; }
+  .play .mactions button { font-size: 13px; padding: 4px 8px; }
+}
+
 /* Mahjong */
 .play .mjboard { --tw: min(56px, calc((100cqw - 8px) / (var(--cols) + 0.6))); --th: calc(var(--tw) * 1.3); --dz: calc(var(--tw) * 0.14);
   position: relative; width: calc(var(--tw) * var(--cols) + var(--dz) * 4); height: calc(var(--th) * var(--rows) + var(--dz) * 4); margin: 4px 0 8px; }

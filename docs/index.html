@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GZreader – your self-hosted library on a Kindle</title>
-<meta name="description" content="GZreader is an e-reader for self-hosters: your own servers on a jailbroken Kindle, a Kobo or a rooted Nook, from the Kindle 2 and Nook 1 to the Kindle Scribe. Books and audiobooks from Grimmory or BookOrbit with your place, bookmarks, highlights and notes in sync; notes and drawings in Memos; music from Plex; photos from Immich; your calendars; Home Assistant; Mealie recipes; a daily paper, a game board and a device hub of your own. Every connection is optional.">
+<title>GZreader – your self-hosted library on Kindle, Kobo and Nook</title>
+<meta name="description" content="Read books, listen to music and podcasts, take notes and play games on a Kindle, Kobo or Nook. Connect your own servers or use GZreader offline.">
 <meta name="keywords" content="Grimmory, BookLore, BookOrbit, Kindle, Plex music on Kindle, Kindle audiobooks, KOReader, KOReader plugin, Kindle jailbreak, KUAL, Kindle Keyboard, Kindle 3, Kindle 2, Kindle DX, Kindle without Wi-Fi, USB sync, Paperwhite, e-ink, self-hosted, ebook sync, audiobooks, Memos, CalDAV">
 <link rel="canonical" href="https://9retirement6irk.github.io/GZreader/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="GZreader – your self-hosted library on a Kindle">
-<meta property="og:description" content="Your self-hosted library on a Kindle: books from Grimmory or BookOrbit, notes from Memos, music from Plex, photos from Immich, your calendars and Home Assistant, on Kindles, Kobos and Nooks.">
+<meta property="og:title" content="GZreader – your self-hosted library on Kindle, Kobo and Nook">
+<meta property="og:description" content="Read books, listen to music and podcasts, take notes and play games on a Kindle, Kobo or Nook. Connect your own servers or use GZreader offline.">
 <meta property="og:url" content="https://9retirement6irk.github.io/GZreader/">
 <meta property="og:image" content="https://9retirement6irk.github.io/GZreader/social-preview.png">
+<meta property="og:image:alt" content="GZreader on Kindle, Kobo and Nook, with the bookshelf and widget board">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="gzreader-logo.svg" type="image/svg+xml">
 <script type="application/ld+json">
@@ -20,8 +21,8 @@
   "@type": "SoftwareApplication",
   "name": "GZreader",
   "applicationCategory": "BookApplication",
-  "operatingSystem": "Kindle (jailbroken), KOReader",
-  "description": "An e-reader for self-hosters, built on KOReader and ZenOS for Kindles, Kobos and Nooks: books from Grimmory or BookOrbit, notes from Memos, music from Plex, photos from Immich, calendars and Home Assistant.",
+  "operatingSystem": "Kindle (jailbroken), Kobo, Nook (rooted)",
+  "description": "An e-reader for self-hosters, built on KOReader and ZenOS for Kindles, Kobos and Nooks: books from Grimmory or BookOrbit, notes from Memos, music from Plex, podcasts from PinePods, photos from Immich, recipes from Mealie, calendars and Home Assistant.",
   "url": "https://9retirement6irk.github.io/GZreader/",
   "downloadUrl": "https://github.com/9retirement6irk/GZreader/releases/latest",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
@@ -263,7 +264,7 @@
       <p class="hand">Pick your device</p>
       <h2 id="devices-title">A few snapshots</h2>
       <p class="lede">Choose a Kindle, Kobo or Nook to see GZreader on its own screen, then scroll through.
-        Taken in GZreader's emulator, which runs each device's real KOReader programs, with a demo library.</p>
+        Captured in GZreader’s emulator with a demo library. Colours look stronger here than on colour e-ink.</p>
       <div class="picker" id="model-picker" role="group" aria-label="Device"></div>
       <div class="strip-box">
         <button class="nudge prev" type="button" id="strip-prev" aria-label="Previous snapshots">
@@ -293,13 +294,13 @@
       <div class="cork">
         <ul class="notes">
           <li><h3>Your books, in sync</h3><p>Grimmory or BookOrbit. Your place, highlights and notes follow you to every device.</p></li>
-          <li><h3>The daily paper</h3><p>News from feeds you choose, folded on Home's shelf every morning. Readable offline.</p></li>
-          <li><h3>The game board</h3><p>Crossword, word search, scramble, maze, Bingo, Mosaic, Mancala and Word Tiles, on words from your own books. Play people on your hub, too.</p></li>
+          <li><h3>The daily paper</h3><p>Have your Kindle or hub make the paper from your feeds. Read it offline, with optional AI summaries.</p></li>
+          <li><h3>The game board</h3><p>Solve a crossword together, race through a word search or play cards. Friends can join from a Kindle or browser.</p></li>
           <li><h3>Audiobooks &amp; music</h3><p>A cassette walkman, a CD player for Plex, and books read aloud in the Kindle's voice.</p></li>
-          <li><h3>Notes &amp; drawing</h3><p>Your Memos notes, a journal, and drawing with a finger or the Scribe's pen.</p></li>
+          <li><h3>Notes &amp; drawing</h3><p>Write, draw or record a voice note. Lock Notes or all of GZreader with a passcode.</p></li>
           <li><h3>House &amp; recipes</h3><p>Switch the lamp off from Home Assistant. Read the soup recipe from Mealie.</p></li>
-          <li><h3>AI while reading</h3><p>Explain a passage, a dictionary that reads the sentence, flashcards. Your own key.</p></li>
-          <li><h3>A hub for the house</h3><p>Run one small server and every reader at home signs itself in, games and paper too.</p></li>
+          <li><h3>AI while reading</h3><p>Explain a passage or make flashcards with your own AI key or the service on your hub.</p></li>
+          <li><h3>A hub for the house</h3><p>Give each person a profile. Sync sign-ins and settings across their readers and manage household Wi-Fi.</p></li>
         </ul>
       </div>
       <p class="board-foot"><a href="https://github.com/9retirement6irk/GZreader/wiki/Feature-Overview">Everything it does →</a></p>
@@ -315,14 +316,15 @@
         <dl>
           <dt><a href="https://grimmory.org">Grimmory</a> or <a href="https://github.com/bookorbit/bookorbit">BookOrbit</a></dt><dd>books, audiobooks, your place and highlights</dd>
           <dt><a href="https://usememos.com">Memos</a></dt><dd>notes, drawings and a journal</dd>
+          <dt><a href="https://www.pinepods.online">PinePods</a></dt><dd>podcasts and your listening queue</dd>
           <dt>Plex</dt><dd>music and audiobooks</dd>
           <dt><a href="https://immich.app">Immich</a></dt><dd>your photos on the sleep screen</dd>
           <dt>Calendars</dt><dd>calendar links and CalDAV</dd>
           <dt><a href="https://www.home-assistant.io">Home Assistant</a></dt><dd>lights, locks and the weather</dd>
           <dt><a href="https://mealie.io">Mealie</a></dt><dd>a recipe box for the kitchen</dd>
-          <dt><a href="https://github.com/9retirement6irk/GZreader/wiki/Device-Hub">A GZreader hub</a></dt><dd>sign-ins, paper and games for every device</dd>
+          <dt><a href="https://github.com/9retirement6irk/GZreader/wiki/Device-Hub">A GZreader hub</a></dt><dd>profiles, paper, AI and multiplayer games</dd>
         </dl>
-        <p>Your books, notes and photos stay between your e-reader and your own servers.</p>
+        <p>If you use AI, the selected content goes to your chosen AI service. <a href="https://github.com/9retirement6irk/GZreader/wiki/Privacy-and-Diagnostics">Privacy and diagnostics</a></p>
       </div>
     </div>
   </section>
@@ -375,7 +377,7 @@
       <p class="lede"><a href="https://github.com/9retirement6irk/GZreader/wiki/Device-Compatibility">Will it run on my device?</a></p>
       <ol class="kettle">
         <li><span class="n" aria-hidden="true">1</span><h3>Jailbreak it</h3>
-          <p>The Kindle, or root a Nook (<a href="https://github.com/9retirement6irk/GZreader/wiki/Jailbreaking-and-Rooting">how</a>). A Kobo needs only <a href="https://pgaskin.net/NickelMenu/">NickelMenu</a>.</p></li>
+          <p>The Kindle, or root a Nook (<a href="https://github.com/9retirement6irk/GZreader/wiki/Jailbreaking-and-Rooting">how</a>). Kobo owners can use <a href="https://pgaskin.net/NickelMenu/">NickelMenu</a> or KFMon.</p></li>
         <li><span class="n" aria-hidden="true">2</span><h3>Download</h3>
           <p>The package for your device (below), from the <a href="https://github.com/9retirement6irk/GZreader/releases/latest">latest release</a>.</p></li>
         <li><span class="n" aria-hidden="true">3</span><h3>Copy it over</h3>
@@ -390,9 +392,9 @@
             <thead><tr><th scope="col">Device</th><th scope="col">Package</th></tr></thead>
             <tbody>
               <tr><td>Kindle 2, Kindle Keyboard (3), DX</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle-Legacy"><code>gzreader-kindle-legacy</code></a></td></tr>
-              <tr><td>Kindle 4, Kindle Touch</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle"><code>gzreader-kindle</code></a></td></tr>
+              <tr><td>Kindle 4, Kindle Touch, Paperwhite 1 (untested)</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle"><code>gzreader-kindle</code></a></td></tr>
               <tr><td>Firmware 5.16.3 or newer: Paperwhite 3 and later, Scribe, Kindle 2019–2024, Oasis, Colorsoft</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle-HF"><code>gzreader-kindlehf</code></a></td></tr>
-              <tr><td>Paperwhite 2 and newer on firmware 5.16.2 or older</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle-PW2"><code>gzreader-kindlepw2</code></a></td></tr>
+              <tr><td>Paperwhite 2 and newer on firmware 5.16.2.1.1 or older</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kindle-PW2"><code>gzreader-kindlepw2</code></a></td></tr>
               <tr><td>Kobos (test build)</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Kobo"><code>gzreader-kobo</code></a></td></tr>
               <tr><td>Nook 1st Edition (test build)</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Nook-1st-Edition"><code>gzreader-nook-1st-edition</code></a></td></tr>
               <tr><td>Nook Simple Touch (test build)</td><td><a href="https://github.com/9retirement6irk/GZreader/wiki/Install-Nook-Simple-Touch"><code>gzreader-nook</code></a></td></tr>
@@ -427,7 +429,7 @@
 (function () {
   var WIKI = "https://github.com/9retirement6irk/GZreader/wiki/";
   var CAPTIONS = { home: "Home", reading: "Reading", panel: "The quick panel", catalog: "The Catalog",
-    notes: "Notes from Memos", paper: "The daily paper", games: "The game board", settings: "Settings", drawing: "Drawing" };
+    notes: "Notes from Memos", paper: "The daily paper", games: "The game board", settings: "Settings", board: "Home with widgets", drawing: "Drawing" };
   var MODELS = [
     { id: "k3", name: "Kindle Keyboard", year: "2010", also: "the Kindle 2 is the same, without Wi‑Fi", w: 600, h: 800,
       shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "settings"],
@@ -453,14 +455,14 @@
     { id: "pw3", name: "Paperwhite 3", year: "2015", also: "and other touch Kindles", w: 1072, h: 1448,
       shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "drawing", "settings"],
       use: "Touch", screen: "1072 × 1448, 300 dpi", wifi: "Yes", audio: null, aloud: null,
-      draw: "With a finger", pkg: "kindlepw2 or kindlehf (by firmware)", page: "Install-Kindle-HF", tested: "On a real Kindle and in the emulator" },
+      draw: "With a finger", pkg: "kindlepw2 or kindlehf (by firmware)", page: "Installing", tested: "On a real Kindle and in the emulator" },
     { id: "scribe", name: "Kindle Scribe", year: "2022", also: "the Colorsoft Kindles add colour where it means something", w: 1860, h: 2480,
       shots: ["home", "paper", "games", "catalog", "reading", "panel", "notes", "drawing", "settings"],
       use: "Touch and the pen: pressure, the side button erases, your hand can rest on the screen", screen: "1860 × 2480, 300 dpi", wifi: "Yes",
       audio: "Audiobooks and music, through Bluetooth headphones or a speaker", aloud: "Yes, Amazon's voice through Bluetooth",
       draw: "With the pen", pkg: "kindlehf", page: "Install-Kindle-HF", tested: "On a real Scribe and in the emulator" },
     { id: "colorsoft", name: "Kindle Colorsoft", year: "2024", also: "and the Scribe Colorsoft", w: 1072, h: 1448,
-      shots: ["home", "paper", "games", "catalog", "panel", "notes", "drawing"],
+      shots: ["home", "board", "paper", "games", "catalog", "panel", "notes", "drawing"],
       captions: { panel: "The quick panel at Home" },
       use: "Touch (the Scribe Colorsoft: and the pen)", screen: "Colour e-ink: covers, shelves, notes and games in colour", wifi: "Yes",
       audio: "Audiobooks and music, through Bluetooth headphones or a speaker", aloud: "Yes, Amazon's voice through Bluetooth",

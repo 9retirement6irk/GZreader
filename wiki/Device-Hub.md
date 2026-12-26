@@ -1,9 +1,10 @@
 The **device hub** is a small server you run yourself, for a household with several GZreaders. Your devices check in to it, and from its web page you can:
 
-- see every device: its name, when it was last seen, its model, version and battery;
-- keep each person's **sign-ins** (books, notes, photos, music, recipes, house, calendars, AI) in one place, so every device signs in by itself;
-- keep the **daily paper** and the **game board** the same on all of a person's devices;
-- play **Bingo**, **Mosaic**, **Mancala**, **Word Tiles**, **Hangman**, **Battleship** and **Five Letters** with the other people in the household;
+- see every device: its name, when it was last seen, its model, version and battery.
+- keep each person's **sign-ins** (books, notes, photos, music, recipes, house, calendars, AI) in one place, so every device signs in by itself.
+- keep the **daily paper** and the **game board** the same on all of a person's devices.
+- play puzzles, board games and card games with household members and invited guests on a Kindle or in a browser.
+- share Wi-Fi networks, set up an AI service and preview a daily paper for each person.
 - turn on automatic updates for each device.
 
 It's optional: GZreader works the same without one. Kindles without Wi‑Fi (the Kindle 2 and DX) can't join.
@@ -261,11 +262,11 @@ Each device brings its changes when it checks in and takes the others'. If you p
 
 ## Computer games
 
-For all twelve timed puzzle challenges, **Race the computer** sets a fixed time to beat, shown before you start. Each help adds 30 seconds to your time. On Kindle, choose the same option again to resume the offline trial. A themed puzzle uses the theme of your solo game.
+For puzzles that offer **Race the computer**, you see a fixed time to beat before you start. Word Search Race and Crossword Race use points instead. Each help adds 30 seconds to your time. On Kindle, choose the same option again to resume the offline trial. A themed puzzle uses the theme of your solo game.
 
 Open a game and choose **Against the computer** on the hub’s Play page or on the Kindle. On a Kindle this works offline. Mancala, Mosaic, Battleship and Word Tiles use their existing local opponents. Install the Word Tiles dictionary before going offline. Offline saves stay on that Kindle. Choose **Continue with computer** in the same menu to return to a practice table.
 
-For Word Search Race, Hive Together, Crossword Together and Mahjong Turns, first open Word search, Spelling Hive, Crossword or Mahjong. Hive and Crossword offer two computer modes. **With the computer** gives you a partner who adds an answer after each of yours. **Against the computer** awards a point per answer. The computer searches every 35 seconds, or every 18 seconds in Word Search Race.
+For Word Search Race, Hive Together, Co-op Crossword and Mahjong Turns, first open Word search, Spelling Hive, Crossword or Mahjong. In Crossword choose Co-op for a teammate or Race for an opponent. Hive offers both options together. **With the computer** gives you a partner who adds an answer after each of yours. **Against the computer** awards a point per answer. The computer searches every 35 seconds, or every 18 seconds in Word Search Race.
 
 The offline version of Property Lane is a short 15-round game scored by cash and sites. Category Rush uses three untimed rounds. Offline Five Letters gives both players the same word. In Hangman, hide a word for the computer. In Bingo, both cards mark automatically. The Hub uses its regular game rules and keeps computer rooms private.
 
@@ -303,12 +304,15 @@ The Games tab has two sub-tabs: **Play** (playing in your browser: below) and **
 
 The **Games** tab opens on **Play** (its other sub-tab is **Rooms and scores**, described above). Play is your [game board](Game-Board), laid out as on a Kindle, on a computer or a phone, signed in as yourself. Every game on a Kindle's board is here, and they're the same games: what's going on your Kindle goes on here, and what you play here is on your Kindle after its next check-in (with the Game board on and the Kindle joined to the hub).
 
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/hub-words.png" alt="The Words tab on a phone" width="250">
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/hub-crossword.png" alt="A crossword in the phone browser" width="250">
+
 On a phone, the board shows three cards across. Open a game to use the full width and tap **×** beside its title to return to the board. In Five Letters you can tap the letter keys, correct a letter with **⌫**, then tap **Enter**. Tap the text field if you prefer your phone’s keyboard.
 
 - **Game board** across the top, with today's date. Under it, as on a Kindle:
   - **Keep playing**: the games going, two of them a tap from their page ("3 going · 1 more under the tabs").
   - **Invites**: a red strip when someone on the hub has asked you to a game. Tap it for the list.
-  - **Words**, **Puzzles** and **Tables**: a tab for each kind of game, with a card each game: its picture, how it stands ("Space · started", "Choose a theme"), a ▶ ring on one that's going, and **Your turn**, **Invite** or **Open game** on a table game waiting on you. Swipe sideways on a phone, or use the arrow keys on a tab, to change tabs. `/play#tables` opens on a tab, `/play#maze` on a game's card.
+  - **Words**, **Puzzles**, **Tables** and **Cards**: a tab for each kind of game, with a card each game: its picture, how it stands ("Space · started", "Choose a theme"), a ▶ ring on one that's going, and **Your turn**, **Invite** or **Open game** on a table game waiting on you. Swipe sideways on a phone, or use the arrow keys on a tab, to change tabs. `/play#tables` opens on a tab, `/play#maze` on a game's card.
   - **Trophies** (how many of the 54 are won, the latest, and how near the next one is), **This week** (the days running, a square a day) and **Friends** (the games waiting on you, the invites, and **Leaderboard**, on Rooms and scores).
 - **A game's card** opens its sheet: **Continue** when one's going, and **New game**:
   - **Crossword**, **Word search** and **Scramble** ask for a theme: **This season**, **A bit of everything**, or one of the board's categories and seasons. A theme a Kindle made (from a book, today's paper, flashcards or the AI) is played here as it is, and **New game** on its page offers **the same theme** again.
@@ -344,13 +348,16 @@ On a phone, the board shows three cards across. Open a game to use the full widt
   - **Crazy Eights** for two to six. Only you see your hand. Match suit or rank, or play an eight to name the suit. First out wins.
   - **Go Fish** for two to six. Ask a friend for a rank you hold. Collect all four to make a book. Most books wins.
   - **Rummy** for two to six. Draw a card, discard one and group your hand into sets and runs. The hub finds your best groups.
-  - Open Word search for **Word Search Race**, Spelling Hive for **Hive Together**, Crossword for **Crossword Together** or Mahjong for **Mahjong Turns**. The same menus still offer solo play and challenges.
+  - Open **Word search** or **Crossword** to choose co-op or a race. Open **Spelling Hive** for Hive Together and **Mahjong** for Mahjong Turns. The same menus still offer solo play and challenges.
   - **Hive Together** lets two to six players fill one shared list. Everyone can enter words at the same time.
+  - **Co-op Word Search** for two to six. Find all eight words as a team on one grid.
   - **Word Search Race** for two to six. Play on one shared grid. Choose the first and last letters of a word to claim it. The first correct claim earns a point.
-  - **Crossword Together** for two to six. Choose a clue and fill the same crossword at the same time. Everyone sees the letters from each solved clue.
+  - **Crossword Race** for two to six. Solve clues on one live grid. Each first correct answer scores one point. The highest score wins.
+  - **Co-op Crossword** for two to six. Choose a clue and fill the same crossword at the same time. Everyone sees the letters from each solved clue.
   - **Mahjong Turns** for two to six. Share a stack of tiles with two to six players. Take one matching pair per turn. Most pairs wins.
-  - **Last Card** for two to six. Play on the suit pile or number pile. A card that matches both earns another turn. Empty your hand first to win.
-  - **Property Sets** for two to six. Pick one building from the shared market each turn. Build a home, a shop and a park in the same district for a bonus.
+  - **Last Card** for two to six. Match the suit or number on the single discard pile. Matching both gives no extra turn. Empty your hand first to win.
+  - **Property Sets** for two to six. Play one card from your private hand each turn. Build a home, shop and park in one district for a bonus, collect rent or bid for a building. Highest score after twelve turns each wins.
+  - **Tripoly** for two to six. Bid for a suit, then play poker and Michigan Rummy on one round board. See [Tripoly](Game-Board#tripoly) for the rules.
   - **Property Lane**: for two to six. Whoever made the game presses **Theme** and **The game ends** to choose them, then **Start**. On your turn press **Roll**; where you land is shown in the middle of the board with what it costs and earns, and **Buy** or **Don't buy** when nobody owns it. Press any space to see its card (press it again to go back); on your turn the card of a place of yours has buttons to build, sell a house, mortgage or pay a mortgage off. Each player's money is by their name, and the list under the board says where everyone is. **What happened** on the page has the last thirty things anyone did. If you owe more than you have, the game waits while you raise it; **Go bankrupt** asks first.
   - **Give up** ends the game, as on a Kindle.
   - **Leave game** is beside each game you're in, in a card's **On your hub** list and in **Friends**. It says what leaving does and asks first, as on a Kindle: with two playing you forfeit and the other player wins; with more, the game goes on without you and comes off your lists; a game that hasn't begun has nothing to forfeit, and passes to the next player if you made it. A game with no **Give up** of its own has **Leave game** on its page too: a Bingo room, Hangman with several guessing, a table that hasn't begun.
