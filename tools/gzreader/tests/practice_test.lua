@@ -15,7 +15,7 @@ local function choose(s,v)
         for _,word in ipairs(s.hive.words) do
             if require("gzreader_hive").check(s.hive,word) then return "add",{word} end
         end
-    elseif k=="sharedcross" then return "solve",{s.cw.words[s.at].word}
+    elseif k=="sharedcross" or k=="crossrace" then return "solve",{s.cw.words[s.at].word}
     elseif k=="categoryrush" and not s.review then return "done",{"","","","","",""}
     elseif k=="hangman" and not s.word then return "hide",{"PENCIL"}
     elseif k=="wordguess" then return "guess",{s.secret}
@@ -63,7 +63,7 @@ for i=1,5 do
     for _,k in ipairs(require("gzreader_tablegames").ORDER) do play(k,"versus") end
     for _,k in ipairs({"bingo","hangman","wordguess","sharedcross","sharedhive"}) do play(k,"team") end
 end
-for _,kind in ipairs({"sharedcross","sharedhive","wordrace"}) do
+for _,kind in ipairs({"sharedcross","crossrace","sharedhive","wordrace"}) do
     local s=P.new(kind,"versus")
     s.due=os.time()-1
     P.update(s)

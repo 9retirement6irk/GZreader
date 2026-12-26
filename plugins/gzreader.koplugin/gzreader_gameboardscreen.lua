@@ -172,7 +172,7 @@ for _, kind in ipairs({ "crazyeights", "gofish", "rummy", "lastcard", "propertys
 -- Keep room kinds for invites and resume, but launch them from their puzzle.
 Screen_.MODES = {
     words = { "wordcoop", "wordrace" }, hive = { "sharedhive" },
-    cross = { "sharedcross" }, mahjong = { "mahjongturns" },
+    cross = { "sharedcross", "crossrace" }, mahjong = { "mahjongturns" },
 }
 local parent = {}
 for puzzle, modes in pairs(Screen_.MODES) do
@@ -756,10 +756,10 @@ function Screen_.gameMenu(plugin, kind, h)
         local tables = require("gzreader_tablegames")
         for _i, mode in ipairs(Screen_.MODES[kind]) do
             buttons[#buttons + 1] = row(tables.title(mode), function() h.mode(mode) end,
-                { group = "new", id = mode == "wordrace" and "race" or "friends", note = tables.note(mode) })
+                { group = "new", id = (mode == "wordrace" or mode == "crossrace") and "race" or "friends", note = tables.note(mode) })
         end
     end
-    if kind ~= "words" and Ch.PACE and Ch.PACE[kind] and h.after_challenge then
+    if kind ~= "words" and kind ~= "cross" and Ch.PACE and Ch.PACE[kind] and h.after_challenge then
         local label = T(_("Race the computer (%1)"), Ch.timeText(Ch.PACE[kind]))
         buttons[#buttons + 1] = row(label, function() Ch.trial(plugin,kind,h.after_challenge) end, { group="new", id="computer", label=h.practice and _("Race clock") or _("Vs computer"), note=Ch.timeText(Ch.PACE[kind]) })
     end
@@ -800,7 +800,7 @@ function Screen_.gameMenu(plugin, kind, h)
             buttons[#buttons + 1] = row(_("With the computer"), function() h.practice("team") end,
                 { group = "new", id = "teammate", label = _("Team up"), note = _("With computer") })
         end
-        if kind ~= "wordcoop" then
+        if kind ~= "wordcoop" and kind ~= "sharedcross" then
             buttons[#buttons + 1] = row(_("Against the computer"), function() h.practice("versus") end,
                 { group = "new", id = "computer", label = _("Vs computer"), note = _("Play offline") })
         end
