@@ -16,7 +16,10 @@ It runs on the Kindle 2, Keyboard, DX, 4, Touch, Paperwhites and Scribe, and as 
 | [Home Assistant](https://www.home-assistant.io) | lights, switches and the weather |
 | [Mealie](https://mealie.io) | your recipes |
 | [PinePods](https://www.pinepods.online) | your podcasts |
-| A [GZreader hub](Device-Hub) | sign-ins, the daily paper and games shared by all your devices |
+| A [GZreader hub](Device-Hub) | each person’s sign-ins and settings, a daily paper, shared AI and games with friends |
+
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/colour/home.png" alt="Home with the current book and bookshelf" width="280">
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/colour/board.png" alt="The widget board with a personalised greeting and reading progress" width="280">
 
 Every connection is optional. Without any of them it's still a good reader you can send books to from your phone.
 

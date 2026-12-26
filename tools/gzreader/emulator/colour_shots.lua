@@ -200,10 +200,10 @@ add({ fn = function(E)
     local p = plugin()
     local MLIB = "/tmp/gz-colour-shots-music"
     local ALBUMS = {
-        { "Low Tide", "The Gullwings", 2019, { "Sandbar", "Saltwater Radio", "Gulls", "Driftwood", "Tidepool", "Lighthouse Keeper", "Undertow", "Pier at Night" }, "plex-501.jpg" },
-        { "Harbour Lights", "The Gullwings", 1996, { "Fog Horn", "High Water", "Night Ferry", "Lanterns Out" }, "plex-502.jpg" },
-        { "Night Trains", "Odette Farrow", 1998, { "Last Tram", "Half Past Rain", "Silver Thread" }, "plex-503.jpg" },
-        { "Paper Boats", "Brindle Coast", 2008, { "Paper Boats", "Small Hours Waltz", "Shell Collection" }, "plex-504.jpg" },
+        { "Low Tide", "The Gullwings", 2022, { "Sandbar", "Saltwater Radio", "Gulls", "Driftwood", "Tidepool", "Lighthouse Keeper", "Undertow", "Pier at Night" }, "plex-504.jpg" },
+        { "City at Dusk", "Northbound", 2023, { "Fog Horn", "High Water", "Night Ferry", "Lanterns Out" }, "plex-508.jpg" },
+        { "Night Trains", "The Lantern Club", 2019, { "Last Tram", "Half Past Rain", "Silver Thread" }, "plex-501.jpg" },
+        { "Paper Boats", "Mira Holt", 2021, { "Paper Boats", "Small Hours Waltz", "Shell Collection" }, "plex-502.jpg" },
     }
     Music.plex = function() return { isConnected = function() return true end } end
     Music.root = function() return MLIB end
@@ -241,7 +241,7 @@ add({ fn = function(E)
     local p = plugin()
     local dir = AB.dir(p, "9101")
     os.execute("mkdir -p '" .. dir .. "'")
-    if LIB then os.execute("cp '" .. LIB .. "/a101.jpg' '" .. dir .. "/cover.jpg' 2>/dev/null") end
+    if LIB then os.execute("cp '" .. LIB .. "/a102.jpg' '" .. dir .. "/cover.jpg' 2>/dev/null") end
     local total = 9 * 3600000
     local chapters = {}
     for c = 1, 20 do chapters[c] = { title = "Chapter " .. c, startTimeMs = math.floor((c - 1) * total / 20) } end
