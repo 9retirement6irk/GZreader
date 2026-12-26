@@ -1830,6 +1830,60 @@ print("== writing turned into text (handwriting to text)")
     check(s2:live()[1] and s2:live()[1].hw == true, "a stroke written with the text tool's Write is marked to be read")
 end)()
 
+print("== one eraser pass over text, stamps and shapes")
+;(function()
+    for _,parts in ipairs({false,true}) do
+        local opts = { canvas = CANVAS, per_unit = 2, pen_slot = PEN_SLOT }
+        local sk = Sketch.new(opts)
+        sk.tool, sk.erase_parts = "sticker", parts
+        local stamp = sk:addPicture("data:image/png;base64,iVBORw0KGgo=", "image/png", 30, 30, 70, 100)
+        stamp.customData = { gzSticker=true }
+        local photo = sk:addPicture("data:image/jpeg;base64,AA==", "image/jpeg", 40, 40, 100, 100)
+        local shape = { type="rectangle", x=180, y=80, width=60, height=40, strokeWidth=2 }
+        local locked = { type="ellipse", x=280, y=80, width=60, height=40, locked=true }
+        for _,el in ipairs({shape,locked}) do
+            table.insert(sk.locked,el)
+            table.insert(sk.base.elements,el)
+        end
+        sk:addText({type="text", x=120, y=80, width=30, height=40, text="Hello"})
+        sk.strokes = { {points={{700,100},{700,300}},width=2,kind="pen"} }
+        local before = #sk.history
+        sk:frame({pen(420,300,ERASER)},0)
+        sk:frame({hover(420,300,ERASER)},0.1)
+        check(#sk.history == before, "empty centre of a hollow shape is safe")
+        sk:frame({pen(50,300,ERASER)},1)
+        local out = sk:frame({pen(800,300,ERASER)},1.1)
+        sk:frame({hover(800,300,ERASER)},1.2)
+        check(out.redraw and not out.area and #sk.history == before+1 and #sk.locked==2
+            and sk.locked[1]==photo and sk.locked[2]==locked and #sk:liveTexts()==0
+            and #sk:live()==(parts and 2 or 0), "eraser end overrides stamp tool and keeps photos and locked shapes")
+        local saved = Sketch.fromScene(sk:scene(),opts)
+        check(#saved.locked==2 and #saved:liveTexts()==0, "erased objects stay gone on reopening")
+        check(sk:undo() and #sk:liveTexts()==1 and sk.locked[1]==stamp and sk.locked[3]==shape
+            and #sk:live()==1, "one undo restores the pass in layer order")
+        check(sk:redo() and #sk.locked==2 and #sk:liveTexts()==0, "redo removes all objects again")
+    end
+end)()
+
+print("== sticker recognition and shape fills")
+;(function()
+    local sk = Sketch.new{canvas=CANVAS, per_unit=2, pen_slot=PEN_SLOT}
+    local url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAABQ"
+    sk:addPicture(url, "image/png", 40, 40, 80, 80)
+    local photo = sk:addPicture(url, "image/png", 40, 40, 80, 80)
+    photo.customData = { gzSticker=false }
+    sk.tool, sk.side_button, sk.shortcut = "text", true, "eraser"
+    sk:frame({pen(160,260)},1)
+    sk:frame({hover(160,260)},1.1)
+    check(#sk.locked==1 and sk.locked[1]==photo, "pen shortcut erases an older stamp but keeps a tagged photo")
+    local circle = {type="ellipse",x=150,y=100,width=80,height=80,backgroundColor="#ff0000"}
+    table.insert(sk.locked,circle)
+    sk.tool,sk.side_button = "eraser",false
+    sk:frame({finger(0,380,380)},2)
+    sk:frame({lift(0)},2.1)
+    check(#sk.locked==1 and sk:undo() and sk.locked[2]==circle, "finger eraser hits a shape's fill")
+end)()
+
 print("== erase just the touched parts")
 ;(function()
     local sk = Sketch.new{ canvas = CANVAS, per_unit = 2, pen_slot = PEN_SLOT }
