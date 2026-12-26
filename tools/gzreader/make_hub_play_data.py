@@ -44,6 +44,8 @@ for _i, w in ipairs(Pz.WORD_LIST) do out.puzzle_words[#out.puzzle_words + 1] = w
 out.clues = Pz.CLUES
 -- how hard each level is (gzreader_gamelevel.lua)
 out.levels = require("gzreader_gamelevel").SPEC
+out.cats = list(require("gzreader_cats").faces)
+out.cat_palette = list(require("gzreader_cats").palette)
 -- the trophies (gzreader_gameboard.lua's ACHIEVEMENTS, without their tests)
 out.trophies = list({})
 local lines = {}

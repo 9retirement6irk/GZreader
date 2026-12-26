@@ -145,7 +145,7 @@ Screen_.TABLES = {
 }
 
 --- Every game on the board, in its order.
-Screen_.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups",
+Screen_.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "meowdoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship", "wordguess", "groups",
     "hive", "square", "pattern", "triangles" }
 -- (the tables the hub referees, after the others: gzreader_tablegames.lua)
 for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.GAMES[#Screen_.GAMES + 1] = kind end
@@ -164,7 +164,7 @@ Screen_.TABS = {
 Screen_.TAB_OF = {
     cross = "words", words = "words", scramble = "words", wordtiles = "words", hangman = "words", wordguess = "words", groups = "words",
     hive = "words", square = "words",
-    maze = "puzzles", sudoku = "puzzles", mosaic = "puzzles", mahjong = "puzzles", pattern = "puzzles", triangles = "puzzles",
+    maze = "puzzles", sudoku = "puzzles", meowdoku = "puzzles", mosaic = "puzzles", mahjong = "puzzles", pattern = "puzzles", triangles = "puzzles",
     bingo = "tables", mancala = "tables", battleship = "tables",
 }
 for _i, kind in ipairs(require("gzreader_tablegames").ORDER) do Screen_.TAB_OF[kind] = "tables" end
@@ -1308,6 +1308,8 @@ local function pageClass()
                     bb:paintRect(x + (at % n) * c + thin * 2, y + math.floor(at / n) * c + thin * 2, math.max(2, math.floor(c / 6)), math.max(2, math.floor(c / 6)), shade(0.6))
                 end
             end
+        elseif kind == "meowdoku" then
+            require("gzreader_cats").paint(self, bb, 1, x, y, d)
         elseif kind == "sudoku" then
             -- a corner of the grid: three boxes by three, heavy lines between them, a few numbers in
             local n = 6
@@ -1891,6 +1893,10 @@ local function pageClass()
         if tbl then
             require(tbl[1]).deal(plugin)
             require(tbl[2]).show(plugin, { on_close = again })
+        elseif kind == "meowdoku" then
+            Board().start(plugin, kind, Board().meowdokuSet())
+            again()
+            self:open(kind)
         elseif kind == "maze" or kind == "sudoku" then
             Board().start(plugin, kind, kind == "maze" and Board().mazeSet() or Board().sudokuSet())
             again()
@@ -2029,6 +2035,7 @@ local function pageClass()
     end
 
     function Page:onCloseWidget()
+        if self.catImages then require("gzreader_cats").free(self) end
         self.closed = true
         self:freeWidgets()
         if Screen_.instance == self then Screen_.instance = nil end
