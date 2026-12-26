@@ -142,7 +142,7 @@ local function shed(P,s,act)
     local rules=last and "Match the suit or number on the middle card. Cover it with your play. Empty your hand first."
         or "Match rank or suit. An eight changes the suit. If blocked, draw. Empty your hand first."
     if s.powers then
-        rules=rules.." A 1 skips, a 3 reverses (skips with two), a 5 gives them two cards. A 7 always fits and calls the next suit. Draw if stuck, then play if you can. Fewest cards wins after 120 turns."
+        rules=rules.." Draw if stuck, then play if you can.\n\nCard effects\n1  Skip the next player.\n3  Reverse direction. With two players, take another turn.\n5  Give the next player two cards. They still take their turn.\n7  Play on any card and choose the next suit.\n\nFewest cards wins after 120 turns."
     end
     local areas={}
     if last then
