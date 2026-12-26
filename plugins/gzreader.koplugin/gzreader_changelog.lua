@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Notebook ink and tool sizes", text = "Each writing tool remembers its size. Pencil shading builds up in layers, and a pause lets the Scribe Colorsoft restore colours and paper lines around the ink." },
             { short = "Erase stickers, text and shapes", text = "Sweep the eraser over stickers, text boxes and shapes in drawings. One Undo restores the whole pass, including any ink you erased." },
         },
     },
