@@ -425,6 +425,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.reply(403, pages.message(self.hub.config, "Signed out", "Sign in again."))
         if path == "/" and get:
             return self.users(user, session)
+        if path == "/users/guests" and get:
+            return self.guest_profiles(user, session)
         match = re.fullmatch(r"/users/(\d+)", path)
         if match and get:
             return self.users(user, session, int(match.group(1)), self.query.get("s"))
@@ -486,6 +488,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             data = self.form()
             if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
                 return self.reply(403, pages.message(self.hub.config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
+            if path == "/users/guests/remove":
+                return self.remove_guest_profile(user, session, data)
             if path == "/games/settings" and user["is_admin"]:
                 return self.games_settings(user, session, data)
             if path == "/ai/settings" and user["is_admin"]:
@@ -723,6 +727,42 @@ class RequestHandler(BaseHTTPRequestHandler):
         page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error,
                                 hub_backups=self.hub.dbbackups.list() if user["is_admin"] else None)
         return self.reply(status, page, scripted=True)
+
+    def guest_profiles(self, user, session, status=200, error=None):
+        """Guests are players, separate from the household accounts and the computer."""
+        db = self.hub.db
+        guests = db.all(
+            "SELECT g.name, g.host, g.user_id, g.last_used, u.username AS profile, "
+            "coalesce(nullif(h.display_name, ''), h.username) AS host_name "
+            "FROM guests g JOIN users h ON h.id = g.host JOIN users u ON u.id = g.user_id "
+            "WHERE g.host != g.user_id AND (? OR g.host = ?) ORDER BY host_name COLLATE NOCASE, g.name COLLATE NOCASE",
+            (user["is_admin"], user["id"]))
+        profiles = []
+        for guest in guests:
+            active = db.all("SELECT g.id, g.kind FROM game_players p JOIN games g ON g.id = p.game_id "
+                            "WHERE p.user_id = ? AND g.state != 'over' ORDER BY g.id DESC", (guest["user_id"],))
+            # Hosts may not be able to see a private room their guest joined.
+            visible = [game for game in active if user["is_admin"] or
+                       self.hub.games.may_see(self.hub.games.game(game["id"]), user["id"])]
+            profiles.append(dict(guest, playing=bool(active), games=visible))
+        return self.reply(status, pages.guest_profiles(self.hub.config, user, session["csrf"], profiles,
+                                                      removed=self.query.get("removed") == "1", error=error))
+
+    def remove_guest_profile(self, user, session, data):
+        # A deleted guest's numeric id may be reused. The generated username identifies
+        # this particular profile even if the same host adds the same name again.
+        db = self.hub.db
+        with db.lock:
+            guest = db.one("SELECT g.host, g.user_id FROM guests g JOIN users u ON u.id = g.user_id "
+                           "WHERE u.username = ? AND g.host != g.user_id AND (? OR g.host = ?)",
+                           (data.get("profile"), user["is_admin"], user["id"]))
+            if guest:
+                status, result = self.guest_result(guest["host"], {"who": guest["user_id"], "action": "remove"})
+            else:
+                status, result = 404, {}
+        if status != 200:
+            return self.guest_profiles(user, session, status, error=result.get("why", "Guest profile not found."))
+        return self.redirect("/users/guests?removed=1")
 
     def devices_page(self, user, session, made=None):
         """The Devices tab: every Kindle (a manager: everyone's; a member: their own) and how each is. `made`: a token
@@ -974,7 +1014,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def person_action(self, user, session, person_id, action, data):
         db = self.hub.db
         person = db.user(person_id)
-        if not person:
+        if not person or db.is_guest(person_id):
             return self.people_error(user, session, 404, "There's no such person.")
         def refuse(text):
             return self.people_error(user, session, 400, text, person_id)
