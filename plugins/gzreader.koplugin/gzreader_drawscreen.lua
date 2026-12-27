@@ -2511,7 +2511,7 @@ function DrawScreen:eraseShown(area, screen, live_only)
     local wx, wy = px + c.x, py + c.y -- (on the drawing screen; on the screen: + ox, oy)
     screen.bb:blitFrom(self.canvas_bb, wx + self.ox, wy + self.oy, px, py, pw, ph)
     local fast, live = PenMode.ink(screen, { { x = wx + self.ox, y = wy + self.oy, w = pw, h = ph } }, self:liveInk())
-    if live and (live_only or not self:colourCleanup()) then return true end
+    if live then return true end
     -- Undo/Redo have no pen lift to finish a monochrome preview. Let
     -- their caller repaint both the area and the controls normally.
     if live_only then return false end
@@ -2536,7 +2536,6 @@ function DrawScreen:eraseShown(area, screen, live_only)
     end
     wait.grey = wait.grey or false
     wait.erased = true
-    if live then wait.colour = true end
     return true
 end
 --- Pixels of page a rubbed-out stroke's place may have to be shown in pen
@@ -2931,14 +2930,12 @@ function DrawScreen:apply(out)
         local d = self._stroke_area
         -- (over a picture: its greys shown properly again; only where the stroke is, not anywhere on its page)
         local over = d and self:inkRefresh(d) ~= "a2"
-        local clean = d and (self._stroke_grey or over or (d.colour and self:colourCleanup()))
-        if self._stroke_live and d then
-            -- DU accepts RGB pixels but can leave both coloured ink and the
-            -- ruling inside its update rectangles faint. Coalesce one proper
-            -- region refresh at idle. Plain black on white needs no extra work.
-            clean = over or d.colour
-            if over then d.colour = true end
-        end
+        -- Only a preview needs finishing. After successful live submissions
+        -- a second refresh would flash the union of all the stroke bounds,
+        -- exit pen mode and make the next stroke wait for the panel.
+        -- flushInk keeps _stroke_live false if any batch fell back.
+        local colour = d and not self._stroke_live and d.colour and self:colourCleanup()
+        local clean = d and not self._stroke_live and (self._stroke_grey or over or colour)
         self._stroke_live, self._live_preview = nil, nil
         if d then
             local n = self._ink_counts or { quick = 0, picture = 0 }
@@ -2955,9 +2952,7 @@ function DrawScreen:apply(out)
             -- the end of a stroke either), all of it at once.
             local w = self._settle or {}
             self._settle = w
-            if d and d.colour and self:colourCleanup() then
-                w.colour, clean = true, true
-            end
+            if colour then w.colour = true end
             if clean then
                 if w.x0 then
                     w.x0, w.y0, w.x1, w.y1 = math.min(w.x0, d.x0), math.min(w.y0, d.y0), math.max(w.x1, d.x1), math.max(w.y1, d.y1)
@@ -3099,14 +3094,14 @@ end
 --- stroke, it ran into the next word's first stroke, which then began late.
 --- So not while the pen is near the screen (on it, or hovering: about to write)
 --- and moved in the last SETTLE_IDLE seconds; once it's lifted away, or held
---- still, it's done. SETTLE_LONGEST seconds after the last stroke it's done
---- whatever the pen does (a hand resting on the screen, a pen that never says
---- it left).
+--- still, it's done. SETTLE_LONGEST bounds the wait for a resting palm
+--- or stale hover, but must never interrupt a drawing or erasing contact.
 function DrawScreen:settleWait(now)
     local time = require("ui/time")
     now = now or time.now()
-    if self._settle_from and time.to_s(now - self._settle_from) >= DrawScreen.SETTLE_LONGEST then return nil end
     local sk = self.sketch
+    if sk and sk.drawing_slot and sk.contacts and sk.contacts[sk.drawing_slot] then return DrawScreen.SETTLE_RETRY end
+    if self._settle_from and time.to_s(now - self._settle_from) >= DrawScreen.SETTLE_LONGEST then return nil end
     if sk and next(sk.contacts or {}) ~= nil then return DrawScreen.SETTLE_RETRY end
     local near = sk and sk.pen and sk.pen.near
     if near and self._input_at then

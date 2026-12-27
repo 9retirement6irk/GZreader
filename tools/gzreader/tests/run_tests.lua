@@ -18158,7 +18158,7 @@ print("Notes (Memos v0.31)")
             PM.on = true
             d._shown = { undo = sk:canUndo(), redo = sk:canRedo() }
             d.colourCleanup = function() return true end
-            check(d:eraseShown(area, screen) and d._settle.erased and d._settle.colour, "live erasing restores paper colours at idle")
+            check(d:eraseShown(area, screen) and d._settle == nil, "live erase on a colour panel needs no second pass")
             d._settle = nil
             local function finish(live, colour, x)
                 d._stroke_area = { x0 = x, y0 = 120, x1 = x+80, y1 = 190, colour = colour }
@@ -18169,15 +18169,19 @@ print("Notes (Memos v0.31)")
             finish(true, false, 100)
             check(planned == prior and not d._settle.x0 and not d._stroke_live, "live black on blank paper stays in pen mode")
             finish(true, true, 100)
-            check(planned == prior+1 and d._settle.colour and #dirty == refreshed,
-                "live coloured ink waits for a pause without refreshing at pen lift")
+            check(planned == prior and not d._settle.x0 and #dirty == refreshed,
+                "live colour on blank paper schedules no block refresh")
             sk.locked = { { type="image", locked=true, x=0, y=0, width=500, height=650 } }
-            finish(true, false, 280)
-            check(d._settle.x0 == 100 and d._settle.x1 == 360 and #dirty == refreshed,
-                "black over ruled paper joins the same pending colour region")
-            sk.locked, d._settle = {}, nil
+            for i = 1, 12 do finish(true, i % 2 == 0, i * 60) end
+            check(planned == prior and not d._settle.x0 and not d._settle.colour and #dirty == refreshed,
+                "rapid black and coloured strokes across lined paper stay live without an idle repaint")
             finish(false, true, 100)
-            check(d._settle.x0 == 100 and d._settle.colour, "a fallback during the stroke keeps the colour cleanup")
+            check(planned == prior + 1 and d._settle.x0 == 100 and d._settle.colour,
+                "a fallback during the stroke keeps the colour cleanup")
+            finish(true, true, 560)
+            check(d._settle.x0 == 100 and d._settle.x1 == 180 and d._settle.colour,
+                "a later live stroke neither loses nor expands an earlier fallback region")
+            sk.locked, d._settle = {}, nil
             DS.eraseShown = real_shown
             -- In a live pen session the tool strip and small history edits
             -- can use the exact same submission path as the previous stroke.
@@ -18446,6 +18450,9 @@ print("Notes (Memos v0.31)")
                 local s_away = DSs.settleWait({ sketch = { contacts = {}, pen = { near = false } }, _input_at = now - tm.s(0.1),
                     _settle_from = now - tm.s(0.5) }, now)
                 local s_long = DSs.settleWait(near(0, DSs.SETTLE_LONGEST + 1, { [3] = {} }), now)
+                local active = near(0, DSs.SETTLE_LONGEST + 1, { [4] = { kind = "erase" } })
+                active.sketch.drawing_slot = 4
+                check(DSs.settleWait(active, now) == DSs.SETTLE_RETRY, "the idle timeout never interrupts an active eraser")
                 local s_none = DSs.settleWait({ _settle_from = now }, now)
                 check(s_down == DSs.SETTLE_RETRY and s_hover and s_hover >= 1.2 and s_hover <= DSs.SETTLE_IDLE
                     and s_still == nil and s_away == nil and s_long == nil and s_none == nil,
@@ -18588,7 +18595,7 @@ print("Notes (Memos v0.31)")
             check(fake:inkRefresh({ x0 = 250, y0 = 200, x1 = 270, y1 = 220 }) == "a2" and fake:inkRefresh({ x0 = 249, y0 = 200, x1 = 270, y1 = 220 }) == "fast"
                 and fake:inkRefresh() == "fast",
                 "drawing ink: the stroke's area on the drawing screen measured against the canvas (A2 just beside the sticker, DU 1 pixel over)")
-            check(dsrc:find('local over = d and self:inkRefresh(d) ~= "a2"', 1, true) ~= nil and dsrc:find('local clean = d and (self._stroke_grey or over or (d.colour and self:colourCleanup()))', 1, true) ~= nil
+            check(dsrc:find('local over = d and self:inkRefresh(d) ~= "a2"', 1, true) ~= nil and dsrc:find('local clean = d and not self._stroke_live and (self._stroke_grey or over or colour)', 1, true) ~= nil
                 and dsrc:find('Log.info("drawing: ink refresh:", n.quick, "strokes quick (A2),", n.picture, "over a picture (DU)")', 1, true) ~= nil,
                 "drawing ink: clean up greys, colours and strokes over pictures, log the counts on close")
         end)()
