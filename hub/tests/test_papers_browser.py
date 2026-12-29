@@ -30,7 +30,7 @@ except ImportError:
     print("papers browser test: skipped (Playwright isn't installed)")
     sys.exit(0)
 
-from test_hub import Client, start_hub  # noqa: E402
+from test_hub import Client, HAS_POPPLER, linked_pdf, start_hub  # noqa: E402
 
 passed = failed = 0
 SHOTS = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv else None
@@ -335,6 +335,19 @@ def main():
         check(page.locator("#pictures .cell .gz.book").count() == 6 and page.locator('#pictures .sub .subname').last.inner_text() == "Books",
               "Planners: the six planner books in Books, marked as books")
         shot("5-planners-books")
+        with page.expect_file_chooser() as choosing:
+            page.get_by_role("button", name="Upload books…").click()
+        picker = choosing.value
+        check(picker.is_multiple() and picker.element.get_attribute("accept") == ".pdf,application/pdf"
+              and page.get_attribute("#pic-files", "accept") == "image/*", "separate pickers for PDF books and individual images")
+        if HAS_POPPLER:
+            pdf = linked_pdf()
+            picker.set_files({"name": "week.pdf", "mimeType": "application/pdf", "buffer": pdf})
+            says("1 book added")
+            _listed, index = served()
+            book = next(item for pack in index["packs"] for item in pack["items"] if item["name"] == "Week" and item["type"] == "pdf")
+            check(book["id"] == hashlib.sha256(pdf).hexdigest()[:16] and page.locator('#pictures .gz.book', has_text="PDF").count() == 1,
+                  "the PDF arrives unchanged and its cover is marked as a PDF book")
         # a pack removed; GZreader's put back
         page.click('#pictures .tabx >> text="Games"')
         # (its tiles loaded first: a picture still on its way when its pack goes is a 404, not the page's error)
@@ -352,6 +365,7 @@ def main():
         # the Wallpapers page: the same page for wallpapers; a photo becomes a JPEG the size of a screen, in colour
         page.goto(base + "/wallpapers")
         page.wait_for_selector("#pictures .cell")
+        check(page.locator("#pic-books").count() == 0, "no PDF picker for wallpapers")
         check(tabs() == ["Desk", "Paper and cloth", "+ New pack"] and names()[0] == "Light oak" and page.locator("#pic-colour").count() == 0,
               "the Wallpapers page: GZreader's two wallpaper packs (%r)" % tabs())
         inline("#pictures .tabx.new", "Holidays")

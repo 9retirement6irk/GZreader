@@ -42,7 +42,7 @@ MAX_IMPORT = 1024 * 1024 * 1024      # a file read in: 1 GB at most
 MAX_MANIFEST = 32 * 1024 * 1024
 MAX_MEMBERS = 100000
 COLOUR = re.compile(r"#[0-9A-Fa-f]{6}")
-MEMBER = re.compile(r"[0-9a-f]{16}\.(svg|png|jpg)")
+MEMBER = re.compile(r"[0-9a-f]{16}\.(svg|png|jpg|pdf)")
 
 
 def tables(kind):
@@ -224,13 +224,15 @@ def add_pack(library, kind, pack, reader, replace, result):
                 if kind != "stickers" and isinstance(item.get("ref"), str):
                     made = library.add_builtin(pack_id, item["ref"], item.get("name"), tile)
                 else:
-                    data = reader.member("files", kind, item.get("file"), limit)
+                    book = kind == "papers" and str(item.get("file")).endswith(".pdf")
+                    data = reader.member("files", kind, item.get("file"), pictures.MAX_BOOK if book else limit)
                     if data is None:
                         raise Refused("A picture the file lists isn't in it, or is too big.")
                     if kind == "stickers":
                         made = library.add_sticker(pack_id, item.get("name"), data)
                     else:
-                        made = library.add_picture(pack_id, item.get("name"), data, tile, item.get("meta") if isinstance(item.get("meta"), dict) else None)
+                        made = library.add_picture(pack_id, item.get("name"), data, tile,
+                                                   item.get("meta") if isinstance(item.get("meta"), dict) else None, book=book)
                 place = item.get("group")
                 if isinstance(place, int) and not isinstance(place, bool) and 0 <= place < len(ids) and ids[place]:
                     db.run("UPDATE %s SET grp = ? WHERE id = ?" % items_table, (ids[place], made))

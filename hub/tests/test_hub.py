@@ -14,11 +14,13 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -5290,6 +5292,28 @@ class DictionaryUnits(unittest.TestCase):
                 d._fetch("http://example.com/dictionary/index.json", 100)
 
 
+def linked_pdf():
+    """Two pages, with a GoTo link from the cover to page two."""
+    data = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for obj in (b"/Type /Catalog /Pages 2 0 R",
+                b"/Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 400]",
+                b"/Type /Page /Parent 2 0 R /Resources <<>> /Annots [5 0 R]",
+                b"/Type /Page /Parent 2 0 R /Resources <<>>",
+                b"/Type /Annot /Subtype /Link /Rect [20 30 60 70] /A << /S /GoTo /D [4 0 R /Fit] >>"):
+        offsets.append(len(data))
+        data.extend(b"%d 0 obj\n<< %s >>\nendobj\n" % (len(offsets), obj))
+    start = len(data)
+    data.extend(b"xref\n0 6\n0000000000 65535 f \n")
+    for offset in offsets:
+        data.extend(b"%010d 00000 n \n" % offset)
+    data.extend(b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n" % start + b"%%EOF\n")
+    return bytes(data)
+
+
+HAS_POPPLER = shutil.which("pdfinfo") and shutil.which("pdftoppm")
+
+
 class Papers(HubCase):
     """The hub's paper packs (gzhub/pictures.py): what a manager's Papers page asks for, and what devices are served.
     (These are about the site's packs and your own: GZreader's own papers are taken out first. BuiltinPapers has them.)"""
@@ -5338,6 +5362,53 @@ class Papers(HubCase):
             return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
         rows = b"".join(b"\x00" + bytes([shade]) * width for _ in range(height))
         return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+    def test_book_upload_checks(self):
+        from gzhub import pictures
+        pid = self.call("/papers/pack/add", {"name": "Books"})[1]["made"]
+        url = "/papers/book?pack=%d&file=week.pdf" % pid
+        pdf = linked_pdf()
+        self.assertEqual(self.call(url, raw=pdf, csrf="expired")[0], 403)
+        self.assertEqual(self.call(url, raw=self.png(10, 10))[0], 400)
+        self.assertEqual(self.call(url, raw=pdf[:-10])[0], 400)
+        self.assertEqual(self.call(url, raw=b"%PDF-1.5\nbroken\n%%EOF")[0], 400)
+        self.assertEqual(self.call(url.replace("/book", "/upload"), raw=pdf)[0], 400)
+        with unittest.mock.patch.object(pictures, "MAX_BOOK", len(pdf) - 1):
+            self.assertEqual(self.call(url, raw=pdf)[0], 413)
+        self.assertEqual(self.hub.papers.items(pid), [])
+
+    @unittest.skipUnless(HAS_POPPLER, "PDF covers need poppler-utils")
+    def test_book_and_cover(self):
+        from gzhub import packfile
+        pid = self.call("/papers/pack/add", {"name": "Books"})[1]["made"]
+        pdf = linked_pdf()
+        status, state = self.call("/papers/book?pack=%d&file=my_week.pdf" % pid, raw=pdf, ctype="application/pdf")
+        self.assertEqual(status, 200)
+        item = self.index()[1]["packs"][-1]["items"][0]
+        self.assertEqual((item["type"], item["name"], item["h"]), ("pdf", "My week", 240))
+        self.assertAlmostEqual(item["w"], 180, delta=1)
+        portal = state["packs"][-1]["items"][0]
+        self.assertTrue(portal["book"] and not portal["builtin"])
+        self.assertEqual(portal["file"], item["tile"] + ".png")
+        url = "/api/v1/papers/files/" + item["id"] + ".pdf"
+        authz = {"Authorization": "Bearer " + self.token}
+        status, data, headers = self.fetch(url, authz)
+        self.assertEqual((status, data, headers["Content-Type"]), (200, pdf, "application/pdf"))
+        self.assertEqual(self.fetch(url[:-3] + "png", authz)[0], 404)
+        self.assertEqual(self.fetch(url.replace("papers", "wallpapers"), authz)[0], 404)
+        self.assertNotEqual(self.fetch(url)[0], 200)
+        self.assertTrue(self.fetch("/api/v1/papers/files/" + portal["file"], authz)[1].startswith(b"\x89PNG"))
+        self.hub.papers.set_owner(pid, self.hub.db.add_user("sam"))
+        self.assertEqual(self.fetch(url, authz)[0], 404)
+        self.assertEqual(self.fetch("/api/v1/papers/files/" + portal["file"], authz)[0], 404)
+        self.hub.papers.set_owner(pid, None)
+        with tempfile.TemporaryFile() as handle:
+            packfile.export(self.hub, handle, "papers", pid)
+            self.hub.papers.remove_pack(pid)
+            self.assertEqual(self.fetch(url, authz)[0], 404)
+            handle.seek(0)
+            self.assertEqual(packfile.load(self.hub, handle)["items"], 1)
+            self.assertEqual(self.fetch(url, authz)[1], pdf)
 
     def test_sub_packs_of_papers(self):
         """Paper packs have sub-packs too (the same code as the stickers'): devices read them; a page moved into one."""

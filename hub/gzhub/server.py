@@ -1667,8 +1667,19 @@ class RequestHandler(BaseHTTPRequestHandler):
             if found:
                 return self.reply(200, found[0], found[1], cache="private, max-age=31536000, immutable")
             return self.json(404, {"error": "not_found"})
-        upload = path in (base + "/upload", base + "/tile")
-        if upload:
+        if not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
+            self.close_connection = True
+            return self.json(403, {"error": "out_of_date"})
+        book = kind == "papers" and path == "/papers/book"
+        upload = book or path in (base + "/upload", base + "/tile")
+        if book:
+            self.body_limit = pictures.MAX_BOOK
+            data = self.read_body()
+            if data is None:
+                return self.json(413, {"error": "refused", "why": pictures.BOOK_TOO_BIG})
+            if data and len(data) != int(self.headers.get("Content-Length") or 0):
+                return self.json(400, {"error": "refused", "why": "The PDF didn't arrive whole. Try again."})
+        elif upload:
             # (as the Stickers page's uploads: a file somewhat too big is read and thrown away, so the browser gets the answer that says so)
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -1685,8 +1696,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                 data = self.read_body()
         else:
             data = self.body_json()
-        if not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
-            return self.json(403, {"error": "out_of_date"})
         if data is None:
             return self.json(413 if upload else 400, {"error": "refused", "why": library.what["why_big"]} if upload else {"error": "bad_request"})
 
@@ -1700,14 +1709,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             return pack_id
 
         try:
-            if path == base + "/upload":
+            if book or path == base + "/upload":
                 name = pictures.clean(self.query.get("name")) or pictures.name_from_file(self.query.get("file"))
                 # (an ornament with its season: ?season=<from month>-<day>-<to month>-<day>)
                 said = self.query.get("season")
                 season = pictures.season_of([number(n) for n in said.split("-")] if said else None) if library.what.get("extras") else None
-                made = library.add_picture(number(self.query.get("pack")), name, data, scope=scope,
+                made = library.add_picture(number(self.query.get("pack")), name, data, scope=scope, book=book,
                                            meta={"season": season, "when": pictures.season_words(season)} if season else None)
-                self.hub.log("%s: a picture was added" % kind)
+                self.hub.log("papers: a PDF book was added" if book else "%s: a picture was added" % kind)
                 return self.json(200, self.pack_state(library, user, made=made))
             elif path == base + "/tile":
                 library.set_tile(number(self.query.get("picture")), data, scope=scope)
@@ -1830,7 +1839,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         library, scope = getattr(self.hub, kind), (dev["user_id"], True)
         if path == "/api/v1/%s/index.json" % kind:
             return self.json(200, library.index(scope))
-        match = re.fullmatch(r"/api/v1/%s/files/([0-9a-f]{16}\.(?:png|jpg))" % kind, path)
+        match = re.fullmatch(r"/api/v1/%s/files/([0-9a-f]{16}\.(?:png|jpg|pdf))" % kind, path)
         found = library.file(match.group(1), scope) if match else None
         if not found:
             return self.json(404, {"error": "not_found"})

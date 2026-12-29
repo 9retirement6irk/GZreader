@@ -33,7 +33,7 @@ local Packs = {
     MAX_ITEMS = 120,
     MAX_GROUPS = 100, -- a pack's sub-packs (the hub's limit)
     MAX_TILE_BYTES = 200 * 1024,
-    MAGIC = { png = "\137PNG\r\n\26\n", jpg = "\255\216\255" },
+    MAGIC = { png = "\137PNG\r\n\26\n", jpg = "\255\216\255", pdf = "%PDF-" },
 }
 Packs.__index = Packs
 
@@ -51,7 +51,7 @@ end
 function Packs.new(o)
     assert(safe(o.kind))
     return setmetatable({ kind = o.kind, types = o.types or { png = true }, max_file = o.max_file or 1024 * 1024,
-        max_side = o.max_side or 4096, builtin = o.builtin }, Packs)
+        max_side = o.max_side or 4096, builtin = o.builtin, max_book = o.max_book }, Packs)
 end
 
 --- Where this kind's downloaded packs are kept (nil when there's no data folder: some tests).
@@ -140,7 +140,8 @@ function Packs:parse(data)
                     local group = type(it.group) == "string" and it.group:gsub("%c", " "):sub(1, 60) or nil
                     pack.items[#pack.items + 1] = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
                         type = "builtin", ref = it.ref, w = 1113, h = 1440, group = known[group] and group or nil }
-                elseif w and h and w > 0 and h > 0 and w <= self.max_side and h <= self.max_side and hexId(it.id) and self.types[it.type] then
+                elseif w and h and w > 0 and h > 0 and w <= self.max_side and h <= self.max_side and hexId(it.id)
+                        and (self.types[it.type] or (self.max_book and it.type == "pdf" and hexId(it.tile))) then
                     local group = type(it.group) == "string" and it.group:gsub("%c", " "):sub(1, 60) or nil
                     local item = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
                         type = it.type, w = w, h = h, tile = hexId(it.tile) and it.tile or nil, group = known[group] and group or nil }
@@ -260,7 +261,7 @@ function Packs:hubFetcher(plugin)
     local server, who = st.server, { id = st.id, token = st.token }
     local kind = self.kind
     return function(path, max)
-        local code, _, text = Hub.request("GET", server, "/api/v1/" .. kind .. "/" .. path, nil, who)
+        local code, _, text = Hub.request("GET", server, "/api/v1/" .. kind .. "/" .. path, nil, who, path:match("%.pdf$") and 120 or nil)
         if type(code) ~= "number" then return nil, "", false end
         text = type(text) == "string" and text or ""
         return code, text, #text > max
@@ -301,16 +302,18 @@ function Packs:fetchOne(fetch, id, kind, max, into)
     if not ok or sum:sub(1, 16) ~= id then return false, "not_the_file" end
     local fh = io.open(path .. ".part", "wb")
     if not fh then return false, "write" end
-    fh:write(data)
-    fh:close()
-    os.rename(path .. ".part", path)
+    local written = fh:write(data)
+    if not fh:close() or not written or not os.rename(path .. ".part", path) then
+        os.remove(path .. ".part")
+        return false, "write"
+    end
     return true
 end
 
 --- Fetches a pack's picture `item` (and its tile) unless they're here.
 function Packs:fetchFile(fetch, item)
     if item.type == "builtin" then return true end -- (one of GZreader's own pages: the Kindle draws it, nothing to fetch)
-    local ok, err = self:fetchOne(fetch, item.id, item.type, self.max_file)
+    local ok, err = self:fetchOne(fetch, item.id, item.type, item.type == "pdf" and self.max_book or self.max_file)
     if not ok then return false, err end
     if item.tile then return self:fetchOne(fetch, item.tile, "png", Packs.MAX_TILE_BYTES) end
     return true

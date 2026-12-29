@@ -1862,6 +1862,10 @@ STICKERS_STYLE = """
 PICTURES_STYLE = """
 .stk.pages .grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
 .stk.pages .cell img { width: 104px; height: 104px; border: 1.5px solid #111; box-shadow: 3px 4px 0 rgba(0,0,0,.25); background: #fff; object-fit: cover; }
+.stk.pages .cell.pdf img { width: auto; max-width: 100%; height: 132px; object-fit: contain; }
+.stk.pages .cell.pdf .gz { position: static; display: inline-block; margin-top: 10px; }
+.stk.pages[data-kind="papers"] .bar button.b { font-size: 14px; padding-inline: 8px; }
+.stk.pages .pack-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .stk.pages[data-kind="ornaments"] .cell img { object-fit: contain; background: #f4efe6; border-color: #d8cfbf; }
 .stk .opts { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 0 0 14px; font-size: 14px; color: #444; }
 .stk .opts select { font: 14px var(--serif); padding: 3px 6px; }
@@ -1885,7 +1889,8 @@ PICTURES_WORDS = {
         "note": "The paper packs Kindles joined to this hub can download (the Paper window's + Packs tab, when drawing). "
                 "Paper, Planners, Health and Money are GZreader's own pages (marked GZ): the Kindle draws them, dated ones for this month, so here you arrange them: "
                 "rename, reorder, sort into sub-packs, move to other packs or leave some out. A Kindle that downloads one of them shows it in place of GZreader's own tab. "
-                "Make a pack of your own to put your own backgrounds on every Kindle. A Kindle keeps the packs it downloaded as they are here, from its next check-in.",
+                "Upload pages for picture backgrounds or Upload books for linked PDF planners and coloring books (up to 24 MB each). "
+                "After downloading the pack, start a new drawing and choose the book’s cover to make a fresh copy in Notes.",
     },
     "ornaments": {
         "title": "Ornaments", "noun": "ornament", "nouns": "ornaments", "fit": "400x400", "format": "ornament",

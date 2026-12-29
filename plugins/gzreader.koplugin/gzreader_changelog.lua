@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Your own PDF planners and coloring books", text = "In the hub’s Customization → Paper, use Upload books. Download the pack in Paper → + Packs, then choose a cover when starting a new drawing. Each copy keeps the PDF’s links and its own handwriting." },
+        },
+    },
+    {
         version = "2026.12.23",
         changes = {
             { short = "Home greets you by name", text = "The widget board uses your first name from the device hub, even offline. The clock updates when you return from a book. You can add Calculator to the quick panel, and the top bar now shows more updates and connection messages." },

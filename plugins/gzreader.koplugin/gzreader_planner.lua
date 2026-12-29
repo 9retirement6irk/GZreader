@@ -763,7 +763,6 @@ function Planner.create(plugin, id, arg)
     local UIManager = require("ui/uimanager")
     local InfoMessage = require("ui/widget/infomessage")
     local Log = require("gzreader_log")
-    local Notes = require("gzreader_notes")
     local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Making the planner…"), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
@@ -779,16 +778,33 @@ function Planner.create(plugin, id, arg)
         return UIManager:show(InfoMessage:new{ text = _("Couldn't make the planner."), timeout = 3 })
     end
     Log.info("planner: made", id, pages, "pages,", size, "bytes")
+    return Planner.send(plugin, path, title, pages)
+end
+
+--- A generated planner or a downloaded book. Attach the PDF itself to a fresh note each time.
+function Planner.send(plugin, path, title, pages)
+    local UIManager = require("ui/uimanager")
+    local InfoMessage = require("ui/widget/infomessage")
+    local Log = require("gzreader_log")
+    local Notes = require("gzreader_notes")
+    local filename = title:gsub("[/\\:%*%?\"<>|%c]", "-") .. ".pdf"
     local content = "# " .. title .. "\n\n#planner"
     local space = Notes.newNoteSpace and Notes.newNoteSpace(plugin) or nil
     require("gzreader_net").run(function()
         -- (said until it's sent: with a timeout of 0 it was put away the moment it was shown)
-        local sending = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Sending the planner to Memos (%1 pages)…"), pages) })
+        local progress = pages and T(_("Sending the planner to Memos (%1 pages)…"), pages) or _("Copying the book to Memos…")
+        local sending = require("gzreader_noticebar").message(InfoMessage, { text = progress })
         UIManager:show(sending)
         require("gzreader_async").run(Notes.client(plugin), function(c)
-            local memo, err = c:create(content, "PRIVATE", space)
+            -- Upload a pack book first so a size refusal won't leave an empty note.
+            local att, uerr
+            if not pages then
+                att, uerr = c:uploadAttachment(path, filename, nil, "application/pdf")
+                if not att then return nil, uerr end
+            end
+            local memo, err = c:create(content, "PRIVATE", space, att and { att.name })
             if not memo then return nil, err end
-            local att, uerr = c:uploadAttachment(path, filename, memo.name, "application/pdf")
+            if not att then att, uerr = c:uploadAttachment(path, filename, memo.name, "application/pdf") end
             if not att then return nil, uerr end
             memo.attachments = { att }
             return memo
@@ -796,6 +812,9 @@ function Planner.create(plugin, id, arg)
             UIManager:close(sending)
             if type(memo) ~= "table" or not memo.name or not memo.attachments then
                 Log.warn("planner: not sent to Memos:", tostring(err))
+                if not pages then
+                    return UIManager:show(InfoMessage:new{ text = _("Couldn't copy the PDF to Memos. Check Wi-Fi and the attachment size limit. The book is still in your paper pack."), timeout = 5 })
+                end
                 return UIManager:show(InfoMessage:new{ text = _("The planner couldn't go to Memos. It's kept in GZreader/notes/planners; try again on Wi‑Fi."), timeout = 4 })
             end
             Planner.opened(plugin, memo, path)
@@ -809,11 +828,8 @@ function Planner.opened(plugin, memo, path)
     local Memos = require("gzreader_memos")
     local att = memo.attachments[1]
     att.type = att.type or "application/pdf"
-    local src = io.open(path, "rb")
-    local data = src and src:read("*a")
-    if src then src:close() end
-    local dst = data and io.open(Memos.filePath(att), "wb")
-    if dst then dst:write(data); dst:close() end
+    -- Copy in chunks. If the copy fails, writeOnPdf can download the attachment from Memos.
+    require("gzreader_drivefolder").copyFile(path, Memos.filePath(att))
     memo.tags = memo.tags or { "planner" }
     Notes.notes = Notes.notes or {}
     table.insert(Notes.notes, 1, memo)
