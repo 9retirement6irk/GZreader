@@ -368,7 +368,7 @@ class Library:
                 for pack in self.packs(scope)],
                 "missing": [pack["name"] for pack in self.all_defaults() if pack["slug"] not in have] if scope is None else [],
                 "limits": {"packs": self.what["max_packs"] if scope is None else MAX_OWN_PACKS, "items": self.what["max_items"], "bytes": self.what["max_bytes"],
-                           "side": self.what["max_side"], "book": MAX_BOOK if self.kind == "papers" else None}}
+                           "side": self.what["max_side"], **({"book": MAX_BOOK} if self.kind == "papers" else {})}}
 
     def file(self, name, scope=None):
         """A picture (or a tile) by its file name (<id>.<type>), when it's in a pack `scope` sees: (bytes, content type), or None."""

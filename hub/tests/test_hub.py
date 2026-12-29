@@ -5548,7 +5548,7 @@ class Papers(HubCase):
         self.assertEqual([(pack["name"], pack["own"], len(pack["items"])) for pack in state["packs"]],
                          [("Music", True, 7), ("Games", True, 6)])
         self.assertEqual(state["missing"], [])
-        self.assertEqual(state["limits"], {"packs": 40, "items": 60, "bytes": 700 * 1024, "side": 1440})
+        self.assertEqual(state["limits"], {"packs": 40, "items": 60, "bytes": 700 * 1024, "side": 1440, "book": 24 * 1024 * 1024})
         # a picture for the page (a page's tile): only with the manager's session
         name = state["packs"][0]["items"][0]["file"]
         status, data, headers = self.fetch("/papers/file/" + name, cookie=self.web.cookie)
