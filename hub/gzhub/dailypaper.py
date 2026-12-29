@@ -1708,11 +1708,11 @@ class Paper:
         return 200, job["edition"]
 
     # ------------------------------------------------------------ a preview (the hub's pages)
-    def preview(self, key, feeds, ask, restart=False, user_id=None):
-        """A paper to look at on the hub's pages (`key`: "person:<id>" or "household"): (edition or None, why or None,
+    def preview(self, key, feeds, ask, restart=False, user_id=None, draft=None):
+        """A paper to look at on the hub's pages (a person, the household, or a manager's draft): (edition or None, why or None,
         making). Made in the background (a page asks again); nothing asked of the AI (summaries already written only)."""
         with self.lock:
-            s = self.settings()
+            s = self.settings() if draft is None else draft
             generation = self.generation
             if user_id is not None and s["on"]:
                 kept = self.kept(user_id)

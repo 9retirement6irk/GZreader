@@ -442,7 +442,7 @@ def avatar(person, size=44):
             % (size, size, max(12, size * 2 // 5), back, ink, escape(name[:1].upper() or "?")))
 
 
-def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
+def page(config, title, body, user=None, csrf=None, tab=None, lock=False, stylesheet=None):
     """`tab`: "users", "devices", "games" (or "play"), "ai", "activity", or one of CUSTOMIZATION's, the one that's on. `lock`: the padlock's place (the vault's script fills it)."""
     top = ""
     if user is not None:
@@ -463,11 +463,13 @@ def page(config, title, body, user=None, csrf=None, tab=None, lock=False):
     # (the head says the pages can be an app on a phone's home screen: the manifest, the icons: gzhub/webapp.py; a page
     # for people without a Kindle names the guest's manifest instead: webapp.for_guest)
     from . import webapp
+    style = ('<link rel="stylesheet" href="%s%s">' % (escape(config.prefix), escape(stylesheet))
+             if stylesheet else '<style>%s</style>' % STYLE.replace("{P}", escape(config.prefix)))
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-            "<meta name=\"robots\" content=\"noindex\"><title>%s · %s</title>%s<style>%s</style></head>"
+            "<meta name=\"robots\" content=\"noindex\"><title>%s · %s</title>%s%s</head>"
             "<body><header class=\"top\"><a class=\"brand\" href=\"%s/\"><span class=\"logo\">GZ</span><span class=\"t\">%s</span></a>%s</header><main>%s%s</main></body></html>"
-            % (escape(title), escape(getattr(config, "name", "") or "GZreader hub"), webapp.head(config), STYLE.replace("{P}", escape(config.prefix)), escape(config.prefix),
+            % (escape(title), escape(getattr(config, "name", "") or "GZreader hub"), webapp.head(config), style, escape(config.prefix),
                ("<b>%s</b><i>GZreader hub</i>" % escape(config.name)) if getattr(config, "name", "") else "<b>GZreader hub</b>", top, body,
                ('<p class="note" id="build" style="margin-top:32px">Test build %s</p>' % escape(config.build)) if getattr(config, "build", "") else ""))
 
@@ -2035,180 +2037,6 @@ def paper_preview_page(config, user, csrf, title, back, back_label, edition, mak
 
 PAPER_ORDERS = (("kindle", "Each Kindle's own (Settings → Daily paper → Story order)"), ("ai", "The AI editor's, for everyone"),
                 ("mixed_good", "Mixed, good news first"), ("mixed", "Mixed"), ("newest", "Newest first"), ("sections", "Section by section"))
-PAPER_FRESH = ((12, "12 hours"), (24, "a day"), (36, "36 hours"), (48, "2 days"), (72, "3 days"))
-PAPER_LENGTHS = (("short", "Short: 1 or 2 sentences"), ("usual", "Usual: 2 to 4 sentences"), ("long", "Longer: 4 to 6 sentences"))
-PAPER_STYLES = (("neutral", "Neutral"), ("plain", "Plain words"), ("young", "For young readers"))
-DAILYPAPER_STYLE = """
-.dp label.f { display: block; font-weight: 600; margin: 14px 0 4px; } .dp .wide { width: 100%; box-sizing: border-box; } .dp select { max-width: 100%; }
-.dp textarea { font-family: inherit; font-size: 15px; color: var(--ink); box-sizing: border-box; }
-.dp .pair { display: flex; flex-wrap: wrap; gap: 10px 22px; } .dp .pair > span { display: flex; flex-direction: column; gap: 4px; min-width: 200px; }
-.dp details { margin: 12px 0 0; } .dp details summary { cursor: pointer; color: var(--terra); }
-.dp pre { white-space: pre-wrap; font-size: 13px; line-height: 1.45; background: var(--room); border: 1px solid var(--edge); border-radius: 8px; padding: 10px 12px; }
-"""
-
-
-def _options(choices, chosen):
-    return "".join('<option value="%s"%s>%s</option>' % (escape(str(k)), " selected" if k == chosen else "", escape(label)) for k, label in choices)
-
-
-def paper_order_part(s):
-    """Customization → Daily paper: the order of everyone's paper and the choice of stories (gzhub/dailypaper.py)."""
-    return ('<h3 style="margin-top:22px">Order and choice of stories</h3>'
-            '<p><label class="switch"><input type="checkbox" name="ai_pick" value="1"%s> <b>The AI editor picks the stories</b></label></p>'
-            '<p class="note">It reads up to twice as many of each feed\'s newest stories and chooses what goes in. Of a story several outlets carry it '
-            'keeps one report, the one that reads most factual, complete and even-handed (judged from its headline and how it begins, not by the outlet), '
-            'and names the others under it. It takes as many from each feed and in each section as the day\'s news deserves, up to the numbers above, '
-            'and doesn\'t fetch whole the pages that aren\'t articles (videos, live pages, listings). One request a paper through the hub\'s AI; '
-            'without it, the newest from each feed as usual.</p>'
-            '<label class="f" for="dp-order">Story order</label><select id="dp-order" name="order">%s</select>'
-            '<p class="note">Anything but the first is used for everyone\'s paper in place of their Kindle\'s Story order. The AI editor\'s: '
-            'one short request a paper a day, through the hub\'s AI (mixed, when it can\'t be asked).</p>'
-            '<label class="f" for="dp-lead">Put first stories that mention</label>'
-            '<input type="text" class="wide" id="dp-lead" name="lead_words" value="%s" maxlength="900" placeholder="Richmond, Henrico">'
-            '<p class="note">Words or names, commas between: found in a story\'s headline or how it begins. Those stories open the paper, in its order.</p>'
-            '<p><label class="switch"><input type="checkbox" name="lead_household" value="1"%s> <b>The household\'s own feeds first</b></label></p>'
-            '<label class="f" for="dp-leave">Leave out stories that mention</label>'
-            '<input type="text" class="wide" id="dp-leave" name="leave_out" value="%s" maxlength="900" placeholder="horoscope, celebrity">'
-            '<label class="f" for="dp-fresh">Stories no older than</label><select id="dp-fresh" name="fresh_hours">%s</select>'
-            '<p class="note">A feed with nothing that new still gives its newest story.</p>'
-            % (" checked" if s["ai_pick"] else "", _options(PAPER_ORDERS, s["order"]), escape(", ".join(s["lead_words"])), " checked" if s["lead_household"] else "",
-               escape(", ".join(s["leave_out"])), _options(PAPER_FRESH, s["fresh_hours"])))
-
-
-def paper_ai_part(config, s, ai_line, picker=""):
-    """Customization → Daily paper: what the hub's AI is asked for the paper, with the instructions shown as sent;
-    `picker`: the model it writes the paper with (model_picker), when the hub's AI is set up."""
-    from .dailypaper import order_system, pick_system, summary_system, MAX_NOTES, MAX_SUMMARY_NOTES
-    return ('<h3 style="margin-top:22px">The AI editor</h3><p class="note">%s <a href="%s/ai/settings#ai-paper">AI settings</a></p>%s'
-            '<p><label class="switch"><input type="checkbox" name="ai_good" value="1"%s> <b>Good news near the front</b></label> '
-            '<span class="note">when the AI editor orders everyone\'s paper (with each Kindle\'s own order, its Story order decides)</span></p>'
-            '<label class="f" for="dp-notes">Notes for the editor</label>'
-            '<textarea id="dp-notes" name="editor_notes" rows="3" maxlength="%d" class="wide" placeholder="Lead with Richmond news. Keep sports near the end.">%s</textarea>'
-            '<p class="note">Added to what it\'s asked when it picks the stories and when it puts a paper in order. Putting it in order keeps every story: '
-            'to drop some, let it pick the stories ("nothing about celebrities") or use Leave out above.</p>'
-            '<div class="pair"><span><label class="f" for="dp-len">Summaries</label><select id="dp-len" name="summary_length">%s</select></span>'
-            '<span><label class="f" for="dp-style">Written in</label><select id="dp-style" name="summary_style">%s</select></span></div>'
-            '<label class="f" for="dp-snotes">Notes for the summaries</label>'
-            '<textarea id="dp-snotes" name="summary_notes" rows="2" maxlength="%d" class="wide" placeholder="Explain any jargon. Spell out abbreviations.">%s</textarea>'
-            '<p class="note">For the AI edition. A story\'s summary is written once for the household, the same way for everyone, and kept four days; '
-            'after a change here, new ones are written.</p>'
-            '<details><summary>What the AI is asked</summary>'
-            '<p class="note">To pick the stories (with each one\'s section, outlet, headline and how it begins; N: what the numbers above give that day):</p><pre>%s</pre>'
-            '<p class="note">To put a paper in order (with each story\'s section, headline and how it begins):</p>'
-            '<pre>%s</pre><p class="note">For each summary (with the story\'s headline and text):</p><pre>%s</pre></details>'
-            % (escape(ai_line), escape(config.prefix), picker, " checked" if s["ai_good"] else "", MAX_NOTES, escape(s["editor_notes"]),
-               _options(PAPER_LENGTHS, s["summary_length"]), _options(PAPER_STYLES, s["summary_style"]), MAX_SUMMARY_NOTES, escape(s["summary_notes"]),
-               escape(pick_system(s["per_feed"], s["per_section"], "N", "a third of N (5 at least)", s["editor_notes"])),
-               escape(order_system(s["ai_good"], True, s["editor_notes"])), escape(summary_system(s["summary_length"], s["summary_style"], s["summary_notes"]))))
-
-
-def paper_sources_part(s, rows):
-    """Customization → Daily paper → Sources: GZreader's own feeds by section, each on or off in everyone's paper made
-    here; then the household's own feeds (`rows`, their form's rows), each on or off. (`switches`: this form has them.)"""
-    boxes, topic_now = [], None
-    for feed_id, topic, name, site_, _off in paper.DEFAULT_FEEDS:
-        if topic != topic_now:
-            boxes.append('<div class="topic">%s</div>' % escape(topic))
-            topic_now = topic
-        boxes.append('<label class="tick"><input type="checkbox" name="src_%s" value="1"%s> %s <small>%s</small></label>'
-                     % (feed_id, " checked" if s["sources"].get(feed_id) else "", escape(name), escape(site_)))
-    return ('<input type="hidden" name="switches" value="1"><h3 style="margin-top:22px">Sources</h3>'
-            '<p class="note">GZreader\'s own feeds in everyone\'s paper made here, by section. A Kindle\'s own ticks count only for a paper it makes itself.</p>'
-            '<div class="ticks">%s</div>'
-            '<h3 style="margin-top:22px">The household\'s own feeds</h3><p class="note">In everyone\'s paper when ticked (local news, say), under their section: '
-            'a new section\'s name makes a new section. Empty a row to take it out.</p>%s' % ("".join(boxes), rows))
-
-
-def paper_ai_sections_part(s, ai_on):
-    """Customization → Daily paper → Sections the AI writes: a row each (on or off, a name, what to write), and empty
-    ones to add, MAX_AI_SECTIONS in all."""
-    from .dailypaper import MAX_AI_SECTIONS, MAX_AI_PROMPT
-    # (the empty rows' examples: ones not taken yet)
-    used = {a["name"].casefold() for a in s["ai_sections"]}
-    examples = [e for e in PAPER_AI_EXAMPLES if e[0].casefold() not in used] + [("", "")] * 2
-    rows = [dict(a, hint=("", "")) for a in s["ai_sections"]] + \
-        [{"name": "", "prompt": "", "on": True, "hint": examples[k]} for k in range(min(2, MAX_AI_SECTIONS - len(s["ai_sections"])))]
-    html_rows = "".join(
-        '<div class="airow"><label class="on" title="In everyone\'s paper"><input type="checkbox" name="a_on_%d" value="1"%s aria-label="In everyone\'s paper"></label>'
-        '<input type="text" name="a_name_%d" value="%s" maxlength="40" placeholder="%s" aria-label="The section\'s name">'
-        '<textarea name="a_prompt_%d" rows="2" maxlength="%d" placeholder="%s" aria-label="What the AI writes">%s</textarea></div>'
-        % (i, " checked" if a.get("on", True) else "", i, escape(a["name"]), escape(a["hint"][0] or "A name"), i, MAX_AI_PROMPT,
-           escape(a["hint"][1] or "What to write, every day"), escape(a["prompt"])) for i, a in enumerate(rows))
-    need = "" if ai_on else ' <b>It needs the hub\'s AI for the paper (AI → Settings): nothing is written while that\'s off.</b>'
-    return ('<h3 style="margin-top:22px">Sections the AI writes</h3><p class="note">A section of its own, written by the hub\'s AI once a day for the '
-            'household and printed at the back of everyone\'s paper (each person can turn it off on their page). Give it a name and say what '
-            'to write: a horoscope, a joke for the day, a word to learn. Empty a row to take it out.%s</p>%s' % (need, html_rows))
-
-
-# (examples for an empty row of Sections the AI writes: a name and what to write)
-PAPER_AI_EXAMPLES = [("Horoscope", "Today's horoscope for each of the twelve signs: two or three warm, light sentences each."),
-                     ("Joke of the day", "One gentle joke the whole household can enjoy."),
-                     ("A word to learn", "One useful word: what it means, and a sentence that uses it."),
-                     ("Riddle", "A riddle for the day, with its answer at the end.")]
-
-
-def paper_written_part(config, csrf, s, written, day_text, ai_on=True):
-    """Customization → Daily paper: each AI section as written for today (`written`: [ (n, section, pieces or None) ]),
-    with Write it now (while the hub's AI is on for the paper)."""
-    if not written:
-        return ""
-    rows = []
-    for n, sec, pieces in written:
-        read = ('<details><summary>Read it</summary>%s</details>' % "".join('<h4>%s</h4><p class="note">%s</p>' % (escape(p["title"]), escape(p["text"]))
-                                                                         for p in pieces)) if pieces else ""
-        state = ("written for " + escape(day_text)) if pieces else "not written yet: the first paper of the day writes it" if ai_on else \
-            "not written: the hub's AI for the paper is off"
-        button = ('<form method="post" action="%s/dailypaper/ai-write" class="inline">%s<input type="hidden" name="n" value="%d">'
-                  '<button class="plain">%s</button></form>' % (escape(config.prefix), hidden(csrf), n, "Write it again now" if pieces else "Write it now")) if ai_on else ""
-        rows.append('<div class="written"><b>%s</b> <span class="note">%s</span>%s%s</div>'
-                    % (escape(sec["name"]), "off" if not sec["on"] else state, button, read))
-    return '<div class="card dp"><h3>Today\'s AI sections</h3>%s</div>' % "".join(rows)
-
-
-def dailypaper_page(config, user, csrf, s, ai_paper, readers, notice=None, error=None, written=None, day_text="", models=None):
-    """Customization → Daily paper (managers): the paper the hub makes for every Kindle, for the whole household."""
-    flash = ('<p class="flash ok" role="status">%s</p>' % escape(notice) if notice else "") + ('<p class="flash err" role="alert">%s</p>' % escape(error) if error else "")
-    pre = escape(config.prefix)
-    hours = "".join('<option value="%d"%s>%02d:00</option>' % (h, " selected" if h == s["hour"] else "", h) for h in range(24))
-    feeds = "".join('<div class="feedrow"><label class="on" title="In everyone\'s paper"><input type="checkbox" name="f_on_%d" value="1"%s '
-                    'aria-label="In everyone\'s paper"></label><input type="text" name="f_name_%d" value="%s" placeholder="Name" aria-label="Name">'
-                    '<input type="text" name="f_topic_%d" value="%s" placeholder="Section" aria-label="Section">'
-                    '<input type="text" name="f_url_%d" value="%s" placeholder="https://… (the feed\'s address)" aria-label="Address"></div>'
-                    % (i, " checked" if f.get("on", True) else "", i, escape(f.get("name") or ""), i, escape(f.get("topic") or ""), i, escape(f["url"]))
-                    for i, f in enumerate(s["feeds"] + [{"url": "", "name": "", "topic": ""}] * 2))
-    ai = ("On: the hub writes the AI edition's summaries and puts papers in order (%s)." % ai_paper["model"]) if ai_paper and ai_paper["on"] else \
-        ("Off: nothing below is asked of it until it's on." if ai_paper else "The hub's AI isn't set up: each Kindle asks its own AI key, without these settings.")
-    # (the model it writes the paper with, as on AI → Settings: `models` = {listed, priced, chosen, hub})
-    picker = ('<input type="hidden" name="paper_model_form" value="1"><div class="dp-model">%s</div>' % model_picker(
-        "dp-paper-model", "paper_model", "Model for the paper", models["listed"], models["priced"], models["chosen"],
-        same="The hub's model%s" % (" (%s)" % models["hub"] if models["hub"] else ""))) if ai_paper and models else ""
-    body = ('%s<h1 style="margin-bottom:6px">Daily paper</h1><p class="note">The paper each Kindle reads is made on the hub from that person\'s feeds, '
-            'with the household\'s below. Each feed, story and picture is fetched once for everyone.</p>'
-            '<div class="card dp"><form method="post" action="%s/dailypaper/settings">%s'
-            '<p><label class="switch"><input type="checkbox" name="on" value="1"%s> <b>Make the paper on the hub</b></label><br>'
-            '<span class="note">Off: each Kindle makes its own. The hub deletes readable copies of personal feed lists; encrypted sync keeps working.</span></p>'
-            '<p><label class="switch"><input type="checkbox" name="ahead" value="1"%s> <b>Make it ahead each morning</b></label> from '
-            '<select name="hour" aria-label="Hour">%s</select> <span class="note">(each reader\'s own time; for those who read one in the last week: %d now)</span></p>'
-            '<p><label class="switch"><input type="checkbox" name="full" value="1"%s> <b>Whole stories</b></label> '
-            '<span class="note">a story the feed only begins: its own page fetched</span></p>'
-            '<p class="nums"><span><input type="text" inputmode="numeric" name="per_feed" value="%d" size="3" aria-label="Stories from each feed"> stories from each feed</span>'
-            '<span><input type="text" inputmode="numeric" name="per_section" value="%d" size="3" aria-label="Stories in each section"> stories in each section</span></p>'
-            '%s%s%s%s'
-            '<p><button>%sSave</button> <a class="button plain" href="%s/dailypaper/preview">Preview the household\'s paper</a></p></form></div>'
-            % (flash, pre, hidden(csrf), " checked" if s["on"] else "", " checked" if s["ahead"] else "", hours, readers, " checked" if s["full"] else "",
-               s["per_feed"], s["per_section"], paper_sources_part(s, feeds), paper_ai_sections_part(s, bool(ai_paper and ai_paper["on"])),
-               paper_order_part(s), paper_ai_part(config, s, ai, picker), icon("check", 18, 2.2), pre)) + \
-        paper_written_part(config, csrf, s, written, day_text, bool(ai_paper and ai_paper["on"]))
-    style = ".nums { display: flex; flex-wrap: wrap; gap: 10px 28px; } .nums input { width: 4em; text-align: center; }" \
-            " .feedrow { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2.4fr); align-items: center; gap: 8px; margin: 0 0 8px; }" \
-            " .feedrow input[type=text] { width: 100%; } .feedrow .on input { width: 20px; height: 20px; margin: 0 4px; accent-color: var(--good); }" \
-            " @media (max-width: 640px) { .feedrow { grid-template-columns: auto minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px dashed var(--edge); }" \
-            " .feedrow input[name^=f_topic], .feedrow input[name^=f_url] { grid-column: 1 / -1; } }" \
-            " .airow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 8px; margin: 0 0 12px; } .airow input[type=text], .airow textarea { width: 100%; box-sizing: border-box; }" \
-            " .airow textarea { grid-column: 2; font-family: inherit; font-size: 15px; } .airow .on input { width: 20px; height: 20px; margin: 0 4px; accent-color: var(--good); }" \
-            " .written { margin: 0 0 14px; } .written form.inline { display: inline; margin-left: 8px; } .written h4 { margin: 10px 0 2px; }" \
-            " .dp-model { display: grid; gap: 6px; max-width: 560px; margin: 4px 0 12px; } .dp-model select, .dp-model input { width: 100%; box-sizing: border-box; }" + DAILYPAPER_STYLE
-    return page(config, "Daily paper", "<style>%s%s</style>" % (NOTES_STYLE, style) + custom_tabs(config, "dailypaper") + body, user, csrf, tab="dailypaper")
 
 
 MANAGERS_ONLY = ("dailypaper",)  # (Customization's sub-tabs a member hasn't: the household's paper)

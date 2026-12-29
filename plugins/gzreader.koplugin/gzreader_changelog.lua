@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Preview your household’s daily paper before saving", text = "Under Customization → Daily paper on the hub, choose delivery, sources, stories and AI settings in five tabs. Try your changes in a preview or discard them before they reach anyone’s Kindle." },
+        },
+    },
+    {
         version = "2026.12.23",
         changes = {
             { short = "Home greets you by name", text = "The widget board uses your first name from the device hub, even offline. The clock updates when you return from a book. You can add Calculator to the quick panel, and the top bar now shows more updates and connection messages." },
