@@ -18529,6 +18529,42 @@ print("Notes (Memos v0.31)")
                 and not jsrcd:find('return "fast", self.dimen', 1, true),
                 "journal: the mood slider's dot follows a drag, shown in grey at each new step")
         end
+        -- Custom inks from either picker are reusable in both menus, but the tools
+        -- remember their own last choice. No changes before the picker confirms.
+        ;(function()
+            local DS = require("gzreader_drawscreen")
+            local old_has, old_picker = DS.hasColor, package.loaded["gzreader_colourwheel"]
+            local saved = {}
+            local keys = { "gzreader_drawing_color", "gzreader_drawing_hl_color", "gzreader_drawing_recent_inks" }
+            for i, key in ipairs(keys) do
+                saved[i] = G_reader_settings:readSetting(key)
+                G_reader_settings:delSetting(key)
+            end
+            local apply
+            package.loaded["gzreader_colourwheel"] = { show = function(_, _, cb) apply = cb end }
+            DS.hasColor = function() return true end
+            local d = setmetatable({ has_color = true, flyout = "pen", tool = "pen", hl_color = DS.lastHighlight(),
+                setFlyout = function(self, flyout) self.flyout = flyout end }, { __index = DS })
+            local function find(which, id)
+                for _, row in ipairs(d:flyoutRows(which)) do if row.id == id then return row end end
+            end
+            d:customColour()
+            check(find("pen", "custom-colour") and find("highlighter", "custom-colour")
+                and not find("pen", "recent-inks") and not DS.lastColor() and DS.lastHighlight() == "#ffd43b",
+                "drawing: the wheel changes nothing until confirmed")
+            apply("#a286fb")
+            d.flyout = "highlighter"
+            d:customColour()
+            apply("#39cf97")
+            check(d.tool == "highlighter" and not d.flyout and DS.lastColor() == "#a286fb" and DS.lastHighlight() == "#39cf97"
+                and find("pen", "recent-inks").colours[1] == "#39cf97" and find("highlighter", "recent-inks").colours[2] == "#a286fb",
+                "drawing: the choices survive reopening, with a shared custom palette")
+            d.has_color, DS.hasColor = false, function() return false end
+            check(not DS.lastColor() and not DS.lastHighlight() and not find("pen", "custom-colour") and not find("highlighter", "recent-inks"),
+                "drawing: colour disabled hides custom colours and uses the original grey tools")
+            DS.hasColor, package.loaded["gzreader_colourwheel"] = old_has, old_picker
+            for i, key in ipairs(keys) do G_reader_settings:saveSetting(key, saved[i]) end
+        end)()
         -- the pen / finger button (pen Kindles): what draws, kept for next time
         do
             local DS = require("gzreader_drawscreen")

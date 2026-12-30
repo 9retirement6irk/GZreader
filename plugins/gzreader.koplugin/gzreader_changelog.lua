@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Custom drawing colours", text = "Tap the active pen or highlighter and choose Custom colour. Pick a shade on the wheel, adjust brightness or enter a hex code. Both tools share your five most recent custom colours." },
             { short = "Notebook ink and tool sizes", text = "Each writing tool remembers its size. Pencil shading follows tilt and pressure. Live colour keeps writing and erasing in pen mode without flashing a block after a pause." },
             { short = "Erase stickers, text and shapes", text = "Sweep the eraser over stickers, text boxes and shapes in drawings. One Undo restores the whole pass, including any ink you erased." },
         },
