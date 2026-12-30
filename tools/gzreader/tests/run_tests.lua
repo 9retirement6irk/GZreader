@@ -18543,8 +18543,10 @@ print("Notes (Memos v0.31)")
             local apply
             package.loaded["gzreader_colourwheel"] = { show = function(_, _, cb) apply = cb end }
             DS.hasColor = function() return true end
-            local d = setmetatable({ has_color = true, flyout = "pen", tool = "pen", hl_color = DS.lastHighlight(),
-                setFlyout = function(self, flyout) self.flyout = flyout end }, { __index = DS })
+            local d = { has_color = true, flyout = "pen", tool = "pen", hl_color = DS.lastHighlight(),
+                flyoutRows = DS.flyoutRows, customColour = DS.customColour,
+                setColor = DS.setColor, setHighlight = DS.setHighlight, syncTool = DS.syncTool,
+                setFlyout = function(self, flyout) self.flyout = flyout end }
             local function find(which, id)
                 for _, row in ipairs(d:flyoutRows(which)) do if row.id == id then return row end end
             end
