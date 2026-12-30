@@ -14253,6 +14253,7 @@ print("Notes (Memos v0.31)")
     check(Notes.keep({ place = "Home", attachments = {} }, { kind = "place", value = "Home" })
         and not Notes.keep({ attachments = {} }, { kind = "attachments" }), "filter: place and attachments on the Kindle")
     local tg = Notes.tagsIn("#a and #b/c, (#d) x#no #a")
+    check(table.concat(Notes.tagsIn("#art #birds/été"), ",") == "art,birds/été", "local drawings keep non-English paper tags")
     check(#tg == 3 and tg[1] == "a" and tg[2] == "b/c" and tg[3] == "d", "tags from text (no repeats; not inside words)")
 
     ;(function() -- the board's layouts: List / Two / Three / Auto, Compact / Full (gzreader_notelayout.lua)
@@ -36084,7 +36085,7 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
             local pdf = "%PDF-1.4\n" .. string.rep(" ", 720 * 1024) .. "%%EOF"
             local tile = PackStore.MAGIC.png .. "cover"
             local book = { id = hash(pdf), name = "Garden", type = "pdf", w = 180, h = 240, tile = hash(tile), group = "Art" }
-            local list = { version = 1, packs = { { slug = "books", name = "Books", groups = { "Art" }, items = { book } } } }
+            local list = { version = 1, packs = { { slug = "books", name = "Books", groups = { "Art" }, tags = "reading", items = { book } } } }
             local pk = store:parse(list).packs[1]
             check(#pk.items == 1 and #PackStore.new{ kind = "wallpapers" }:parse(list).packs[1].items == 0, "PDF books only in Paper")
             local function fetch(name, limit)
@@ -36101,6 +36102,24 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
             local item = find(true)
             check(item and item.create_only and item.pdf == store:fileOf(book) and item.tile == store:tileOf(book) and item.label == "Garden"
                 and not find(false) and not NP.get("pack:" .. book.id), "a downloaded book keeps its cover and appears only for new drawings")
+            local function currentTags()
+                local chosen = find(true)
+                return table.concat(PaperPacks.tagsFor(chosen.id, chosen), ",")
+            end
+            check(currentTags() == "reading", "a new book inherits the pack's tags after reopening the local list")
+            local function cached() error("a tag change should not download the book or its cover again") end
+            list.packs[1].tags = "art books"
+            local tagged = store:parse(list).packs[1]
+            check(store:state(tagged) == "changed" and store:install(cached, tagged) and currentTags() == "art,books",
+                "a pack tag edit on its own enables Update")
+            book.tags = "coloring coloring garden/été"
+            tagged = store:parse(list).packs[1]
+            check(store:state(tagged) == "changed" and store:install(cached, tagged) and currentTags() == "coloring,garden/été",
+                "a book's own tags override the pack and survive reloading without duplicates")
+            book.tags = ""
+            check(store:install(cached, store:parse(list).packs[1]) and currentTags() == "", "No tags overrides a tagged pack")
+            book.tags = "bad\n#tag"
+            check(not store:parse(list).packs[1].items[1].tags, "ignore malformed tags in a paper index")
             store:remove(pk.slug)
             check(not find(true) and not lfs.attributes(store:fileOf(book), "mode"), "removing a pack takes its template off the Kindle")
         end
@@ -36108,9 +36127,9 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
         do
             local ref_id = function(ref) local S = require("gzreader_spake"); return S.hex(S.sha256("builtin:" .. ref)):sub(1, 16) end
             local hub_list = store:parse({ version = 1, packs = {
-                { slug = "gzreader-paper", name = "Our paper", groups = { "Lines", "Grids and dots" }, items = {
+                { slug = "gzreader-paper", name = "Our paper", tags = "notes", groups = { "Lines", "Grids and dots" }, items = {
                     { id = ref_id("ruled-medium"), name = "Medium ruled", type = "builtin", ref = "ruled-medium", w = 1113, h = 1440, group = "Lines" },
-                    { id = ref_id("graph"), name = "Squares", type = "builtin", ref = "graph", w = 1113, h = 1440, group = "Grids and dots" },
+                    { id = ref_id("graph"), name = "Squares", type = "builtin", ref = "graph", tags = "math", w = 1113, h = 1440, group = "Grids and dots" },
                     { id = ref_id("bad"), name = "Bad", type = "builtin", ref = "../../etc", w = 1113, h = 1440 },
                     { id = ref_id("nope"), name = "Not GZreader's", type = "builtin", ref = "no-such-page", w = 1113, h = 1440 } } },
                 { slug = "gzreader-planners", name = "Planners", groups = { "Day", "Books" }, items = {
@@ -36158,6 +36177,8 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
             for _k, g in ipairs(paper and paper.groups or {}) do for _j, it in ipairs(g.items) do if it.label == "Squares" then squares = it end end end
             check(squares and squares.id == "graph" and NP.path(squares) == NP.path(NP.get("graph")),
                 "…a page there is GZreader's own (its id, its picture): a drawing on Graph is on Squares")
+            check(PaperPacks.tagsFor("graph", NP.get("graph"))[1] == "math" and PaperPacks.tagsFor("ruled-medium")[1] == "notes",
+                "a recent built-in paper remembers its override or the pack defaults")
             local every = NP.all()
             local twice = 0
             for _k, p in ipairs(every) do if p.id == "graph" then twice = twice + 1 end end

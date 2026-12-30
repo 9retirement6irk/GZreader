@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Choose tags for papers and PDF books", text = "In the hub’s Customization → Paper, set Pack tags or choose tags under an individual page or book. Give coloring books #coloring, keep #planner for planners or choose No tags. New drawings use the settings after the pack updates." },
             { short = "Your own PDF planners and coloring books", text = "In the hub’s Customization → Paper, use Upload books. Download the pack in Paper → + Packs, then choose a cover when starting a new drawing. Each copy keeps the PDF’s links and its own handwriting." },
         },
     },

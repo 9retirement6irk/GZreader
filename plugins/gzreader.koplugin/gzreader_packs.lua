@@ -115,6 +115,18 @@ function Packs.extras(it)
 end
 
 --- A list of packs (a site's or hub's index.json, or packs.json here), checked:
+-- Optional paper defaults. Keep an explicit empty string distinct from missing tags.
+local function paperTags(value)
+    if type(value) ~= "string" or #value > 160 or value:find("[^%w_/%- \128-\255]") then return nil end
+    local tags, seen = {}, {}
+    for tag in value:gmatch("%S+") do
+        if tag:find("%-$") or not tag:find("[%w_\128-\255]") then return nil end
+        if not seen[tag] then tags[#tags + 1], seen[tag] = tag, true end
+        if #tags > 8 then return nil end
+    end
+    if value == "" or #tags > 0 then return table.concat(tags, " ") end
+end
+
 --- { rev, packs = { { slug, name, tint, edge, groups, items = { { id, name, type, w, h, tile, group } } } } } or nil.
 --- (`groups`: the pack's sub-packs' names in order, or nil; an item's `group`, one of them or nil: in none.)
 --- (An id is 16 hex digits and a type one of the store's: nothing else is fetched or written.)
@@ -130,6 +142,7 @@ function Packs:parse(data)
             local groups, known = Packs.groupsOf(p)
             local pack = { slug = p.slug, name = name ~= "" and name or p.slug, tint = Packs.colour(p.tint) and p.tint or nil,
                 edge = Packs.colour(p.edge) and p.edge or nil, groups = groups, items = {} }
+            if self.kind == "papers" then pack.tags = paperTags(p.tags) end
             for n, it in ipairs(p.items) do
                 if n > Packs.MAX_ITEMS then break end
                 local w, h = tonumber(type(it) == "table" and it.w), tonumber(type(it) == "table" and it.h)
@@ -139,13 +152,14 @@ function Packs:parse(data)
                     -- one of GZreader's own pages (the store's papers only): known by its id here, drawn by the Kindle
                     local group = type(it.group) == "string" and it.group:gsub("%c", " "):sub(1, 60) or nil
                     pack.items[#pack.items + 1] = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
-                        type = "builtin", ref = it.ref, w = 1113, h = 1440, group = known[group] and group or nil }
+                        type = "builtin", ref = it.ref, tags = paperTags(it.tags), w = 1113, h = 1440, group = known[group] and group or nil }
                 elseif w and h and w > 0 and h > 0 and w <= self.max_side and h <= self.max_side and hexId(it.id)
                         and (self.types[it.type] or (self.max_book and it.type == "pdf" and hexId(it.tile))) then
                     local group = type(it.group) == "string" and it.group:gsub("%c", " "):sub(1, 60) or nil
                     local item = { id = it.id, name = type(it.name) == "string" and it.name:gsub("%c", " "):sub(1, 60) or "",
                         type = it.type, w = w, h = h, tile = hexId(it.tile) and it.tile or nil, group = known[group] and group or nil }
                     for k, v in pairs(Packs.extras(it)) do item[k] = v end
+                    if self.kind == "papers" then item.tags = paperTags(it.tags) end
                     pack.items[#pack.items + 1] = item
                 end
             end
@@ -184,12 +198,12 @@ function Packs:setInstalled(list)
         for _k, it in ipairs(p.items) do
             items[#items + 1] = { id = it.id, name = it.name, type = it.type, w = it.w, h = it.h, tile = it.tile, group = it.group, ref = it.ref,
                 tall = it.tall, season = it.season and JSON.list({ it.season[1], it.season[2], it.season[3], it.season[4] }) or nil,
-                when = it.when, key = it.key }
+                when = it.when, key = it.key, tags = it.tags }
             used[it.id .. "." .. it.type] = true
             if it.tile then used[it.tile .. ".png"] = true end
         end
         out.packs[#out.packs + 1] = { slug = p.slug, name = p.name, tint = p.tint, edge = p.edge, groups = p.groups and JSON.list(p.groups) or nil,
-            items = items }
+            items = items, tags = p.tags }
     end
     local f = io.open(dir .. "/packs.json.part", "wb")
     if not f then return false end
@@ -208,11 +222,11 @@ end
 function Packs:state(pack)
     for _i, p in ipairs(self:installed().packs) do
         if p.slug == pack.slug then
-            if p.name ~= pack.name or #p.items ~= #pack.items then return "changed" end
+            if p.name ~= pack.name or p.tags ~= pack.tags or #p.items ~= #pack.items then return "changed" end
             if table.concat(p.groups or {}, "\0") ~= table.concat(pack.groups or {}, "\0") then return "changed" end
             for k, it in ipairs(pack.items) do
                 if p.items[k].id ~= it.id or p.items[k].name ~= it.name or p.items[k].group ~= it.group or p.items[k].ref ~= it.ref
-                        or p.items[k].tile ~= it.tile or p.items[k].tall ~= it.tall or p.items[k].when ~= it.when
+                        or p.items[k].tags ~= it.tags or p.items[k].tile ~= it.tile or p.items[k].tall ~= it.tall or p.items[k].when ~= it.when
                         or table.concat(p.items[k].season or {}, ",") ~= table.concat(it.season or {}, ",") then return "changed" end
             end
             return "same"

@@ -901,7 +901,7 @@ end
 
 function Notes.tagsIn(content)
     local tags, seen = {}, {}
-    for tag in ((" " .. (content or "")):gmatch("[%s%(]#([%w_%-/]+)")) do
+    for tag in ((" " .. (content or "")):gmatch("[%s%(]#([%w_%-/\128-\255]+)")) do
         if not seen[tag] then seen[tag] = true; tags[#tags + 1] = tag end
     end
     return tags
