@@ -144,6 +144,12 @@ function Paint:header(y)
     y = y+d+self:u(12)
     bb:paintRect(x,y,w,self.thick,black)
     y = y+self:u(15)
+    if self.kind=="lastcard" then return y end
+    return self:seats(y)
+end
+
+function Paint:seats(y)
+    local x,w,bb,practice = self.x,self.w,self.bb,self.page.room.practice
     local seats = self.v.seats or {}
     local cols = #seats<=2 and 2 or 3
     local sw = floor((w-(cols-1)*self.gap)/cols)
@@ -211,11 +217,6 @@ function Paint:buttons(bottom)
         add("more",_("More…"),function() return more(page) end)
     else
         add("rules",_("Rules"),function() return page:rules() end)
-        if self.kind=="lastcard" and #items<=2 then
-            add("effects",_("Card effects"),function()
-                return viewer(_("Card effects"),_("1   Skip the next player.\n\n3   Reverse direction. With two players this skips a turn.\n\n5   Give the next player two cards.\n\n7   Play on any card and choose the next suit."))
-            end)
-        end
         add("leave",page:mayGiveUp() and _("Leave") or _("Close"),function() return page:leave() end)
     end
     local h = self:u(48)
@@ -298,9 +299,11 @@ function Paint:hand(y,bottom,cards,cols)
 end
 
 function Paint:lastCard(y,bottom)
+    y = self:message(y,self.note)
+    if require("gzreader_rally").draw(self,y,bottom) then return end
+    y = self:seats(y)
     local cards, count = self.handArea.cards,0
     for _i,c in ipairs(cards) do if type(c.act)=="string" then count=count+1 end end
-    y = self:message(y,self.note)
     local cols = #cards>20 and 8 or #cards>10 and 6 or 5
     local rows = max(1,math.ceil(#cards/cols))
     local space = bottom-y

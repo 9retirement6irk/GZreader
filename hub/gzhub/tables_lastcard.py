@@ -41,9 +41,12 @@ class LastCard(Themed):
     WHAT = "Match the suit or number"
     ICON = "M5 2h14v20H5z M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0"
     RULES = ("Empty your five cards first. Match the suit or number on the middle card. "
-             "Each play covers it and sets the next match. Ones skip, threes reverse direction "
-             "(skip with two), fives give the next player two cards. Sevens always fit and call the next suit. "
-             "When stuck draw once and play if possible. Old discards are shuffled back in. "
+             "Each play covers it and sets the next match. Draw if stuck, then play if you can."
+             "\n\nCard effects\n1  Skip the next player.\n"
+             "3  Reverse direction. With two players, take another turn.\n"
+             "5  Give the next player two cards. They still take their turn.\n"
+             "7  Play on any card and choose the next suit.\n\n"
+             "Old discards are shuffled back in. "
              "After 120 turns or if all pass, fewest cards wins. Equal leaders tie.")
 
     def deal(self, s, rng):
@@ -135,7 +138,7 @@ class LastCard(Themed):
         status = names[s["turn"]] + " to play"
         buttons = []
         top = dict(t=face(s, s["tops"][0]), suit=s["theme"][active_suit(s)])
-        areas = [dict(type="hand", id="discard", cards=[top], theme=s["theme"][0], suits=s["theme"][1:])]
+        areas = [dict(type="hand", id="discard", backwards=bool(s.get("backwards")), cards=[top], theme=s["theme"][0], suits=s["theme"][1:])]
         if seat is not None and seat not in s.get("out", []):
             cards = []
             for c in s["hands"][seat]:

@@ -30,6 +30,14 @@ add({ fn = function(E)
 end, after = 4 })
 add({ shot = "last-card" })
 add({ fn = function(E)
+    local v = E.w.room.view
+    for _, t in ipairs(E.w.targets) do assert(t.key ~= "stock" and t.key ~= "effects") end
+    v.seats[3], v.seats[4] = { name = "Sam", text = "5" }, { name = "Kit", text = "4" }
+    v.areas[1].theme, v.areas[1].backwards = "Harbour", true
+    E.w:redraw(true)
+end, after = 3 })
+add({ shot = "last-card-rally" })
+add({ fn = function(E)
     if E.w.keys then E.w:onTbPress()
     else
         for _, t in ipairs(E.w.targets) do if t.key == "act:48" then t.run() end end

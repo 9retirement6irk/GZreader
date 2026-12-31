@@ -2266,10 +2266,83 @@
     });
     board.appendChild(row);
   }
+  // The seats run clockwise starting just after the viewer at the bottom.
+  function rally(t, board) {
+    var pile = t.areas.find(a => a.id === "discard");
+    var hand = t.areas.find(a => a.id === "lastcard");
+    if (!pile || !pile.cards.length || !hand || !window.cardArt) return false;
+    var field = el("div", "rally");
+    board.appendChild(field);
+    function at(node, x, y, angle) {
+      node.style.left = x / 6 + "%";
+      node.style.top = y / 4.9 + "%";
+      node.style.transform = "translate(-50%,-50%) rotate(" + angle + "deg)";
+      field.appendChild(node);
+      return node;
+    }
+    var rays = svg("svg", {viewBox:"0 0 600 490", "aria-hidden":"true"}, field);
+    for (var r = 0; r < 38; r++) {
+      svg("path", {d:"M-25 -570L0 -" + (155 + r % 5 * 37) + " 33 -550Z",
+        transform:"translate(300 263) rotate(" + r*360/38 + ")", fill:"#270721", opacity:r%2 ? .32 : .14}, rays);
+    }
+    var arc = svg("g", {transform:"translate(120 124)" + (pile.backwards ? " translate(360 0) scale(-1 1)" : "")}, rays);
+    [0,180].forEach(function (angle) {
+      svg("path", {transform:"rotate("+angle+" 180 145)", fill:"#ffcf62",
+        d:"M18 119C44 -5 257 -34 331 83L351 66 340 127 282 103 307 94C256 -3 63 2 18 119Z"}, arc);
+    });
+    function back(x,y,angle,cls,draw) {
+      var node = at(el(draw ? "button" : "div","rback "+cls),x,y,angle);
+      if (draw) {
+        node.type="button";
+        node.setAttribute("aria-label",draw.label);
+        node.onclick = function () { tableSend(t,draw.id); };
+      } else node.setAttribute("aria-hidden","true");
+    }
+    var others = t.seats.slice(t.me+1).concat(t.seats.slice(0,t.me));
+    var sides = others.length >= 3;
+    var across = others.length - (sides ? 2 : 0);
+    others.forEach(function (p,i) {
+      var side = sides && (i===0 || i===others.length-1);
+      var x = side ? (i ? 518 : 82) : (i-(sides ? 1 : 0)+.5)*600/across;
+      var n = p.out ? 0 : Math.min(5,parseInt(p.text,10)||0);
+      for (var j=0;j<n;j++) {
+        var d = j-(n-1)/2;
+        back(side ? (i ? 545 : 55)+d*5 : x+d*24,side ? 232+d*22 : 87+d*d,
+          (side ? (i ? -75 : 75) : 0)+6*d,"");
+      }
+      var seat = at(el("div","rseat"+(p.turn ? " active" : "")),x,side ? 120 : 33,0);
+      var badge = svg("svg",{viewBox:"0 0 40 40","aria-hidden":"true"},seat);
+      var id = (t.me+i+1)%t.seats.length;
+      svg("circle",{cx:20,cy:20,r:20,fill:["#e57940","#80b3dc","#c895d4","#60c69e","#ffce63","#fa8491"][id]},badge);
+      svg("path",{fill:"#fff6dc",stroke:"#141521","stroke-width":2,d:[
+        "M5 6L15 12H25L35 6 31 27 20 35 9 27Z","M6 9L20 14 34 9V22A14 14 0 0 1 6 22Z",
+        "M12 17Q4 -2 14 4L20 15 26 4Q36 -2 28 17Q40 34 20 35Q0 34 12 17"][id%3]},badge);
+      svg("path",{d:"M14 19V22M26 19V22M18 26H22L20 28Z",stroke:"#141521","stroke-width":3},badge);
+      seat.appendChild(el("span",null,p.name));
+      seat.appendChild(el("b",null,p.out ? "–" : p.text));
+    });
+    var draw = (t.buttons || []).find(b => b.id==="draw" && b.label!=="Pass");
+    for (var k=3;k>=0;k--) back(230+k,265+k*3,-9,"stock",k===0 && draw);
+    AREAS.hand(t,pile,field);
+    var who = others.find(p => p.turn);
+    at(el("div","rturn",t.state==="over" ? "GAME OVER" : t.my_turn ? "YOUR TURN" : (who ? who.name + "’s turn" : "Waiting")),300,418,-3);
+    at(el("div","rmatch",t.status),300,466,0);
+    var rack = el("div","rack");
+    board.appendChild(rack);
+    AREAS.hand(t,hand,rack);
+    var cards = rack.querySelectorAll(".tcard");
+    if (cards.length<=5) cards.forEach(function (c,i) {
+      var d=i-(cards.length-1)/2;
+      c.style.transform="translateY("+ (d*d*3-(c.tagName==="BUTTON"?10:0)) +"%) rotate("+d*6+"deg)";
+    });
+    rack.appendChild(el("div","rcount","You · "+cards.length+(cards.length===1?" card":" cards")+(pile.theme ? "   /   "+pile.theme : "")));
+    return true;
+  }
   function tableBoard(s, board) {
     var t = s.table;
     board.classList.add("ttable");
     if (t.note && t.state !== "lobby") board.appendChild(el("p", "tnote", t.note));
+    if (t.kind === "lastcard" && rally(t, board)) return;
     if (t.state !== "lobby") tableSeats(t, board);
     (t.areas || []).forEach(function (a) { (AREAS[a.type] || function () {})(t, a, board); });
   }

@@ -73,4 +73,5 @@ function Art.draw(bb,x,y,w,h,title,suit,suits,last)
     return require("gzreader_tripolyboard").paint(bb,x+floor((w-width)/2),y+floor((h-height)/2),width,height,
         "100 140",face(title,suit,type(suits)=="table" and suits or {},last))
 end
+Art.face = face
 return Art

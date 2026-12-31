@@ -2123,7 +2123,13 @@ def main():
               and m.locator(".tdiscard .tcard").get_attribute("aria-label") == "6 · Leaf", "Last Card shows one shared discard")
         check(w.locator(".tdiscard button").count() == 0, "The shared card cannot be played from the table")
         fits(m, "Last Card")
+        check(m.locator(".rally .rseat b").inner_text() == "4" and m.locator(".rack .tcard").count() == 5,
+              "Rally shows the opponent count and my hand")
         shot(m, "play-lastcard-phone")
+        m.get_by_role("button", name="Rules", exact=True).click()
+        effects = m.locator(".trules", has_text="Card effects").text_content()
+        check(all(line in effects for line in ("1  Skip", "3  Reverse", "5  Give", "7  Play")),
+              "Rules lists all four Last Card effects")
 
         step_is("Card themes")
         w.goto(base + "/card-themes")
