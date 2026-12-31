@@ -157,6 +157,32 @@ function Open.copiedAudio(epub, audio)
     return Open.trackThere(file) and file or nil
 end
 
+local RESERVE = 10 * 1024 * 1024
+
+-- On a fresh download the ZIP directory gives us a cheap estimate before
+-- reading the timing files. If any tracks might be reusable, defer to the
+-- exact layout below (track numbers depend on the order in the book).
+local function spaceBeforeLoad(dir, path, split)
+    local free = Open.freeBytes(dir)
+    if not free then return true end
+    local audio = Open.audioBytes(path)
+    if audio == 0 then return true end
+    local lfs = require("libs/libkoreader-lfs")
+    local need = math.max(audio, split and lfs.attributes(path, "size") or 0) + RESERVE
+    if free >= need then return true end
+    local ok, entries, state = pcall(lfs.dir, dir)
+    if not ok then return true end
+    for name in entries, state do
+        if name:match("^track%-%d+%.") then return true end
+    end
+    Log.warn("narration: before preparation, need", math.ceil(need / 1048576), "MB free, have", math.floor(free / 1048576))
+    return false, need
+end
+
+local function spaceMessage(need)
+    return T(_("Allow %1 MB of free space to prepare this narration. The original book is unchanged."), math.ceil(need / 1048576))
+end
+
 --- The audiobook made from the EPUB at `path`, made now if it isn't yet (its
 --- audio copied out of the book). Returns the player's book, or nil, why.
 function Open.make(p, path, title, author)
@@ -165,32 +191,43 @@ function Open.make(p, path, title, author)
     local id = Open.idFor(path)
     local have = AB.load(p, id)
     if have then return have end
-    local book = Narration.load(path)
-    if not book then return nil, "no narration" end
     local lfs = require("libs/libkoreader-lfs")
     local dir = AB.dir(p, id)
     require("util").makePath(dir)
+    local room, estimate = spaceBeforeLoad(dir, path, false)
+    if not room then return nil, spaceMessage(estimate) end
+    local book = Narration.load(path)
+    if not book then return nil, "no narration" end
     local layout = Open.layout(book, title, author)
     layout.id = id
+    local names = Narration.zipNames(path) or {}
+    local _, missing = Open.slimPlan(book, layout, dir, names, Open.trackThere)
+    local free = Open.freeBytes(dir)
+    if free and free < missing + RESERVE then return nil, spaceMessage(missing + RESERVE) end
     local r = require("ffi/archiver").Reader:new()
     if not r:open(path) then return nil, "the book couldn't be opened" end
     for _e in r:iterate() do end
     for audio, name in pairs(layout.epub_audio) do
         local out = dir .. "/" .. name
-        if lfs.attributes(out, "mode") ~= "file" then
-            local ok = r:extractToPath(audio, out)
-            if not ok or lfs.attributes(out, "mode") ~= "file" then
+        if not Open.trackThere(out) then
+            local tmp = out .. ".part"
+            local ok = r:extractToPath(audio, tmp)
+            if not ok or (names[audio] and lfs.attributes(tmp, "size") ~= names[audio]) or not os.rename(tmp, out) then
                 r:close()
-                os.remove(out)
+                os.remove(tmp)
                 return nil, "its audio couldn't be copied out of the book"
             end
         end
     end
     r:close()
-    local f = io.open(dir .. "/audiobook.json", "wb")
+    local meta = dir .. "/audiobook.json"
+    local f = io.open(meta .. ".part", "wb")
     if not f then return nil, "couldn't write" end
-    f:write(require("gzreader_json").encode(layout))
-    f:close()
+    local wrote = f:write(require("gzreader_json").encode(layout))
+    if not f:close() or not wrote or not os.rename(meta .. ".part", meta) then
+        os.remove(meta .. ".part")
+        return nil, "couldn't write"
+    end
     Log.info("narration: the book made into an audiobook,", #layout.files, "audio files,", #layout.chapters, "chapters")
     -- (the narration plays from this copy now: its own copy goes)
     pcall(Narration.forgetCopy, path)
@@ -358,9 +395,11 @@ function Open.finishSlim(p, path)
     layout.beside = true
     local f = io.open(dir .. "/audiobook.json.part", "wb")
     if not f then return false, "couldn't write" end
-    f:write(require("gzreader_json").encode(layout))
-    f:close()
-    os.rename(dir .. "/audiobook.json.part", dir .. "/audiobook.json")
+    local wrote = f:write(require("gzreader_json").encode(layout))
+    if not f:close() or not wrote or not os.rename(dir .. "/audiobook.json.part", dir .. "/audiobook.json") then
+        os.remove(dir .. "/audiobook.json.part")
+        return false, "couldn't save the audio tracks"
+    end
     if not os.rename(out, path) then return false, "the book couldn't be replaced" end
     os.remove(record); os.remove(plan); os.remove(prog); os.remove(prog .. ".exit")
     -- (what was known of the file as it was)
@@ -404,6 +443,10 @@ function Open.startSlim(p, path, opts)
     local Narration = require("gzreader_narration")
     local AB = require("gzreader_audiobook")
     if Open.slimming then return false, "busy" end
+    local dir, record, plan, prog = slimFiles(p, path)
+    require("util").makePath(dir)
+    local room, estimate = spaceBeforeLoad(dir, path, true)
+    if not room then return false, "full", estimate end
     local book = Narration.load(path)
     if not book then return false, "no narration" end
     local names = Narration.zipNames(path) or {}
@@ -415,15 +458,13 @@ function Open.startSlim(p, path, opts)
         end
     end
     if inside_bytes <= 0 then return false, "none inside" end
-    local dir, record, plan, prog = slimFiles(p, path)
-    require("util").makePath(dir)
     local title, author = about(path)
     local layout = Open.layout(book, title, author)
     layout.id = Open.idFor(path)
     local lines, copy_bytes = Open.slimPlan(book, layout, dir, inside, Open.trackThere)
     -- room for the audio's copy and the new book, while the old one is still there
     local size = lfs.attributes(path, "size") or 0
-    local need = copy_bytes + math.max(0, size - inside_bytes) + 10 * 1024 * 1024
+    local need = copy_bytes + math.max(0, size - inside_bytes) + RESERVE
     local free = Open.freeBytes(dir)
     if free and free < need then
         Log.warn("narration: not moved beside the book: needs", math.floor(need / 1048576), "MB free, has", math.floor(free / 1048576))
