@@ -69,7 +69,7 @@ function Sketch.new(opts)
     -- the scene point at the canvas's top left (an opened drawing is moved and scaled to fit)
     self.ox, self.oy = 0, 0
     self.layer_files = {} -- (the files of the pencil's layer in an opened drawing: dropped, made again)
-    self.locked = {} -- an opened drawing's shapes and pictures: kept as they are, shown, not changed here
+    self.locked = {} -- visible shapes and pictures, including locked paper
     self.texts = {} -- text boxes (memos' text elements, gzreader_drawtext.lua): moved, resized, typed in here
     self.text_gone = {} -- [box] = true: taken off (deleted, undone, cleared)
     self.base_texts = {} -- [box] = true: the opened drawing's own (written back in their place)
@@ -433,21 +433,6 @@ function Sketch:textAt(x, y)
     for i = #live, 1, -1 do
         local part = DrawText.partAt(DrawText.rect(live[i], toCanvas), x, y, self.text_handle)
         if part then return live[i], part end
-    end
-end
-
---- A pen pal's answer (a text box with customData.gzAsk: gzreader_drawask.lua)
---- at canvas point (x, y), or nil: the eraser takes it off.
-function Sketch.answerAt(self, x, y)
-    local DrawText = require("gzreader_drawtext")
-    local live = self:liveTexts()
-    for i = #live, 1, -1 do
-        local el = live[i]
-        local cd = type(el.customData) == "table" and el.customData
-        if cd and type(cd.gzAsk) == "table" then
-            local r = DrawText.rect(el, function(sx, sy) return self:toCanvas(sx, sy) end)
-            if x >= r.x and x <= r.x + r.w and y >= r.y and y <= r.y + r.h then return el end
-        end
     end
 end
 
@@ -1042,6 +1027,9 @@ local function erase(self, contact, x, y, out)
     local cx, cy = x - self.canvas.x, y - self.canvas.y
     -- along the eraser's way since the last frame, not only where it is now
     local from = contact.last or { cx, cy }
+    if #self.texts > 0 or #self.locked > 0 then
+        require("gzreader_objecteraser").erase(self, contact, from, cx, cy, out)
+    end
     if contact.parts then
         require("gzreader_parteraser").erase(self, contact, from, cx, cy, out)
         contact.last = { cx, cy }
@@ -1061,17 +1049,6 @@ local function erase(self, contact, x, y, out)
             -- (what changed: only this much of the page needs drawing again)
             out.area = self:strokesArea({ st }, out.area)
             st = self:strokeAt(px, py, reach)
-        end
-        -- (a pen pal's answer under the eraser goes too, one Undo of its own: gzreader_drawask.lua)
-        local el = Sketch.answerAt(self, px, py)
-        if el then
-            self:removeText(el)
-            out.redraw = true
-            out.erased = (out.erased or 0) + 1
-            local r = require("gzreader_drawtext").rect(el, function(sx, sy) return self:toCanvas(sx, sy) end)
-            local a = { x0 = math.floor(r.x) - 2, y0 = math.floor(r.y) - 2, x1 = math.ceil(r.x + r.w) + 2, y1 = math.ceil(r.y + r.h) + 2 }
-            out.area = out.area and { x0 = math.min(out.area.x0, a.x0), y0 = math.min(out.area.y0, a.y0),
-                x1 = math.max(out.area.x1, a.x1), y1 = math.max(out.area.y1, a.y1) } or a
         end
     end
     contact.last = { cx, cy }
@@ -1101,6 +1078,7 @@ end
 
 local function startContact(self, s, now, out, tilt)
     local pen = isPen(self, s)
+    local erasing = s.tool == Sketch.TOOL_ERASER or (pen and self.side_button and Sketch.shortcutTool(self) == "eraser")
     local inside = self:inCanvas(s.x, s.y)
     local c = { x0 = s.x, y0 = s.y, moved = 0, pen = pen, t0 = now, inside = inside, x = s.x, y = s.y }
     if inside and not pen and self.pinch then
@@ -1128,18 +1106,18 @@ local function startContact(self, s, now, out, tilt)
         c.kind, c.pull = "tap", true
     elseif not inside then
         c.kind = "tap"
-    elseif self.tool == "hand" or self.read_only then
+    elseif self.read_only or (not erasing and self.tool == "hand") then
         -- the hand: the pen (or a finger) takes hold of the page and moves it
         -- (and a page only to look at, `read_only`: a drawing that can't be read here, shown as
         -- its picture. Whatever tool is in hand moves it, zoomed in; nothing is ever drawn on it)
         c.kind, c.slot = "pan", s.slot
         c.px, c.py, c.at = s.x, s.y, now
-    elseif self.tool == "text" then
+    elseif not erasing and self.tool == "text" then
         -- the text tool: a box under the finger or pen moves (its corner: resizes); a tap elsewhere adds one
         local el, part = self:textAt(s.x - self.canvas.x, s.y - self.canvas.y)
         c.kind, c.el, c.part, c.at = "text", el, part, now
         if el then c.orig = { x = el.x, y = el.y, width = el.width, height = el.height } end
-    elseif self.tool == "sticker" then
+    elseif not erasing and self.tool == "sticker" then
         -- the Stickers tool: a tap puts the sticker down there (the pen or a finger) at its usual
         -- size; a drag sets its size, corner to corner, as a shape's (its box follows: Sketch.stickerBox)
         c.kind = "sticker"
@@ -1158,7 +1136,7 @@ local function startContact(self, s, now, out, tilt)
     elseif self.drawing_slot ~= nil and self.drawing_slot ~= s.slot then
         c.kind = "ignore" -- one stroke at a time
         self.stats.ignored = self.stats.ignored + 1
-    elseif self.tool == "lasso" and s.tool ~= Sketch.TOOL_ERASER and not (pen and self.side_button and Sketch.shortcutTool(self) == "eraser") then
+    elseif not erasing and self.tool == "lasso" then
         -- the lasso: on what's chosen, it's moved (a corner: resized); elsewhere, a loop is drawn (a tap: lets go, or Paste)
         local Lasso = require("gzreader_lasso")
         local cx, cy = s.x - self.canvas.x, s.y - self.canvas.y
@@ -1173,9 +1151,9 @@ local function startContact(self, s, now, out, tilt)
         else
             c.loop = { { cx, cy } }
         end
-    elseif s.tool == Sketch.TOOL_ERASER or self.tool == "eraser" or (pen and self.side_button and Sketch.shortcutTool(self) == "eraser") then
+    elseif erasing or self.tool == "eraser" then
         c.kind = "erase"
-        c.erased = {}
+        c.erased, c.texts, c.objects = {}, {}, {}
         if self.erase_parts then c.parts = {} end
         self.drawing_slot = s.slot
         erase(self, c, s.x, s.y, out)
@@ -1438,8 +1416,8 @@ local function endContact(self, slot, out)
         self.history[#self.history + 1] = { kind = "add", strokes = c.pieces }
         self.redone = {}
         out.stroke_done = true
-    elseif c.kind == "erase" and #c.erased > 0 then
-        self.history[#self.history + 1] = { kind = "erase", strokes = c.erased, parts = c.parts }
+    elseif c.kind == "erase" and (#c.erased > 0 or #c.texts > 0 or #c.objects > 0) then
+        self.history[#self.history + 1] = { kind = "erase", strokes = c.erased, parts = c.parts, texts = c.texts, objects = c.objects }
         self.redone = {}
         out.stroke_done = true
     elseif c.kind == "tap" and c.pull and Sketch.pulledDown(c.x0, c.y0, c.x, c.y, self.pull_distance or Sketch.PULL_DISTANCE) then
@@ -1566,6 +1544,7 @@ function Sketch:frame(slots, now)
             endContact(self, s.slot, out)
         end
     end
+    if out.objects then out.area = nil end -- rebuild the paper layer, including cached zoom views
     return out
 end
 
@@ -1798,7 +1777,7 @@ function Sketch:lassoCopy()
         local f = files[el.fileId]
         if type(f) == "table" and f.dataURL then
             pics[#pics + 1] = { x = tonumber(el.x) or 0, y = tonumber(el.y) or 0, w = tonumber(el.width) or 0, h = tonumber(el.height) or 0,
-                mime = f.mimeType, data = f.dataURL }
+                mime = f.mimeType, data = f.dataURL, sticker = require("gzreader_objecteraser").sticker(self, el) }
         end
     end
     return require("gzreader_lasso").copy(sel.strokes, function(x, y) return self:toScene(x, y) end, pics) ~= nil
@@ -1834,6 +1813,7 @@ function Sketch:lassoPaste(x, y)
     local pics = {}
     for _i, p in ipairs(Lasso.clipPictures(clip, sx, sy)) do
         pics[#pics + 1] = self:addPicture(p.data, p.mime, p.w, p.h, p.x + p.w / 2, p.y + p.h / 2, nil, true)
+        if p.sticker ~= nil then pics[#pics].customData = { gzSticker = p.sticker } end
     end
     if #new == 0 and #pics == 0 then return false end
     for _i, st in ipairs(new) do self.strokes[#self.strokes + 1] = st end
@@ -1869,8 +1849,11 @@ function Sketch:redo()
         self.history[#self.history + 1] = h
         return true
     end
+    for _,obj in ipairs(h.objects or {}) do
+        for i,el in ipairs(self.locked) do if el == obj.el then table.remove(self.locked,i); break end end
+    end
     if h.parts then for st in pairs(h.parts) do st.gone = false end end
-    for _i, el in ipairs(h.texts or {}) do self.text_gone[el] = h.kind == "clear" or nil end
+    for _i, el in ipairs(h.texts or {}) do self.text_gone[el] = (h.kind == "clear" or h.kind == "erase") or nil end
     if h.kind == "add" then
         for _i, st in ipairs(h.strokes) do
             st.gone, st.undone = false, nil
@@ -1886,7 +1869,7 @@ end
 --- The part of the page an undone or redone step changes: its strokes'
 --- (nil for a step with text boxes or the whole page: all of it is drawn again).
 function Sketch:stepArea(h)
-    if (h.kind ~= "add" and h.kind ~= "erase") or (h.texts and #h.texts > 0) or (h.pictures and #h.pictures > 0) then return nil end
+    if (h.kind ~= "add" and h.kind ~= "erase") or (h.objects and #h.objects > 0) or (h.texts and #h.texts > 0) or (h.pictures and #h.pictures > 0) then return nil end
     return self:strokesArea(h.strokes)
 end
 
@@ -1912,6 +1895,10 @@ function Sketch:undo()
         self.text_gone[h.el] = not require("gzreader_drawtext").restore(h.el, h.before) or nil
         for _i, st in ipairs(h.strokes) do st.gone = false; st.hw = nil end
         return true
+    end
+    for i = #(h.objects or {}), 1, -1 do
+        local obj = h.objects[i]
+        table.insert(self.locked, math.min(obj.index, #self.locked+1), obj.el)
     end
     if h.parts then for st in pairs(h.parts) do st.gone = true end end
     for _i, el in ipairs(h.texts or {}) do self.text_gone[el] = nil end

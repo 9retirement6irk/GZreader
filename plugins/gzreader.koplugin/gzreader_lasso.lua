@@ -151,7 +151,7 @@ function Lasso.copy(strokes, to_scene, pictures)
     local list, pics = {}, {}
     local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
     for _i, p in ipairs(pictures or {}) do
-        pics[#pics + 1] = { x = p.x, y = p.y, w = p.w, h = p.h, mime = p.mime, data = p.data }
+        pics[#pics + 1] = { x = p.x, y = p.y, w = p.w, h = p.h, mime = p.mime, data = p.data, sticker = p.sticker }
         x0, y0, x1, y1 = math.min(x0, p.x), math.min(y0, p.y), math.max(x1, p.x + p.w), math.max(y1, p.y + p.h)
     end
     for _i, st in ipairs(strokes) do
@@ -194,7 +194,7 @@ function Lasso.clipPictures(clip, sx, sy)
     local out = {}
     local ox, oy = sx - clip.w / 2, sy - clip.h / 2
     for _i, p in ipairs(clip.pictures or {}) do
-        out[#out + 1] = { x = ox + p.x, y = oy + p.y, w = p.w, h = p.h, mime = p.mime, data = p.data }
+        out[#out + 1] = { x = ox + p.x, y = oy + p.y, w = p.w, h = p.h, mime = p.mime, data = p.data, sticker = p.sticker }
     end
     return out
 end

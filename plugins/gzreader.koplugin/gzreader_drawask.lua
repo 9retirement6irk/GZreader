@@ -22,8 +22,7 @@ Each answer is a text box with `customData.gzAsk`:
 `q`: its question's area in scene units (a waiting box: all of what was
 asked). A box still waiting (no Wi-Fi, or the drawing closed before the
 answer came) keeps its place and is asked again when ✦ is tapped, or when
-the page opens with Wi-Fi on. The eraser takes an answer off (gzreader_sketch's
-Sketch.answerAt). Memos shows the boxes as text boxes (a cursive font).
+the page opens with Wi-Fi on. The eraser takes an answer off (gzreader_objecteraser.lua). Memos shows the boxes as text boxes (a cursive font).
 ]]
 
 local Log = require("gzreader_log")

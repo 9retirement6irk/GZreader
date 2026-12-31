@@ -4299,6 +4299,7 @@ function DrawScreen:stampSticker(x, y, box)
     if not url then return self:pickSticker() end
     local sx, sy = sk:toScene(x, y)
     local el = sk:addPicture(url, "image/png", w, h, sx, sy)
+    el.customData = { gzSticker = true }
     self:touched()
     Log.info("drawing: a sticker,", item.file, box and "sized by a drag" or "at its usual size")
     -- (only where it went)
@@ -4339,6 +4340,7 @@ function DrawScreen:addPictures(files)
         if data and #data > 0 then
             local pl = places[i]
             els[#els + 1] = sk:addPicture("data:" .. (f.type or "image/jpeg") .. ";base64," .. b64(data), f.type or "image/jpeg", pl.w, pl.h, pl.cx, pl.cy)
+            els[#els].customData = { gzSticker = false }
             added = added + 1
         end
     end
