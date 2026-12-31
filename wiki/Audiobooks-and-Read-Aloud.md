@@ -2,6 +2,8 @@ Listening, on Kindles with a speaker or headphone jack (Kindle 2, 3, DX, Touch),
 
 ## Audiobooks (experimental)
 
+When you open a narrated EPUB, GZreader prepares the sentence timings and copies any tracks it needs in the background. You can hide **Getting the narration ready** to keep reading. In that case, open the finished audiobook from **Downloads → Audiobooks** when you want to listen. Closing a book while its narration loads cancels automatic playback.
+
 Audiobooks come from your book server (Grimmory, or BookOrbit with an API key) or from Plex.
 
 Open the Catalog's **Audiobooks** page (swipe left from Books): **Search audiobooks…**, **Continue listening**, **Recently added**, and **All audiobooks**, **Authors**, **Shelves**, **Series** and **Genres**. Each audiobook stands as a cassette.

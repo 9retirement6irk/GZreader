@@ -430,7 +430,9 @@ end
 function Narration.available(ui)
     local doc = ui and ui.document
     if not doc or not doc.file or (doc.info and doc.info.has_pages) then return false end
-    return Narration.load(doc.file) ~= nil
+    local cached = Narration.books[doc.file]
+    if cached ~= nil then return cached ~= false end
+    return Narration.quickCheck(doc.file) == true
 end
 
 ---------------------------------------------------------------- the cache
@@ -447,7 +449,7 @@ end
 
 --- The audio file `audio` (a path in the EPUB) on disk, copied out the
 --- first time; nil when it can't be.
-function Narration.audioFile(book, audio)
+function Narration.audioFile(book, audio, cached_only)
     local lfs = require("libs/libkoreader-lfs")
     -- (the book made into an audiobook already has it: gzreader_narratedopen.lua)
     local okl, there = pcall(function() return require("gzreader_narratedopen").copiedAudio(book.path, audio) end)
@@ -458,19 +460,22 @@ function Narration.audioFile(book, audio)
     -- (converted for a Kindle 3, the file itself is gone and its AAC chunks are beside where it
     -- was: that's there too, or the whole M4A was copied out of the book again at every start)
     if lfs.attributes(out, "mode") ~= "file" and lfs.attributes(out .. ".chunks/index.json", "mode") ~= "file" then
+        if cached_only then return nil end
         lfs.mkdir(Narration.cacheDir())
         lfs.mkdir(dir)
+        local tmp = out .. ".part"
         local ok, done = pcall(function()
             local r = Archiver().Reader:new()
             if not r:open(book.path) then return false end
             for _e in r:iterate() do end
-            local res = r:extractToPath(audio, out)
+            local res = r:extractToPath(audio, tmp)
             r:close()
-            return res
+            local expected = (Narration.zipNames(book.path) or {})[audio]
+            return res and (not expected or lfs.attributes(tmp, "size") == expected) and os.rename(tmp, out)
         end)
         if not ok or not done or lfs.attributes(out, "mode") ~= "file" then
             Log.warn("narration: the audio couldn't be copied out of the book:", tostring(done))
-            os.remove(out)
+            os.remove(tmp)
             return nil
         end
         Log.info("narration: audio copied out of the book,", lfs.attributes(out, "size"), "bytes")
@@ -626,8 +631,8 @@ end
 function Player:startAt(i)
     local p = self.book.pars[i]
     if not p then return false end
-    local file = Narration.audioFile(self.book, p.audio)
-    if not file then return false end
+    local file = Narration.audioFile(self.book, p.audio, true)
+    if not file then return false, "copy" end
     local E = Engine()
     local fmt = E.format(file)
     local src
@@ -670,7 +675,9 @@ function Player:tick()
         if i ~= self.i then self.i = i; self:highlight(self.book.pars[i]) end
     elseif next_i and self.book.pars[next_i] then
         -- another audio file, or a jump in the audio: start again there
-        if not self:startAt(next_i) then
+        local started, why = self:startAt(next_i)
+        if not started then
+            if why == "copy" then return Narration.play(self.ui, next_i) end
             local unconverted = self.unconverted
             self:stop(unconverted and "the next audio is converted first" or "the next audio couldn't be played")
             -- (a Kindle 3 and the next chapter's M4A: converted, then on from that sentence)
@@ -684,7 +691,9 @@ function Player:tick()
         -- (the player stopped by itself before the sentence's end: on with the next)
         local n = self.book.pars[self.i + 1]
         if n then
-            if not self:startAt(self.i + 1) then return self:stop("the player stopped") end
+            local started, why = self:startAt(self.i + 1)
+            if why == "copy" then return Narration.play(self.ui, self.i + 1) end
+            if not started then return self:stop("the player stopped") end
         else
             return self:stop("the end of the narration")
         end
@@ -721,16 +730,15 @@ end
 
 --- Play the narration of the book open in `ui` from the page shown (or from
 --- sentence `from`).
-function Narration.play(ui, from)
-    local book = Narration.load(ui and ui.document and ui.document.file)
-    if not book then return false, "none" end
-    if Narration.current then Narration.current:stop("started again") end
+local function playPrepared(ui, book, from)
     pcall(Narration.prune)
     local self = setmetatable({ ui = ui, book = book, playing = true }, Player)
     self.ticker = function() self:tick() end
     local i = from or self:firstOnPage()
-    if not self:startAt(i) then
+    local started, why = self:startAt(i)
+    if not started then
         self.playing = false
+        if why == "copy" then return false, "copy", i end
         if self.unconverted then
             -- (once per audio file: then it plays, from here)
             Narration.convert(ui, book, book.pars[i].audio, from)
@@ -747,7 +755,61 @@ function Narration.play(ui, from)
     return true
 end
 
-function Narration.stop(why) if Narration.current then Narration.current:stop(why) end end
+-- Only touch a reader's document and the audio engine on the UI thread.
+-- A close or a new request invalidates the callback, even for the same path.
+function Narration.stop(why)
+    Narration.pending = nil
+    if Narration.current then Narration.current:stop(why) end
+end
+
+function Narration.withBook(ui, ready)
+    local doc = ui.document
+    local path = doc.file
+    if Narration.books[path] ~= nil then return ready(Narration.books[path] or nil) end
+    local request = { ui = ui }
+    Narration.pending = request
+    require("gzreader_narrationwork").run(path, function()
+        local book = Narration.load(path)
+        return book and Narration.pack(book, bookKey(path))
+    end, function(packed)
+        if Narration.pending ~= request then return end
+        Narration.pending = nil
+        if ui.document ~= doc or doc.file ~= path then return end
+        local book = Narration.unpack(packed, bookKey(path))
+        if book then book.path = path; Narration.books[path] = book end
+        ready(book)
+    end, function() return Narration.pending == request end)
+end
+
+function Narration.play(ui, from)
+    local doc = ui and ui.document
+    local path = doc and doc.file
+    if not path then return false, "none" end
+    Narration.stop("started again")
+    local queued, ok, why, fmt = false, true
+    local function finish(played, reason, format)
+        ok, why, fmt = played, reason, format
+        if queued and not played and reason ~= "converting" then Narration.couldnt(reason, format) end
+    end
+    Narration.withBook(ui, function(book)
+        if not book then return finish(false, "none") end
+        local started, reason, value = playPrepared(ui, book, from)
+        if reason ~= "copy" then return finish(started, reason, value) end
+        local request = { ui = ui }
+        Narration.pending = request
+        require("gzreader_narrationwork").run(path, function()
+            return Narration.audioFile(book, book.pars[value].audio)
+        end, function(file)
+            if Narration.pending ~= request then return end
+            Narration.pending = nil
+            if ui.document ~= doc or doc.file ~= path then return end
+            if not file then return finish(false, "audio") end
+            finish(playPrepared(ui, book, value))
+        end, function() return Narration.pending == request end)
+    end)
+    queued = true
+    return ok, why, fmt
+end
 
 --- One of the book's audio files converted for this Kindle (an M4A into AAC,
 --- with the audiobook player's progress window: "Preparing … for the
@@ -813,6 +875,10 @@ Narration.couldnt = couldnt
 
 --- Read aloud's tap in a narrated book: the narration from this page, or stopped.
 function Narration.toggle(ui)
+    if Narration.pending and Narration.pending.ui == ui then
+        Narration.stop("cancelled while preparing")
+        return false
+    end
     local cur = Narration.current
     if cur and cur.playing and cur.ui == ui then
         cur:stop("stopped by you")
