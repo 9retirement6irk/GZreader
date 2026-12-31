@@ -20,6 +20,7 @@ return {
             { short = "Your own PDF planners and coloring books", text = "In the hub’s Customization → Paper, use Upload books. Download the pack in Paper → + Packs, then choose a cover when starting a new drawing. Each copy keeps the PDF’s links and its own handwriting." },
             { short = "Preview your household’s daily paper before saving", text = "Under Customization → Daily paper on the hub, choose delivery, sources, stories and AI settings in five tabs. Try your changes in a preview or discard them before they reach anyone’s Kindle." },
             { short = "Custom drawing colours", text = "Tap the active pen or highlighter and choose Custom colour. Pick a shade on the wheel, adjust brightness or enter a hex code. Both tools share your five most recent custom colours." },
+            { short = "Let downloads finish before checking for game invites in the background", text = "While a book or audiobook downloads, the Kindle skips automatic invite checks outside Games. Open the board or Friends to check as usual." },
         },
     },
     {
