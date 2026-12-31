@@ -135,7 +135,7 @@ class LastCard(Themed):
         status = names[s["turn"]] + " to play"
         buttons = []
         top = dict(t=face(s, s["tops"][0]), suit=s["theme"][active_suit(s)])
-        areas = [dict(type="hand", id="discard", cards=[top], theme=s["theme"][0])]
+        areas = [dict(type="hand", id="discard", cards=[top], theme=s["theme"][0], suits=s["theme"][1:])]
         if seat is not None and seat not in s.get("out", []):
             cards = []
             for c in s["hands"][seat]:
@@ -144,7 +144,7 @@ class LastCard(Themed):
                     card["act"] = str(c)
                 cards.append(card)
             areas.append(dict(type="text", t="Your hand"))
-            areas.append(dict(type="hand", id="lastcard", cards=cards))
+            areas.append(dict(type="hand", id="lastcard", cards=cards, suits=s["theme"][1:]))
             if mine:
                 status = "Match " + self.glance(s, names)
                 if "choosing" in s:

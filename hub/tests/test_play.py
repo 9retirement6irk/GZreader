@@ -1666,6 +1666,42 @@ class Tables(PlayCase):
             self.assertEqual(len(got["table"]["areas"][0]["tiles"]), 78 - i * 2)
         self.assertEqual(tables.load(self.hub.db, gid)[0]["scores"], [1, 1])
 
+    def test_card_theme_collection(self):
+        from gzhub import tables, table_themes
+        from unittest.mock import patch
+        csrf = self.web.csrf()
+        url = "/card-themes"
+        data = dict(action="save", Title="Winter", First="Snow", Second="Ice", Third="Wind", Fourth="Rain")
+        self.assertEqual(self.web.post(url, data)[0], 403)
+        names = ["Winter", "Snow", "Ice", "Wind", "Rain"]
+        with patch.object(self.hub.ai, "ask", return_value=(200, {"text": "\n".join(names)})) as ask:
+            status, preview, _ = self.web.post(url, dict(csrf=csrf, action="generate", wish="a cold day"))
+            self.assertEqual(status, 200)
+            self.assertIn('value="Winter"', preview)
+            self.assertEqual(ask.call_args[0][0]["user_id"], self.will_id)
+        self.web.post(url, dict(data, csrf=csrf, First="Rain"))
+        self.assertFalse(table_themes.collection(self.hub.db, self.will_id))
+        for _ in range(2):
+            self.assertEqual(self.web.post(url, dict(data, csrf=csrf))[0], 303)
+        kindle = self.kindle()
+        endpoint = "/api/v1/games/card-theme"
+        self.assertEqual(kindle(endpoint, dict(names="invalid"))[0], 400)
+        status, saved = kindle(endpoint, dict(names="\n".join(names)))
+        self.assertEqual(status, 200)
+        entry, = kindle("/api/v1/checkin", {})[1]["card_themes"]
+        self.assertEqual(saved, dict(card_themes=[entry], selected=entry["label"]))
+        self.assertEqual(entry["names"], names)
+        self.assertNotIn("Winter", self.maya.get(url)[1])
+        self.maya.post(url, dict(csrf=self.maya.csrf(), action="delete", id=entry["id"]))
+        asked = dict(theme=entry["label"], card_labels=["fake"])
+        self.assertNotIn("card_labels", tables.setup_for("lastcard", asked, self.hub, self.maya_id))
+        self.assertEqual(tables.setup_for("lastcard", asked, self.hub, self.will_id)["card_labels"], names)
+        status, game = self.will.ask("/play/api/start", dict(kind="propertysets", theme=entry["label"], computer="versus"))
+        self.assertEqual(status, 200, game)
+        self.assertEqual(self.web.post(url, dict(csrf=csrf, action="delete", id=entry["id"]))[0], 303)
+        self.assertEqual(kindle("/api/v1/checkin", {})[1]["card_themes"], [])
+        self.assertEqual(tables.load(self.hub.db, game["id"])[0]["theme"], names)
+
     def test_start_preset(self):
         from gzhub import tables
         for key, preset, fields in (("lastcard", "Night Sky", {"computer": "versus"}),

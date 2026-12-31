@@ -1883,6 +1883,7 @@ def main():
         w.wait_for_selector(".thand")
         check(w.locator(".tcard").count() == m.locator(".tcard").count() == 7 and not w.locator(".thand button").count(),
               "both have seven cards, only the phone can play")
+        check(m.locator(".standard svg").count() == 7 and m.locator(".upcard svg").count() == 1, "seven faces and the top discard")
         fits(m, "Crazy Eights")
         shot(m, "play-eights-phone")
         m.tap("button[data-act='play:8S']")
@@ -1903,6 +1904,7 @@ def main():
         m.wait_for_selector("button[data-act='ask:Q']:has-text('× 2')")
         w.wait_for_selector(".tnote:has-text('got 1')")
         check(w.locator(".thand .tcard").count() == 6, "the other player's queen changed hands")
+        check(m.locator(".fish svg").count() == m.locator(".fish-count").count() > 0, "one count per illustrated rank")
         fits(m, "Go Fish")
         shot(m, "play-gofish-phone")
 
@@ -1917,6 +1919,7 @@ def main():
         m.wait_for_selector(".thand button[data-act='drop:9C']")
         check(m.locator(".thand .tcard").count() == 11 and m.locator(".thand button").count() == 10,
               "a picked-up discard must stay in hand")
+        check(m.locator(".standard svg").count() == 11, "Rummy private hand is illustrated")
         fits(m, "Rummy")
         shot(m, "play-rummy-phone")
         m.tap("button[data-act='drop:9C']")
@@ -2116,14 +2119,24 @@ def main():
         w.click("button[data-act='startgame']")
         w.click("button[data-act='48']")
         m.wait_for_selector(".tnote:has-text('played Leaf 6')")
-        check(m.locator(".tdiscard .tcard").count() == 1 and m.locator(".tdiscard strong").inner_text() == "6"
-              and m.locator(".tdiscard .tcard span").inner_text() == "Leaf", "Last Card shows one shared discard")
+        check(m.locator(".tdiscard .tcard").count() == 1 and m.locator(".tdiscard svg").count() == 1
+              and m.locator(".tdiscard .tcard").get_attribute("aria-label") == "6 · Leaf", "Last Card shows one shared discard")
         check(w.locator(".tdiscard button").count() == 0, "The shared card cannot be played from the table")
         fits(m, "Last Card")
         shot(m, "play-lastcard-phone")
 
+        step_is("Card themes")
+        w.goto(base + "/card-themes")
+        check(w.locator("article [data-preview] svg").count() == 4 and "Garden" in w.locator("article").inner_text(),
+              "the approved AI set is saved with previews")
+        w.click("button[value=generate]")
+        w.wait_for_selector("#deckeditor input[name=Title]:not([value=''])")
+        check(w.locator("#deckeditor input[name=Title]").input_value() and w.locator("#deckeditor svg").count() == 4, "local generator previews the set")
+        shot(w, "card-themes")
+
         step_is("Property Sets")
         w.goto(base + "/play#propertysets")
+        w.select_option("#gbtheme-propertysets", index=4)
         w.click(".gbsheet button[data-kind=propertysets][data-seats='2']")
         w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
         m.goto(w.url)
@@ -2137,6 +2150,8 @@ def main():
         m.tap("button[data-act='play:1']")
         w.wait_for_selector("button[data-act='play:0']")
         check(w.locator(".tsheet tr").last.locator("td").all_text_contents() == ["2", "2"], "both banked a card")
+        check(m.locator(".propertysets svg").count() == 4 and "Leaf" in m.locator(".tsheet").inner_text(),
+              "Property Sets uses the saved deck from Last Card")
         fits(m, "Property Sets")
         shot(m, "play-propertysets-phone")
 

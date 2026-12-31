@@ -27,7 +27,9 @@ local function hand(s,legal,theme)
         local act = not s.over and legal(c) and "play:"..i or nil
         cards[i] = {t=theme and (number(c)..(s.powers and powers[number(c)] or "")) or ranks[rank(c)],suit=(theme or suits)[suit(c)],act=act}
     end
-    return {type="hand",id=theme and "lastcard" or nil,cards=cards}
+    local top = not theme and (s.tops and s.tops[1] or s.pile and s.pile[#s.pile])
+    return {type="hand",suits=theme,id=theme and "lastcard" or nil,cards=cards,
+        upcard=top and {t=ranks[rank(top)],suit=suits[suit(top)]} or nil}
 end
 local presets = require("gzreader_tablethemes")
 local themes = presets.suits
@@ -54,7 +56,7 @@ local function shed(P,s,act)
         s.tops,s.passes = {table.remove(s.deck)},0
         s.suit = suit(s.tops[1])
     end
-    local theme = last and themes[s.theme] or nil
+    local theme = last and (s.custom_suits or themes[s.theme]) or nil
     local function fits(c)
         if last then
             return suit(c)==(s.called or suit(s.tops[1])) or number(c)==number(s.tops[1]) or (s.powers and number(c)==7)
@@ -145,7 +147,7 @@ local function shed(P,s,act)
     local areas={}
     if last then
         local n=number(s.tops[1])
-        areas[1]={type="hand",id="discard",cards={
+        areas[1]={type="hand",id="discard",suits=theme,cards={
             {t=n..(s.powers and powers[n] or ""),suit=theme[s.called or suit(s.tops[1])]},
         }}
         areas[2]=P.text("Your hand")
@@ -303,12 +305,12 @@ local function market(P,s,act)
     if #s.plots[1]==8 then P.finish(s,a,b) end
     local cards,rows={},{}
     for i,c in ipairs(s.market) do
-        cards[i]={t=buildings[(c-1)%3+1],suit=themes[s.theme][math.floor((c-1)/3)+1],act=not s.over and "buy:"..i or nil}
-        rows[i]={t=themes[s.theme][i],cells={{t=yours[i]},{t=theirs[i]}}}
+        cards[i]={t=buildings[(c-1)%3+1],suit=(s.custom_suits or themes[s.theme])[math.floor((c-1)/3)+1],act=not s.over and "buy:"..i or nil}
+        rows[i]={t=(s.custom_suits or themes[s.theme])[i],cells={{t=yours[i]},{t=theirs[i]}}}
     end
     return P.view(s,"Choose a building · "..#s.plots[1].." of 8",
         "Draft eight buildings. Each scores one. A Home, Shop and Park together score five extra. A leftover pair scores one extra.",
-        {{type="hand",cards=cards},P.text("Home / Shop / Park"),{type="sheet",cols={{t="You"},{t="Computer"}},rows=rows}})
+        {{type="hand",suits=s.custom_suits or themes[s.theme],cards=cards},P.text("Home / Shop / Park"),{type="sheet",cols={{t="You"},{t="Computer"}},rows=rows}})
 end
 
 local RENT, BID = 13, 14
@@ -351,7 +353,7 @@ function C.propertysets(P,s,act)
             s.cash[p],s.cash[other]=s.cash[p]-2,s.cash[other]+2
             local taken=table.remove(s.plots[other],target)
             table.insert(s.plots[p],taken)
-            return "bought your "..themes[s.theme][math.floor((taken-1)/3)+1].." "..buildings[(taken-1)%3+1]
+            return "bought your "..(s.custom_suits or themes[s.theme])[math.floor((taken-1)/3)+1].." "..buildings[(taken-1)%3+1]
         end
         table.insert(s.plots[p],card)
         return "built a "..buildings[(card-1)%3+1]
@@ -384,15 +386,15 @@ function C.propertysets(P,s,act)
     local cards,rows={},{}
     for i,c in ipairs(s.hands[1]) do
         cards[i]={t=c==RENT and "Rent" or c==BID and "Bid" or buildings[(c-1)%3+1],
-            suit=c>=RENT and "Action" or themes[s.theme][math.floor((c-1)/3)+1],act=not s.over and "play:"..i or nil}
-        rows[i]={t=themes[s.theme][i],cells={{t=yours[i]},{t=theirs[i]}}}
+            suit=c>=RENT and "Action" or (s.custom_suits or themes[s.theme])[math.floor((c-1)/3)+1],act=not s.over and "play:"..i or nil}
+        rows[i]={t=(s.custom_suits or themes[s.theme])[i],cells={{t=yours[i]},{t=theirs[i]}}}
     end
     rows[5]={t="Coins",cells={{t=tostring(s.cash[1])},{t=tostring(s.cash[2])}}}
     local status=(s.banking and "Bank a card" or "Play a card").." · "..math.min(s.round+1,12).." of 12"
     local note=s.reply and "Computer "..s.reply or "Home / Shop / Park"
     return P.view(s,status,
         "Play one card each turn. A building scores one. Home, Shop and Park together score five extra. A leftover pair scores one extra. Bank any card for two coins (one point). Rent takes one coin plus one per complete district, up to their balance. Bid pays two coins for their newest building outside a set, or banks if impossible. Most points after 12 turns wins.",
-        {{type="hand",cards=cards},P.text(note),{type="sheet",cols={{t="You"},{t="Computer"}},rows=rows}},
+        {{type="hand",suits=s.custom_suits or themes[s.theme],cards=cards},P.text(note),{type="sheet",cols={{t="You"},{t="Computer"}},rows=rows}},
         {P.button("bank",s.banking and "Cancel" or "Bank a card")})
 end
 

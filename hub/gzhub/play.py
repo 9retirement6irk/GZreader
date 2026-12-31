@@ -2077,6 +2077,7 @@ CHALLENGE_PATH = re.compile(r"/play/api/challenge/(\d+)(?:/([a-z]+))?")
 SOLO_PATH = re.compile(r"/play/api/solo/([a-z]+)(?:/([a-z]+))?")
 WHY = {
     "not_your_turn": "It's not your turn.", "stale": "The board changed. Have another look.", "over": "The game is over.",
+    "theme_limit": "Delete a set under Customization → Card themes to make room.",
     "waiting": "Wait for someone to join.", "bad_move": "That move isn't allowed.", "not_playing": "You're not playing in this game.",
     "full": "That game is full.", "not_found": "There's no such game.", "kind_off": "That game is turned off on this hub.",
     "too_many": "You have too many games going on. Finish one first.", "no_keep": "They're not ready yet.",
@@ -2108,7 +2109,7 @@ WHY = {
 }
 for _why, _said in tables.WHY.items():
     WHY.setdefault(_why, _said)  # (what a table's rules refuse, where the games before didn't say it already)
-FILES = {"/static/play.js": ("play.js", "text/javascript; charset=utf-8"), "/static/join.js": ("join.js", "text/javascript; charset=utf-8")}
+FILES = {"/static/cardart.js": ("cardart.js", "text/javascript; charset=utf-8"), "/static/play.js": ("play.js", "text/javascript; charset=utf-8"), "/static/join.js": ("join.js", "text/javascript; charset=utf-8")}
 
 
 def style():
@@ -2608,10 +2609,10 @@ def page_html(pages, config, user, csrf, game_id=None, solo=None, challenge=None
     body = (head + '<style>%s</style>'
             '<div id="play" class="play" data-prefix="%s" data-csrf="%s"%s><p class="note">Loading…</p>'
             '<noscript><p class="note">Playing here needs JavaScript.</p></noscript></div>'
-            '<script src="%s/static/play.js"></script>'
+            '<script src="%s/static/cardart.js"></script><script src="%s/static/play.js"></script>'
             % (style().replace("</", ""), prefix, pages.escape(csrf),
                (' data-game="%d"' % game_id) if game_id else
-               (' data-solo="%s"%s' % (pages.escape(solo), (' data-challenge="%d"' % challenge) if challenge else "")) if solo else "", prefix))
+               (' data-solo="%s"%s' % (pages.escape(solo), (' data-challenge="%d"' % challenge) if challenge else "")) if solo else "", prefix, prefix))
     return pages.page(config, "Play" if game_id or solo else "Games", body, user, csrf, "play")
 
 
@@ -2622,7 +2623,7 @@ def guest_page_html(pages, config):
     body = ('<style>%s</style>'
             '<div id="play" class="play guestplay" data-prefix="%s" data-guest="1"><p class="note">Loading…</p>'
             '<noscript><p class="note">Playing here needs JavaScript.</p></noscript></div>'
-            '<script src="%s/static/play.js"></script>' % (style().replace("</", ""), prefix, prefix))
+            '<script src="%s/static/cardart.js"></script><script src="%s/static/play.js"></script>' % (style().replace("</", ""), prefix, prefix, prefix))
     from . import webapp  # (added to a home screen, a guest's page opens at /join)
     return webapp.for_guest(config, pages.page(config, "Play", body))
 
@@ -2702,7 +2703,7 @@ def start_with_people(handler, kind, me, invite, extra, pace, theme=None):
     if n > kind.SEATS:
         return refusal(handler, "too_many_people")
     setup = kind.setup(n) if getattr(kind, "SEAT_CHOICES", None) else kind.setup()
-    setup = tables.with_theme(kind.KIND, setup, theme)
+    setup = tables.with_theme(kind.KIND, setup, theme, hub, me)
     if "seats" in setup and kind.SEATS > 2:
         setup = dict(setup, seats=max(2, n))
     if kind.KIND in PACE_KINDS and pace in (1, 3, 7):
@@ -2739,7 +2740,7 @@ def play_again(hub, game, me, data, guest=False):
         from . import computer
         return computer.create(hub, me, kind, game["setup"]["computer"], theme)
     setup = kind.setup(len(game["players"])) if getattr(kind, "SEAT_CHOICES", None) else kind.setup()
-    setup = tables.with_theme(want, setup, theme)
+    setup = tables.with_theme(want, setup, theme, hub, me)
     if want == game["kind"] and "pace" in game["setup"]:
         setup = dict(setup, pace=game["setup"]["pace"])  # (the same turn limit, as a Kindle's Play again)
     return g.create(me, kind.KIND, None, setup, me if kind.TURNS else None, False, [p for p in game["players"] if p != me], after=game["id"])
@@ -3034,7 +3035,7 @@ def handle(handler, path, get, user, session):
         if invite is not None or extra:
             return start_with_people(handler, kind, me, invite, extra, data.get("pace"), data.get("theme"))
         seats = number(data.get("seats"))
-        setup = tables.with_theme(kind.KIND, kind.setup(seats) if seats else kind.setup(), data.get("theme"))
+        setup = tables.with_theme(kind.KIND, kind.setup(seats) if seats else kind.setup(), data.get("theme"), hub, me)
         game, why = g.create(me, kind.KIND, None, setup, me if kind.TURNS else None, True)
         if not game:
             return refuse(why)

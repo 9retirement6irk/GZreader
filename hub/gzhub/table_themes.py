@@ -1,5 +1,10 @@
 """A host chooses the labels used at this table. Card values and actions never come from a theme."""
+import json
+
 from . import tables
+
+KINDS = ("lastcard", "propertysets")
+LIMIT = 24
 
 THEMES = (
     ("Harbour", "Reef", "Wave", "Shell", "Sail"),
@@ -24,13 +29,34 @@ def checked(pick):
     return names
 
 
+def collection(db, owner):
+    """A title may be reused. Keep a stable, unambiguous option even after a deletion."""
+    result = []
+    for row in db.all("SELECT id, names FROM card_themes WHERE user_id=? ORDER BY id", (owner,)):
+        names = json.loads(row["names"])
+        result.append(dict(id=row["id"], label=names[0] + " · " + str(row["id"]), names=names))
+    return result
+
+
+def save(db, owner, names):
+    with db.lock:
+        packed = json.dumps(names)
+        if db.one("SELECT 1 FROM card_themes WHERE user_id=? AND names=?", (owner, packed)):
+            return True
+        if len(collection(db, owner)) >= LIMIT:
+            return False
+        db.run("INSERT INTO card_themes(user_id, names) VALUES (?, ?)", (owner, packed))
+        return True
+
+
 class Themed(tables.Rules):
     THEME_NAMES = tuple(t[0] for t in THEMES)
     MAX = 6
     SEAT_CHOICES = (2, 3, 4, 5, 6)
 
     def new(self, n, setup, rng):
-        return dict(n=n, turn=0, theme=list(next((t for t in THEMES if t[0] == setup.get("theme")), THEMES[0])), setting=True)
+        preset = next((t for t in THEMES if t[0] == setup.get("theme")), THEMES[0])
+        return dict(n=n, turn=0, theme=list(setup.get("card_labels") or preset), setting=True)
 
     def setup_view(self, state, seat, names):
         mine = not state.get("done") and seat == state["turn"]

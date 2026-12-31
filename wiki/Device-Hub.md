@@ -381,9 +381,15 @@ A Kindle joined to the hub downloads GZreader's English dictionary (9 MB, Open E
 
 `HUB_DICTIONARY_SITE` changes where the hub fetches it from (set it empty for none).
 
+## Card themes
+
+Open **Customization → Card themes** to design a set for [Last Card and Property Sets](Game-Board#card-themes). **Generate theme** picks from built-in names. With Hub AI enabled, you can enter a description for the AI service. You can also type the names yourself. Review the preview, then press **Save theme**.
+
+Each person can keep 24 sets. Use a title of up to 16 characters and four names of up to 8 characters each. All five must be different and use only letters and spaces. Choose a set under **Theme** before starting either game. To remove one, open **Delete…** under its preview and confirm. Your readers refresh their collections at check-in.
+
 ## Stickers: the packs Kindles download
 
-Everyone has a **Customization** tab at the top, with the sub-tabs **Sleep and wallpaper** (below), **Stickers**, **Paper**, **Wallpapers** and **Ornaments** (and **Daily paper** for managers). A member's show only their own packs (see [Your own packs](#your-own-packs) below); a manager's show every pack. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
+Everyone has a **Customization** tab at the top, with the sub-tabs **Sleep and wallpaper** (below), **Stickers**, **Paper**, **Wallpapers**, **Ornaments** and **Card themes** (and **Daily paper** for managers). A member's show only their own packs (see [Your own packs](#your-own-packs) below); a manager's show every pack. **Stickers** shows the Kindle's own [Stickers window](Notes): a sheet with a tab for each sticker pack, to edit. A Kindle joined to the hub gets its sticker packs from here, not from GZreader's site: the Stickers window's **+ Packs** tab lists the hub's packs, and each Kindle downloads only the ones wanted there. A downloaded pack is then kept as the hub has it: after you change it here, the Kindle brings it up to date by itself at its next check-in (about every half hour with Wi‑Fi on), and a pack you remove here is taken off the Kindles that had it. A pack new here isn't downloaded by itself; it shows in + Packs.
 
 - **GZreader's own packs** (Whimsy, Neon dream, Planner) are put in when the hub first starts. After that they're packs like any other: change them or remove them. If you remove one, **Put GZreader's packs back** adds it again as it comes.
 - **+ New pack** makes a pack: type its name in the box that opens there and press Enter. **Rename pack** (or a double-click on the open pack's tab) and **Remove pack** are on its sheet. Names are always typed where they are: Enter or clicking away saves, Esc leaves it as it was. Removing asks on the page, with **Remove** or **Keep**.

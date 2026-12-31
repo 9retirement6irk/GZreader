@@ -400,7 +400,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.api(path)
         if get and webapp.serve(self, path):
             return  # (the home-screen app's manifest, icons and worker: gzhub/webapp.py)
-        if path == "/play/guest" or path.startswith("/play/guest/") or (path == "/static/play.js" and get):
+        if path == "/play/guest" or path.startswith("/play/guest/") or (path in ("/static/play.js", "/static/cardart.js") and get):
             # (a guest without a Kindle, with a link: no account, only their games; gzhub/play.py)
             from . import play
             return play.guest(self, path, get)
@@ -450,6 +450,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.pictures_portal("wallpapers", path, get, user, session)
         if path == "/ornaments" or path.startswith("/ornaments/"):
             return self.pictures_portal("ornaments", path, get, user, session)
+        if path == "/card-themes":
+            from . import card_themes
+            return card_themes.portal(self, get, user, session)
         if path == "/sleep-and-wallpaper" or path.startswith("/sleep-and-wallpaper/") or path == "/static/sleepwall.js":
             return self.sleepwall_portal(path, get, user, session)
         if path == "/dailypaper" or path.startswith("/dailypaper/") or (get and re.fullmatch(r"/paper/(\d+/preview|pictures/[0-9a-f]{16})", path)):
@@ -2043,6 +2046,20 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.manage_guest(me, data)
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people(me)})
+        if path == "/api/v1/games/card-theme" and not get:
+            from . import table_themes
+            if me != dev["user_id"]:
+                return self.json(403, {"error": "not_yours"})
+            try:
+                names = table_themes.checked(data.get("names"))
+            except tables.Refused:
+                return refuse("bad_move")
+            with self.hub.db.lock:
+                if not table_themes.save(self.hub.db, me, names):
+                    return refuse("theme_limit")
+                saved = table_themes.collection(self.hub.db, me)
+            label = next(item["label"] for item in saved if item["names"] == names)
+            return self.json(200, dict(card_themes=saved, selected=label))
         if path == "/api/v1/games/invites" and get:
             return self.json(200, {"invite_ids": g.invite_ids(me)})
         if path == "/api/v1/leaderboard" and get:
@@ -2079,7 +2096,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             asked, turn = data.get("setup"), data.get("turn")
             if isinstance(data.get("kind"), str) and tables.is_table(data["kind"]):
                 # (a table the hub referees: its rules are the hub's, and the first turn is whoever they say)
-                asked, turn = tables.setup_for(data["kind"], asked), None
+                asked, turn = tables.setup_for(data["kind"], asked, self.hub, me), None
             game, why = g.create(me, data.get("kind"), data.get("players"), asked, turn, data.get("open") is True,
                                  data.get("invite"), after=data.get("after"))
             if why == "next_taken":
@@ -2443,6 +2460,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         if isinstance(data.get("game_stats"), dict):
             self.hub.games.put_stats(dev["user_id"], data["game_stats"])
         answer["games"] = self.hub.games.summary(dev["user_id"])
+        from . import table_themes
+        answer["card_themes"] = table_themes.collection(self.hub.db, dev["user_id"])
         # (the hub's sticker packs: a device fetches them when this number isn't the one it has)
         answer["stickers"] = {"rev": self.hub.stickers.rev()}
         # (… and its paper packs, the same way)

@@ -909,6 +909,11 @@
         preset.addEventListener("change", function () { remember("theme-" + c.kind, preset.value); });
         wrap.appendChild(label);
         wrap.appendChild(preset);
+        if (!guestLink && (c.kind === "lastcard" || c.kind === "propertysets")) {
+          var make = el("a", null, "Manage card themes");
+          make.href = prefix + "/card-themes";
+          wrap.appendChild(make);
+        }
         box.appendChild(wrap);
       }
       function selectedTheme() { return preset && preset.value; }
@@ -1711,11 +1716,32 @@
     });
     (middle[n] || []).forEach(function (y) { pip(g, c.code, 50, y, y > 70 ? -size : size); });
   }
+  function standardCard(card, c, fish) {
+    // Go Fish groups cards by rank. The suit on the front is decorative.
+    var i = "A23456789TJQK".indexOf(c.t === "10" ? "T" : c.t);
+    cardFace(card, { t: c.t, suit: c.suit, act: c.act, code: fish ? "SHCD"[i % 4] : c.suit[0] });
+    if (fish) {
+      card.setAttribute("aria-label", c.t + " " + c.suit);
+      card.appendChild(el("b", "fish-count", c.suit));
+    }
+  }
   AREAS.hand = function (t, a, board) {
     if (a.id === "tripoly" && a.mat) return tripolyMat(a, board);
     if (a.caption) board.appendChild(el("p", "note", a.caption));
     var hand = el("div", a.mat ? "tmat" : "thand");
+    var fish = t.kind === "gofish";
+    var classic = (fish || t.kind === "crazyeights" || t.kind === "rummy") && a.cards.length && a.cards[0].suit;
+    if (classic || a.id === "tripoly") hand.classList.add("deck");
+    if (classic) hand.classList.add("standard");
+    if (fish && classic) hand.classList.add("fish");
     if (a.id === "tripoly") hand.classList.add("tripoly");
+    if (a.upcard) {
+      var top = el("div", "upcard");
+      standardCard(top, a.upcard, false);
+      board.appendChild(top);
+    }
+    var themed = (t.kind === "lastcard" || t.kind === "propertysets") && window.cardArt;
+    if (themed) hand.classList.add("illustrated", t.kind);
     if (a.id === "discard") {
       hand.classList.add("tdiscard");
       hand.setAttribute("role", "group");
@@ -1729,6 +1755,10 @@
       if (c.act && typeof c.selected === "boolean") card.setAttribute("aria-pressed", String(c.selected));
       if (a.id === "tripoly") {
         cardFace(card, c);
+      } else if (classic) {
+        standardCard(card, c, fish);
+      } else if (themed) {
+        window.cardArt(card, c.t, c.suit, a.suits || [], t.kind === "lastcard");
       } else {
         var action = a.id === "discard" && /^(\d+) (.+)$/.exec(c.t);
         card.appendChild(el("strong", null, action ? action[1] : c.t));
@@ -2247,6 +2277,7 @@
   async function makeTableTheme(t, b) {
     var model = window.LanguageModel;
     var game = gameId, answer = "";
+    var saving = !guestLink && (t.kind === "lastcard" || t.kind === "propertysets");
     if (model && model.create) {
       var wish = window.prompt("Describe the theme for your browser's AI.");
       if (!wish) return;
@@ -2262,6 +2293,7 @@
     }
     if (gameId !== game || !state.table || state.table.rev !== t.rev) return;
     var text = window.prompt((answer ? "Check the names before sharing." : "Enter your own theme. AI generation needs a supported browser or Kindle.") +
+      (saving ? " Save to Customization and share at this table." : "") +
       " Enter the title and four short names separated by commas.", answer.trim().split(/\r?\n/).join(", "));
     if (text && text.trim()) tableSend(t, b.id, text.split(",").map(function (s) { return s.trim(); }).join("\n"));
   }
