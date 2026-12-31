@@ -3905,6 +3905,52 @@ class GuestLinks(PlayCase):
         status, text, _h = Client(self.port, self.hub.config.prefix).request(method, path, body=data, headers=headers)
         return status, (json.loads(text) if text.startswith("{") else text)
 
+    def test_guest_profiles_on_users(self):
+        from gzhub import computer
+        page, remove = "/users/guests", "/users/guests/remove"
+        db = self.hub.db
+        self.assertIn('href="/users/guests"', self.will.get("/")[1])
+        self.assertIn('href="/users/guests"', self.maya.get("/games")[1])
+        bot = computer.player(db)
+        self.assertIn("No guest profiles", self.will.get(page)[1])
+        own = db.guest_for(self.will_id, "Pat")
+        gid = self.maya.ask("/play/api/start", {"kind": "wordtiles", "seats": 2})[1]["id"]
+        made = self.maya.ask("/play/api/%d/guest" % gid, {"name": "Jo & Sam"})[1]
+        guest, key = made["guest"]["id"], made["path"].split("#")[1]
+        member_page = self.maya.get(page)[1]
+        self.assertIn("Jo &amp; Sam", member_page)
+        self.assertNotIn("<h2>Pat</h2>", member_page)
+        self.assertIn("<h2>Pat</h2>", self.will.get(page)[1])
+        profile = re.search('name="profile" value="([^"]+)"', member_page).group(1)
+        fields = {"csrf": self.will.token, "profile": profile}
+        self.assertEqual(self.will.post(remove, dict(fields, csrf=""))[0], 403)
+        for who in (self.will_id, self.maya_id, bot):
+            self.assertEqual(self.will.post(remove, dict(fields, profile=db.user(who)["username"]))[0], 404)
+        self.assertEqual(self.maya.post(remove, {"csrf": self.maya.token, "profile": db.user(own)["username"]})[0], 404)
+        self.assertEqual(self.will.post(remove, fields)[0], 303)
+        self.assertNotIn(guest, self.hub.games.game(gid)["invited"])
+        self.assertEqual(self.guest(key, "GET", "/play/guest/api/games")[1]["error"], "no_link")
+        new = db.guest_for(self.maya_id, "Jo & Sam")
+        self.assertEqual(self.will.post(remove, fields)[0], 404)  # old confirmation
+        self.assertEqual(self.maya.post(remove, {"csrf": self.maya.token, "profile": db.user(new)["username"]})[0], 303)
+        self.assertIsNone(db.user(new))
+        self.assertTrue(db.is_guest(own) and db.is_guest(bot))
+
+    def test_guest_profiles_recheck_active_seats(self):
+        gid = self.will.ask("/play/api/start", {"kind": "wordtiles", "seats": 2})[1]["id"]
+        made = self.will.ask("/play/api/%d/guest" % gid, {"name": "Pat"})[1]
+        guest, key = made["guest"]["id"], made["path"].split("#")[1]
+        fields = {"csrf": self.will.token, "profile": self.hub.db.user(guest)["username"]}
+        self.assertEqual(self.guest(key, "POST", "/play/guest/api/%d/join" % gid, {})[0], 200)
+        status, body, _h = self.will.post("/users/guests/remove", fields)
+        self.assertEqual(status, 409)
+        self.assertIn('href="/games/%d"' % gid, body)
+        self.assertNotIn("Confirm removal", body)
+        self.assertEqual(self.will.post("/people/%d/remove" % guest, fields)[0], 404)
+        self.assertTrue(self.hub.db.is_guest(guest))
+        self.hub.games.close(gid, self.will_id)
+        self.assertEqual(self.will.post("/users/guests/remove", fields)[0], 303)
+
     def test_manage_own_guests(self):
         gid = self.will.ask("/play/api/start", {"kind": "wordtiles", "seats": 2})[1]["id"]
         made = self.will.ask("/play/api/%d/guest" % gid, {"name": "Pat"})[1]
