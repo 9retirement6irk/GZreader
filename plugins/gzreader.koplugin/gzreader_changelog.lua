@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Let downloads finish before checking for game invites in the background", text = "While a book or audiobook downloads, the Kindle skips automatic invite checks outside Games. Open the board or Friends to check as usual." },
+        },
+    },
+    {
         version = "2026.12.23",
         changes = {
             { short = "Home greets you by name", text = "The widget board uses your first name from the device hub, even offline. The clock updates when you return from a book. You can add Calculator to the quick panel, and the top bar now shows more updates and connection messages." },

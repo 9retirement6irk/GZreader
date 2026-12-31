@@ -1484,6 +1484,16 @@ end)()
     check(not pending, "no invite requests offline or over USB")
     available = true
     reply = { invite_ids = { 11, 15 } }
+    local books, audio = { active = {} }, {}
+    stub("gzreader_download", books)
+    stub("gzreader_audiobook", audio)
+    top = nil
+    alerts.tick()
+    check(not pending and not alerts.last and not alerts.busy, "idle checks skip a book transfer without consuming the interval")
+    books.active, audio.active_download = nil, {}
+    alerts.tick()
+    check(not pending and not alerts.retry_at, "idle audiobook transfer does not start a request or trigger backoff")
+    top = { _gz_page = board }
     local bg = package.loaded.gzreader_async
     local background = bg.background
     bg.background = function(_, cb) cb(nil, "timeout") end
@@ -1510,6 +1520,11 @@ end)()
     check(redraws == 1 and p.store.hub.games.invites == 0, "a late poll cannot undo a check-in or refresh a closed page")
     alerts.tick()
     check(timers[alerts.tick] == 120, "the clock slows down outside Games")
+    audio.active_download, alerts.last, pending = nil, nil, nil
+    alerts.tick()
+    check(pending and alerts.busy, "idle checks resume on the next interval when downloads finish")
+    reply = { invite_ids = {} }
+    pending()
     touch = false
     alerts.take(p, { invites = 1 })
     alerts.take(p, { invites = 1 })
