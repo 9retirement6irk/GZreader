@@ -26980,7 +26980,19 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         UIM.scheduleIn = function(_s, _t, fn) tasks[#tasks + 1] = fn end
         UIM.show = function(_s, w) shown[#shown + 1] = w end
         Open.freeBytes = function() return 100 end
+        local load, loads = N.load, 0
+        N.load = function(path) loads = loads + 1; return load(path) end
         local s0, why0, need0 = Open.startSlim(plugin, epub2, {})
+        local no_audio, message = Open.make(plugin, epub2, "T", "A")
+        check(not no_audio and message:find("MB", 1, true) and loads == 0,
+            "low storage stops both Listen and Move before parsing a single sentence")
+        local prior = AB.dir(plugin, Open.idFor(epub2)) .. "/track-001.mp3"
+        write(prior, "existing")
+        local retry, why_retry, needed = Open.startSlim(plugin, epub2, {})
+        check(not retry and why_retry == "full" and needed < need0 and loads == 1 and read(prior) == "existing",
+            "an existing track is credited in the final space check and left intact")
+        os.remove(prior)
+        N.load = load
         check(s0 == false and why0 == "full" and need0 > mp3 and Open.slimming == nil, "no room for the copy: not started (it needs the audio's size free)")
         Open.freeBytes = function() return 10 ^ 10 end
         local over
