@@ -4718,7 +4718,11 @@ function DrawScreen.show(opts)
             plugin = opts.plugin,
             current = DrawScreen.lastPaper(),
             title = _("New drawing"),
-            on_pick = function(id)
+            on_pick = function(id, item)
+                if item and item.pdf then
+                    if opts.on_cancel then pcall(opts.on_cancel) end
+                    return require("gzreader_planner").send(opts.plugin, item.pdf, item.label)
+                end
                 -- a planner book (gzreader_planner): a planner of its own, not a drawing on paper
                 if type(id) == "string" and id:sub(1, 8) == "planner:" then
                     Log.info("drawing: a planner book chosen,", id)

@@ -22620,7 +22620,8 @@ print("Messages on the bar across the top (gzreader_noticebar.lua): waits, notic
     if ok_ab then ok_ab, miss_ab = uses("gzreader_tts.lua", M .. '_("Headphones unplugged: read aloud stopped."), timeout = 3 })') end
     check(ok_ab, "on the bar: an audiobook's and read aloud's notices (where it carries on from, headphones unplugged, its end, the sleep timer) " .. tostring(miss_ab or ""))
     local ok_work, miss_work = uses("gzreader_planner.lua", "local busy = " .. M .. '_("Making the planner…"), timeout = 0 })',
-        "local sending = " .. M .. 'T(_("Sending the planner to Memos (%1 pages)…"), pages) })')
+        'local progress = pages and T(_("Sending the planner to Memos (%1 pages)…"), pages) or _("Copying the book to Memos…")',
+        "local sending = " .. M .. 'progress })')
     if ok_work then ok_work, miss_work = uses("gzreader_noteeditor.lua", M .. 'T(_("Sending %1 photo(s)…"), #files), timeout = 0 })') end
     if ok_work then ok_work, miss_work = uses("gzreader_notes.lua", "local busy = " .. M .. 'T(_("Downloading %1…"), att.filename or "") })') end
     if ok_work then ok_work, miss_work = uses("gzreader_immichgrid.lua", M .. '_("Loading photos…"), timeout = 0 })', M .. 'T(_("Fetching %1 photo(s)…"), #list), timeout = 0 })') end
@@ -36094,6 +36095,32 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
                 "…its tab: the pages in none first under the pack's name, then each sub-pack with pages (chips: All, Mine, Lines, Dots) " .. table.concat(labels, ","))
             store:setInstalled(before)
             store:forget(); PaperPacks._groups = nil
+        end
+        do
+            local S = require("gzreader_spake")
+            local function hash(bytes) return S.hex(S.sha256(bytes)):sub(1, 16) end
+            local pdf = "%PDF-1.4\n" .. string.rep(" ", 720 * 1024) .. "%%EOF"
+            local tile = PackStore.MAGIC.png .. "cover"
+            local book = { id = hash(pdf), name = "Garden", type = "pdf", w = 180, h = 240, tile = hash(tile), group = "Art" }
+            local list = { version = 1, packs = { { slug = "books", name = "Books", groups = { "Art" }, items = { book } } } }
+            local pk = store:parse(list).packs[1]
+            check(#pk.items == 1 and #PackStore.new{ kind = "wallpapers" }:parse(list).packs[1].items == 0, "PDF books only in Paper")
+            local function fetch(name, limit)
+                local bytes = name == "files/" .. book.id .. ".pdf" and pdf or tile
+                return 200, bytes, #bytes > limit
+            end
+            local bad, why = store:install(function() return 200, pdf .. "!" end, pk)
+            check(not bad and why == "not_the_file" and not store:state(pk), "a changed PDF fails the file check")
+            check(store:install(fetch, pk), "the PDF and cover download with separate size limits")
+            store:forget()
+            local function find(create)
+                for _k, tab in ipairs(NP.tabs{ create = create }) do if tab.id == "packtab:books" then return tab.groups[1].items[1] end end
+            end
+            local item = find(true)
+            check(item and item.create_only and item.pdf == store:fileOf(book) and item.tile == store:tileOf(book) and item.label == "Garden"
+                and not find(false) and not NP.get("pack:" .. book.id), "a downloaded book keeps its cover and appears only for new drawings")
+            store:remove(pk.slug)
+            check(not find(true) and not lfs.attributes(store:fileOf(book), "mode"), "removing a pack takes its template off the Kindle")
         end
         -- GZreader's own papers, as a device hub arranges them (gzhub/builtin_papers): nothing to download, the Kindle draws them
         do

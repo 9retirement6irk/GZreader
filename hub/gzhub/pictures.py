@@ -34,12 +34,15 @@ Kindles, and a member's page shows only theirs.
 What's uploaded is checked before it's kept: a PNG or (wallpapers) a JPEG by
 its header, its size and its sides. The page makes a photo fit in the browser
 first (a page's size and few greys; a screen's size for a wallpaper): the hub
-itself changes no picture.
+itself changes no picture. A Paper book is a PDF kept byte for byte.
+Poppler checks it and renders a small cover for both pickers.
 """
 import json
 import os
 import re
 import struct
+import subprocess
+import threading
 
 from .stickers import MAX_OWN_PACKS, PALETTE, PNG, Refused, clean, file_id, name_from_file, png_size, scope_where, slugify  # noqa: F401
 
@@ -107,12 +110,43 @@ def season_words(season):
     return "%d %s to %d %s" % (d1, MONTHS[m1 - 1], d2, MONTHS[m2 - 1])
 
 
-TYPES = {"png": "image/png", "jpg": "image/jpeg"}
+TYPES = {"png": "image/png", "jpg": "image/jpeg", "pdf": "application/pdf"}
+MAX_BOOK = 24 * 1024 * 1024
+MAX_BOOKS = 256 * 1024 * 1024  # separate from the allowance for pictures
+BOOK_TOO_BIG = "A PDF book can be 24 MB at most."
+_cover_lock = threading.Lock()
 OWN_SHARE = 4  # one person's own pictures of a kind can be a quarter of what the hub keeps of it
 JPEG = b"\xff\xd8\xff"
 MAX_TILE = 200 * 1024
 TILE_SIDE = 400
-FILE = re.compile(r"([0-9a-f]{16})\.(png|jpg)")
+FILE = re.compile(r"([0-9a-f]{16})\.(png|jpg|pdf)")
+
+
+def book_cover(data):
+    """Check a book and render only its cover. Never rewrite the PDF or send it elsewhere."""
+    if len(data) > MAX_BOOK:
+        raise Refused(BOOK_TOO_BIG)
+    if not data.startswith(b"%PDF-") or b"%%EOF" not in data[-1024:]:
+        raise Refused("Choose a complete PDF file.")
+
+    def run(*args):
+        try:
+            return subprocess.run(args, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  timeout=20, check=True, env={"PATH": os.defpath, "LC_ALL": "C"}).stdout
+        except OSError:
+            raise Refused("This hub needs Poppler (poppler-utils) to read PDF books.") from None
+        except subprocess.SubprocessError:
+            raise Refused("Can't open that book. Choose a readable PDF without a password.") from None
+
+    with _cover_lock:
+        info = run("pdfinfo", "-")
+        if not re.search(rb"^Pages:\s+[1-9]", info, re.M) or re.search(rb"^Encrypted:\s+yes", info, re.M):
+            raise Refused("Choose a PDF with pages and no password protection.")
+        tile = run("pdftoppm", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "240", "-png", "-")
+    size = png_size(tile)
+    if not size or max(size) > TILE_SIDE or len(tile) > MAX_TILE:
+        raise Refused("Can't read the first page of this PDF.")
+    return tile, size
 
 
 def jpeg_size(data):
@@ -325,7 +359,7 @@ class Library:
                  "owner": pack["owner"], "groups": self.groups.for_page(pack["id"]),
                  "items": [dict({"id": item["id"], "file": "%s.%s" % (item["tile_file"] or item["file"], "png" if item["tile_file"] else item["type"]),
                                  "name": item["name"], "group": item["grp"], "builtin": item["type"] == "builtin",
-                                 "book": item["type"] == "builtin" and bytes(item["ref"]).startswith(b"planner:")},
+                                 "book": item["type"] == "pdf" or (item["type"] == "builtin" and bytes(item["ref"]).startswith(b"planner:"))},
                                 # (an ornament's season and its words: the page shows them and changes them)
                                 **({k: v for k, v in self.meta_of(item).items() if k in ("season", "when")} if self.what.get("extras") else {}))
                            for item in self.items(pack["id"])],
@@ -334,12 +368,13 @@ class Library:
                 for pack in self.packs(scope)],
                 "missing": [pack["name"] for pack in self.all_defaults() if pack["slug"] not in have] if scope is None else [],
                 "limits": {"packs": self.what["max_packs"] if scope is None else MAX_OWN_PACKS, "items": self.what["max_items"], "bytes": self.what["max_bytes"],
-                           "side": self.what["max_side"]}}
+                           "side": self.what["max_side"], **({"book": MAX_BOOK} if self.kind == "papers" else {})}}
 
     def file(self, name, scope=None):
         """A picture (or a tile) by its file name (<id>.<type>), when it's in a pack `scope` sees: (bytes, content type), or None."""
         match = FILE.fullmatch(name or "")
-        if not match or (match.group(2) not in self.what["types"] and match.group(2) != "png"):
+        if not match or not (match.group(2) in self.what["types"] or match.group(2) == "png"
+                             or (self.kind == "papers" and match.group(2) == "pdf")):
             return None
         where, args = scope_where(scope, "k.owner")
         row = self.db.one("SELECT p.data FROM pictures p JOIN picture_packs k ON k.id = p.pack_id WHERE p.file = ? AND p.type = ? AND k.kind = ? AND %s LIMIT 1"
@@ -439,23 +474,31 @@ class Library:
                 self.db.run("UPDATE picture_packs SET pos = ? WHERE id = ?", (pos, pack_id))
             self.bump()
 
-    def add_picture(self, pack_id, name, data, tile=None, meta=None, scope=None):
-        kind, width, height = self.inspect(data)
+    def add_picture(self, pack_id, name, data, tile=None, meta=None, scope=None, *, book=False):
+        if book:
+            if self.kind != "papers" or not self.pack(pack_id, scope):
+                raise Refused("That paper pack is gone.")
+            tile, (width, height) = book_cover(data)
+            kind = "pdf"
+        else:
+            kind, width, height = self.inspect(data)
         with self.db.lock:
             pack = self.pack(pack_id, scope)
             if not pack:
                 raise Refused("That pack is gone.")
             if len(self.items(pack_id)) >= self.what["max_items"]:
                 raise Refused("That's as many %s as a pack holds (%d)." % (self.what["nouns"], self.what["max_items"]))
-            total = self.db.one("SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM pictures")["n"]
-            if total + len(data) > self.what["max_total"]:
-                raise Refused("The hub's %s are full. Remove some first." % self.what["nouns"])
+            limit = MAX_BOOKS if book else self.what["max_total"]
+            noun = "PDF books" if book else self.what["nouns"]
+            total = self.db.one("SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM pictures WHERE (type = 'pdf') = ?", (book,))["n"]
+            if total + len(data) > limit:
+                raise Refused("The hub's %s are full. Remove some first." % noun)
             if pack["owner"] is not None:
                 theirs = self.db.one("SELECT COALESCE(SUM(LENGTH(p.data)), 0) AS n FROM pictures p JOIN picture_packs k ON k.id = p.pack_id "
-                                     "WHERE k.kind = ? AND k.owner = ?", (self.kind, pack["owner"]))["n"]
-                if theirs + len(data) > self.what["max_total"] // OWN_SHARE:
+                                     "WHERE k.kind = ? AND k.owner = ? AND (p.type = 'pdf') = ?", (self.kind, pack["owner"], book))["n"]
+                if theirs + len(data) > limit // OWN_SHARE:
                     raise Refused("A person's own %s can be %d MB together at most. Remove some first."
-                                  % (self.what["nouns"], self.what["max_total"] // OWN_SHARE // (1024 * 1024)))
+                                  % (noun, limit // OWN_SHARE // (1024 * 1024)))
             picture_id = self.db.run("INSERT INTO pictures (pack_id, pos, name, type, w, h, file, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                      (pack_id, self.next_pos("pictures", "WHERE pack_id = ?", (pack_id,)), clean(name) or self.what["noun"].capitalize(),
                                       kind, width, height, file_id(bytes(data)), bytes(data))).lastrowid

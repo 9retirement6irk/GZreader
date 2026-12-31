@@ -180,7 +180,12 @@ print("== making one: which, the PDF, a note in Memos with it, Write on it")
     package.loaded["gzreader_places"] = { notes = function() return WORK end }
     package.loaded["datastorage"] = { getSettingsDir = function() return WORK end }
     os.execute("rm -rf '" .. WORK .. "/gzreader-notepaper-made'") -- (a run before this one's pictures)
-    package.loaded["libs/libkoreader-lfs"] = { mkdir = function() end }
+    package.loaded["libs/libkoreader-lfs"] = { mkdir = function() end, attributes = function(path)
+        local f = assert(io.open(path, "rb"))
+        local size = f:seek("end")
+        f:close()
+        return size
+    end }
     package.loaded["gzreader_net"] = { run = function(fn) fn() end }
     local made, uploaded, opened
     local client = {
@@ -220,6 +225,27 @@ print("== making one: which, the PDF, a note in Memos with it, Write on it")
         and package.loaded["gzreader_notes"].notes[1] == opened.memo,
         "…kept as the note's file (no download), the note on the board, and open to write on from page 1")
     if kept then kept:close() end
+    -- A downloaded template: create two independent notes without regenerating or overwriting the file.
+    local source = uploaded.path
+    local copies = 0
+    client.create = function(_c, content, vis, space, attachments)
+        copies = copies + 1
+        check(content == "# Color/Week\n\n#planner" and vis == "PRIVATE" and space == "spaces/home" and attachments[1] == "attachments/pdf1",
+            "a downloaded PDF is attached when its private note is created")
+        return { name = "memos/copy" .. copies, content = content }
+    end
+    for i = 1, 2 do
+        Planner.send({}, source, "Color/Week")
+        local copy = assert(io.open(filed, "rb"))
+        check(uploaded.path == source and uploaded.filename == "Color-Week.pdf" and not uploaded.memo and opened.page == 1
+            and opened.memo.name == "memos/copy" .. i and copy:read("*a") == data, "copy " .. i .. " opens on page one with the original PDF intact")
+        copy:close()
+    end
+    local upload = client.uploadAttachment
+    client.uploadAttachment = function() return nil, "http_413" end
+    Planner.send({}, source, "Large book")
+    check(copies == 2 and shown[#shown].text:find("attachment size limit", 1, true), "a refused book leaves no empty note")
+    client.uploadAttachment = upload
     -- not reached: said so, the PDF kept
     client.create = function() return nil, "unreachable" end
     opened = nil
