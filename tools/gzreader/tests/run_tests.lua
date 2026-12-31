@@ -27052,6 +27052,17 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         tasks[#tasks]()
         check(over == nil and Open.slimming and Open.slimming.waiting and read(epub2) ~= "THE SMALL BOOK", "done while the book is open: it waits for the book to close")
         rawset(RUI, "instance", was_inst)
+        do
+            local rename = os.rename
+            os.rename = function(a, b)
+                if b == dir .. "/audiobook.json" then return nil, "disk full" end
+                return rename(a, b)
+            end
+            local published = Open.finishSlim(plugin, epub2)
+            os.rename = rename
+            check(not published and read(epub2) ~= "THE SMALL BOOK" and not read(dir .. "/audiobook.json.part"),
+                "failure to publish the track map leaves the original EPUB intact")
+        end
         tasks[#tasks]()
         local abj = GJ.decode(read(dir .. "/audiobook.json") or "{}")
         check(over and over[1] == true and Open.slimming == nil and read(epub2) == "THE SMALL BOOK" and abj.beside == true and abj.narrated_from == epub2

@@ -410,9 +410,11 @@ function Open.finishSlim(p, path)
     layout.beside = true
     local f = io.open(dir .. "/audiobook.json.part", "wb")
     if not f then return false, "couldn't write" end
-    f:write(require("gzreader_json").encode(layout))
-    f:close()
-    os.rename(dir .. "/audiobook.json.part", dir .. "/audiobook.json")
+    local wrote = f:write(require("gzreader_json").encode(layout))
+    if not f:close() or not wrote or not os.rename(dir .. "/audiobook.json.part", dir .. "/audiobook.json") then
+        os.remove(dir .. "/audiobook.json.part")
+        return false, "couldn't save the audio tracks"
+    end
     if not os.rename(out, path) then return false, "the book couldn't be replaced" end
     os.remove(record); os.remove(plan); os.remove(prog); os.remove(prog .. ".exit")
     -- (what was known of the file as it was)
