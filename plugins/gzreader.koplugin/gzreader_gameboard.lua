@@ -434,7 +434,7 @@ end
 
 --- The puzzle games on the board: each has a set of its own (its theme, its
 --- puzzle, how far you are), kept in store.games.play[kind].
-Board.GAMES = { "cross", "words", "scramble", "maze", "sudoku" }
+Board.GAMES = { "cross", "words", "scramble", "maze", "sudoku", "meowdoku" }
 --- The ones made of words: these ask for a theme. The maze and the sudoku have none.
 Board.WORD_GAMES = { cross = true, words = true, scramble = true }
 
@@ -460,7 +460,13 @@ function Board.mazeSet(now)
     return Board.makeSet({ kind = "maze" }, _("Maze"), {}, now)
 end
 
---- A sudoku of its own (no words, no theme): a new one each game, made from the moment it's asked for.
+--- Meowdoku and Sudoku each have a separate set and difficulty.
+function Board.meowdokuSet(now)
+    local set = Board.makeSet({ kind = "meowdoku" }, _("Meowdoku"), {}, now)
+    set.kinds = { "meowdoku" }
+    return set
+end
+
 function Board.sudokuSet(now)
     return Board.makeSet({ kind = "sudoku" }, _("Sudoku"), {}, now)
 end
@@ -494,6 +500,13 @@ function Board.start(plugin, kind, set)
     if Level.has(kind) and not set.challenge and set.level == nil then
         local level = Level.of(plugin, kind)
         if level ~= Level.DEFAULT then set.level = level end
+    end
+    if kind == "meowdoku" then
+        local old = st.play[kind]
+        local m = old and old.meowdoku
+        local won = require("gzreader_meowdoku").done(m)
+        set.stage = (old and old.stage or 1) + (won and 1 or 0)
+        set.bank = won and m.score or old and old.bank or 0
     end
     st.play[kind] = set
     plugin:save()
@@ -698,6 +711,8 @@ Board.ACHIEVEMENTS = {
     { id = "hundred", group = "puzzles", need = 100, have = "total", title = _("A hundred down"), text = _("Finish a hundred puzzles."), test = function(s) return (s.total or 0) >= 100 end },
     { id = "words", group = "words", title = _("Word hunter"), text = _("Find every word in a word search."), test = function(s) return (s.counts.words or 0) >= 1 end },
     { id = "cross", group = "words", title = _("Crossworder"), text = _("Fill in a crossword."), test = function(s) return (s.counts.cross or 0) >= 1 end },
+    { id = "meowdoku", group = "puzzles", title = _("Cat sitter"), text = _("Finish a Meowdoku."), test = function(s) return (s.counts.meowdoku or 0) >= 1 end },
+    { id = "meowdoku9", group = "puzzles", title = _("Nine lives"), text = _("Finish nine Meowdokus."), test = function(s) return (s.counts.meowdoku or 0) >= 9 end },
     { id = "sudoku", group = "puzzles", title = _("Nine by nine"), text = _("Finish a sudoku."), test = function(s) return (s.counts.sudoku or 0) >= 1 end },
     { id = "sudoku5", group = "puzzles", title = _("By the numbers"), text = _("Finish five sudokus."), test = function(s) return (s.counts.sudoku or 0) >= 5 end },
     { id = "maze", group = "puzzles", title = _("Way out"), text = _("Find your way through a maze."), test = function(s) return (s.counts.maze or 0) >= 1 end },

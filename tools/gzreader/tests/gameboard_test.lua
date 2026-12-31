@@ -483,9 +483,9 @@ local has_sudoku_award = false
 for _i, a in ipairs(B.ACHIEVEMENTS) do if a.id == "sudoku" or a.text:lower():find("sudoku", 1, true) then has_sudoku_award = true end end
 local hist_before = #plugin.store.games.history
 local none = B.solved(plugin, "sudoku", now + 30)
-check(kinds_text == "words cross maze" and has_sudoku_award and #B.ACHIEVEMENTS == 54
+check(kinds_text == "words cross maze" and has_sudoku_award and #B.ACHIEVEMENTS == 56
     and #none == 0 and #plugin.store.games.history == hist_before and Pz.state(plugin).recorded.sudoku,
-    "three paper puzzles (no sudoku among them), 50 achievements (two each for the sudoku, bingo, mosaic, mancala, word tiles, hangman, battleship, five letters, groups of four, spelling hive, letter square, pattern tiles and triangles, three for mahjong; four with friends); a sudoku with no set of the board's isn't the board's")
+    "three paper puzzles (no sudoku among them), 56 achievements (two each for Meowdoku, the sudoku, bingo, mosaic, mancala, word tiles, hangman, battleship, five letters, groups of four, spelling hive, letter square, pattern tiles and triangles, three for mahjong; four with friends); a sudoku with no set of the board's isn't the board's")
 -- Sudoku on the board: a set of its own each game (no theme), a new puzzle each time, finished into the history
 do
     local GSs = require("gzreader_gameboardscreen")
@@ -493,7 +493,7 @@ do
     plugin.store.games.play.sudoku = nil
     local set = B.sudokuSet(now + 40)
     local other = B.sudokuSet(now + 41)
-    check(table.concat(B.GAMES, " ") == "cross words scramble maze sudoku" and not B.WORD_GAMES.sudoku and set.src.kind == "sudoku" and set.title == "Sudoku" and #set.entries == 0
+    check(table.concat(B.GAMES, " ") == "cross words scramble maze sudoku meowdoku" and not B.WORD_GAMES.sudoku and set.src.kind == "sudoku" and set.title == "Sudoku" and #set.entries == 0
         and B.progress(plugin, "sudoku") == "none" and GSs.standing(plugin, "sudoku") == "none" and B.kindName("sudoku") == "Sudoku",
         "the sudoku is one of the board's puzzle games, with no theme to choose; none begun")
     B.start(plugin, "sudoku", set)
@@ -525,6 +525,38 @@ do
     check(src:find('elseif kind == "maze" or kind == "sudoku" then', 1, true) ~= nil and src:find("Board().sudokuSet()", 1, true) ~= nil,
         "New game on the Sudoku card starts a new sudoku straight away (no theme asked)")
 end
+do
+    local me = { store = { games = {} }, save = function() end }
+    local level = require("gzreader_gamelevel")
+    local cats = B.meowdokuSet(now)
+    B.start(me, "sudoku", B.sudokuSet(now))
+    level.set(me, "meowdoku", "easy")
+    B.start(me, "meowdoku", cats)
+    local page = Pz.forSet(me, cats)
+    local M = require("gzreader_meowdoku")
+    local board = M.game(cats)
+    local i, miss = board.answer:find("C"), board.answer:find("%.")
+    check(cats.level=="easy" and board.n==6 and #board.regions==36 and level.of(me,"sudoku")=="normal",
+        "Meowdoku has its own level and connected regions")
+    M.move(board,"mark",i)
+    check(board.fill:sub(i,i)=="x" and board.lives==3, "mark a square without losing a fish")
+    M.move(board,"cat",miss)
+    check(board.lives==2 and not M.move(board,"cat",miss), "a miss costs one fish, the cross stays")
+    M.reset(board)
+    M.move(board,"cat",i)
+    check(board.score==25 and board.lives==3 and board.fill:sub(i+6,i+6)=="X"
+        and board.fill:sub(i<6 and i+7 or i+5,i<6 and i+7 or i+5)=="X", "find a cat, block its column and corners")
+    M.move(board,"hint")
+    check(board.hints==1 and board.score==25, "a revealed cat gives no points")
+    Pz.began(page,"meowdoku")
+    for j=1,36 do if board.answer:sub(j,j)=="C" then M.move(board,"cat",j) end end
+    B.solved(page,"meowdoku",now+300)
+    check(B.progress(me,"meowdoku")=="done" and B.progress(me,"sudoku")=="chosen" and me.store.games.unlocked.meowdoku
+        and me.store.games.history[1].k=="meowdoku", "Cat sitter and its own game in history, Sudoku untouched")
+    local next_set = B.meowdokuSet(now+310)
+    B.start(me, "meowdoku", next_set)
+    check(M.game(next_set).stage==2 and M.game(next_set).score==125, "level and score carry over to the next board")
+end
 local GS = require("gzreader_gameboardscreen")
 do
     local t = GS.noThemeText("Claude", "no theme in the answer", "What kind of theme would you like?", "sea")
@@ -544,9 +576,9 @@ do
     local stand = {}
     for _i, k in ipairs(GS.GAMES) do stand[#stand + 1] = GS.standing(plugin, k) end
     -- The hub referees the games listed in gzreader_tablegames.lua.
-    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights gofish rummy sharedhive wordrace wordcoop sharedcross crossrace mahjongturns lastcard propertysets tripoly"
-        and table.concat(stand, " ") == "none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none none"
-        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's 36 games; none begun")
+    check(table.concat(GS.GAMES, " ") == "cross words scramble maze sudoku meowdoku bingo mosaic mancala wordtiles mahjong hangman battleship wordguess groups hive square pattern triangles fivedice fourinarow categoryrush dotsandboxes checkers propertylane crazyeights gofish rummy sharedhive wordrace wordcoop sharedcross crossrace mahjongturns lastcard propertysets tripoly"
+        and table.concat(stand, " ") == string.rep("none ", 36) .. "none"
+        and GS.inPlay(plugin) == 0 and GS.COLUMNS == 3, "the board's 37 games; none begun")
     plugin.store.games.pattern, plugin.store.games.triangles = nil, nil
     -- the games are shown a kind at a time, under four tabs
     local t1, n1 = GS.inTab(1)
@@ -554,9 +586,9 @@ do
     local t3, n3 = GS.inTab(3)
     check(#GS.TABS == 4 and GS.TABS[4].id == "cards" and GS.TABS[1].id == "words" and GS.TABS[2].id == "puzzles" and GS.TABS[3].id == "tables" and n1 == 1 and n2 == 2 and n3 == 3
         and table.concat(t1, " ") == "cross words scramble wordtiles hangman wordguess groups hive square"
-        and table.concat(t2, " ") == "maze sudoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship fivedice fourinarow categoryrush dotsandboxes checkers propertylane"
+        and table.concat(t2, " ") == "maze sudoku meowdoku mosaic mahjong pattern triangles" and table.concat(t3, " ") == "bingo mancala battleship fivedice fourinarow categoryrush dotsandboxes checkers propertylane"
         and table.concat(GS.inTab(4), " ") == "crazyeights gofish rummy lastcard propertysets tripoly",
-        "four tabs: nine word games, six puzzles, nine table games, six card games, each in the board's order")
+        "four tabs: nine word games, seven puzzles, nine table games, six card games, each in the board's order")
     local every, twice = 0, false
     local seen_kind = {}
     for n = 1, #GS.TABS do
@@ -683,7 +715,7 @@ do
     package.loaded["ui/widget/inputdialog"], package.loaded["ui/widget/infomessage"] = nil, nil
     Pz.edition = real_edition
     local lid = GS.lidLines(plugin)
-    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/54", 1, true), "the box's lid: games going, puzzles finished, achievements")
+    check(lid[1] == "2 games going" and lid[2]:find("finished", 1, true) and lid[3]:find("/56", 1, true), "the box's lid: games going, puzzles finished, achievements")
     -- a game's card pressed: one menu (Continue, Your online games, Theme…, New game with friends…, Open game, New game vs computer, Cancel)
     local UIM = package.loaded["ui/uimanager"]
     local saved = { show = UIM.show, close = UIM.close, bd = package.loaded["ui/widget/buttondialog"], hg = package.loaded["gzreader_hubgames"],
@@ -973,7 +1005,11 @@ do
         for _i, kind in ipairs(Ch.ORDER) do
             if not Ch.GAMES[kind] or Ch.gameName(kind) == kind then check(false, "a challenge game without a name: " .. kind) end
         end
-        check(#Ch.ORDER == 12, "twelve games can be a challenge (the sudoku too)")
+        check(#Ch.ORDER == 13 and Ch.GAMES.meowdoku and Ch.PACE.meowdoku == 600, "thirteen puzzles can be a challenge")
+        local cats = Ch.setup("meowdoku", Ch.spec(plugin, "meowdoku", 101, 7), 1)
+        local kittens = Ch.make(26, cats)
+        check(cats.v == 2 and cats.title == "Meowdoku" and kittens.set.kinds[1] == "meowdoku" and not kittens.set.level,
+            "Meowdoku challenges need no theme and use Normal")
 
         -- playing one: the clock from the first move, the result when it's over (won: your time; lost: not finished)
         local ckept = Ch.mine(plugin, { id = 40, setup = Ch.setup("wordguess", sp, 1), players = { 1, 2 }, invited = {}, state = "playing" })

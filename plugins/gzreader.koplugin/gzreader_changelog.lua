@@ -14,6 +14,7 @@ return {
             { short = "Illustrated cards and saved themes", text = "Crazy Eights, Go Fish and Rummy have traditional card faces. Last Card has bold numbers and Property Sets has illustrated deeds. Generate a set for either game and find it under Customization → Card themes on your hub." },
             { short = "Crossword has Co-op, Race and Challenge friends", text = "Choose Co-op Crossword to fill a grid together or Crossword Race to score a point for each clue you solve first. Challenge friends still gives everyone their own copy of the puzzle to finish as fast as possible." },
             { short = "Remove guest profiles on the Hub", text = "Open Users → Guest profiles to remove a game guest and revoke their links. Members can remove their own guests. Managers can remove any guest." },
+            { short = "Meowdoku joins the Puzzles tab", text = "Find one cat in each region, row and column. Cats cannot touch, even at corners. Mark squares with a cross, try a hint or challenge friends on the reader and hub." },
         },
     },
     {

@@ -17,14 +17,14 @@ import time
 from . import challenges, puzzles, solo, tables, tilegames
 from .games import TABLE_KINDS
 
-GAMES = ["cross", "words", "scramble", "maze", "sudoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship",
+GAMES = ["cross", "words", "scramble", "maze", "sudoku", "meowdoku", "bingo", "mosaic", "mancala", "wordtiles", "mahjong", "hangman", "battleship",
          "wordguess", "groups", "hive", "square", "pattern", "triangles"]
 TABS = [{"id": "words", "title": "Words", "colour": "#1c7ed6"}, {"id": "puzzles", "title": "Puzzles", "colour": "#2b8a3e"},
         {"id": "tables", "title": "Tables", "colour": "#e8590c"}, {"id": "cards", "title": "Cards", "colour": "#7048a8"}]
 TAB_OF = {"cross": "words", "words": "words", "scramble": "words", "wordtiles": "words", "hangman": "words", "wordguess": "words",
-          "groups": "words", "hive": "words", "square": "words", "maze": "puzzles", "sudoku": "puzzles", "mosaic": "puzzles",
+          "groups": "words", "hive": "words", "square": "words", "maze": "puzzles", "sudoku": "puzzles", "meowdoku": "puzzles", "mosaic": "puzzles",
           "mahjong": "puzzles", "pattern": "puzzles", "triangles": "puzzles", "bingo": "tables", "mancala": "tables", "battleship": "tables"}
-NAMES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "maze": "Maze", "sudoku": "Sudoku", "bingo": "Bingo",
+NAMES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "maze": "Maze", "sudoku": "Sudoku", "meowdoku": "Meowdoku", "bingo": "Bingo",
          "mosaic": "Mosaic", "mancala": "Mancala", "wordtiles": "Word Tiles", "mahjong": "Mahjong", "hangman": "Hangman",
          "battleship": "Battleship", "wordguess": "Five Letters", "groups": "Groups of Four", "hive": "Spelling Hive",
          "square": "Letter Square", "pattern": "Pattern Tiles", "triangles": "Triangles"}

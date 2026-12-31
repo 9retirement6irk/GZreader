@@ -59,10 +59,10 @@ local function Pz() return require("gzreader_puzzles") end
 local Ch = {
     KIND = "challenge",
     V = 1,                -- how a challenge's puzzle is made from its spec; another V: update
-    V_OF = { sudoku = 2 }, -- (a game added later: a GZreader from before it reads "newer" and says to update)
-    GAMES = { cross = true, words = true, scramble = true, maze = true, mahjong = true, sudoku = true,
+    V_OF = { sudoku = 2, meowdoku = 2 }, -- (a game added later: a GZreader from before it reads "newer" and says to update)
+    GAMES = { cross = true, words = true, scramble = true, maze = true, mahjong = true, sudoku = true, meowdoku = true,
         wordguess = true, groups = true, hive = true, square = true, pattern = true, triangles = true },
-    ORDER = { "cross", "words", "scramble", "maze", "sudoku", "mahjong", "wordguess", "groups", "hive", "square", "pattern", "triangles" },
+    ORDER = { "cross", "words", "scramble", "maze", "sudoku", "meowdoku", "mahjong", "wordguess", "groups", "hive", "square", "pattern", "triangles" },
     MAX = 7,              -- friends asked
     ENTRIES = 24,         -- a word game's words sent
     CLUE = 110,           -- bytes of a clue sent
@@ -156,7 +156,7 @@ function Ch.spec(plugin, kind, now, salt)
         return { seed = seed, sig = sig }
     end
     if kind == "maze" then return { seed = seed, cols = Ch.MAZE.cols, rows = Ch.MAZE.rows } end
-    if kind == "sudoku" then return { seed = seed } end
+    if kind == "sudoku" or kind == "meowdoku" then return { seed = seed } end
     if kind == "mahjong" then
         local Mj = require("gzreader_mahjong")
         local m = Board().store(plugin).mahjong
@@ -216,7 +216,7 @@ function Ch.make(id, setup)
     for _i, e in ipairs(type(spec.entries) == "table" and spec.entries or {}) do
         if type(e) == "table" and type(e.word) == "string" then entries[#entries + 1] = { word = e.word, clue = type(e.clue) == "string" and e.clue or nil } end
     end
-    if kind ~= "maze" and kind ~= "sudoku" and #entries == 0 then return nil, "bad" end
+    if kind ~= "maze" and kind ~= "sudoku" and kind ~= "meowdoku" and #entries == 0 then return nil, "bad" end
     local set = { fixed = true, day = "challenge:" .. seed, kinds = { kind }, title = tostring(setup.title or Ch.gameName(kind)),
         src = { kind = "challenge" }, entries = entries, own = spec.own or nil, challenge = id }
     if kind == "maze" then
@@ -235,7 +235,7 @@ function Ch.store(plugin)
 end
 
 -- Local time trials have one negative id per puzzle and are never sent or pruned with Hub rooms.
-Ch.PACE = { cross=240, words=120, scramble=90, maze=90, sudoku=600, mahjong=420,
+Ch.PACE = { cross=240, words=120, scramble=90, maze=90, sudoku=600, meowdoku=600, mahjong=420,
     wordguess=120, groups=180, hive=480, square=120, pattern=240, triangles=240 }
 
 local function positions(plugin, id)
@@ -441,6 +441,7 @@ function Ch.solved(plugin, set, kind)
     if not id then return end
     local began = type(set.began) == "table" and tonumber(set.began[kind]) or nil
     local helped = type(set.helped) == "table" and set.helped[kind] and 1 or 0
+    if kind == "meowdoku" and set.meowdoku then helped = set.meowdoku.hints end
     Ch.finish(plugin, id, began and (os.time() - began) or 0, helped)
 end
 

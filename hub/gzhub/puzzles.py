@@ -16,10 +16,11 @@ import math
 import re
 import time
 
+from . import meowdoku
 from .solo import as_dict, as_list, data, num
 
 SET_KINDS = ["cross", "words", "scramble", "maze"]
-KINDS = ("cross", "words", "scramble", "maze", "sudoku")
+KINDS = ("cross", "words", "scramble", "maze", "sudoku", "meowdoku")
 WORD_GAMES = ("cross", "words", "scramble")
 CROSS_SIZE, CROSS_WORDS = 11, 9
 WORDS_SIZE, WORDS_COUNT, WORDS_DIRS = 10, 8, 6
@@ -676,9 +677,21 @@ def set_sudoku(p):
     return s
 
 
+def set_meowdoku(p):
+    spec = level_spec("meowdoku", p.get("level"))
+    n = spec["size"]
+    m = as_dict(p.get("meowdoku"))
+    if m.get("n") != n or any(not isinstance(m.get(k), str) or len(m[k]) != n * n for k in ("regions", "answer", "fill")):
+        regions, answer = meowdoku.generate(n, p["day"], Rng)
+        m = dict(n=n, regions=regions, answer=answer, auto=spec["auto"], stage=p.get("stage", 1), bank=p.get("bank", 0), hints=0)
+        meowdoku.reset(m)
+        p["meowdoku"] = m
+    return m
+
+
 def finished(p):
     """Which of a set's puzzles are finished, without making any (Puzzles.finished)."""
-    out = {"sudoku": False, "words": False, "cross": False, "maze": False, "scramble": False}
+    out = {"meowdoku": meowdoku.done(as_dict(p.get("meowdoku"))), "sudoku": False, "words": False, "cross": False, "maze": False, "scramble": False}
     s = as_dict(p.get("sudoku"))
     if s.get("fill") and s.get("fill") == s.get("answer"):
         out["sudoku"] = True
@@ -807,6 +820,13 @@ def start(games, kind, s):
     """Play a game on a set (Board.start). (Its level: the one chosen on the page, written in the set. A Kindle's own
     choice of level stays on the Kindle: it isn't in the record it shares.)"""
     board(games)
+    if kind == "meowdoku":
+        old = as_dict(games["play"].get(kind))
+        m = as_dict(old.get(kind))
+        won = meowdoku.done(m)
+        s["stage"] = old.get("stage", 1) + int(won)
+        s["bank"] = m["score"] if won else old.get("bank", 0)
+        s["kinds"] = [kind]
     games["play"][kind] = s
     return s
 
@@ -933,7 +953,7 @@ def new_game(games, kind, choice, level=None, now=None):
     start(games, kind, s)
     # (the puzzle made now and kept in the set: a Kindle plays the same one without making it again, which takes an
     # old Kindle a while for a sudoku; and the maze's size, so a Kindle plays it at that size)
-    {"cross": set_cross, "words": set_words, "scramble": set_scramble, "maze": set_maze, "sudoku": set_sudoku}[kind](s)
+    {"cross": set_cross, "words": set_words, "scramble": set_scramble, "maze": set_maze, "meowdoku": set_meowdoku, "sudoku": set_sudoku}[kind](s)
     return {}, True
 
 
@@ -1197,4 +1217,31 @@ class Sudoku(SetGame):
         return {}, True
 
 
-GAMES = {c.KIND: c for c in (Crossword, WordSearch, Scramble, Maze, Sudoku)}
+class Meowdoku(SetGame):
+    KIND, TITLE = "meowdoku", "Meowdoku"
+    WHAT = "Find one cat in each region, row and column. No touching, even diagonally."
+
+    @staticmethod
+    def game_view(s):
+        m = set_meowdoku(s)
+        return dict({k: m[k] for k in ("n", "regions", "fill", "auto", "stage", "score", "lives")}, palette=data()["cat_palette"], done=meowdoku.done(m))
+
+    @staticmethod
+    def clear(s):
+        m = set_meowdoku(s)
+        if not meowdoku.done(m):
+            meowdoku.reset(m)
+
+    @classmethod
+    def move(cls, name, s, d, now):
+        m = set_meowdoku(s)
+        before = m["lives"]
+        i = meowdoku.move(m, name, d.get("i"))
+        if i is None:
+            return {"error": "cell"}, False
+        if name == "hint":
+            helped(s, cls.KIND)
+        return {"i": i, "miss": m["lives"] < before}, True
+
+
+GAMES = {c.KIND: c for c in (Crossword, WordSearch, Scramble, Maze, Sudoku, Meowdoku)}

@@ -41,6 +41,7 @@ local Log = require("gzreader_log")
 local Screen_ = {}
 
 function Screen_.tabLabel(kind)
+    if kind == "meowdoku" then return _("Meowdoku") end
     if kind == "sudoku" then return _("Sudoku") end
     if kind == "words" then return _("Word search") end
     if kind == "cross" then return _("Crossword") end
@@ -80,6 +81,11 @@ end
 
 --- The line under the board: what's left, or that it's done.
 function Screen_.statusText(kind, info)
+    if kind == "meowdoku" then
+        if info.done then return _("All cats found! Level complete.") end
+        if info.lost then return _("Out of fish! Retry this level.") end
+        return T(_("%1 of %2 cats found"), info.found, info.n)
+    end
     if info.done then
         if info.set then return _("Solved. For a new game, open it again from the game board.") end
         return _("Solved. A new one comes with tomorrow's paper.")
@@ -113,6 +119,11 @@ end
 
 --- How to play, for this Kindle.
 function Screen_.helpText(kind, touch, keyboard)
+    if kind == "meowdoku" then
+        if touch then return _("Tap to mark or erase. Choose Find cat or hold a square to look.") end
+        if keyboard then return _("Move with the 5-way. X marks, C looks for a cat, H hints, N restarts.") end
+        return _("Press to mark. Page forward finds a cat. Page back gives a hint.")
+    end
     if kind == "sudoku" then
         if touch then return _("Tap a square, then a number.") end
         if keyboard then return _("5-way: move · Q–O (or 1–9): write · Del: rub out · C: check · N: start again") end
@@ -372,6 +383,12 @@ local function pageClass()
                 PzPanRelease = { GestureRange:new{ ges = "pan_release", range = range } },
                 PzHoldRelease = { GestureRange:new{ ges = "hold_release", range = range } },
             }
+            if self.kind == "meowdoku" then
+                self.ges_events.PzCat = {
+                    GestureRange:new{ ges = "hold", range = range },
+                    GestureRange:new{ ges = "double_tap", range = range },
+                }
+            end
         end
         self:build()
     end
@@ -406,9 +423,15 @@ local function pageClass()
         end
         self.close_w = self.touch and S(44) or 0
         -- the heading, as the paper's own
-        local title = text(self.set and _("GAME BOARD") or _("PUZZLES"), face("NotoSerif-Bold.ttf", 18, "smallinfofontbold"))
-        local date = text(self.set and tostring(self.set.title or "") or require("gzreader_dailyscreen").dateText(os.time()),
-            face("NotoSerif-Italic.ttf", 9, "smallinfofont"), W - margin * 3 - title:getSize().w - self.close_w)
+        local meow = self.kind == "meowdoku"
+        local title = text(meow and _("Meowdoku") or self.set and _("GAME BOARD") or _("PUZZLES"), face("NotoSerif-Bold.ttf", 18, "smallinfofontbold"))
+        local subtitle = self.set and tostring(self.set.title or "") or require("gzreader_dailyscreen").dateText(os.time())
+        if meow then
+            self.meow = require("gzreader_meowdoku").game(self.set)
+            subtitle = T(_("Level %1     Score %2"), self.meow.stage, self.meow.score)
+        end
+        local date = text(subtitle,
+            meow and Font:getFace("smallinfofontbold", 14) or face("NotoSerif-Italic.ttf", 9, "smallinfofont"), W - margin * 3 - title:getSize().w - self.close_w)
         self.head = { title = title, date = date, y = S(8), h = title:getSize().h }
         local y = self.head.y + self.head.h + S(6)
         self.rule_y = y
@@ -417,10 +440,10 @@ local function pageClass()
         local done = Pz.finished(self.pz)
         self.tabs = {}
         local tab_w = math.floor((W - margin * 2) / #self.kinds)
-        local tab_face = Font:getFace("smallinfofontbold", 13)
+        local tab_face = Font:getFace("smallinfofontbold", meow and 12 or 13)
         local tab_h = 0
         for i, kind in ipairs(self.kinds) do
-            local label = text(Screen_.tabLabel(kind) .. (done[kind] and " \u{2713}" or ""), tab_face, tab_w - S(8))
+            local label = text((meow and _("One cat per region, row and column. No touching, even diagonally.") or Screen_.tabLabel(kind)) .. (done[kind] and " \u{2713}" or ""), tab_face, tab_w - S(8))
             tab_h = math.max(tab_h, label:getSize().h + S(12))
             self.tabs[i] = { kind = kind, label = label, x = margin + (i - 1) * tab_w, w = tab_w }
         end
@@ -450,7 +473,33 @@ local function pageClass()
         self.board, self.pad, self.list, self.again, self.clue, self.cpad, self.clues = nil, nil, nil, nil, nil, nil, nil
         self.sclue, self.slist, self.hint = nil, nil, nil
         local info
-        if self.kind == "sudoku" then
+        if meow then
+            local m = self.meow
+            local n, solved = m.n, require("gzreader_meowdoku").done(m)
+            local slot = math.floor(math.min(room_w / 13, room_h / 14))
+            local h = (self.touch and not solved or m.lives == 0) and S(44) or 0
+            local cell = math.floor(math.min(room_w, room_h-slot-h-S(16))/n)
+            local side = n*cell
+            self.board = { x=math.floor((W-side)/2), y=y+slot+S(3), w=side, h=side, cell=cell, n=n, slot=slot }
+            if self.keys then self.cur = self.cur or 1 end
+            self.catTool = self.catTool or "mark"
+            if h > 0 then
+                local keys = {}
+                local function key(action, label)
+                    keys[#keys+1] = { action=action, widget=text(label, Font:getFace("smallinfofontbold", 14)) }
+                end
+                if m.lives == 0 then
+                    key("reset", self.touch and _("Retry level") or _("Press to retry this level"))
+                else
+                    key("mark", _("×  Mark"))
+                    key("cat", _("Find cat"))
+                    key("hint", _("Hint"))
+                    key("reset", _("Start again"))
+                end
+                self.pad = { x=margin, y=self.board.y+side+S(9), w=math.floor(room_w/#keys), h=h, keys=keys }
+            end
+            info = { done=solved, lost=m.lives==0, found=select(2, m.fill:gsub("C","")), n=n }
+        elseif self.kind == "sudoku" then
             local s = Pz.daySudoku(self.pz)
             local cell = math.floor(math.min(room_w, room_h) / 9)
             local side = cell * 9
@@ -612,7 +661,7 @@ local function pageClass()
         end
         if self.set then info.set = true end
         self.info = info
-        local status = text((not info.done and self.note) or Screen_.statusText(self.kind, info), info.done and Font:getFace("smallinfofontbold", 13) or small, room_w)
+        local status = text((not info.done and not info.lost and self.note) or Screen_.statusText(self.kind, info), info.done and Font:getFace("smallinfofontbold", 13) or small, room_w)
         self.status = { widget = status, x = margin, y = self.foot.y - status_h + S(2) }
     end
 
@@ -626,6 +675,62 @@ local function pageClass()
     local function tint(bb, x, y, w, h, hex, grey)
         local ink = require("gzreader_dailyscreen").ink(hex)
         if ink and bb.paintRectRGB32 then bb:paintRectRGB32(x, y, w, h, ink) else bb:paintRect(x, y, w, h, grey or Blitbuffer.COLOR_LIGHT_GRAY) end
+    end
+
+    function Page:paintMeow(bb, x, y)
+        local GC, Cats = require("gzreader_gamecolour"), require("gzreader_cats")
+        local m, b, p = self.meow, self.board, self.pad
+        local n, d, colour = m.n, b.cell, GC.on()
+        local grey = { Blitbuffer.COLOR_WHITE, Blitbuffer.COLOR_GRAY_D, Blitbuffer.COLOR_GRAY_E, Blitbuffer.COLOR_GRAY_C }
+        local mats = { "#ffffff", "#dddddd", "#eeeeee", "#cccccc" }
+        local gap, thick = math.max(1, math.floor(d*.035)), math.max(2, math.floor(d*.055))
+        local found = {}
+        for i = 1, n*n do
+            local region, v = tonumber(m.regions:sub(i,i))+1, m.fill:sub(i,i)
+            local cx = x + b.x + (i-1)%n*d
+            local cy = y + b.y + math.floor((i-1)/n)*d
+            local tone = (region-1)%4+1
+            local mat = colour and Cats.palette[region] or mats[tone]
+            GC.rounded(bb, cx+gap, cy+gap, d-gap*2, d-gap*2, mat, grey[tone], math.floor(d*.1))
+            if v ~= "." then
+                if v == "C" then found[region] = true end
+                local k = v == "C" and 1 or v == "X" and 3 or 4
+                local inset = math.max(gap, math.floor(d*.065))
+                Cats.paint(self, bb, k, cx+inset, cy+inset, d-inset*2, mat)
+            end
+            -- A heavy outline encloses each region on a monochrome screen.
+            if not colour then
+                local function line(j, edge) return (edge or m.regions:sub(i,i) ~= m.regions:sub(j,j)) and thick or 1 end
+                bb:paintRect(cx, cy, d, line(i-n, i<=n), Blitbuffer.COLOR_BLACK)
+                bb:paintRect(cx, cy, line(i-1, i%n==1), d, Blitbuffer.COLOR_BLACK)
+                if i%n==0 then bb:paintRect(cx+d-thick, cy, thick, d, Blitbuffer.COLOR_BLACK) end
+                if i>n*(n-1) then bb:paintRect(cx, cy+d-thick, d, thick, Blitbuffer.COLOR_BLACK) end
+            end
+            if self.cur == i and not self.info.done then
+                bb:paintBorder(cx+thick,cy+thick,d-2*thick,d-2*thick,thick,Blitbuffer.COLOR_BLACK,S(4))
+            end
+        end
+        local size = b.slot
+        local left = x + math.floor((self.dimen.w - n*size)/2)
+        for k = 1,n do
+            local mat = colour and Cats.palette[k] or "#bbbbbb"
+            Cats.paint(self, bb, found[k] and 1 or 5, left + (k-1)*size, y+b.y-size-S(3), size, not found[k] and mat or nil)
+        end
+        local fish = self.head.h
+        for k = 1,m.lives do
+            Cats.paint(self, bb, 2, x+self.dimen.w-self.close_w-S(12)-k*fish, y+self.head.y, fish)
+        end
+        if p then
+            for i, key in ipairs(p.keys) do
+                local xx, yy = x+p.x+(i-1)*p.w+S(3), y+p.y
+                local w, h = p.w-S(6), p.h
+                local chosen = self.touch and key.action == self.catTool
+                if chosen then GC.rounded(bb, xx, yy, w, h, "#ffe294", Blitbuffer.COLOR_GRAY_D, S(10)) end
+                bb:paintBorder(xx, yy, w, h, chosen and S(3) or S(1), Blitbuffer.COLOR_BLACK, S(10))
+                local sz = key.widget:getSize()
+                key.widget:paintTo(bb, xx+math.floor((w-sz.w)/2), yy+math.floor((h-sz.h)/2))
+            end
+        end
     end
 
     function Page:paintSudoku(bb, x, y)
@@ -869,7 +974,8 @@ local function pageClass()
                 bb:paintBorder(x + t.x + 1, y + t.y, t.w - 2, t.h, 1, Blitbuffer.COLOR_DARK_GRAY)
             end
         end
-        if self.kind == "sudoku" then self:paintSudoku(bb, x, y)
+        if self.kind == "meowdoku" then self:paintMeow(bb, x, y)
+        elseif self.kind == "sudoku" then self:paintSudoku(bb, x, y)
         elseif self.kind == "words" then self:paintWords(bb, x, y)
         elseif self.kind == "cross" then self:paintCross(bb, x, y)
         elseif self.kind == "scramble" then self:paintScramble(bb, x, y)
@@ -924,6 +1030,32 @@ local function pageClass()
     end
 
     ---------------------------------------------------------------- moves
+
+    function Page:catMove(action, i)
+        local M, m = require("gzreader_meowdoku"), self.meow
+        if self.info.done then return true end
+        if action == "reset" then
+            M.reset(m)
+            self.note, self.catTool = nil, "mark"
+        else
+            local lives = m.lives
+            local at = M.move(m, action, i)
+            if not at then return true end
+            if action == "hint" then P().helped(self.pz, self.kind) end
+            self.cur = at
+            self.note = m.lives < lives and _("No cat there. You lost a fish.")
+                or action == "hint" and _("One cat revealed.") or action == "cat" and _("Found a cat! +25") or nil
+        end
+        self:changed()
+        if self.plugin.saveSoon then self.plugin:saveSoon() else self.plugin:save() end
+        return true
+    end
+
+    function Page:onPzCat(_arg, ges)
+        local hit = self:at_(ges.pos.x - self.dimen.x, ges.pos.y - self.dimen.y)
+        if hit and hit[1] == "cell" then return self:catMove("cat", (hit[3]-1)*self.meow.n+hit[2]) end
+        return true
+    end
 
     function Page:write(v)
         if self.kind ~= "sudoku" or self.info.done or not self.cur then return true end
@@ -1079,8 +1211,14 @@ local function pageClass()
     function Page:onPzClose() UIManager:close(self, "full"); return true end
     -- (the Home key: out of the puzzles, and the paper under them, to Home)
     function Page:onPzHome() return require("gzreader_tabs").goHome(self) end
-    function Page:onPzNextTab() return self:step(1) end
-    function Page:onPzPrevTab() return self:step(-1) end
+    function Page:onPzNextTab()
+        if self.meow then return self:catMove("cat", self.cur) end
+        return self:step(1)
+    end
+    function Page:onPzPrevTab()
+        if self.meow then return self:catMove("hint") end
+        return self:step(-1)
+    end
     function Page:onPzNumber(n)
         if self.kind == "cross" then return n == 0 and self:letterIn(nil) or true end
         return self:write(n)
@@ -1088,6 +1226,9 @@ local function pageClass()
     --- A letter key: in the crossword, that letter. Elsewhere Q–O are 1–9 (the
     --- keys under the numbers), P rubs out, C checks, N starts again.
     function Page:onPzKey(letter)
+        if self.meow then
+            return self:catMove(({X="mark", C="cat", H="hint", N="reset"})[letter], self.cur)
+        end
         if self.kind == "cross" then return self:letterIn(letter) end
         if self.kind == "scramble" then
             if letter == "H" then return self:hintNow() end
@@ -1105,6 +1246,13 @@ local function pageClass()
 
     function Page:onPzMove(side)
         local d = P().SIDES[side]
+        if self.meow then
+            local n = self.meow.n
+            local r, c = math.floor((self.cur-1)/n), (self.cur-1)%n
+            self.cur = ((r+d[3])%n)*n+(c+d[2])%n+1
+            self:redraw()
+            return true
+        end
         if self.kind == "maze" then return self:go(side) end
         if self.kind == "scramble" then
             if side == "n" or side == "s" then
@@ -1140,6 +1288,7 @@ local function pageClass()
     end
 
     function Page:onPzPress()
+        if self.meow then return self:catMove(self.info.lost and "reset" or "mark", self.cur) end
         if self.kind == "scramble" then return self:tile(self.tcur) end
         if self.kind == "sudoku" then
             if self.info.done or self.sudoku.given:sub(self.cur, self.cur) ~= "0" then return true end
@@ -1204,6 +1353,18 @@ local function pageClass()
         end
         if what[1] == "close" then return self:onPzClose() end
         if what[1] == "tab" then return self:show(what[2]) end
+        if self.meow then
+            if what[1] == "cell" then return self:catMove(self.catTool, (what[3]-1)*self.meow.n+what[2]) end
+            if what[1] == "pad" then
+                local action = what[2].action
+                if action == "hint" or action == "reset" then return self:catMove(action) end
+                self.catTool = action
+                self.note = action == "cat" and _("Choose a square to look for a cat.") or nil
+                self:build()
+                self:redraw()
+            end
+            return true
+        end
         if what[1] == "again" then return self:startAgain() end
         if what[1] == "clue" then return self:allClues() end
         if what[1] == "word" then return self:toWord(what[2]) end
@@ -1363,6 +1524,7 @@ local function pageClass()
     end
 
     function Page:onCloseWidget()
+        if self.catImages then require("gzreader_cats").free(self) end
         self.closed = true
         self:freeWidgets()
         if Screen_.instance == self then Screen_.instance = nil end
