@@ -1316,6 +1316,39 @@ print("== pen colours (colour screens): memos' own palette")
     sk4.writing = "highlighter"
     for i, f in ipairs({ { finger(0, 100, 100) }, { finger(0, 200, 140) }, { lift(0) } }) do sk4:frame(f, i * 0.01) end
     check(sk4:live()[1].color == nil, "a greyscale Kindle (no colours chosen): the highlighter stays grey")
+
+    local Ink = require("gzreader_inkcolour")
+    local rgb_ok = true
+    for r = 0, 255, 17 do
+        for g = 0, 255, 17 do
+            for b = 0, 255, 17 do
+                local hex = string.format("#%02x%02x%02x", r, g, b)
+                if Ink.hex(Ink.hsv(hex)) ~= hex then rgb_ok = false end
+            end
+        end
+    end
+    check(rgb_ok, "wheel: RGB survives conversion in both directions, including the greys and hue boundaries")
+    local function pick(x, y, v)
+        local hue, sat = Ink.polar(x, y, 100)
+        return Ink.hex(hue, sat, v)
+    end
+    check(pick(0, 0, 1) == "#ffffff" and pick(0, 0, 0.5) == "#808080" and pick(100, 0, 1) == "#ff0000"
+        and pick(-120, 0, 1) == "#00ffff" and pick(0, 76, 0) == "#000000" and pick(50, 0, 1) == "#ff8080",
+        "wheel: centre, brightness, primary hues, clamping at the edge and a tint halfway out")
+    check(Ink.parse("  4C90FE ") == "#4c90fe" and Ink.parse("#005050") == "#005050" and not Ink.parse("345")
+        and not Ink.parse("#0R0500") and not Ink.parse("##123456") and not Ink.valid(42) and not Ink.valid("123456"),
+        "wheel: allow bare digits only in the hex input and reject invalid colours")
+    local previous = { "#2345FA", "red", "#2345fa", "#013b40", "#77ff88", "#111111", "#000000", "#ffffff" }
+    local recent = Ink.recent(previous, "#77FF88")
+    check(table.concat(recent, ",") == "#77ff88,#2345fa,#013b40,#111111,#000000" and previous[1] == "#2345FA"
+        and #Ink.recent(false) == 0 and Ink.recent(recent, "#113322")[5] == "#111111",
+        "wheel: five unique custom swatches, most recent first, without changing the old list")
+    sk3.color, sk3.hl_color = "#1d7c62", "#fabe8a"
+    drawWith("marker", 400)
+    drawWith("highlighter", 500)
+    local again3 = Sketch.fromScene(Drawing.decode(Drawing.encode(sk3:scene())), { canvas = CANVAS, per_unit = 2 }):live()
+    check(again3[4].color == sk3.color and again3[5].color == sk3.hl_color,
+        "wheel: custom marker and highlighter colours stay separate after reopening the Memos scene")
     -- a coloured stroke undone and redone keeps its colour
     sk:undo(); sk:undo()
     sk:redo()

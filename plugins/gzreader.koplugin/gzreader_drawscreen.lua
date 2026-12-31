@@ -43,6 +43,7 @@ local UIManager = require("ui/uimanager")
 local ffi = require("ffi")
 local lfs = require("libs/libkoreader-lfs")
 local Drawing = require("gzreader_drawing")
+local Ink = require("gzreader_inkcolour")
 local Log = require("gzreader_log")
 local Notepaper = require("gzreader_notepaper")
 local PicCache = require("gzreader_piccache")
@@ -160,16 +161,18 @@ end
 function DrawScreen.lastColor()
     if not DrawScreen.hasColor() then return nil end
     local v = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_color")
-    for _i, c in ipairs(Sketch.COLORS) do if c.value == v then return Sketch.inkColor(v) end end
-    return nil
+    return Sketch.inkColor(v)
 end
 
 --- The highlighter's colour (a colour screen: the last one chosen, else yellow; elsewhere nil: grey).
 function DrawScreen.lastHighlight()
     if not DrawScreen.hasColor() then return nil end
     local v = G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_hl_color")
-    for _i, c in ipairs(Sketch.HIGHLIGHTS) do if c.value == v then return v end end
-    return Sketch.HIGHLIGHTS[1].value
+    return Ink.valid(v) or Sketch.HIGHLIGHTS[1].value
+end
+
+local function recentInks(add)
+    return Ink.recent(G_reader_settings and G_reader_settings:readSetting("gzreader_drawing_recent_inks"), add)
 end
 
 --- Pen pressure and tilt (a Kindle with a pen): on unless turned off in the pen's choices.
@@ -768,6 +771,18 @@ end
 --- the left, a picture at the right; the one in use is dark).
 function DrawScreen:flyoutRows(which)
     local rows = {}
+    local function customColours()
+        local recent, preset = {}, {}
+        local highlight = which == "highlighter"
+        for _, c in ipairs(highlight and Sketch.HIGHLIGHTS or Sketch.COLORS) do preset[c.value] = true end
+        for _, hex in ipairs(recentInks()) do
+            if not preset[hex] then recent[#recent + 1] = hex end
+        end
+        if #recent > 0 then
+            rows[#rows + 1] = { id = "recent-inks", cells = "recent", colours = recent, highlight = highlight }
+        end
+        rows[#rows + 1] = { id = "custom-colour", row = true, icon = "plus", label = _("Custom colour…") }
+    end
     if which == "pen" then
         for _i, id in ipairs(Sketch.PEN_IDS) do
             rows[#rows + 1] = { id = "t-" .. id, row = true, writing = id, icon = Sketch.TOOL_STYLE[id].icon, label = DrawScreen.WRITING_NAMES[id] }
@@ -777,6 +792,7 @@ function DrawScreen:flyoutRows(which)
         if self.has_color then
             rows[#rows + 1] = { id = "colors", cells = "color", from = 1, to = 5 }
             rows[#rows + 1] = { id = "colors2", cells = "color", from = 6, to = #Sketch.COLORS }
+            customColours()
         end
         if self.has_pen then
             if self.live_available then
@@ -789,7 +805,10 @@ function DrawScreen:flyoutRows(which)
         for k, w in ipairs(Sketch.WIDTHS) do
             rows[#rows + 1] = { id = "hw" .. tostring(w), row = true, hl_width = w, bar = k, label = DrawScreen.WIDTH_NAMES[k] }
         end
-        if self.has_color then rows[#rows + 1] = { id = "hlcolors", cells = "hlcolor" } end
+        if self.has_color then
+            rows[#rows + 1] = { id = "hlcolors", cells = "hlcolor" }
+            customColours()
+        end
     elseif which == "shape" then
         for _i, id in ipairs(Sketch.SHAPES) do
             rows[#rows + 1] = { id = "s-" .. id, row = true, shape = id, icon = id, label = DrawScreen.SHAPE_NAMES[id] }
@@ -1017,9 +1036,16 @@ function DrawScreen:layoutBar()
         elseif self.flyout == "highlighter" and self.has_color then
             fw = math.max(fw, #Sketch.HIGHLIGHTS * (ts + S(6)) + S(18))
         end
-        local fh = 0
-        for _i, r in ipairs(rows) do fh = fh + (r.cells and (ts + S(10)) or rh) end
-        fh = fh + 2 * pad
+        local cells = 0
+        for _i, r in ipairs(rows) do if r.cells then cells = cells + 1 end end
+        local function height() return cells * (ts + S(10)) + (#rows - cells) * rh + 2 * pad end
+        -- Leave room for the saved swatches in landscape and short split panes.
+        local room = sh - top - 2 * gap
+        if self.has_color and cells > 0 and height() > room then
+            local shrink = math.ceil((height() - room) / #rows)
+            rh, ts = math.max(S(20), rh - shrink), math.max(S(20), ts - shrink)
+        end
+        local fh = height()
         local fx, fy
         if anchor.group == "top" then
             fx, fy = math.min(sw - gap - fw, math.max(gap, anchor.rect.x + anchor.rect.w - fw)), self.top_h + S(4)
@@ -1045,6 +1071,12 @@ function DrawScreen:layoutBar()
             elseif r.cells == "hlcolor" then
                 for k, col in ipairs(Sketch.HIGHLIGHTS) do
                     add({ id = "hc-" .. col.id, color = col.value, hl_color = col.value, label = DrawScreen.COLOR_NAMES[col.id] or col.id },
+                        fx + S(9) + (k - 1) * (ts + S(6)), y + S(5), ts, ts, "flyout")
+                end
+                y = y + ts + S(10)
+            elseif r.cells == "recent" then
+                for k, hex in ipairs(r.colours) do
+                    add({ id = "recent-" .. k, color = hex, hl_color = r.highlight and hex, label = hex:upper(), custom = true },
                         fx + S(9) + (k - 1) * (ts + S(6)), y + S(5), ts, ts, "flyout")
                 end
                 y = y + ts + S(10)
@@ -1288,10 +1320,19 @@ function DrawScreen:paintButton(bb, x, y, b)
                     sel and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK, d)
             end
         elseif sel then bb:invertRect(bx + S(2), by + S(2), r.w - S(4), r.h - S(4)) end
+        if t.id == "highlighter" and self.hl_color then
+            local q = S(10)
+            local sx, sy = bx + r.w - S(7) - q, by + r.h - S(7) - q
+            bb:paintRectRGB32(sx, sy, q, q, DrawScreen.rgb32(self.hl_color))
+            bb:paintBorder(sx, sy, q, q, Size.line.thin, sel and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK)
+        end
     elseif t.color then
         -- a colour: a filled square; the one in use has a thick frame around it
         local m = sel and S(7) or S(4)
         bb:paintRectRGB32(bx + m, by + m, r.w - 2 * m, r.h - 2 * m, DrawScreen.rgb32(t.color))
+        if t.custom then
+            bb:paintBorder(bx + m, by + m, r.w - 2 * m, r.h - 2 * m, Size.line.thin, Blitbuffer.COLOR_DARK_GRAY)
+        end
         if sel then bb:paintBorder(bx, by, r.w, r.h, Size.border.thick, Blitbuffer.COLOR_BLACK, S(6)) end
     elseif t.width then
         widthSample(bb, bx, by, r, self.writing, t.width, self.sketch)
@@ -3794,12 +3835,28 @@ function DrawScreen:setColor(hex)
     self:syncTool()
 end
 
---- The highlighter's colour (one of Sketch.HIGHLIGHTS), kept for next time; the highlighter in hand.
+--- The highlighter's colour, kept for next time; the highlighter in hand.
 function DrawScreen:setHighlight(hex)
     self.hl_color = hex
     self.tool = "highlighter"
     if G_reader_settings then G_reader_settings:saveSetting("gzreader_drawing_hl_color", hex) end
     self:syncTool()
+end
+
+function DrawScreen:customColour()
+    local highlight = self.flyout == "highlighter"
+    local title = highlight and _("Highlighter colour") or _("Pen colour")
+    local initial = highlight and self.hl_color or self.color or Drawing.INK
+    local panel = self.frames and self.frames.flyout
+    local anchor = panel and { x = panel.x + self.ox, y = panel.y + self.oy, w = panel.w, h = panel.h }
+    require("gzreader_colourwheel").show(title, initial, function(hex)
+        if self._closed then return end
+        if G_reader_settings then
+            G_reader_settings:saveSetting("gzreader_drawing_recent_inks", recentInks(hex))
+        end
+        if highlight then self:setHighlight(hex) else self:setColor(hex) end
+        self:setFlyout(nil)
+    end, anchor)
 end
 
 --- A pen Kindle: draw with a finger (true), as the Kindles without a pen do, or
@@ -3946,6 +4003,7 @@ function DrawScreen:use(t)
         self.eraser_width = t.eraser_width
         keep("gzreader_drawing_eraser_width", t.eraser_width)
         self:setTool("eraser"); self:setFlyout(nil)
+    elseif t.id == "custom-colour" then self:customColour()
     elseif t.hl_color then self:setHighlight(t.hl_color); self:setFlyout(nil)
     elseif t.color then self:setColor(t.color); self:setFlyout(nil)
     elseif t.tagname then self:toggleTag(t.tagname); self:setFlyout("tags")
