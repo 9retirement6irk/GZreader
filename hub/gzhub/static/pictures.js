@@ -518,6 +518,100 @@
     return tab;
   }
 
+  // A missing setting inherits. An empty string deliberately suppresses #planner, too.
+  function tagNames(tags) {
+    return tags ? "#" + tags.split(" ").join(" #") : "No tags";
+  }
+
+  function tagButton(p, item) {
+    var own = item || p;
+    var inherited = item && item.tags === undefined;
+    var tags = inherited ? p.tags : own.tags;
+    var shown = tags === undefined ? (item && item.book ? "#planner" : "+ Tags") : tagNames(tags);
+    var button = el("button", (item ? "paper-tags" : "b pack-tags") + (own.tags !== undefined ? " set" : ""),
+      item ? shown : "Pack tags" + (tags === undefined ? "…" : " · " + shown));
+    button.type = "button";
+    button.title = (item ? "Tags for " : "Pack tags for ") + own.name +
+      (tags !== undefined || (item && item.book) ? " · " + shown : "") + (inherited && p.tags !== undefined ? " (from pack)" : "");
+    button.setAttribute("aria-label", button.title);
+    button.addEventListener("click", function () { editTags(p, item); });
+    return button;
+  }
+
+  function editTags(p, item) {
+    var own = item || p;
+    var dialog = el("dialog", "tag-editor");
+    dialog.setAttribute("aria-labelledby", "tag-title");
+    var form = el("form");
+    var heading = el("h2", "", (item ? "Tags for " : "Pack tags for ") + own.name);
+    heading.id = "tag-title";
+    form.appendChild(heading);
+    form.appendChild(el("p", "hint", item ? "Applies to new drawings from this " + (item.book ? "book." : "page.") :
+      "Applies to new drawings from this pack, except where a page or book has its own setting."));
+
+    function choice(value, text, checked) {
+      var label = el("label");
+      var radio = el("input");
+      radio.type = "radio";
+      radio.name = "mode";
+      radio.value = value;
+      radio.checked = checked;
+      label.appendChild(radio);
+      label.appendChild(el("span", "", text));
+      form.appendChild(label);
+      return radio;
+    }
+    var fallback = item ? "Use pack setting · " + tagNames(p.tags === undefined && item.book ? "planner" : p.tags)
+      : "Use defaults · #planner for books, no tags for pages";
+    var inherit = choice("inherit", fallback, own.tags === undefined);
+    var none = choice("none", "No tags", own.tags === "");
+    var custom = choice("custom", "Custom tags", !!own.tags);
+    var field = el("input");
+    field.type = "text";
+    field.setAttribute("aria-label", "Tag names");
+    field.placeholder = "#coloring #art";
+    field.value = own.tags ? tagNames(own.tags) : "";
+    field.maxLength = 512;
+    field.addEventListener("input", function () { custom.checked = true; });
+    custom.addEventListener("change", function () { field.focus(); });
+    form.appendChild(field);
+    form.appendChild(el("p", "hint", "Separate up to eight tags with spaces or commas. The # is optional."));
+    var error = el("p", "bad");
+    error.setAttribute("role", "alert");
+    form.appendChild(error);
+    var actions = el("div", "pack-actions");
+    var cancel = el("button", "b", "Cancel");
+    cancel.type = "button";
+    cancel.addEventListener("click", function () { dialog.close(); });
+    var save = el("button", "b", "Save tags");
+    save.type = "submit";
+    actions.appendChild(cancel);
+    actions.appendChild(save);
+    form.appendChild(actions);
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      var tags = inherit.checked ? null : none.checked ? "" : field.value.trim();
+      if (custom.checked && !tags) {
+        error.textContent = "Enter a tag or choose No tags.";
+        field.focus();
+        return;
+      }
+      save.disabled = cancel.disabled = true;
+      var data = await post(BASE + (item ? "/tags" : "/pack/tags"), item ? { picture: item.id, tags: tags } : { pack: p.id, tags: tags });
+      save.disabled = cancel.disabled = false;
+      if (!data) { error.textContent = said.text; return; }
+      dialog.close();
+      take(data, "Tags saved. Kindles get them with the next pack update.");
+      var next = root.querySelector(item ? '[data-picture="' + item.id + '"] .paper-tags' : ".pack-tags");
+      if (next) { next.focus({ preventScroll: true }); }
+    });
+    dialog.appendChild(form);
+    dialog.addEventListener("cancel", function (event) { if (save.disabled) { event.preventDefault(); } });
+    dialog.addEventListener("close", function () { dialog.remove(); });
+    root.appendChild(dialog);
+    dialog.showModal();
+  }
+
   function cellFor(p, item) {
     var cell = el("figure", "cell");
     cell.dataset.picture = String(item.id);
@@ -544,6 +638,7 @@
     name.title = "Click to rename";
     name.addEventListener("click", function () { renamePicture(name, item); });
     cell.appendChild(name);
+    if (BASE === "/papers") { cell.appendChild(tagButton(p, item)); }
     if (ORNAMENT) {
       // (when it stands: a click to change it)
       var when = el("button", "season" + (item.season ? " on" : "") + (editing === item.id ? " editing" : ""), item.season ? shortSeason(item.season) : "All year");
@@ -657,6 +752,7 @@
         bar.appendChild(books);
       }
       bar.appendChild(window.GZSubpacks.button(subOptions(p)));
+      if (BASE === "/papers") { bar.appendChild(tagButton(p)); }
       bar.appendChild(el("span", "gap"));
       var actions = el("div", "pack-actions");
       if (MANAGER) { actions.appendChild(whoseBox(p)); }

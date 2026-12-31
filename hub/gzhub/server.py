@@ -1796,6 +1796,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 library.order_pictures(number(data.get("pack")), data.get("pictures"), scope)
             elif path == base + "/rename":
                 library.rename_picture(number(data.get("picture")), data.get("name"), scope)
+            elif kind == "papers" and path in ("/papers/tags", "/papers/pack/tags"):
+                if "tags" not in data:
+                    raise pictures.Refused("Choose how to tag new drawings.")
+                pack = path == "/papers/pack/tags"
+                library.set_tags(number(data.get("pack" if pack else "picture")), data["tags"], scope, pack=pack)
             elif path == base + "/season":
                 # (an ornament's: [from month, day, to month, day], or null for all year)
                 library.set_season(number(data.get("picture")), data.get("season"), scope)

@@ -1903,6 +1903,21 @@ PICTURES_STYLE = """
 .stk.pages .cell img { width: 104px; height: 104px; border: 1.5px solid #111; box-shadow: 3px 4px 0 rgba(0,0,0,.25); background: #fff; object-fit: cover; }
 .stk.pages .cell.pdf img { width: auto; max-width: 100%; height: 132px; object-fit: contain; }
 .stk.pages .cell.pdf .gz { position: static; display: inline-block; margin-top: 10px; }
+.stk .cell .paper-tags, .stk .pack-tags { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stk .cell .paper-tags { display: inline-block; margin: 5px auto 0; padding: 4px 8px; min-height: 26px; border-radius: 12px;
+  font: 13px/1.25 var(--sans, sans-serif); color: #65564a; border: 1px dashed #b9ab9b; background: #fffcf6; box-shadow: none; }
+.stk .paper-tags.set, .stk .pack-tags.set, .stk .paper-tags:hover { background: #fce6dc; border: 1px solid #d6a891; color: #783717; }
+.stk .tag-editor { width: min(410px, calc(100vw - 32px)); box-sizing: border-box; padding: 22px; border-radius: 15px;
+  background: #fffdf8; color: #33271e; border: 1.5px solid #33271e; box-shadow: 0 12px 40px #21160933; overflow-wrap: anywhere; }
+.stk .tag-editor::backdrop { background: #241b1566; }
+.stk .tag-editor h2 { margin: 0 0 8px; font: bold 25px/1.2 var(--serif); }
+.stk .tag-editor label { display: flex; align-items: center; gap: 8px; padding: 10px 0; margin: 0; cursor: pointer;
+  font: 16px/1.35 var(--serif); letter-spacing: normal; color: inherit; text-transform: none; }
+.stk .tag-editor input[type=radio] { flex: none; width: 18px; height: 18px; accent-color: var(--terra); margin: 0; }
+.stk .tag-editor input[type=text] { display: block; box-sizing: border-box; width: 100%; margin: 0 0 8px; background: white; font-size: 16px; }
+.stk .tag-editor .bad { color: #9b2617; font-size: 14px; }
+.stk .tag-editor .pack-actions { justify-content: flex-end; margin-top: 20px; }
+.stk .tag-editor button[type=submit] { background: #773817; border-color: #773817; color: white; }
 .stk.pages[data-kind="papers"] .bar button.b { font-size: 14px; padding-inline: 8px; }
 .stk.pages .pack-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .stk.pages[data-kind="ornaments"] .cell img { object-fit: contain; background: #f4efe6; border-color: #d8cfbf; }

@@ -438,6 +438,9 @@ COLUMNS = [
     # (whose a pack is: a person's own, gone with them; NULL, the household's, as every pack was before: gzhub/stickers.py)
     ("sticker_packs", "owner", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
     ("picture_packs", "owner", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
+    # Paper only. NULL inherits, '' explicitly starts notes without tags.
+    ("picture_packs", "drawing_tags", "TEXT"),
+    ("pictures", "drawing_tags", "TEXT"),
     ("devices", "health", "TEXT NOT NULL DEFAULT '{}'"),  # (SCHEMA 11: gzhub/server.py's clean_health)
     ("devices", "backup_every", "TEXT NOT NULL DEFAULT 'off'"),  # (SCHEMA 13: gzhub/backups.py: off, day, week)
     # (a "connect" action's sign-in, sealed for that one Kindle by its person's browser: {service, epk, sealed}; only

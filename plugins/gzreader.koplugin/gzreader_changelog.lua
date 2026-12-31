@@ -25,6 +25,7 @@ return {
             { short = "Fewer pauses during downloads on older Kindles", text = "While a download or playback keeps the Kindle awake, the sleep timer skips extra calls to the power service. An overdue timer also waits before checking again." },
             { short = "Link freeze reports to the matching recovery", text = "The watchdog reports a freeze and its recovery together using a shared incident tag. If GZreader exits first, the report says so. Readers no longer open alerts they cannot close." },
             { short = "Keep reading while narration gets ready", text = "Large narrated books prepare their sentences and audio in the background. Hide the progress message to open the audiobook later." },
+            { short = "Choose tags for papers and PDF books", text = "In the hub’s Customization → Paper, set Pack tags or choose tags under an individual page or book. Give coloring books #coloring, keep #planner for planners or choose No tags. New drawings use the settings after the pack updates." },
         },
     },
     {

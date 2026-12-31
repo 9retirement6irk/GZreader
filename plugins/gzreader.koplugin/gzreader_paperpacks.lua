@@ -62,11 +62,11 @@ function M.groups()
                 local own = NP.get(it.ref) or NP.book(it.ref)
                 if own then
                     g.items[#g.items + 1] = setmetatable({ label = it.name ~= "" and it.name or own.label, pack = pk.slug, builtin = true,
-                        group = it.group }, { __index = own })
+                        group = it.group, tags = it.tags or pk.tags }, { __index = own })
                 end
             elseif lfs.attributes(path, "mode") == "file" then
                 local tile = M.store:tileOf(it)
-                local item = { id = "pack:" .. it.id, label = it.name ~= "" and it.name or pk.name, path = path,
+                local item = { id = "pack:" .. it.id, label = it.name ~= "" and it.name or pk.name, path = path, tags = it.tags or pk.tags,
                     tile = tile and lfs.attributes(tile, "mode") == "file" and tile or nil, w = it.w, h = it.h, pack = pk.slug, group = it.group }
                 if it.type == "pdf" then
                     -- The cover is a tile. The original is never a drawing background.
@@ -107,6 +107,22 @@ function M.tabs()
             replaces = M.BUILTIN_TABS[g.slug] }
     end
     return out
+end
+
+--- A fresh list for the new note. Recent or preselected built-in pages may
+--- come from Notepaper's own list without the hub's pack information.
+function M.tagsFor(id, item)
+    if not (item and item.pack) then
+        for _i, group in ipairs(M.groups()) do
+            for _j, paper in ipairs(group.items) do
+                if paper.id == id then return M.tagsFor(id, paper) end
+            end
+        end
+    elseif item.tags ~= nil then
+        local tags = {}
+        for tag in item.tags:gmatch("%S+") do tags[#tags + 1] = tag end
+        return tags
+    end
 end
 
 --- Every downloaded pack's papers, in the packs' order.

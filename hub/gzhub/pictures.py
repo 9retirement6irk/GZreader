@@ -67,6 +67,29 @@ KINDS = {
 SAFE_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
+def drawing_tags(value):
+    """Memos tag names, separated by a space. None inherits, an empty string opts out."""
+    if value is None or value == "":
+        return value
+    if not isinstance(value, str) or len(value) > 512:
+        raise Refused("Enter up to eight short tags.")
+    tags = []
+    for word in re.split(r"[,\s]+", value.strip()):
+        if not word:
+            continue
+        tag = word.removeprefix("#")
+        if not re.fullmatch(r"[\w/-]+", tag) or tag.endswith("-") or not re.search(r"\w", tag):
+            raise Refused("Use letters, numbers, underscores, hyphens or / in a tag.")
+        if tag not in tags:
+            tags.append(tag)
+    names = " ".join(tags)
+    if not names:
+        raise Refused("Enter a tag or choose No tags.")
+    if len(tags) > 8 or len(names.encode("utf-8")) > 160:
+        raise Refused("Use up to eight tags and keep the names under 160 bytes together.")
+    return names
+
+
 def extras(item):
     """An ornament's extras, checked: { tall (0.2–1), season ([month, day, month, day]), when, key }, only those it has."""
     out = {}
@@ -311,7 +334,7 @@ class Library:
             raise Refused("That sub-pack is gone.")
 
     def items(self, pack_id):
-        return self.db.all("SELECT id, name, type, w, h, file, tile_file, grp, meta, CASE WHEN type = 'builtin' THEN data END AS ref "
+        return self.db.all("SELECT id, name, type, w, h, file, tile_file, grp, meta, drawing_tags, CASE WHEN type = 'builtin' THEN data END AS ref "
                            "FROM pictures WHERE pack_id = ? ORDER BY pos, id", (pack_id,))
 
     @staticmethod
@@ -324,10 +347,15 @@ class Library:
         return extras(got) if isinstance(got, dict) else {}
 
     # ------------------------------------------------------------ reading
+    def tags_of(self, row):
+        if self.kind == "papers" and row["drawing_tags"] is not None:
+            return {"tags": row["drawing_tags"]}
+        return {}
+
     def index(self, scope=None):
         """The library as devices read it (a device: the household's packs and its person's own)."""
         def entry(item, group):
-            out = {"id": item["file"], "name": item["name"], "type": item["type"], "w": item["w"], "h": item["h"]}
+            out = {"id": item["file"], "name": item["name"], "type": item["type"], "w": item["w"], "h": item["h"], **self.tags_of(item)}
             if item["type"] == "builtin":
                 out["ref"] = bytes(item["ref"]).decode("ascii")  # (GZreader's own page: the Kindle draws it; no file to fetch)
             elif item["tile_file"]:
@@ -342,7 +370,7 @@ class Library:
             items = self.items(pack["id"])
             order, group_of = self.groups.for_index(pack["id"], items)
             out = {"slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"],
-                   "items": [entry(item, group_of.get(item["id"])) for item in items]}
+                   "items": [entry(item, group_of.get(item["id"])) for item in items], **self.tags_of(pack)}
             if order:
                 out["groups"] = order
             return out
@@ -356,9 +384,9 @@ class Library:
             left_out = self.left_out()
             return {"rev": self.rev(), "packs": [
                 {"id": pack["id"], "slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"], "own": pack["origin"] in ("gzreader", "gzreader-builtin"),
-                 "owner": pack["owner"], "groups": self.groups.for_page(pack["id"]),
+                 "owner": pack["owner"], "groups": self.groups.for_page(pack["id"]), **self.tags_of(pack),
                  "items": [dict({"id": item["id"], "file": "%s.%s" % (item["tile_file"] or item["file"], "png" if item["tile_file"] else item["type"]),
-                                 "name": item["name"], "group": item["grp"], "builtin": item["type"] == "builtin",
+                                 "name": item["name"], "group": item["grp"], "builtin": item["type"] == "builtin", **self.tags_of(item),
                                  "book": item["type"] == "pdf" or (item["type"] == "builtin" and bytes(item["ref"]).startswith(b"planner:"))},
                                 # (an ornament's season and its words: the page shows them and changes them)
                                 **({k: v for k, v in self.meta_of(item).items() if k in ("season", "when")} if self.what.get("extras") else {}))
@@ -526,6 +554,15 @@ class Library:
             raise Refused("Give the %s a name." % self.what["noun"])
         self.db.run("UPDATE pictures SET name = ? WHERE id = ?", (name, picture_id))
         self.bump()
+
+    def set_tags(self, target, value, scope=None, *, pack=False):
+        """Set defaults for new notes only. A paper keeps its override when moved."""
+        with self.db.lock:
+            lookup, table = (self.pack, "picture_packs") if pack else (self.picture, "pictures")
+            if self.kind != "papers" or not lookup(target, scope):
+                raise Refused("That paper or pack is gone.")
+            self.db.run("UPDATE %s SET drawing_tags = ? WHERE id = ?" % table, (drawing_tags(value), target))
+            self.bump()
 
     def set_season(self, picture_id, season, scope=None):
         """Ornament `picture_id`'s season: [from month, day, to month, day] (it may run over New Year), or None to stand

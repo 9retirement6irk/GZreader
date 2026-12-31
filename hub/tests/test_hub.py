@@ -5387,6 +5387,33 @@ class Papers(HubCase):
         rows = b"".join(b"\x00" + bytes([shade]) * width for _ in range(height))
         return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
+    def test_paper_tags(self):
+        made = self.call("/papers/pack/add", {"name": "Sketches"})[1]["made"]
+        pic = self.call("/papers/upload?pack=%d&file=rose.png" % made, raw=self.png(90, 100))[1]["made"]
+        rev = self.index()[1]["rev"]
+        p = {"pack": made, "tags": "#coloring, art, #coloring   birds/été"}
+        self.assertEqual(self.call("/papers/pack/tags", p, csrf="old")[0], 403)
+        self.assertEqual(self.call("/wallpapers/pack/tags", p)[0], 404)
+        for bad in ("#", "a b c d e f g h i", "z" * 161, "foo#bad", ["bad"], {}, False):
+            self.assertEqual(self.call("/papers/tags", {"picture": pic, "tags": bad})[0], 400)
+        self.assertEqual(self.call("/papers/tags", {"picture": pic})[0], 400)
+        self.assertEqual(self.index()[1]["rev"], rev)
+        status, page = self.call("/papers/pack/tags", p)
+        self.assertEqual((status, page["packs"][-1]["tags"]), (200, "coloring art birds/été"))
+        self.assertNotIn("tags", page["packs"][-1]["items"][0])
+        self.assertEqual(self.call("/papers/tags", {"picture": pic, "tags": ""})[0], 200)
+        index = self.index()[1]
+        self.assertGreater(index["rev"], rev)
+        self.assertEqual(index["packs"][-1]["tags"], "coloring art birds/été")
+        self.assertEqual(index["packs"][-1]["items"][0]["tags"], "")
+        dest = self.call("/papers/pack/add", {"name": "Garden"})[1]["made"]
+        self.assertEqual(self.call("/papers/move", {"picture": pic, "pack": dest})[0], 200)
+        self.assertEqual(self.index()[1]["packs"][-1]["items"][0]["tags"], "")
+        self.assertEqual(self.call("/papers/tags", {"picture": pic, "tags": None})[0], 200)
+        self.assertNotIn("tags", self.index()[1]["packs"][-1]["items"][0])
+        self.assertEqual(self.call("/papers/pack/tags", {"pack": made, "tags": None})[0], 200)
+        self.assertNotIn("tags", self.index()[1]["packs"][-2])
+
     def test_book_upload_checks(self):
         from gzhub import pictures
         pid = self.call("/papers/pack/add", {"name": "Books"})[1]["made"]
@@ -5426,6 +5453,8 @@ class Papers(HubCase):
         self.assertEqual(self.fetch(url, authz)[0], 404)
         self.assertEqual(self.fetch("/api/v1/papers/files/" + portal["file"], authz)[0], 404)
         self.hub.papers.set_owner(pid, None)
+        self.assertEqual(self.call("/papers/pack/tags", {"pack": pid, "tags": "books"})[0], 200)
+        self.assertEqual(self.call("/papers/tags", {"picture": portal["id"], "tags": "#coloring #garden"})[0], 200)
         with tempfile.TemporaryFile() as handle:
             packfile.export(self.hub, handle, "papers", pid)
             self.hub.papers.remove_pack(pid)
@@ -5433,6 +5462,8 @@ class Papers(HubCase):
             handle.seek(0)
             self.assertEqual(packfile.load(self.hub, handle)["items"], 1)
             self.assertEqual(self.fetch(url, authz)[1], pdf)
+            restored = self.index()[1]["packs"][-1]
+            self.assertEqual((restored["tags"], restored["items"][0]["tags"]), ("books", "coloring garden"))
 
     def test_sub_packs_of_papers(self):
         """Paper packs have sub-packs too (the same code as the stickers'): devices read them; a page moved into one."""
@@ -6405,6 +6436,14 @@ class PersonalPacks(HubCase):
 
     def slugs(self, kind, token):
         return [pack["slug"] for pack in self.device("/api/v1/%s/index.json" % kind, token)[1]["packs"]]
+
+    def test_a_members_paper_tags(self):
+        shared = self.call("/papers/data")[1]["packs"][0]
+        self.assertEqual(self.call("/papers/pack/tags", {"pack": shared["id"], "tags": "mine"}, client=self.maya_web)[0], 400)
+        self.assertEqual(self.call("/papers/tags", {"picture": shared["items"][0]["id"], "tags": "mine"}, client=self.maya_web)[0], 400)
+        own = self.call("/papers/pack/add", {"name": "Garden"}, client=self.maya_web)[1]["made"]
+        self.assertEqual(self.call("/papers/pack/tags", {"pack": own, "tags": "garden"}, client=self.maya_web)[0], 200)
+        self.assertEqual(self.device("/api/v1/papers/index.json", self.hers)[1]["packs"][-1]["tags"], "garden")
 
     def test_a_members_ornament_seasons(self):
         # her own ornaments' seasons, not the household's; uploaded with one

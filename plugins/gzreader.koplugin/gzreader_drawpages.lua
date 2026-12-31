@@ -513,8 +513,9 @@ function PaperList:init()
             local line
             for k, paper in ipairs(g.items) do
                 n = n + 1
-                local at = index[paper.id] or paper -- (not a paper of the list: a planner book, its item)
-                local chosen = paper.id == self.current
+                -- Two packs can use the same file with different tag settings.
+                local at = index[paper.id] or paper
+                local chosen = paper.id == self.current and (not self.chosen_item or self.chosen_item.pack == paper.pack)
                 local img = Pages.stickyTile(paper, side, n, chosen, self.colour)
                 local cell = InputContainer:new{ dimen = Geom:new{ w = cell_w, h = cell_h }, show_parent = self,
                     VerticalGroup:new{ align = "center",
@@ -525,7 +526,7 @@ function PaperList:init()
                             height_overflow_show_ellipsis = true, bold = chosen } } }
                 cell.ges_events = { TapPaper = { GestureRange:new{ ges = "tap", range = function() return cell.dimen end } } }
                 local me = self
-                function cell:onTapPaper() me:tapped(at); return true end
+                function cell:onTapPaper() me:tapped(me.create and paper.pack and paper or at); return true end
                 if type(at) == "number" then self.rows[at] = cell end
                 if (k - 1) % cols == 0 then
                     line = HorizontalGroup:new{ align = "top", HorizontalSpan:new{ width = gap } }
@@ -704,7 +705,8 @@ function PaperList:packsChanged(group, show)
     else
         self.papers = Notepaper.all()
         self.tabs = nil
-        if not Notepaper.get(self.current) then self.current, self.chosen_item = nil, nil end
+        self.chosen_item = nil
+        if not Notepaper.get(self.current) then self.current = nil end
     end
     if show then
         for _i, t in ipairs(self.tabs or Notepaper.tabs({ create = self.create })) do
@@ -808,7 +810,7 @@ end
 function PaperList:tapped(i)
     local item = type(i) == "table" and i or self.papers[i]
     if not self.window then return self:pick(i) end
-    if item.id == self.current then return end
+    if item.id == self.current and (not self.create or (self.chosen_item or self.papers[self:chosenIndex()]) == item) then return end
     self.current = item.id
     self.chosen_item = type(i) == "table" and i or nil
     self:rebuild()

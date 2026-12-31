@@ -4777,15 +4777,18 @@ function DrawScreen.show(opts)
             current = DrawScreen.lastPaper(),
             title = _("New drawing"),
             on_pick = function(id, item)
+                local tags = require("gzreader_paperpacks").tagsFor(id, item)
                 if item and item.pdf then
                     if opts.on_cancel then pcall(opts.on_cancel) end
-                    return require("gzreader_planner").send(opts.plugin, item.pdf, item.label)
+                    return require("gzreader_planner").send(opts.plugin, item.pdf, item.label, nil, tags)
                 end
                 -- a planner book (gzreader_planner): a planner of its own, not a drawing on paper
                 if type(id) == "string" and id:sub(1, 8) == "planner:" then
                     Log.info("drawing: a planner book chosen,", id)
-                    return require("gzreader_planner").choose(opts.plugin, id, opts.on_cancel)
+                    return require("gzreader_planner").choose(opts.plugin, id, opts.on_cancel, tags)
                 end
+                -- Seed only a new drawing. Later changes to its paper leave the note's tags alone.
+                if tags and opts.meta and not opts.note_actions and #(opts.meta.tags or {}) == 0 then opts.meta.tags = tags end
                 DrawScreen.setLastPaper(id)
                 Log.info("drawing: new, on paper", id)
                 local o = {}
