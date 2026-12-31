@@ -199,7 +199,7 @@ function Drawing.fromScreen(points, per_unit)
     per_unit = per_unit or Drawing.SCREEN_PER_UNIT
     local out = {}
     for i, p in ipairs(points) do
-        out[i] = { p[1] / per_unit, p[2] / per_unit, p[3], p[4] }
+        out[i] = { p[1] / per_unit, p[2] / per_unit, p[3], p[4], p[5] }
     end
     return out
 end
@@ -242,7 +242,9 @@ function Drawing.stroke(points, style)
     -- (a fourth number on a point: how far the pen was laid over there, 0..1. Memos has no
     -- such thing: kept beside the points, one each, in customData.gzTilt, for the Kindle to
     -- draw the stroke again as it was; only when some point has any)
-    local tilts, tilted = list(), false
+    -- Keep the direction of the pencil alongside its tilt. Both lists must
+    -- follow the filtered points, including when a stroke is cut in two.
+    local tilts, tilted, lean = list(), false, points[1][5] and list()
     for _i, p in ipairs(points) do
         local dx, dy = round2(p[1] - minX), round2(p[2] - minY)
         -- (repeated samples add nothing; memos' pen leaves them out too)
@@ -251,12 +253,13 @@ function Drawing.stroke(points, style)
             pts[#pts + 1] = list({ dx, dy, round2(pr) })
             local t = math.max(0, math.min(1, tonumber(p[4]) or 0))
             tilts[#tilts + 1] = round2(t)
+            if lean then lean[#pts] = round2(p[5] or 0) end
             if t > 0.005 then tilted = true end
             lastX, lastY = dx, dy
         end
     end
     return {
-        customData = tilted and { gzTilt = tilts } or nil,
+        customData = tilted and { gzTilt = tilts, gzLean = lean } or nil,
         id = Drawing.randomId(),
         type = "freedraw",
         x = round2(minX),
@@ -315,7 +318,7 @@ function Drawing.strokeAs(src, points, id)
     end
     local had = type(src.points) == "table" and src.points or {}
     local same = #had == #points
-    local pts, tilts, tilted = list(), list(), false
+    local pts, tilts, tilted, lean = list(), list(), false, points[1][5] and list()
     for j, p in ipairs(points) do
         local q = list({ round2(p[1] - minX), round2(p[2] - minY) })
         if same and type(had[j]) == "table" then
@@ -326,6 +329,7 @@ function Drawing.strokeAs(src, points, id)
         pts[j] = q
         local t = math.max(0, math.min(1, tonumber(p[4]) or 0))
         tilts[j] = round2(t)
+        if lean then lean[j] = round2(p[5] or 0) end
         if t > 0.005 then tilted = true end
     end
     local el = {}
@@ -348,6 +352,7 @@ function Drawing.strokeAs(src, points, id)
         local own = {}
         for k, v in pairs(cd) do own[k] = v end
         own.gzTilt = tilted and tilts or nil
+        own.gzLean = tilted and lean or nil
         el.customData = own
     end
     return el

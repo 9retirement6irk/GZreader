@@ -52,7 +52,7 @@ local function mix(a, b, t)
 end
 
 local function point(a, b, t)
-    return { mix(a[1], b[1], t), mix(a[2], b[2], t), mix(a[3], b[3], t), mix(a[4], b[4], t) }
+    return { mix(a[1], b[1], t), mix(a[2], b[2], t), mix(a[3], b[3], t), mix(a[4], b[4], t), mix(a[5], b[5], t) }
 end
 
 -- Copy surviving points only after the first hit. The old stroke must
@@ -65,10 +65,10 @@ local function cut(sk, st, path, reach)
         local points = run or {}
         for i = start, last do
             local p = pts[i]
-            points[#points + 1] = { p[1], p[2], p[3], p[4] }
+            points[#points + 1] = { p[1], p[2], p[3], p[4], p[5] }
         end
         if endpoint then points[#points + 1] = endpoint end
-        pieces[#pieces + 1] = { points = points, width = st.width, color = st.color, kind = st.kind,
+        pieces[#pieces + 1] = { points = points, width = st.width, color = st.color, kind = st.kind, tooth = st.tooth,
             ask = st.ask, hw = st.hw, source = st.source or st.el }
         run = nil
     end

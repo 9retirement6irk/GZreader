@@ -1379,7 +1379,7 @@ print("== pen pressure and tilt (a Kindle with a pen)")
     -- strokes
     Sketch.range = { p_seen = 0, t_seen = 0, n = 0 }
     local sk = Sketch.new{ canvas = CANVAS, per_unit = 2, pen_only = true }
-    local function pen(x, y, pr, tx) return { slot = 4, id = 4, x = x, y = y, tool = Sketch.TOOL_PEN, pressure = pr, tilt_x = tx } end
+    local function pen(x, y, pr, tx, ty) return { slot = 4, id = 4, x = x, y = y, tool = Sketch.TOOL_PEN, pressure = pr, tilt_x = tx, tilt_y = ty } end
     local function up() return { slot = 4, id = -1, tool = Sketch.TOOL_PEN, pressure = 0 } end
     local segs = {}
     local function draw(frames)
@@ -1415,7 +1415,7 @@ print("== pen pressure and tilt (a Kindle with a pen)")
     -- …with the pencil: wider from there, kept in the drawing, and read back
     sk.writing = "pencil"
     draw({ { pen(100, 600, 2048, 0) }, { pen(200, 600, 2048, 0) }, { pen(300, 600, 2048, 60) }, { pen(400, 600, 2048, 60) },
-        { pen(500, 600, 2048, 60) }, { pen(600, 600, 2048, 60) }, { up() } })
+        { pen(500, 600, 2048, 60) }, { pen(600, 600, 2048, 0, 60) }, { up() } })
     sk.writing = "pen"
     local shade = sk:live()[3]
     local first_r, last_r = segs[1][5], segs[#segs][5]
@@ -1434,6 +1434,10 @@ print("== pen pressure and tilt (a Kindle with a pen)")
     for _i, x in ipairs(back:live()) do if x.kind == "pencil" then sb = x end end
     check(sb and sb.points[1][4] == 0 and math.abs(sb.points[#sb.points][4] - shade.points[#shade.points][4]) < 0.01,
         "…and read back: an opened drawing shows the shading as wide as it was")
+    local final = shade.points[#shade.points]
+    check(final[5] > 0.5 and segs[#segs][11] == final[5] and el2.customData.gzLean
+        and #el2.customData.gzLean == #el2.points and math.abs(sb.points[#sb.points][5] - final[5]) < 0.01,
+        "turning a tilted pencil turns the contact edge live and after reopening")
     -- turned off: uniform, as a pen without pressure
     sk.pressure_on = false
     draw({ { pen(100, 700, 600) }, { pen(300, 700, 4095) }, { pen(500, 700, 4095) }, { up() } })
@@ -1770,6 +1774,70 @@ end)()
     check(table.concat(kinds, ",") == "pen,pencil,pencil" and #back.locked == 0 and not has_layer and again.files.f1 == nil and again.files.other ~= nil
         and reshown == 2,
         "a drawing with the pencil as a picture (an earlier beta's): pen, pencil, pencil; the picture and its file dropped, the strokes shown again when saved")
+end)()
+
+print("== writing widths and graphite")
+;(function()
+    for _, unit in ipairs({0.92, 1.7, 2}) do
+        local page = {fit = {per_unit = unit}, per_unit = unit * 2}
+        local distinct = true
+        for _, kind in ipairs(Sketch.TOOL_IDS) do
+            local last = 0
+            for _, size in ipairs(Sketch.WIDTHS) do
+                local w = Sketch.nibWidth(kind, size, page)
+                local r = Sketch.toolRadius(kind, Sketch.radiusFor(w, unit), 0.5)
+                if r <= last or w ~= Sketch.nibWidth(kind, size, {per_unit = unit}) then distinct = false end
+                last = r
+            end
+        end
+        check(distinct, "five distinct sizes on fitted paper, unchanged by zoom at " .. unit)
+    end
+    local opts = {canvas=CANVAS, per_unit=2}
+    local sk = Sketch.new(opts)
+    for _,kind in ipairs(Sketch.TOOL_IDS) do
+        local last, distinct = 0, true
+        for _,size in ipairs(Sketch.WIDTHS) do
+            local width = Sketch.nibWidth(kind, size)
+            local radius = Sketch.toolRadius(kind, sk:radius(width), 0.5, 0)
+            if radius <= last then distinct = false end
+            last = radius
+            sk.writing, sk.width = kind, width
+            local y = 200+#sk.strokes*25
+            run(sk, {{finger(0,150,y)}, {finger(0,230,y)}, {lift(0)}})
+        end
+        check(distinct, kind .. " has five increasing tip sizes at 300 dpi")
+    end
+    local back = Sketch.fromScene(Drawing.decode(Drawing.encode(sk:scene())), opts)
+    local same = #back.strokes == #sk.strokes
+    local phase, layers = nil, 0
+    for i,st in ipairs(back.strokes) do
+        local old = sk.strokes[i]
+        if st.kind ~= old.kind or math.abs(old.width-st.width) > 0.001 or old.tooth ~= st.tooth then same=false end
+        if st.kind == "pencil" and st.tooth ~= phase then layers,phase=layers+1,st.tooth end
+    end
+    check(same and layers==5, "wide washes and each pencil pass retain their size and grain on reopening")
+    local mid = Sketch.grainDensity("pencil",0.5,1)
+    local function coverage(weight, dx, dy, ux, uy)
+        local n = 0
+        local density = Sketch.grainDensity("pencil", weight, 1)
+        for y = 0, 63 do for x = 0, 63 do
+            if Sketch.sideHit(x, y, density, dx, dy, 1, ux / 20, uy / 20) then n = n + 1 end
+        end end
+        return n
+    end
+    local ridge = coverage(0.5, -8, 0, 1, 0)
+    check(ridge > 2 * coverage(0.5, 8, 0, 1, 0) and ridge == coverage(0.5, 0, -8, 0, 1)
+        and coverage(0.5, 0, -12, 1, 0) == 0, "side shading has a rotating dark edge and a narrow contact across the lead")
+    check(coverage(0.1, -8, 0, 1, 0) < ridge and coverage(0.9, -8, 0, 1, 0) > ridge,
+        "pressing the tilted pencil fills in more of the tooth")
+    local first,both,edge=0,0,0
+    for y=0,80 do for x=0,80 do
+        local hit = Sketch.grainHit(x,y,mid,0,32)
+        if hit then first=first+1 end
+        if hit or Sketch.grainHit(x+85,y+98,mid,0,32) then both=both+1 end
+        if Sketch.grainHit(x,y,mid,900,32) then edge=edge+1 end
+    end end
+    check(first>500 and both>first and both<6200 and edge<first/4, "a second shading pass deepens a soft-edged patch")
 end)()
 
 -- the pencil's grain
