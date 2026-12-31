@@ -1676,7 +1676,7 @@ local function pageClass()
                     local ink = card.selected and white or black
                     local themed = a.id == "lastcard" or page.room and page.room.kind == "propertysets"
                     local painted = themed and bh >= S(74) and require("gzreader_cardart").draw(bb,bx+gap,by+gap,bw-2*gap,bh-2*gap,
-                            rank,suit,a.suits,a.id=="lastcard")
+                            rank,suit,a.suits,a.id=="lastcard",a)
                     if not painted and (suit == "" or bh < S(47)) then
                         line(rank .. suit:sub(1, 1), bx, by + math.floor(bh / 2), math.min(S(17), bh * 0.58), ink)
                     elseif not painted then

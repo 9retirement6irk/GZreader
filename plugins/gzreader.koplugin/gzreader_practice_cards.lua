@@ -313,7 +313,7 @@ local function market(P,s,act)
         {{type="hand",suits=s.custom_suits or themes[s.theme],cards=cards},P.text("Home / Shop / Park"),{type="sheet",cols={{t="You"},{t="Computer"}},rows=rows}})
 end
 
-local RENT, BID = 13, 14
+local RENT, BID, BANK_VALUE = 13, 14, 2
 local function districtCounts(plots)
     local counts, complete = {}, 0
     for _,card in ipairs(plots) do counts[card]=(counts[card] or 0)+1 end
@@ -343,7 +343,7 @@ function C.propertysets(P,s,act)
         local complete=districtCounts(s.plots[p])
         local _,target=districtCounts(s.plots[other])
         if bank or (card==BID and (s.cash[p]<2 or not target)) then
-            s.cash[p]=s.cash[p]+2
+            s.cash[p]=s.cash[p]+BANK_VALUE
             return "banked a card"
         elseif card==RENT then
             local paid=math.min(1+complete,s.cash[other])
@@ -394,7 +394,8 @@ function C.propertysets(P,s,act)
     local note=s.reply and "Computer "..s.reply or "Home / Shop / Park"
     return P.view(s,status,
         "Play one card each turn. A building scores one. Home, Shop and Park together score five extra. A leftover pair scores one extra. Bank any card for two coins (one point). Rent takes one coin plus one per complete district, up to their balance. Bid pays two coins for their newest building outside a set, or banks if impossible. Most points after 12 turns wins.",
-        {{type="hand",suits=s.custom_suits or themes[s.theme],cards=cards},P.text(note),{type="sheet",cols={{t="You"},{t="Computer"}},rows=rows}},
+        {{type="hand",suits=s.custom_suits or themes[s.theme],cards=cards,
+          bank_value=BANK_VALUE,banking=s.banking,rent=1+districtCounts(s.plots[1])},P.text(note),{type="sheet",cols={{t="You"},{t="Computer"}},rows=rows}},
         {P.button("bank",s.banking and "Cancel" or "Bank a card")})
 end
 

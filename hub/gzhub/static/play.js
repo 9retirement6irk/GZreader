@@ -1758,7 +1758,7 @@
       } else if (classic) {
         standardCard(card, c, fish);
       } else if (themed) {
-        window.cardArt(card, c.t, c.suit, a.suits || [], t.kind === "lastcard");
+        window.cardArt(card, c.t, c.suit, a.suits || [], t.kind === "lastcard", a);
       } else {
         var action = a.id === "discard" && /^(\d+) (.+)$/.exec(c.t);
         card.appendChild(el("strong", null, action ? action[1] : c.t));
@@ -1781,9 +1781,13 @@
     head.appendChild(el("th"));
     a.cols.forEach(function (c) { head.appendChild(el("th", (c.me ? "me" : "") + (c.turn ? " turn" : ""), c.me ? "You" : c.t)); });
     table.appendChild(head);
-    a.rows.forEach(function (r) {
+    a.rows.forEach(function (r, row) {
       var tr = el("tr", (r.bold ? "bold" : "") + (r.rule ? " rule" : ""));
-      tr.appendChild(el("th", null, r.t));
+      var heading = el("th", null, r.t);
+      if (t.kind === "propertysets" && row < 4 && window.cardArt) {
+        heading.style.borderLeft = "8px solid " + window.cardArt.districts[row];
+      }
+      tr.appendChild(heading);
       r.cells.forEach(function (c, i) {
         var td = el("td", a.cols[i] && a.cols[i].me ? "me" : null);
         if (c.act) {

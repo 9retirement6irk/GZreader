@@ -744,14 +744,27 @@ body:has(.gbback) { overflow: hidden; }
 .play .tletters [aria-pressed=true] { color: white; background: #1c5fa8; }
 .play .tletters .blocked { background: #222; }
 
-/* Tinted engraved decks. The outer ring, independent of suit, marks playable cards. */
+/* Illustrated decks. The outer ring, independent of suit, marks playable cards. */
 .play .thand.illustrated { gap: .7rem .45rem; max-width: 37rem; }
 .play .thand.illustrated .tcard {
   display: block; flex: none; background: #fffbec; border: 0; min-width: 0; min-height: 0;
   width: min(6.8rem, calc((100% - 1.8rem) / 5)); height: auto; padding: 0; border-radius: 7%;
   box-shadow: 0 0 0 1px #4446, 0 3px 4px #0002;
 }
-.play .thand.illustrated.propertysets .tcard { width: min(7.5rem, calc((100% - 1.35rem) / 4)); }
+.play .thand.illustrated.propertysets {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 8.5rem)); gap: .8rem; padding: .25rem; margin-block: .4rem;
+}
+.play [data-board=propertysets] > .note { text-align: center; margin: .4rem 0; }
+.play .thand.illustrated.propertysets .tcard {
+  width: 100%; background: #fffefa;
+  box-shadow: 0 0 0 1px #0004, 0 2px 3px #0002;
+}
+.play .thand.illustrated.propertysets button.tcard { box-shadow: 0 0 0 1px #14181e, 0 3px 0 #14181e; }
+.play .thand.illustrated.propertysets button.tcard:active { transform: translateY(2px); }
+@container (max-width: 30rem) {
+  .play .thand.illustrated.propertysets { grid-template-columns: repeat(2, minmax(0, 8rem)); }
+  .play [data-board=propertysets] table.tsheet :is(th, td) { padding-block: 2px; }
+}
 .play .thand.illustrated svg { width: 100%; display: block; }
 .play .thand.illustrated button.tcard { box-shadow: 0 0 0 2px #0c6cba, 0 4px 4px #0004; }
 .play .thand.illustrated button.tcard:hover { transform: translateY(-3px); }

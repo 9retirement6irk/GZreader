@@ -1741,15 +1741,21 @@ class Tables(PlayCase):
         s = rules.new(2, {}, rng)
         rules.act(s, 0, "startgame", None, rng)
         s.update(plots=[[3, 4, 5], [6, 0, 1, 2]], hands=[[12, 13, 3, 4], [0, 3, 5, 6]])
+        hand = rules.view(s, 0, ["A", "B"])["areas"][0]
+        self.assertEqual((hand["bank_value"], hand["rent"], hand["banking"]), (2, 2, False))
+        self.assertNotIn("bank_value", rules.view(s, None, ["A", "B"])["areas"][0])
         rules.act(s, 0, "play:0", None, rng)
         self.assertEqual(s["cash"], [4, 0])
         rules.act(s, 1, "bank", None, rng)
+        self.assertTrue(rules.view(s, 1, ["A", "B"])["areas"][0]["banking"])
+        self.assertFalse(rules.view(s, 0, ["A", "B"])["areas"][0]["banking"])
         rules.act(s, 1, "play:0", None, rng)
         rules.act(s, 0, "play:1", None, rng)
         self.assertEqual(s["cash"], [2, 4])
         self.assertEqual(s["plots"], [[3, 4, 5, 6], [0, 1, 2]])
         # A room dealt before the update is still playable.
         old = dict(n=2, setting=False, theme=s["theme"], turn=0, plots=[[], []], market=[1, 2, 3, 4], deck=[5])
+        self.assertNotIn("bank_value", rules.view(old, 0, ["A", "B"])["areas"][0])
         rules.act(old, 0, "buy:2", None, rng)
         self.assertEqual(old["plots"][0], [3])
 
