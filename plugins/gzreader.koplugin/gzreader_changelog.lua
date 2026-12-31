@@ -24,6 +24,7 @@ return {
             { short = "Check free space before preparing narration", text = "GZreader checks the space for a new audiobook or a smaller narrated EPUB before reading the sentence timings. A final check accounts for tracks already copied. A failed copy leaves the original book in place." },
             { short = "Fewer pauses during downloads on older Kindles", text = "While a download or playback keeps the Kindle awake, the sleep timer skips extra calls to the power service. An overdue timer also waits before checking again." },
             { short = "Link freeze reports to the matching recovery", text = "The watchdog reports a freeze and its recovery together using a shared incident tag. If GZreader exits first, the report says so. Readers no longer open alerts they cannot close." },
+            { short = "Keep reading while narration gets ready", text = "Large narrated books prepare their sentences and audio in the background. Hide the progress message to open the audiobook later." },
         },
     },
     {

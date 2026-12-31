@@ -95,7 +95,8 @@ function RS.stopper(plugin, ui)
     return function()
         local was = false
         local okn, N = pcall(require, "gzreader_narration")
-        if okn and N.current and N.current.playing and (not ui or N.current.ui == ui) then
+        local reader = okn and ((N.current and N.current.playing and N.current) or (N.pending and N.pending.autoplay and N.pending))
+        if reader and (not ui or reader.ui == ui) then
             N.stop("the sleep timer")
             was = true
         end

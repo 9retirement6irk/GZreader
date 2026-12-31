@@ -22672,7 +22672,7 @@ print("Messages on the bar across the top (gzreader_noticebar.lua): waits, notic
     if ok_dl then ok_dl, miss_dl = uses("gzreader_print.lua", "local msg = " .. M .. '_("Looking for printers on this Wi-Fi…") })') end
     if ok_dl then ok_dl, miss_dl = uses("gzreader_house.lua", "local msg = " .. M .. '_("Looking for Home Assistant on this Wi-Fi…") })') end
     if ok_dl then ok_dl, miss_dl = uses("main.lua", "local busy = " .. M .. '_("Saving diagnostic log…"), timeout = 0 })', "local busy = " .. M .. '_("Preparing the diagnostic log…"), timeout = 0 })') end
-    if ok_dl then ok_dl, miss_dl = uses("gzreader_narratedopen.lua", "local wait = " .. M .. '_("Getting the narration ready…"), held = true })') end
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_narratedopen.lua", 'local wait = require("gzreader_noticebar").progress{', 'title = _("Getting the narration ready…")') end
     check(ok_dl, "on the bar: the dictionary and the word lists downloaded, calendar links checked, printers and Home Assistant looked for, the diagnostic log saved, a narration got ready "
         .. tostring(miss_dl or ""))
     local ok_far, miss_far = uses("gzreader_bo_upload.lua", 'dialog = require("gzreader_noticebar").progress{\n                title = #books > 1 and T(_("Uploading “%1” to BookOrbit (%2 of %3)…")')
@@ -26851,6 +26851,27 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         getTextFromXPointers = function(_d, a, _b, draw) if draw then shown[#shown + 1] = a end end,
         clearSelection = function() end }
     local ui = { document = doc, dialog = {}, handleEvent = function() end }
+    do
+        local async = require("gzreader_async")
+        local background, work, complete = async.background
+        async.background = function(fn, cb) work, complete = fn, cb end
+        N.books[epub] = nil
+        local queued = N.play(ui)
+        async.background = background
+        check(queued and work and N.pending and not N.current and #played == 0, "play returns before the sentences are loaded")
+        local packed = work()
+        check(N.playingIn(ui), "a pending Play can be stopped from the reading controls")
+        N.stop("closed during preparation")
+        complete(packed)
+        check(not N.pending and not N.current and #played == 0, "a late worker result cannot play in a closed reader")
+        N.books[epub] = nil
+        async.background = function(fn, cb) work, complete = fn, cb end
+        N.play(ui)
+        async.background = background
+        local stopped = require("gzreader_readsleep").stopper({}, ui)()
+        complete(packed)
+        check(stopped and not N.playingIn(ui) and #played == 0, "the sleep timer also cancels playback that is still loading")
+    end
     local ok = N.play(ui)
     local cur = N.current
     check(ok and cur and cur.i == 1 and played[1] == 0 and shown[1] == "/body/DocFragment[1]/c1s1/text().0",
@@ -26984,7 +27005,18 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
     local opened_ab
     AB.open = function(_p, b) opened_ab = b end
     plugin.store.narration_at = { [epub] = { i = 3, at = os.time() + 5 } }
-    local listened = Open.listen(epub)
+    local listened
+    do
+        local async = require("gzreader_async")
+        local background, work, complete = async.background
+        async.background = function(fn, cb) work, complete = fn, cb end
+        listened = Open.listen(epub)
+        check(listened and work and not opened_ab and Open.listening == epub and not Open.listen(epub),
+            "Listen returns before making the audiobook and refuses a second copy")
+        async.background = background
+        complete(work())
+        check(not Open.listening, "Listen releases the job before opening the player")
+    end
     local abook = opened_ab
     local copy = abook and (abook.dir .. "/" .. abook.files[1])
     check(listened and abook and abook.id == Open.idFor(epub) and copy and lfs.attributes(copy, "size") == lfs.attributes(PLUGIN .. "/../../tools/gzreader/tests/media/narration.mp3", "size")
@@ -27054,7 +27086,17 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         Open.freeBytes = function() return 10 ^ 10 end
         local over
         local dir = AB.dir(plugin, Open.idFor(epub2))
-        local started = Open.startSlim(plugin, epub2, { on_done = function(ok, err) over = { ok, err } end })
+        local started
+        do
+            local async = require("gzreader_async")
+            local background, work, complete = async.background
+            async.background = function(fn, cb) work, complete = fn, cb end
+            started = Open.startSlim(plugin, epub2, { on_done = function(ok, err) over = { ok, err } end })
+            async.background = background
+            check(work and Open.slimming and Open.slimming.preparing and not lfs.attributes(dir .. "/slim.plan")
+                and not Open.startSlim(plugin, epub2, {}), "Move it returns before the plan is built and reserves the job")
+            complete(work())
+        end
         local plan = read(dir .. "/slim.plan") or ""
         check(started == true and Open.slimming and Open.slimming.path == epub2 and ran[#ran]:find("gzreader_slimepub.lua", 1, true)
             and ran[#ran]:find(dir .. "/slim.plan", 1, true) and ran[#ran]:find("nice -n 19", 1, true)
@@ -27242,7 +27284,7 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         check(Open.onWalkman(plugin, lib .. "/plain.epub") == false, "a book without narration: not on the walkman")
         local dsrc = io.open(PLUGIN .. "/gzreader_download.lua"):read("*a")
         local fsrc = io.open(PLUGIN .. "/gzreader_abfolder.lua"):read("*a")
-        check(dsrc:find('require("gzreader_narratedopen").onWalkman(plugin, dest_path)', 1, true) and fsrc:find('require("gzreader_narratedopen").scan(plugin)', 1, true),
+        check(dsrc:find('Open.onWalkman(plugin, dest_path, function(added)', 1, true) and fsrc:find('require("gzreader_narratedopen").scan(plugin)', 1, true),
             "…a narrated book downloaded goes on the walkman, and the Kindle's are looked for at start")
         plugin.libraryDir = saved_lib
         Folder.writeStub = saved_ws

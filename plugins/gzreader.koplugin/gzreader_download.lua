@@ -225,9 +225,12 @@ function Download.start(plugin, book, dest_path, on_done, from_queue, token_read
             pcall(function() require("gzreader_layout").schedule(plugin, 60) end)
             -- (a narrated book: an audiobook on the walkman too, gzreader_narratedopen.lua)
             UIManager:nextTick(function()
-                pcall(function() require("gzreader_narratedopen").onWalkman(plugin, dest_path) end)
-                -- (and a lot of narration inside it moved beside it, so it opens quickly)
-                pcall(function() require("gzreader_narratedopen").afterDownload(plugin, dest_path) end)
+                pcall(function()
+                    local Open = require("gzreader_narratedopen")
+                    Open.onWalkman(plugin, dest_path, function(added)
+                        if added then Open.afterDownload(plugin, dest_path) end
+                    end)
+                end)
             end)
         else
             if result_err == "cancelled" or tostring(result_err):match("^http_4") then os.remove(part) end
