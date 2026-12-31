@@ -731,7 +731,6 @@ end
 --- Play the narration of the book open in `ui` from the page shown (or from
 --- sentence `from`).
 local function playPrepared(ui, book, from)
-    pcall(Narration.prune)
     local self = setmetatable({ ui = ui, book = book, playing = true }, Player)
     self.ticker = function() self:tick() end
     local i = from or self:firstOnPage()
@@ -762,11 +761,11 @@ function Narration.stop(why)
     if Narration.current then Narration.current:stop(why) end
 end
 
-function Narration.withBook(ui, ready)
+function Narration.withBook(ui, ready, autoplay)
     local doc = ui.document
     local path = doc.file
     if Narration.books[path] ~= nil then return ready(Narration.books[path] or nil) end
-    local request = { ui = ui }
+    local request = { ui = ui, autoplay = autoplay }
     Narration.pending = request
     require("gzreader_narrationwork").run(path, function()
         local book = Narration.load(path)
@@ -793,9 +792,10 @@ function Narration.play(ui, from)
     end
     Narration.withBook(ui, function(book)
         if not book then return finish(false, "none") end
+        pcall(Narration.prune)
         local started, reason, value = playPrepared(ui, book, from)
         if reason ~= "copy" then return finish(started, reason, value) end
-        local request = { ui = ui }
+        local request = { ui = ui, autoplay = true }
         Narration.pending = request
         require("gzreader_narrationwork").run(path, function()
             return Narration.audioFile(book, book.pars[value].audio)
@@ -806,7 +806,7 @@ function Narration.play(ui, from)
             if not file then return finish(false, "audio") end
             finish(playPrepared(ui, book, value))
         end, function() return Narration.pending == request end)
-    end)
+    end, true)
     queued = true
     return ok, why, fmt
 end
@@ -821,7 +821,7 @@ end
 function Narration.convert(ui, book, audio, from)
     if Narration.converting then return false end
     local Audiobook = require("gzreader_audiobook")
-    local file = Narration.audioFile(book, audio)
+    local file = Narration.audioFile(book, audio, true)
     local dir, name = tostring(file or ""):match("^(.*)/([^/]+)$")
     if not dir or not Narration.needsConversion(file) then return false end
     local tracks = { { file = name } }
@@ -875,8 +875,9 @@ Narration.couldnt = couldnt
 
 --- Read aloud's tap in a narrated book: the narration from this page, or stopped.
 function Narration.toggle(ui)
-    if Narration.pending and Narration.pending.ui == ui then
+    if Narration.pending and Narration.pending.autoplay and Narration.pending.ui == ui then
         Narration.stop("cancelled while preparing")
+        pcall(function() require("gzreader_readsleep").stoppedByYou() end)
         return false
     end
     local cur = Narration.current
@@ -893,6 +894,7 @@ end
 
 --- Whether the narration is playing in `ui`.
 function Narration.playingIn(ui)
+    if Narration.pending and Narration.pending.autoplay and Narration.pending.ui == ui then return true end
     local cur = Narration.current
     return cur ~= nil and cur.playing == true and cur.ui == ui
 end

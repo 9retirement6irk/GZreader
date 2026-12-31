@@ -26803,10 +26803,17 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         async.background = background
         check(queued and work and N.pending and not N.current and #played == 0, "play returns before the sentences are loaded")
         local packed = work()
+        check(N.playingIn(ui), "a pending Play can be stopped from the reading controls")
         N.stop("closed during preparation")
         complete(packed)
         check(not N.pending and not N.current and #played == 0, "a late worker result cannot play in a closed reader")
         N.books[epub] = nil
+        async.background = function(fn, cb) work, complete = fn, cb end
+        N.play(ui)
+        async.background = background
+        local stopped = require("gzreader_readsleep").stopper({}, ui)()
+        complete(packed)
+        check(stopped and not N.playingIn(ui) and #played == 0, "the sleep timer also cancels playback that is still loading")
     end
     local ok = N.play(ui)
     local cur = N.current
