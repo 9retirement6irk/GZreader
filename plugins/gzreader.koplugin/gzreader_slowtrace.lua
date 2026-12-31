@@ -176,12 +176,14 @@ local function done(what, ...)
             local file = info.source:match("^@.*/([%w_-]+%.lua)$") or info.source:match("^@([%w_-]+%.lua)$") or "?"
             where = string.format("slowest handler %s:%d (%.1f s)", file, info.linedefined, time.to_s(longest))
         end
-        if what == "scheduled work" and S.slowest_task and where == "" then
-            -- (no profiler: at least the task that took the longest)
+        if what == "scheduled work" and S.slowest_task then
             local fn, took = S.slowest_task[1], S.slowest_task[2]
             local info = type(fn) == "function" and debug.getinfo(fn, "S") or {}
-            where = string.format("slowest task %s:%s (%.1f s)", clean(tostring(info.short_src or "?")),
-                tostring(info.linedefined or "?"), time.to_s(took)) .. bookPhases()
+            local late = S.slowest_task[3]
+            local delay = late and string.format(", started %.1f s late", time.to_s(late)) or ""
+            local task = string.format("slowest task %s:%s (%.1f s%s)", clean(tostring(info.short_src or "?")),
+                tostring(info.linedefined or "?"), time.to_s(took), delay) .. bookPhases()
+            where = where ~= "" and (task .. " | " .. where) or task
         end
         Log.warn(string.format("slow: %s took %d s (%.1f s CPU, memory %s)%s", what, wall, cpu, memory(),
             where ~= "" and (": " .. where:gsub("\n", " | ")) or ""))
