@@ -1,4 +1,4 @@
-**Package:** `gzreader-kindlepw2-<version>.zip`, for touch Kindles from the Paperwhite 2 on with firmware **5.16.2 or older** (tested on the Paperwhite 3).
+**Package:** `gzreader-kindlepw2-<version>.zip`, for touch Kindles from the Paperwhite 2 on with firmware **5.16.2.1.1 or older** (tested on the Paperwhite 3).
 
 On firmware **5.16.3 or newer**, use the [`kindlehf` package](Install-Kindle-HF) instead. The firmware version is in Settings → Device Options → Device Info.
 

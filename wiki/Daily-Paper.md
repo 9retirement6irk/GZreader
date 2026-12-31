@@ -6,6 +6,9 @@ The **daily paper** is a small newspaper GZreader makes for you each morning fro
 
 **Read the paper** and **Fetch now** are at the top. Below them, **Feeds** holds sources and browser setup, **Stories** holds story order, whole stories, AI and pictures, and **Reading** holds type, calendar events and weather.
 
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/daily-settings.png" alt="Daily paper settings on a Scribe with the hub making the paper" width="280">
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/daily-stories.png" alt="Stories with the household order and whole stories greyed out" width="280">
+
 After check-in, **Made on hub** means the [device hub](#made-on-the-hub) chooses the built-in feeds. That option is grey, as are **Story order** if the household sets it and **Whole stories** if the hub turns it off. You can still add personal feeds. Your Kindle keeps your own choices for when it makes the paper itself.
 
 Open **Home and tabs** inside Daily paper to choose where the paper appears. **Headlines as a row on Home** adds a strip of headlines above your books.

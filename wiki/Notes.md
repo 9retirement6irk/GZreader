@@ -1,5 +1,7 @@
 Your [Memos](https://usememos.com) notes on the device: sticky notes, checklists, drawings and a journal.
 
+To protect Notes with a six-digit passcode, open **Settings → Sleep and wallpaper → [Lock screen](Settings#lock-screen) → Notes only**.
+
 ## Connecting
 
 Open the **Notes** tab and choose **Connect with QR code** (then enter your Memos address and an access token on your phone), or connect by typing. Memos with single sign-on works too. Settings → Accounts and services → Notes has the connection.
@@ -39,6 +41,8 @@ On touch Kindles the editor formats as you type, like Memos' web editor. A bar a
 - **Drafts** keep your words, visibility and space. If writing a draft fails, the editor tries again while the note stays open. **Back** saves; **✕** asks first.
 
 ## Drawing
+
+<img src="https://raw.githubusercontent.com/9retirement6irk/GZreader/main/docs/screenshots/colour/drawing.png" alt="Drawing tools and a sample sketch on the canvas" width="280">
 
 If you edit a drawing while it is uploading, GZreader uses the attachment ID returned by Memos. If the ID is unavailable, it checks the original filename on that note. If more than one attachment matches, the edit stays queued.
 
