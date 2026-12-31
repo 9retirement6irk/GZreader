@@ -425,6 +425,10 @@ sec "device hub: Sleep and wallpaper in a browser (each person's, set for all th
 python3 -I "$REPO/hub/tests/test_sleepwall_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
+sec "device hub: the Daily paper editor in a browser (household drafts, preview and save)"
+python3 -I "$REPO/hub/tests/test_dailypaper_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
+[ "${PIPESTATUS[0]}" -eq 0 ] || fail
+
 sec "device hub: the Papers and Wallpapers pages in a browser (packs, your own pictures made to fit, dragging with the mouse)"
 python3 -I "$REPO/hub/tests/test_papers_browser.py" 2>&1 | grep -E "FAIL|passed|skipped|Error" | tail -20
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail

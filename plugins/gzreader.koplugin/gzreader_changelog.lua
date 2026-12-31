@@ -18,6 +18,7 @@ return {
             { short = "Erase stickers, text and shapes", text = "Sweep the eraser over stickers, text boxes and shapes in drawings. One Undo restores the whole pass, including any ink you erased." },
             { short = "Notebook ink and tool sizes", text = "Each writing tool remembers its size. Pencil shading follows tilt and pressure. Live colour keeps writing and erasing in pen mode without flashing a block after a pause." },
             { short = "Your own PDF planners and coloring books", text = "In the hub’s Customization → Paper, use Upload books. Download the pack in Paper → + Packs, then choose a cover when starting a new drawing. Each copy keeps the PDF’s links and its own handwriting." },
+            { short = "Preview your household’s daily paper before saving", text = "Under Customization → Daily paper on the hub, choose delivery, sources, stories and AI settings in five tabs. Try your changes in a preview or discard them before they reach anyone’s Kindle." },
         },
     },
     {

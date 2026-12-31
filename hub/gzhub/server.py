@@ -388,14 +388,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         get = self.command in ("GET", "HEAD")
         if path == "/healthz" and get:
             return self.reply(200, "ok", "text/plain; charset=utf-8")
-        font = re.fullmatch(r"/static/fonts/([a-z0-9-]+\.woff2)", path)
+        font = re.fullmatch(r"/static/fonts/([a-z0-9-]+\.(woff2|ttf))", path)
         if font and get:
-            # the pages' own fonts (Lora and Patrick Hand, under the SIL Open Font License): also before signing in
+            # The pages' own fonts (SIL Open Font License), also before signing in.
             where = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "fonts", font.group(1))
             if not os.path.isfile(where):
                 return self.reply(404, "Not found", "text/plain; charset=utf-8")
             with open(where, "rb") as handle:
-                return self.reply(200, handle.read(), "font/woff2", cache="public, max-age=604800")
+                return self.reply(200, handle.read(), "font/" + font.group(2), cache="public, max-age=604800")
         if path.startswith("/api/"):
             return self.api(path)
         if get and webapp.serve(self, path):
@@ -1083,12 +1083,17 @@ class RequestHandler(BaseHTTPRequestHandler):
                                                             "%s/paper/%d/preview?again=1" % (config.prefix, person["id"])), pictures=True)
         if not user["is_admin"]:
             return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        from . import papereditor
+        if get and path in papereditor.ASSETS:
+            name, mime = papereditor.ASSETS[path]
+            with open(os.path.join(os.path.dirname(__file__), "static", name), "rb") as asset:
+                return self.reply(200, asset.read(), mime)
         if path == "/dailypaper/preview" and get:
             edition, why, making = P.preview("household", [], {"ai": True}, restart=self.query.get("again") == "1")
             return self.reply(200, pages.paper_preview_page(config, user, session["csrf"], "The household's paper", config.prefix + "/dailypaper",
                                                             "Back to Daily paper", edition, making, why, "dailypaper",
                                                             config.prefix + "/dailypaper/preview?again=1"), pictures=True)
-        if path == "/dailypaper/settings" and not get:
+        if path in ("/dailypaper/settings", "/dailypaper/preview", "/dailypaper/prompts") and not get:
             data = self.form()
             if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
                 return self.reply(403, pages.message(config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
@@ -1116,7 +1121,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             # (the sections its AI writes: a row each; a form from a page before them leaves them as they were)
             ai_sections = [{"name": data.get("a_name_%d" % i) or "", "prompt": data.get("a_prompt_%d" % i) or "", "on": data.get("a_on_%d" % i) == "1"}
                            for i in range(12) if (data.get("a_name_%d" % i) or "").strip()] if switches else P.settings()["ai_sections"]
-            P.save({"on": data.get("on") == "1", "ahead": data.get("ahead") == "1", "hour": num("hour"), "full": data.get("full") == "1",
+            draft = dailypaper.clean_settings({
+                    "on": data.get("on") == "1", "ahead": data.get("ahead") == "1", "hour": num("hour"), "full": data.get("full") == "1",
                     "per_feed": num("per_feed"), "per_section": num("per_section"), "feeds": feeds, "sources": sources, "ai_sections": ai_sections,
                     # (the order and choice of stories, and what the hub's AI is asked: dailypaper.clean_settings keeps them to known shapes)
                     "order": data.get("order"), "lead_words": data.get("lead_words") or "", "lead_household": data.get("lead_household") == "1",
@@ -1124,6 +1130,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "ai_pick": data.get("ai_pick") == "1",
                     "editor_notes": data.get("editor_notes") or "", "summary_length": data.get("summary_length"),
                     "summary_style": data.get("summary_style"), "summary_notes": data.get("summary_notes") or ""})
+            if path == "/dailypaper/prompts":
+                return self.json(200, papereditor.prompts(draft))
+            if path == "/dailypaper/preview":
+                if bad or not draft["on"]:
+                    return self.json(400, {"error": "Check your feed addresses and turn on hub delivery to preview."})
+                edition, why, making = P.preview("draft:%d" % user["id"], [], {"ai": True}, draft=draft)
+                return self.json(200, papereditor.preview(edition, why, making))
+            P.save(draft)
             if data.get("paper_model_form") == "1":
                 # (the model the hub's AI writes the paper with: AI → Settings' own, shown on this page too)
                 a = self.hub.ai.settings()
@@ -1170,8 +1184,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         a = g.settings()
         kept = g.models(a) if ai else None
         models = {"listed": kept["models"] if kept else None, "priced": a["prices"], "chosen": a["paper_model"], "hub": g.model(a)} if ai else None
-        return self.reply(200, pages.dailypaper_page(self.hub.config, user, session["csrf"], s, ai, readers, notice, error,
-                                                     written=written, day_text=dailypaper.date_text(day), models=models))
+        from . import papereditor
+        return self.reply(200, papereditor.page(self.hub.config, user, session["csrf"], s, ai, readers, notice, error,
+                                                written, dailypaper.date_text(day), models), policy=papereditor.POLICY)
 
     def paper_action(self, user, session, person_id, action, data):
         db = self.hub.db

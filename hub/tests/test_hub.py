@@ -3440,14 +3440,14 @@ class AiModels(HubCase):
         self.assertNotIn('id="dp-paper-model"', self.web.get("/dailypaper")[1])
         self.settings(on="1", key="sk-test")
         page = html.unescape(self.web.get("/dailypaper")[1])
-        part = page[page.index("The AI editor"):]
+        part = page[page.index('id="panel-editor"'):]
         self.assertIn('<select id="dp-paper-model" name="paper_model"><option value="" selected>The hub\'s model (claude-haiku-5-5)</option>', part)
         self.assertIn("Claude Haiku 5.5 · $0.10 in, $0.50 out", part)
         # saved with the page's form: the AI settings' own
         self.web.post("/dailypaper/settings", {"csrf": self.web.csrf(), "on": "1", "paper_model_form": "1", "paper_model": "claude-fable-5-2"})
         self.assertEqual(self.hub.ai.settings()["paper_model"], "claude-fable-5-2")
         page = html.unescape(self.web.get("/dailypaper")[1])
-        self.assertIn("puts papers in order (claude-fable-5-2).", page)
+        self.assertIn("Hub AI on", page)
         self.assertIn('<option value="claude-fable-5-2" selected>', page)
         self.assertIn("set the daily paper's AI model (claude-fable-5-2).", "\n".join(r["text"] for r in self.hub.db.activity()))
         # the AI settings show the same
@@ -3979,11 +3979,35 @@ class DailyPaperOnHub(HubCase):
             time.sleep(0.2)
         return status, html.unescape(text), headers
 
+    def test_draft_preview_and_prompts_are_private_and_never_save(self):
+        member = Client(self.port)
+        member.post("/login", {"username": "maya", "password": "another long password"})
+        for path in ("/dailypaper/preview", "/dailypaper/prompts"):
+            self.assertEqual(member.post(path, {"csrf": member.csrf()})[0], 404)
+            self.assertEqual(self.web.post(path, {"csrf": "expired"})[0], 403)
+        self.assertEqual(member.get("/dailypaper/editor.js")[0], 404)
+        settings = self.hub.paper.settings()
+        form = {"csrf": self.web.csrf(), "on": "1", "switches": "1", "ai_pick": "1", "editor_notes": "Local news first.",
+                "paper_model_form": "1", "paper_model": "stand-in", "per_feed": "2"}
+        text = self.web.post("/dailypaper/prompts", form)[1]
+        self.assertIn("Local news first.", json.loads(text)[0])
+        self.assertIn("Select a source", json.loads(self.web.post("/dailypaper/preview", form)[1])["error"])
+        self.assertFalse(self.fetched)
+        form.update(f_url_0="local.example.com/rss", f_on_0="1", f_name_0="My local feed")
+        status, text, headers = self.web.post("/dailypaper/preview", form)
+        self.assertEqual((status, headers["Content-Type"]), (200, "application/json"))
+        self.assertEqual(json.loads(text)["stories"][0]["title"], "Fair on Saturday")
+        self.assertNotIn("/rss", text)
+        self.assertEqual(self.hub.paper.settings(), settings)
+        self.assertFalse(self.hub.ai.settings()["paper_model"])
+        self.assertFalse(self.service.seen)
+        self.assertIn("no feeds ticked", self.preview("/dailypaper/preview")[1])
+
     def test_household_settings_and_previews(self):
         member = Client(self.port)
         member.post("/login", {"username": "maya", "password": "another long password"})
         page = html.unescape(self.web.get("/dailypaper")[1])
-        for part in ("Make the paper on the hub", "Make it ahead each morning", "Whole stories", "The household's own feeds", "Preview the household's paper",
+        for part in ("Make the paper on the hub", "Prepare each morning", "Fetch full articles", "Household feeds", "Preview paper",
                      'href="/dailypaper"'):
             self.assertIn(part, page)
         self.assertEqual(member.get("/dailypaper")[0], 404)
@@ -4055,7 +4079,7 @@ class DailyPaperOnHub(HubCase):
         page = html.unescape(self.web.get("/dailypaper")[1])
         self.assertIn("Sources", page)
         self.assertIn('name="switches" value="1"', page)
-        for part in ('name="src_bbc-world" value="1">', 'name="src_hn" value="1">', '<div class="topic">Good news</div>', 'name="f_on_0" value="1" checked'):
+        for part in ('name="src_bbc-world" value="1">', 'name="src_hn" value="1">', '<h3>Good news</h3>', 'name="f_on_0" value="1" checked'):
             self.assertIn(part, page)
         # BBC on, the rest off; the household's own feed there but off
         status, text, _h = self.paper_form(switches="1", **{"src_bbc-world": "1"})
@@ -4162,7 +4186,7 @@ class DailyPaperOnHub(HubCase):
         self.assertEqual((got[0]["prompt"], got[0]["on"], got[1]["on"]), ("Today's horoscope for each sign.", True, False))
         # the page: a row each, and while the hub's AI is off it says so
         page = html.unescape(self.web.get("/dailypaper")[1])
-        for part in ("Sections the AI writes", "It needs the hub's AI for the paper", 'name="a_name_0" value="" maxlength="40" placeholder="Horoscope"'):
+        for part in ("AI sections", "To write these sections, enable the daily paper", 'name="a_name_0" value="" maxlength="40" placeholder="Horoscope"'):
             self.assertIn(part, page)
         self.paper_form(switches="1", a_on_0="1", a_name_0="Horoscope", a_prompt_0="Today's horoscope for each of the twelve signs.",
                         a_name_1="Joke", a_prompt_1="A joke for the day.")
@@ -4262,7 +4286,7 @@ class DailyPaperOnHub(HubCase):
         # the page shows what's set; the preview is in that order and says so
         page = html.unescape(self.web.get("/dailypaper")[1])
         for part in ('<option value="newest" selected>Newest first</option>', 'name="lead_words" value="bridge"', 'name="leave_out" value="rain"',
-                     '<option value="24" selected>a day</option>', "Order and choice of stories", "The AI editor", "What the AI is asked"):
+                     '<option value="24" selected>a day</option>', "Story selection", "AI editor", "View prompts"):
             self.assertIn(part, page)
         status, text, _h = self.preview("/paper/%d/preview" % self.ids["will"])
         self.assertIn("In the household's order: newest first, the stories it leads with first.", text)
@@ -4428,8 +4452,8 @@ class DailyPaperOnHub(HubCase):
         self.assertEqual(ed["picked"], {"by": None})
         # the page: the switch, and what it's asked
         page = html.unescape(self.web.get("/dailypaper")[1])
-        self.assertIn('<input type="checkbox" name="ai_pick" value="1" checked> <b>The AI editor picks the stories</b>', page)
-        self.assertIn("To pick the stories", page)
+        self.assertIn('aria-label="Let AI choose the stories" name="ai_pick" value="1" checked>', page)
+        self.assertIn("Picking stories", page)
         self.assertIn("would print N today; print fewer on a quiet day, but at least a third of N (5 at least)", page)
         # without the hub's AI: nothing asked, the paper as usual
         s = self.hub.ai.settings()
