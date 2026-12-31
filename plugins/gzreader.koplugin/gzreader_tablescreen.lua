@@ -2399,7 +2399,7 @@ function Screen_.picture(bb, x, y, d, kind)
             bb:paintBorder(cx, cy, w, h, thin * 2, black, thin * 3)
             for j = 1, 3 do GC().disc(bb, cx + math.floor(w / 2), cy + math.floor(h * j / 4), math.floor(w * 0.15), black) end
         end
-    elseif kind == "sharedcross" then
+    elseif kind == "sharedcross" or kind == "crossrace" then
         local step = math.floor(d / 5)
         for i = 0, 4 do
             for j = 0, 4 do

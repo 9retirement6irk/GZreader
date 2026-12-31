@@ -265,7 +265,7 @@ For all twelve timed puzzle challenges, **Race the computer** sets a fixed time 
 
 Open a game and choose **Against the computer** on the hub’s Play page or on the Kindle. On a Kindle this works offline. Mancala, Mosaic, Battleship and Word Tiles use their existing local opponents. Install the Word Tiles dictionary before going offline. Offline saves stay on that Kindle. Choose **Continue with computer** in the same menu to return to a practice table.
 
-For Word Search Race, Hive Together, Crossword Together and Mahjong Turns, first open Word search, Spelling Hive, Crossword or Mahjong. Hive and Crossword offer two computer modes. **With the computer** gives you a partner who adds an answer after each of yours. **Against the computer** awards a point per answer. The computer searches every 35 seconds, or every 18 seconds in Word Search Race.
+For Word Search Race, Hive Together, Co-op Crossword and Mahjong Turns, first open Word search, Spelling Hive, Crossword or Mahjong. In Crossword choose Co-op for a teammate or Race for an opponent. Hive offers both options together. **With the computer** gives you a partner who adds an answer after each of yours. **Against the computer** awards a point per answer. The computer searches every 35 seconds, or every 18 seconds in Word Search Race.
 
 The offline version of Property Lane is a short 15-round game scored by cash and sites. Category Rush uses three untimed rounds. Offline Five Letters gives both players the same word. In Hangman, hide a word for the computer. In Bingo, both cards mark automatically. The Hub uses its regular game rules and keeps computer rooms private.
 
@@ -344,10 +344,11 @@ On a phone, the board shows three cards across. Open a game to use the full widt
   - **Crazy Eights** for two to six. Only you see your hand. Match suit or rank, or play an eight to name the suit. First out wins.
   - **Go Fish** for two to six. Ask a friend for a rank you hold. Collect all four to make a book. Most books wins.
   - **Rummy** for two to six. Draw a card, discard one and group your hand into sets and runs. The hub finds your best groups.
-  - Open Word search for **Word Search Race**, Spelling Hive for **Hive Together**, Crossword for **Crossword Together** or Mahjong for **Mahjong Turns**. The same menus still offer solo play and challenges.
+  - Open Word search for **Word Search Race**, Spelling Hive for **Hive Together**, Crossword for **Co-op Crossword** or **Crossword Race** or Mahjong for **Mahjong Turns**. The same menus still offer solo play and challenges.
   - **Hive Together** lets two to six players fill one shared list. Everyone can enter words at the same time.
   - **Word Search Race** for two to six. Play on one shared grid. Choose the first and last letters of a word to claim it. The first correct claim earns a point.
-  - **Crossword Together** for two to six. Choose a clue and fill the same crossword at the same time. Everyone sees the letters from each solved clue.
+  - **Crossword Race** for two to six. Solve clues on one live grid. Each first correct answer scores one point. The highest score wins.
+  - **Co-op Crossword** for two to six. Choose a clue and fill the same crossword at the same time. Everyone sees the letters from each solved clue.
   - **Mahjong Turns** for two to six. Share a stack of tiles with two to six players. Take one matching pair per turn. Most pairs wins.
   - **Last Card** for two to six. Play on the suit pile or number pile. A card that matches both earns another turn. Empty your hand first to win.
   - **Property Sets** for two to six. Pick one building from the shared market each turn. Build a home, a shop and a park in the same district for a bonus.

@@ -109,6 +109,8 @@ function W.sharedcross(P,s,act,pick)
         {P.button("solve","Check","answer"),P.button("next","Next clue")})
 end
 
+W.crossrace = W.sharedcross
+
 function W.wordrace(P,s,act,pick)
     local coop = s.kind == "wordcoop"
     if act == "init" then

@@ -2208,7 +2208,10 @@ def main():
         check(tables.load(hub.db, gid)[0]["points"] == [1, 1], "One word each in cooperative Hive")
         fits(m, "Computer teammate")
         w.goto(base + "/play#cross")
-        w.click("[data-mode=sharedcross]")
+        w.wait_for_selector("[data-mode=crossrace]")
+        check(w.locator(".gbsheet [data-mode]").evaluate_all("buttons => buttons.map(b => b.dataset.mode)") == ["sharedcross", "crossrace"],
+              "Crossword offers co-op and race in order")
+        w.click("[data-mode=crossrace]")
         w.click("[data-computer=versus]")
         w.wait_for_selector(".tform input")
         gid = int(w.url.rsplit("/", 1)[1])
