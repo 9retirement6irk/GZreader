@@ -7,6 +7,12 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "next",
+        changes = {
+            { short = "Link freeze reports to the matching recovery", text = "The watchdog reports a freeze and its recovery together using a shared incident tag. If GZreader exits first, the report says so. Readers no longer open alerts they cannot close." },
+        },
+    },
+    {
         version = "2026.12.23",
         changes = {
             { short = "Home greets you by name", text = "The widget board uses your first name from the device hub, even offline. The clock updates when you return from a book. You can add Calculator to the quick panel, and the top bar now shows more updates and connection messages." },

@@ -283,6 +283,7 @@ sec "Nook screens"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 
 sec "the watchdog (its own process: freezes, waking up)"
+python3 -I "$T/resolve_freeze_test.py" || fail
 (cd "$T" && luajit watchdog_test.lua "$REPO/plugins/gzreader.koplugin" "$WORK") 2>&1 | grep -E "FAIL|passed"
 [ "${PIPESTATUS[0]}" -eq 0 ] || fail
 

@@ -60,6 +60,11 @@ print("== a real freeze")
     beat("run", "reading")
     wait(3)
     check(reports():find("Kindle responsive again", 1, true) ~= nil, "…and responsive again when it beats")
+    local bodies = sh("cat '" .. dir .. "/spool/'*-send.json")
+    local pair = bodies:match('"(freeze%-%d+%-%d+)","started"')
+    check(pair and bodies:find('"' .. pair .. '","recovered"', 1, true)
+        and not r:find("GZreader unresponsive", 1, true) and not reports():find("resolve.json", 1, true),
+        "one incident tag links both events without opening a state the Kindle cannot resolve")
 end)()
 
 print("== a freeze right after waking")
@@ -187,6 +192,8 @@ s.serve_forever()
     write(fdir .. "/config", "http://127.0.0.1:" .. tostring(port) .. "/open/feed/test\nKindle\n")
     write(fdir .. "/gzreader-version", "9.8.7-beta.abc\n")
     write(fdir .. "/heartbeat", os.time() .. " run on Home")
+    write(fdir .. "/spool/09999998-state.json", '{}')
+    write(fdir .. "/spool/09999999-resolve.json", '{}')
     write(fdir .. "/spool/10000001-send.json", '{"eventName":"POISON one"}')
     write(fdir .. "/spool/10000002-send.json", '{"eventName":"after it"}')
     -- the end of a crash.log with a letter cut in two
@@ -203,6 +210,8 @@ s.serve_forever()
         return out
     end
     wait(3)
+    check(not io.open(fdir .. "/spool/09999998-state.json", "rb") and not io.open(fdir .. "/spool/09999999-resolve.json", "rb"),
+        "stale state requests retire without blocking queued events")
     local early = 0
     for _i, r in ipairs(requests()) do if r:find("|POISON|", 1, true) then early = early + 1 end end
     check(early >= 1 and early <= 2, "a server error: tried again later, not every few seconds (" .. early .. " tries in 3 s)")

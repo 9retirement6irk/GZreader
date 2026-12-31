@@ -1,6 +1,6 @@
 --[[--
 Remote debugging: GZreader reports to the developer's feed (Tianji
-/open/feed/<id>/send and /state/upsert) so problems are visible even when
+/open/feed/<id>/send) so problems are visible even when
 the Kindle can't be reached afterwards.
 
 On with "Send debug reports automatically" (Settings → Privacy and diagnostics, or the
@@ -183,7 +183,7 @@ end
 
 ---------------------------------------------------------------- messages
 
---- Queue a message. kind: "send" (event), "state" (upsert), "resolve".
+--- Queue a feed event for delivery by the watchdog.
 function R.queue(kind, msg)
     if not R.on then return end
     R.seq = R.seq + 1

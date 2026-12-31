@@ -11,8 +11,7 @@ Started by gzreader_remote.lua (run from the koreader folder):
 <live dir>/gzreader-heartbeat.<pid>  the same line, rewritten every 15 s
                 (/tmp: a RAM disk, so the beat doesn't write to flash);
                 the newer of the two counts
-  spool/        messages GZreader wants sent: <n>-send.json, <n>-state.json,
-                <n>-resolve.json (the request body, ready to POST)
+  spool/        messages GZreader wants sent: <n>-send.json (the request body, ready to POST)
   watchdog.pid
 
 Every few seconds it sends what's in spool/ (kept until sent, e.g. while
@@ -24,8 +23,8 @@ with a server error (5xx) is tried again later and later (10 s, 20 s… up to
 watches GZreader:
 - heartbeat older than STALL seconds while running: GZreader (or the whole
   Kindle) is unresponsive. It sends an alert with what's on the Kindle right
-  then (memory, load, processes, the end of the log) and opens a "frozen"
-  state, resolved when GZreader answers again.
+  then (memory, load, processes, the end of the log). A matching event
+  records recovery or the end of that session.
 - the GZreader process gone without a clean exit: a crash. It sends the end
   of crash.log and of GZreader's log, then exits.
 Being its own process, it keeps working while GZreader's screen is stuck.
@@ -159,7 +158,9 @@ local function spool(kind, t)
     writeFile(name, body(t))
 end
 
-local ENDPOINT = { send = "/send", state = "/state/upsert", resolve = "/state/resolve" }
+-- Resolving an ongoing Tianji state needs a workspace credential and
+-- the server's state ID. Neither belongs on a reader. Use paired events.
+local ENDPOINT = { send = "/send" }
 
 --- "GZreader/1.34.0": what every request of GZreader's says it is (as
 --- socketutil.lua's; the watchdog can't load socketutil, which needs the
@@ -206,7 +207,10 @@ local function flush()
     while #names > 300 do os.remove(dir .. "/spool/" .. table.remove(names, 1)) end
     for _i, name in ipairs(names) do
         local kind = name:match("%-(%a+)%.json$")
-        local payload = readFile(dir .. "/spool/" .. name)
+        -- Older versions always queued the alert and recovery events too.
+        -- Don't reopen an old incident by replaying its extra state request.
+        if kind == "state" or kind == "resolve" then os.remove(dir .. "/spool/" .. name) end
+        local payload = ENDPOINT[kind] and readFile(dir .. "/spool/" .. name)
         if payload and ENDPOINT[kind] then
             local f = failing[name]
             if f and now() < f.next_at then return end -- (the feed failed it: not yet; the rest wait, in order)
@@ -344,14 +348,22 @@ local function exitedCleanly()
 end
 W.SLOW = tonumber(os.getenv("GZ_WD_SLOW")) or 45
 local function tagged(extra) local t = { "gzreader", device } for _i, x in ipairs(extra) do t[#t + 1] = x end return t end
-local state_id = "gzreader-frozen-" .. device:gsub("[^%w%-]", "-")
+local incident
+local function endFreeze(t, what, ended)
+    if not frozen_since then return end
+    local name = ended and "Kindle session ended" or "Kindle responsive again"
+    local content = ended or string.format("GZreader answered again after about %d s. Now: %s", t - frozen_since, tostring(what))
+    spool("send", { eventName = name .. " (" .. device .. ")", source = "gzreader",
+        tags = tagged({ "freeze", incident, ended and "ended" or "recovered" }), eventContent = content })
+    frozen_since, incident = nil, nil
+end
 
 while true do
     local t = now()
     if t - last_loop > W.TICK * 6 then
         -- the Kindle was asleep (everything stops): not a freeze, and GZreader's
         -- last beat is from before it slept: the time since waking counts
-        frozen_since, woke_at = nil, t
+        woke_at = t
     end
     last_loop = t
     if not alive(ppid) then
@@ -363,7 +375,7 @@ while true do
                     "\n\nEnd of crash.log:\n" .. tailText(W.crashText(readFile(W.CRASH), crash_seen), 30, 2500) ..
                     "\n\nEnd of gzreader.log:\n" .. tail(W.LOG, 25, 2000) })
         end
-        if frozen_since then spool("resolve", { eventId = state_id, source = "gzreader" }) end
+        endFreeze(t, nil, "GZreader stopped before the next heartbeat.")
         -- send it (Wi-Fi may still be up for a moment), then stop
         for _i = 1, 12 do
             flush()
@@ -395,17 +407,13 @@ while true do
         end
         if stale > W.STALL and not frozen_since then
             frozen_since = hb
+            incident = string.format("freeze-%d-%d", ppid, t)
             local content = string.format("GZreader hasn't responded for %d s. It was: %s\n\n%s", stale, tostring(what), snapshot())
             spool("send", { eventName = "Kindle unresponsive (" .. device .. ")", important = true, source = "gzreader",
-                tags = tagged({ "freeze" }), eventContent = content })
-            spool("state", { eventId = state_id, eventName = "GZreader unresponsive (" .. device .. ")", important = true,
-                source = "gzreader", tags = tagged({ "freeze" }), eventContent = content })
-        elseif stale <= W.STALL and frozen_since then
-            local secs = t - frozen_since
-            frozen_since = nil
-            spool("send", { eventName = "Kindle responsive again (" .. device .. ")", source = "gzreader",
-                tags = tagged({ "freeze" }), eventContent = string.format("GZreader answered again after about %d s. Now: %s", secs, tostring(what)) })
-            spool("resolve", { eventId = state_id, source = "gzreader" })
+                tags = tagged({ "freeze", incident, "started" }), eventContent = content })
+        elseif stale <= W.STALL and frozen_since and hb > frozen_since then
+            -- Waking resets the grace period, but only a new beat proves recovery.
+            endFreeze(t, what)
         end
     end
     flush()

@@ -33,6 +33,8 @@ With the [daily paper](Daily-Paper) on, the device fetches the feeds you chose s
 
 ## Remote debugging
 
+A freeze alert and the message when the Kindle responds again share an incident tag. If the app exits first, the watchdog reports that the session ended. This keeps workspace administrator access off the reader. An older ongoing alert can remain on the server until its administrator reviews it.
+
 Debug reports go to the developer's report feed (releases and test builds separately). Off by default, and Kindles without Wi‑Fi never send them by themselves.
 
 ## The Kindle's system files are never changed
