@@ -45,4 +45,41 @@ now = 300
 check(P:getCapacity() == 0 and not P.batt_capacity_unavailable and P:isCharging(), "gauge alone, including zero")
 P.is_charging_file = nil
 check(not P:isCharging(), "no charging file or service")
+-- Exercise the actual Kindle timer, including an overdue timer on release.
+local resets, probes, scheduled = 0, 0, {}
+local charging = false
+function P:isCharging() probes = probes + 1; return charging end
+function P:isCharged() return false end
+function P:resetT1Timeout() resets = resets + 1 end
+package.loaded.device = { canSuspend = function() return true end, isKindle = function() return true end,
+    getPowerDevice = function() return P end }
+package.loaded["ui/uimanager"] = {
+    getElapsedTimeSinceBoot = function() return now end,
+    scheduleIn = function(_, delay, cb)
+        check(delay > 0 and cb ~= nil, "only a future timer may be scheduled")
+        scheduled[#scheduled + 1] = delay
+    end,
+}
+package.loaded["ui/time"].to_number = function(n) return n end
+package.loaded["ui/widget/container/widgetcontainer"] = { extend = function(_, t) return t end }
+package.loaded.logger.dbg = function() end
+for _, name in ipairs({ "ui/network/manager", "pluginshare", "gettext", "datetime" }) do package.loaded[name] = {} end
+local auto = dofile(arg[1] .. "/plugins/autosuspend.koplugin/main.lua")
+auto.kindle_task = function() auto:_schedule_kindle() end
+auto.last_t1_reset_time, auto.last_action_time = 0, now
+local awake = { count = 2, TICK = 50 }
+package.loaded.gzreader_awake = awake
+auto.kindle_task()
+awake.count = 1
+auto.kindle_task()
+check(#scheduled == 2 and scheduled[2] == 50 and probes == 0 and resets == 0, "no powerd calls while any hold remains")
+awake.count = 0
+auto.kindle_task()
+check(resets == 1 and probes == 1 and scheduled[3] == 240, "resume normal timer after last release")
+now = now + 1200
+auto.kindle_task()
+check(resets == 1 and scheduled[4] == 240, "no reset or immediate retry when both timeouts have elapsed")
+charging = true
+auto.kindle_task()
+check(resets == 1 and #scheduled == 4, "charging still suppresses resets")
 print("Kindle battery tests passed")

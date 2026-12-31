@@ -22,6 +22,7 @@ return {
             { short = "Custom drawing colours", text = "Tap the active pen or highlighter and choose Custom colour. Pick a shade on the wheel, adjust brightness or enter a hex code. Both tools share your five most recent custom colours." },
             { short = "Let downloads finish before checking for game invites in the background", text = "While a book or audiobook downloads, the Kindle skips automatic invite checks outside Games. Open the board or Friends to check as usual." },
             { short = "Check free space before preparing narration", text = "GZreader checks the space for a new audiobook or a smaller narrated EPUB before reading the sentence timings. A final check accounts for tracks already copied. A failed copy leaves the original book in place." },
+            { short = "Fewer pauses during downloads on older Kindles", text = "While a download or playback keeps the Kindle awake, the sleep timer skips extra calls to the power service. An overdue timer also waits before checking again." },
         },
     },
     {
