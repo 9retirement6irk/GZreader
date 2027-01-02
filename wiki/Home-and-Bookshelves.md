@@ -43,6 +43,7 @@ Home's notebook page shows three numbers from your book server, counted across a
 Pages turned and your most highlighted book are counted on this Kindle only, and those slides say so. It's also in Settings → Extras → Reading Wrapped.
 
 - **BookOrbit:** the days you read and the books you finished come with your Kindle's sign-in. Your books, authors, genres and reading hours need the API key you signed in with (→ [BookOrbit](BookOrbit#the-api-key-what-to-tick)); without one, those slides use this Kindle's.
+  Wrapped counts January sessions even when BookOrbit lists them in December’s last week. Only sessions that started during the selected year count.
 - **Grimmory:** needs your user to be allowed to see statistics, like the page. Grimmory counts which days you read, not how long, so the best month is the one you read on most days, and the biggest day is this Kindle's.
 - **Offline:** Wrapped asks the server when it opens, if Wi-Fi is on and it last asked over an hour ago. Otherwise it uses what it got last time, or only this Kindle's numbers if it never got any.
 

@@ -9,6 +9,7 @@ return {
     {
         version = "next",
         changes = {
+            { short = "Count the first days of January in Reading Wrapped", text = "BookOrbit can file January sessions in the previous year’s last week. Reading Wrapped now includes those sessions in the new year while keeping December’s reading in the old one." },
             { short = "Property Sets has new deed and action cards", text = "Match district bands to the score sheet and see each card’s bank value in the corners. Rent shows the current amount per rival on your reader and the hub." },
             { short = "Last Card has a new Rally table", text = "See opponents around the table, follow the arrows and tap the draw pile when stuck. Open Rules for the full list of card effects." },
             { short = "Illustrated cards and saved themes", text = "Crazy Eights, Go Fish and Rummy have traditional card faces. Last Card has bold numbers and Property Sets has illustrated deeds. Generate a set for either game and find it under Customization → Card themes on your hub." },

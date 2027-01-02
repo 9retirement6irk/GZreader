@@ -204,15 +204,21 @@ function W.fetchBookOrbit(api, year, now)
     end
     -- every session of the year, a week at a time (the API key's; without it, none)
     if type(api.hasApiKey) == "function" and api:hasApiKey() then
+        local isoWeek = require("gzreader_grimstats").isoWeekOfYear
         local last_week, last_year
         local today = os.date("*t", now)
         if today.year == year and not (today.month == 12 and today.day >= 29) then
-            last_week, last_year = require("gzreader_grimstats").isoWeekOfYear(now), year
+            last_week, last_year = isoWeek(now), year
         else
             last_week, last_year = 1, year + 1 -- (the 29th to the 31st of December can be in next year's first week)
         end
         local weeks, refused = {}, nil
         local y, w = year, 1
+        -- When January starts before ISO week 1, BookOrbit files those days
+        -- in the previous year's final week. fromSessions filters out December.
+        if isoWeek(os.time{ year = year, month = 1, day = 1, hour = 12 }) == 0 then
+            y, w = year - 1, W.isoWeeks(year - 1)
+        end
         while y < last_year or (y == last_year and w <= last_week) do
             local code, data, err = api:keyCall("GET", string.format("/api/v1/user-statistics/session-timeline?year=%d&week=%d", y, w),
                 { timeouts = { 8, 20 } })
@@ -223,7 +229,7 @@ function W.fetchBookOrbit(api, year, now)
                 break
             end
             w = w + 1
-            if y == year and w > W.isoWeeks(year) then y, w = year + 1, 1 end
+            if w > W.isoWeeks(y) then y, w = y + 1, 1 end
         end
         if refused then
             out.sessions_error = refused

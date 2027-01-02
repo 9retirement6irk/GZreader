@@ -34545,6 +34545,9 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
             and #wk.books[1].authors >= 1)), "…the sessions of the year (the API key's), with each book's authors")
         local today_t = os.date("*t")
         local weeks_due = (today_t.month == 12 and today_t.day >= 29) and Wrap.isoWeeks(wyear) + 1 or week_now
+        -- A Friday, Saturday or Sunday on January 1 belongs to the previous ISO year.
+        local first = os.date("*t", os.time{ year = wyear, month = 1, day = 1, hour = 12 }).wday
+        if first == 1 or first >= 6 then weeks_due = weeks_due + 1 end
         local weeks_asked = 0
         for _i, r in ipairs(bctl("/_mock/state").seen or {}) do
             if r[2] == "user-statistics/session-timeline" then weeks_asked = weeks_asked + 1 end
