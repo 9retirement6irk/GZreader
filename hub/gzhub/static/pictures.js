@@ -212,9 +212,18 @@
   }
 
   async function upload(files, to) {
-    var done = 0, refused = [];
+    var done = 0, books = 0, refused = [];
     for (var i = 0; i < files.length; i += 1) {
       var file = files[i];
+      if (BASE === "/papers" && (file.type === "application/pdf" || /\.pdf$/i.test(file.name))) {
+        if (file.size > state.limits.book) { refused.push(file.name + ": a PDF book can be 24 MB at most."); continue; }
+        say("Uploading " + file.name + " and making its cover…");
+        var book = await send(BASE + "/book?pack=" + encodeURIComponent(to) + "&file=" + encodeURIComponent(file.name), file);
+        if (!book) { refused.push(file.name + ": " + said.text); continue; }
+        state = book;
+        books += 1;
+        continue;
+      }
       say("Making " + file.name + " fit…");
       var out = await prepared(file);
       if (!out) { refused.push(file.name + ": this browser can't open that picture."); continue; }
@@ -229,7 +238,8 @@
         if (tiled) { state = tiled; }
       }
     }
-    said = { text: (done ? done + " " + (done === 1 ? NOUN : NOUNS) + " added. " : "") + refused.join(" "), bad: refused.length > 0 };
+    said = { text: (done ? done + " " + (done === 1 ? NOUN : NOUNS) + " added. " : "")
+      + (books ? books + (books === 1 ? " book" : " books") + " added. " : "") + refused.join(" "), bad: refused.length > 0 };
     draw();
   }
 
@@ -251,8 +261,15 @@
     });
   }
 
+  function itemCount(p) {
+    var books = p.items.filter(function (item) { return item.book; }).length;
+    var pages = p.items.length - books;
+    var count = pages + " " + (pages === 1 ? NOUN : NOUNS);
+    return books ? (pages ? count + ", " : "") + books + (books === 1 ? " book" : " books") : count;
+  }
+
   function removePack(button, p) {
-    window.GZInline.confirm(button, "Remove “" + p.name + "” and its " + p.items.length + " " + NOUNS + " from the hub and from the Kindles that downloaded it?",
+    window.GZInline.confirm(button, "Remove “" + p.name + "” and its " + itemCount(p) + " from the hub and from the Kindles that downloaded it?",
       "Remove pack", async function () {
         var data = await post(BASE + "/pack/remove", { pack: p.id });
         if (data) { current = null; take(data, "Pack removed."); }
@@ -261,7 +278,7 @@
 
   function renamePicture(target, item) {
     window.GZInline.edit(target, item.name, {
-      label: "The " + NOUN + "'s name",
+      label: "The " + (item.book ? "book" : NOUN) + "'s name",
       save: async function (name) { take(await post(BASE + "/rename", { picture: item.id, name: name }), "Renamed."); },
     });
   }
@@ -395,7 +412,8 @@
     return { pack: p, el: el, cellFor: function (item) { return cellFor(p, item); }, kind: "picture",
       dragged: function () { return dragged; }, setDragged: function (value) { dragged = value; },
       base: BASE, post: post, take: take, reorder: function (id, before) { return reorder(p, id, before); },
-      noun: NOUN, nouns: NOUNS, empty: "No " + NOUNS + " in this pack yet. Upload photos or pictures, or drop them here." };
+      noun: NOUN, nouns: NOUNS, empty: BASE === "/papers" ? "Upload pictures or PDF books, or drop them here."
+        : "No " + NOUNS + " in this pack yet. Upload photos or pictures, or drop them here." };
   }
 
   /* GZreader's pages taken out of pack `p` (one of GZreader's), each with Put back. */
@@ -500,6 +518,100 @@
     return tab;
   }
 
+  // A missing setting inherits. An empty string deliberately suppresses #planner, too.
+  function tagNames(tags) {
+    return tags ? "#" + tags.split(" ").join(" #") : "No tags";
+  }
+
+  function tagButton(p, item) {
+    var own = item || p;
+    var inherited = item && item.tags === undefined;
+    var tags = inherited ? p.tags : own.tags;
+    var shown = tags === undefined ? (item && item.book ? "#planner" : "+ Tags") : tagNames(tags);
+    var button = el("button", (item ? "paper-tags" : "b pack-tags") + (own.tags !== undefined ? " set" : ""),
+      item ? shown : "Pack tags" + (tags === undefined ? "…" : " · " + shown));
+    button.type = "button";
+    button.title = (item ? "Tags for " : "Pack tags for ") + own.name +
+      (tags !== undefined || (item && item.book) ? " · " + shown : "") + (inherited && p.tags !== undefined ? " (from pack)" : "");
+    button.setAttribute("aria-label", button.title);
+    button.addEventListener("click", function () { editTags(p, item); });
+    return button;
+  }
+
+  function editTags(p, item) {
+    var own = item || p;
+    var dialog = el("dialog", "tag-editor");
+    dialog.setAttribute("aria-labelledby", "tag-title");
+    var form = el("form");
+    var heading = el("h2", "", (item ? "Tags for " : "Pack tags for ") + own.name);
+    heading.id = "tag-title";
+    form.appendChild(heading);
+    form.appendChild(el("p", "hint", item ? "Applies to new drawings from this " + (item.book ? "book." : "page.") :
+      "Applies to new drawings from this pack, except where a page or book has its own setting."));
+
+    function choice(value, text, checked) {
+      var label = el("label");
+      var radio = el("input");
+      radio.type = "radio";
+      radio.name = "mode";
+      radio.value = value;
+      radio.checked = checked;
+      label.appendChild(radio);
+      label.appendChild(el("span", "", text));
+      form.appendChild(label);
+      return radio;
+    }
+    var fallback = item ? "Use pack setting · " + tagNames(p.tags === undefined && item.book ? "planner" : p.tags)
+      : "Use defaults · #planner for books, no tags for pages";
+    var inherit = choice("inherit", fallback, own.tags === undefined);
+    var none = choice("none", "No tags", own.tags === "");
+    var custom = choice("custom", "Custom tags", !!own.tags);
+    var field = el("input");
+    field.type = "text";
+    field.setAttribute("aria-label", "Tag names");
+    field.placeholder = "#coloring #art";
+    field.value = own.tags ? tagNames(own.tags) : "";
+    field.maxLength = 512;
+    field.addEventListener("input", function () { custom.checked = true; });
+    custom.addEventListener("change", function () { field.focus(); });
+    form.appendChild(field);
+    form.appendChild(el("p", "hint", "Separate up to eight tags with spaces or commas. The # is optional."));
+    var error = el("p", "bad");
+    error.setAttribute("role", "alert");
+    form.appendChild(error);
+    var actions = el("div", "pack-actions");
+    var cancel = el("button", "b", "Cancel");
+    cancel.type = "button";
+    cancel.addEventListener("click", function () { dialog.close(); });
+    var save = el("button", "b", "Save tags");
+    save.type = "submit";
+    actions.appendChild(cancel);
+    actions.appendChild(save);
+    form.appendChild(actions);
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      var tags = inherit.checked ? null : none.checked ? "" : field.value.trim();
+      if (custom.checked && !tags) {
+        error.textContent = "Enter a tag or choose No tags.";
+        field.focus();
+        return;
+      }
+      save.disabled = cancel.disabled = true;
+      var data = await post(BASE + (item ? "/tags" : "/pack/tags"), item ? { picture: item.id, tags: tags } : { pack: p.id, tags: tags });
+      save.disabled = cancel.disabled = false;
+      if (!data) { error.textContent = said.text; return; }
+      dialog.close();
+      take(data, "Tags saved. Kindles get them with the next pack update.");
+      var next = root.querySelector(item ? '[data-picture="' + item.id + '"] .paper-tags' : ".pack-tags");
+      if (next) { next.focus({ preventScroll: true }); }
+    });
+    dialog.appendChild(form);
+    dialog.addEventListener("cancel", function (event) { if (save.disabled) { event.preventDefault(); } });
+    dialog.addEventListener("close", function () { dialog.remove(); });
+    root.appendChild(dialog);
+    dialog.showModal();
+  }
+
   function cellFor(p, item) {
     var cell = el("figure", "cell");
     cell.dataset.picture = String(item.id);
@@ -516,11 +628,17 @@
       gz.title = item.book ? "One of GZreader's planner books: a note of many linked pages, made on the Kindle for a new drawing. Rename, move or remove it here."
         : "One of GZreader's own pages: the Kindle draws it (a dated one for this month). Rename, move or remove it here.";
       cell.appendChild(gz);
+    } else if (item.book) {
+      cell.classList.add("pdf");
+      var badge = el("span", "gz book", "PDF · Book");
+      badge.title = "Start a new drawing on your Kindle and choose this cover to open a fresh copy with its links.";
+      cell.appendChild(badge);
     }
     var name = el("span", "name", item.name);
     name.title = "Click to rename";
     name.addEventListener("click", function () { renamePicture(name, item); });
     cell.appendChild(name);
+    if (BASE === "/papers") { cell.appendChild(tagButton(p, item)); }
     if (ORNAMENT) {
       // (when it stands: a click to change it)
       var when = el("button", "season" + (item.season ? " on" : "") + (editing === item.id ? " editing" : ""), item.season ? shortSeason(item.season) : "All year");
@@ -539,7 +657,7 @@
     }
     var cross = el("button", "x", "×");
     cross.type = "button";
-    cross.title = "Remove this " + NOUN;
+    cross.title = "Remove this " + (item.book ? "book" : NOUN);
     cross.setAttribute("aria-label", "Remove " + item.name);
     cross.addEventListener("click", function () { removePicture(item); });
     cell.appendChild(cross);
@@ -597,7 +715,7 @@
       sheet.appendChild(el("p", "empty", MANAGER ? "No packs. Make one with “+ New pack”" + (state.missing.length ? ", or put GZreader's own packs back (below)." : ".")
         : "No " + NOUN + " packs of your own yet. Make one with “+ New pack”, then upload " + NOUNS + " into it."));
     } else {
-      sheet.appendChild(el("p", "hint", p.items.length + " " + (p.items.length === 1 ? NOUN : NOUNS) + " · drag one to change the order, into a sub-pack, or onto another tab to move it · click a name to rename it"));
+      sheet.appendChild(el("p", "hint", itemCount(p) + " · drag one to change the order, into a sub-pack, or onto another tab to move it · click a name to rename it"));
       var bar = el("div", "bar");
       var input = el("input");
       input.type = "file";
@@ -618,14 +736,33 @@
       remove.addEventListener("click", function () { removePack(remove, p); });
       bar.appendChild(add);
       bar.appendChild(input);
+      if (BASE === "/papers") {
+        var books = el("input");
+        books.type = "file";
+        books.multiple = true;
+        books.accept = ".pdf,application/pdf";
+        books.hidden = true;
+        books.id = "pic-books";
+        books.addEventListener("change", function () { if (books.files.length) { upload(Array.prototype.slice.call(books.files), p.id); } });
+        var addBooks = el("button", "b", "Upload books…");
+        addBooks.type = "button";
+        addBooks.title = "PDF planners and coloring books up to 24 MB each. All pages and links are kept.";
+        addBooks.addEventListener("click", function () { books.click(); });
+        bar.appendChild(addBooks);
+        bar.appendChild(books);
+      }
       bar.appendChild(window.GZSubpacks.button(subOptions(p)));
+      if (BASE === "/papers") { bar.appendChild(tagButton(p)); }
       bar.appendChild(el("span", "gap"));
-      if (MANAGER) { bar.appendChild(whoseBox(p)); }
-      bar.appendChild(rename);
-      bar.appendChild(remove);
+      var actions = el("div", "pack-actions");
+      if (MANAGER) { actions.appendChild(whoseBox(p)); }
+      actions.appendChild(rename);
+      actions.appendChild(remove);
+      bar.appendChild(actions);
       sheet.appendChild(bar);
       // how an uploaded picture is made to fit
       var opts = el("div", "opts");
+      if (BASE === "/papers") { opts.appendChild(el("strong", "", "Images only")); }
       var fit = el("select");
       fit.id = "pic-fit";
       [["cover", "Fill the " + NOUN + " (edges cropped)"], ["contain", "Whole picture (white edges)"]].forEach(function (one) {

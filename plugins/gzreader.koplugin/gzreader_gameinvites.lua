@@ -95,6 +95,13 @@ end
 -- Use the low-priority worker without a Wi-Fi hold. Even a short hold every
 -- 15 seconds would keep automatic Wi-Fi on indefinitely.
 function Invites.poll(plugin, view)
+    -- A long book transfer can starve the invite worker. Skip the idle
+    -- poll before even checking Wi-Fi. Leave the timer and retry clock alone.
+    if not view then
+        local books = package.loaded.gzreader_download
+        local audio = package.loaded.gzreader_audiobook
+        if (books and books.active) or (audio and audio.active_download) then return end
+    end
     local hub = plugin.store.hub
     if Invites.retry_at and os.time() < Invites.retry_at then return end
     if Invites.busy or Invites.unsupported or not HG().available(plugin) or not require("gzreader_net").connected() then return end

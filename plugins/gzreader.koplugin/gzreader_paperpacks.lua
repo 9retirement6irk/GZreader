@@ -25,7 +25,8 @@ local M = {
     TAB = "packs", -- the Paper window's tab for getting packs
     TAB_OF = "packtab:", -- a downloaded pack's own tab: TAB_OF .. its slug
     MANAGE = "\0manage", -- its "Get packs" chip (not a group's name)
-    store = Packs.new{ kind = "papers", types = { png = true }, max_file = 700 * 1024, max_side = 1440, builtin = true },
+    store = Packs.new{ kind = "papers", types = { png = true }, max_file = 700 * 1024, max_side = 1440, builtin = true,
+        max_book = 24 * 1024 * 1024 },
     -- a device hub's own packs of GZreader's papers (gzhub/builtin_papers): each, downloaded, takes the place of GZreader's tab
     BUILTIN_TABS = { ["gzreader-paper"] = "paper", ["gzreader-planners"] = "plan", ["gzreader-health"] = "health", ["gzreader-money"] = "money" },
 }
@@ -61,12 +62,17 @@ function M.groups()
                 local own = NP.get(it.ref) or NP.book(it.ref)
                 if own then
                     g.items[#g.items + 1] = setmetatable({ label = it.name ~= "" and it.name or own.label, pack = pk.slug, builtin = true,
-                        group = it.group }, { __index = own })
+                        group = it.group, tags = it.tags or pk.tags }, { __index = own })
                 end
             elseif lfs.attributes(path, "mode") == "file" then
                 local tile = M.store:tileOf(it)
-                g.items[#g.items + 1] = { id = "pack:" .. it.id, label = it.name ~= "" and it.name or pk.name, path = path,
+                local item = { id = "pack:" .. it.id, label = it.name ~= "" and it.name or pk.name, path = path, tags = it.tags or pk.tags,
                     tile = tile and lfs.attributes(tile, "mode") == "file" and tile or nil, w = it.w, h = it.h, pack = pk.slug, group = it.group }
+                if it.type == "pdf" then
+                    -- The cover is a tile. The original is never a drawing background.
+                    item.id, item.create_only, item.pdf, item.path = "book:" .. it.id, true, path, nil
+                end
+                g.items[#g.items + 1] = item
             end
         end
         if #g.items > 0 then out[#out + 1] = g end
@@ -103,12 +109,28 @@ function M.tabs()
     return out
 end
 
+--- A fresh list for the new note. Recent or preselected built-in pages may
+--- come from Notepaper's own list without the hub's pack information.
+function M.tagsFor(id, item)
+    if not (item and item.pack) then
+        for _i, group in ipairs(M.groups()) do
+            for _j, paper in ipairs(group.items) do
+                if paper.id == id then return M.tagsFor(id, paper) end
+            end
+        end
+    elseif item.tags ~= nil then
+        local tags = {}
+        for tag in item.tags:gmatch("%S+") do tags[#tags + 1] = tag end
+        return tags
+    end
+end
+
 --- Every downloaded pack's papers, in the packs' order.
 function M.papers()
     local out = {}
     for _i, g in ipairs(M.groups()) do
         for _k, p in ipairs(g.items) do
-            if not p.builtin then out[#out + 1] = p end -- (GZreader's own pages are among its papers already)
+            if not p.builtin and not p.create_only then out[#out + 1] = p end -- (GZreader's own pages are among its papers already)
         end
     end
     return out
@@ -121,6 +143,7 @@ end
 
 --- Why fetching failed, in words.
 function M.why(err)
+    if err == "write" then return _("Couldn't save the pack. Check the free space on your Kindle and try again.") end
     if err == "unreachable" then return _("Couldn't reach GZreader's paper packs. Check the Wi-Fi and try again.") end
     if err == "hub_unreachable" then return _("Couldn't reach your hub for the paper packs. Check the Wi-Fi and try again.") end
     if err == "not_the_file" or err == "not_a_picture" then return _("A page didn't arrive as it should have, so the pack wasn't kept. Try again.") end

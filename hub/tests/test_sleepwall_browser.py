@@ -120,8 +120,9 @@ def main():
         page.goto(base + "/sleep-and-wallpaper")
         page.wait_for_selector("#sleepwall .pic img")
         check(page.locator("header .tab.on").inner_text().strip() == "Customization" and page.locator(".subtab.on").inner_text().strip() == "Sleep and wallpaper"
-              and page.locator(".subtab").count() == 6 and page.locator('.subtab').first.inner_text().strip() == "Sleep and wallpaper",
-              "Customization opens on Sleep and wallpaper, the first of its six sub-tabs (a manager's)")
+              and page.locator(".subtab").count() == 7
+              and page.locator('.subtab[href$="/card-themes"]').inner_text().strip() == "Card themes" and page.locator('.subtab').first.inner_text().strip() == "Sleep and wallpaper",
+              "Customization opens on Sleep and wallpaper, the first of its seven sub-tabs (a manager's)")
         check(page.locator("#sleepwall .pic:not(.add)").count() == 10 and page.locator("#sw-upload").count() == 1
               and "No wallpaper" in page.inner_text("#sleepwall .frame") and page.is_checked("#sleepwall input[value=none]")
               and "haven't sent their settings yet" in page.inner_text("#sleepwall"),
@@ -215,9 +216,10 @@ def main():
         mpage.on("pageerror", lambda err: problems.append(str(err)))
         mpage.goto(base + "/sleep-and-wallpaper")
         mpage.wait_for_selector("#sleepwall .pic img")
-        check(mpage.locator('select[name="person"]').count() == 0 and mpage.locator(".subtab").count() == 5
+        check(mpage.locator('select[name="person"]').count() == 0 and mpage.locator(".subtab").count() == 6
+              and mpage.locator('.subtab[href$="/card-themes"]').inner_text().strip() == "Card themes"
               and mpage.locator('#sleepwall .pic.on').get_attribute("data-pack") == "desk",
-              "her page (a phone's width): no Whose, five sub-tabs (no Daily paper), the wallpaper he chose for her")
+              "her page (a phone's width): no Whose, six sub-tabs (no Daily paper), the wallpaper he chose for her")
         check(mpage.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1"), "…nothing wider than the phone")
         shot("4-her-phone", mpage)
         theirs.close()

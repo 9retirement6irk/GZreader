@@ -27,14 +27,14 @@ from . import puzzles, solo, tilegames
 from .puzzles import Rng, as_dict, as_list, num
 
 V = 1                      # how a challenge's puzzle is made from its spec (gzreader_challenge.lua's Ch.V)
-V_OF = {"sudoku": 2}       # …and the kinds made another way since (Ch.V_OF)
+V_OF = {"sudoku": 2, "meowdoku": 2}       # …and the kinds made another way since (Ch.V_OF)
 ENTRIES, CLUE = 24, 110    # a word game's words sent, and the bytes of a clue (Ch.ENTRIES, Ch.CLUE)
 MAZE = (12, 16)            # Ch.MAZE
 MAX_ASKED = 7              # friends asked to one (Ch.MAX)
 # Practice opponents have a displayed target time. No hidden solver or network service.
-PACE = dict(cross=240, words=120, scramble=90, maze=90, sudoku=600, mahjong=420,
+PACE = dict(cross=240, words=120, scramble=90, maze=90, sudoku=600, meowdoku=600, mahjong=420,
             wordguess=120, groups=180, hive=480, square=120, pattern=240, triangles=240)
-GAMES = ("cross", "words", "scramble", "maze", "sudoku", "mahjong", "wordguess", "groups", "hive", "square", "pattern", "triangles")
+GAMES = ("cross", "words", "scramble", "maze", "sudoku", "meowdoku", "mahjong", "wordguess", "groups", "hive", "square", "pattern", "triangles")
 THEMED = ("cross", "words", "scramble")  # made from the words of the set you're playing
 LISTS = ("hive", "square")               # made from GZreader's word lists (Ch.DEALT's `lists`)
 WON = ("wordguess", "groups", "square")  # board games that can end unsolved: that counts as not finished (Ch.DEALT's `over`)
@@ -44,7 +44,7 @@ NOT_MOVES = ("shuffle", "undo", "solution")  # what doesn't start a board game's
 PUZZLES = dict(solo.PUZZLES)
 PUZZLES.update(puzzles.GAMES)
 PUZZLES.update(tilegames.GAMES)
-TITLES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "maze": "Maze", "sudoku": "Sudoku", "mahjong": "Mahjong",
+TITLES = {"cross": "Crossword", "words": "Word search", "scramble": "Scramble", "maze": "Maze", "sudoku": "Sudoku", "meowdoku": "Meowdoku", "mahjong": "Mahjong",
           "wordguess": "Five Letters", "groups": "Groups of Four", "hive": "Spelling Hive", "square": "Letter Square",
           "pattern": "Pattern Tiles", "triangles": "Triangles"}
 WHY = {
@@ -62,7 +62,7 @@ WHY = {
 
 # (what the page says counts as help in each puzzle that has any, and of how one ends where that needs saying: what
 # counts as not finished in one that can end unsolved, and when the hive, which has no last word, is finished)
-HELP_SAID = {"cross": "using Check", "sudoku": "using Check", "scramble": "using a hint", "pattern": "each hint", "triangles": "each hint",
+HELP_SAID = {"cross": "using Check", "sudoku": "using Check", "meowdoku": "each hint", "scramble": "using a hint", "pattern": "each hint", "triangles": "each hint",
              "mahjong": "each hint, shuffle or undo"}
 LOST_SAID = {"wordguess": "Running out of guesses counts as not finished.", "groups": "Running out of tries counts as not finished.",
              "square": "Asking for the solution counts as not finished.", "hive": "It's finished when you reach Brilliant."}
@@ -164,7 +164,7 @@ def make(game_id, setup, lists=None):
             if isinstance(e.get("clue"), str):
                 entry["clue"] = e["clue"]
             entries.append(entry)
-    if kind not in ("maze", "sudoku") and not entries:
+    if kind not in ("maze", "sudoku", "meowdoku") and not entries:
         return None, "bad"
     s = {"fixed": True, "day": "challenge:" + seed, "kinds": [kind], "title": str(setup.get("title") or title_of(kind)),
          "src": {"kind": "challenge"}, "entries": entries, "challenge": game_id}
@@ -271,7 +271,10 @@ def standing(kind, play):
         if not s:
             return False, False, None, 0
         began = as_dict(s.get("began")).get(kind)
-        return bool(puzzles.finished(s).get(kind)), True, began, 1 if as_dict(s.get("helped")).get(kind) else 0
+        helps = 1 if as_dict(s.get("helped")).get(kind) else 0
+        if kind == "meowdoku":
+            helps = as_dict(s.get(kind)).get("hints", 0)
+        return bool(puzzles.finished(s).get(kind)), True, began, helps
     k = as_dict(as_dict(record.get(kind)).get("game"))
     over = k.get("over") is True
     if kind == "mahjong":

@@ -17,6 +17,7 @@ def score(plots):
 
 RENT, BID = 12, 13
 ROUNDS = 12
+BANK_VALUE = 2
 
 
 def loose(plots):
@@ -86,7 +87,7 @@ class PropertySets(Themed):
         cash, plots = s["cash"], s["plots"][seat]
         if s.pop("banking", False) or (card == BID and (cash[seat] < 2 or target is None)):
             s["used"].append(card)
-            cash[seat] += 2
+            cash[seat] += BANK_VALUE
             return "banked a card for two coins"
         if card == RENT:
             s["used"].append(card)
@@ -150,7 +151,10 @@ class PropertySets(Themed):
                 if mine:
                     card["act"] = "buy:%d" % i
                 cards.append(card)
-        areas = [dict(type="hand", cards=cards, theme=s["theme"][0]), dict(type="text", t="H • Home     S • Shop     P • Park")]
+        hand = dict(type="hand", cards=cards, theme=s["theme"][0], suits=s["theme"][1:])
+        if cards and "hands" in s:
+            hand.update(bank_value=BANK_VALUE, banking=bool(mine and s.get("banking")), rent=rent(s["plots"][seat]))
+        areas = [hand, dict(type="text", t="H • Home     S • Shop     P • Park")]
         rows = []
         for district, label in enumerate(s["theme"][1:]):
             cells = []

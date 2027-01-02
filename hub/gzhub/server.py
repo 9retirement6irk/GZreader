@@ -388,19 +388,19 @@ class RequestHandler(BaseHTTPRequestHandler):
         get = self.command in ("GET", "HEAD")
         if path == "/healthz" and get:
             return self.reply(200, "ok", "text/plain; charset=utf-8")
-        font = re.fullmatch(r"/static/fonts/([a-z0-9-]+\.woff2)", path)
+        font = re.fullmatch(r"/static/fonts/([a-z0-9-]+\.(woff2|ttf))", path)
         if font and get:
-            # the pages' own fonts (Lora and Patrick Hand, under the SIL Open Font License): also before signing in
+            # The pages' own fonts (SIL Open Font License), also before signing in.
             where = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "fonts", font.group(1))
             if not os.path.isfile(where):
                 return self.reply(404, "Not found", "text/plain; charset=utf-8")
             with open(where, "rb") as handle:
-                return self.reply(200, handle.read(), "font/woff2", cache="public, max-age=604800")
+                return self.reply(200, handle.read(), "font/" + font.group(2), cache="public, max-age=604800")
         if path.startswith("/api/"):
             return self.api(path)
         if get and webapp.serve(self, path):
             return  # (the home-screen app's manifest, icons and worker: gzhub/webapp.py)
-        if path == "/play/guest" or path.startswith("/play/guest/") or (path == "/static/play.js" and get):
+        if path == "/play/guest" or path.startswith("/play/guest/") or (path in ("/static/play.js", "/static/cardart.js") and get):
             # (a guest without a Kindle, with a link: no account, only their games; gzhub/play.py)
             from . import play
             return play.guest(self, path, get)
@@ -425,6 +425,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.reply(403, pages.message(self.hub.config, "Signed out", "Sign in again."))
         if path == "/" and get:
             return self.users(user, session)
+        if path == "/users/guests" and get:
+            return self.guest_profiles(user, session)
         match = re.fullmatch(r"/users/(\d+)", path)
         if match and get:
             return self.users(user, session, int(match.group(1)), self.query.get("s"))
@@ -450,6 +452,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.pictures_portal("wallpapers", path, get, user, session)
         if path == "/ornaments" or path.startswith("/ornaments/"):
             return self.pictures_portal("ornaments", path, get, user, session)
+        if path == "/card-themes":
+            from . import card_themes
+            return card_themes.portal(self, get, user, session)
         if path == "/sleep-and-wallpaper" or path.startswith("/sleep-and-wallpaper/") or path == "/static/sleepwall.js":
             return self.sleepwall_portal(path, get, user, session)
         if path == "/dailypaper" or path.startswith("/dailypaper/") or (get and re.fullmatch(r"/paper/(\d+/preview|pictures/[0-9a-f]{16})", path)):
@@ -483,6 +488,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             data = self.form()
             if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
                 return self.reply(403, pages.message(self.hub.config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
+            if path == "/users/guests/remove":
+                return self.remove_guest_profile(user, session, data)
             if path == "/games/settings" and user["is_admin"]:
                 return self.games_settings(user, session, data)
             if path == "/ai/settings" and user["is_admin"]:
@@ -720,6 +727,42 @@ class RequestHandler(BaseHTTPRequestHandler):
         page = pages.users_page(self.hub.config, user, session["csrf"], entries, view, section, notice, error,
                                 hub_backups=self.hub.dbbackups.list() if user["is_admin"] else None)
         return self.reply(status, page, scripted=True)
+
+    def guest_profiles(self, user, session, status=200, error=None):
+        """Guests are players, separate from the household accounts and the computer."""
+        db = self.hub.db
+        guests = db.all(
+            "SELECT g.name, g.host, g.user_id, g.last_used, u.username AS profile, "
+            "coalesce(nullif(h.display_name, ''), h.username) AS host_name "
+            "FROM guests g JOIN users h ON h.id = g.host JOIN users u ON u.id = g.user_id "
+            "WHERE g.host != g.user_id AND (? OR g.host = ?) ORDER BY host_name COLLATE NOCASE, g.name COLLATE NOCASE",
+            (user["is_admin"], user["id"]))
+        profiles = []
+        for guest in guests:
+            active = db.all("SELECT g.id, g.kind FROM game_players p JOIN games g ON g.id = p.game_id "
+                            "WHERE p.user_id = ? AND g.state != 'over' ORDER BY g.id DESC", (guest["user_id"],))
+            # Hosts may not be able to see a private room their guest joined.
+            visible = [game for game in active if user["is_admin"] or
+                       self.hub.games.may_see(self.hub.games.game(game["id"]), user["id"])]
+            profiles.append(dict(guest, playing=bool(active), games=visible))
+        return self.reply(status, pages.guest_profiles(self.hub.config, user, session["csrf"], profiles,
+                                                      removed=self.query.get("removed") == "1", error=error))
+
+    def remove_guest_profile(self, user, session, data):
+        # A deleted guest's numeric id may be reused. The generated username identifies
+        # this particular profile even if the same host adds the same name again.
+        db = self.hub.db
+        with db.lock:
+            guest = db.one("SELECT g.host, g.user_id FROM guests g JOIN users u ON u.id = g.user_id "
+                           "WHERE u.username = ? AND g.host != g.user_id AND (? OR g.host = ?)",
+                           (data.get("profile"), user["is_admin"], user["id"]))
+            if guest:
+                status, result = self.guest_result(guest["host"], {"who": guest["user_id"], "action": "remove"})
+            else:
+                status, result = 404, {}
+        if status != 200:
+            return self.guest_profiles(user, session, status, error=result.get("why", "Guest profile not found."))
+        return self.redirect("/users/guests?removed=1")
 
     def devices_page(self, user, session, made=None):
         """The Devices tab: every Kindle (a manager: everyone's; a member: their own) and how each is. `made`: a token
@@ -971,7 +1014,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def person_action(self, user, session, person_id, action, data):
         db = self.hub.db
         person = db.user(person_id)
-        if not person:
+        if not person or db.is_guest(person_id):
             return self.people_error(user, session, 404, "There's no such person.")
         def refuse(text):
             return self.people_error(user, session, 400, text, person_id)
@@ -1040,12 +1083,17 @@ class RequestHandler(BaseHTTPRequestHandler):
                                                             "%s/paper/%d/preview?again=1" % (config.prefix, person["id"])), pictures=True)
         if not user["is_admin"]:
             return self.reply(404, pages.message(config, "Not found", "There's nothing at this address.", user, session["csrf"]))
+        from . import papereditor
+        if get and path in papereditor.ASSETS:
+            name, mime = papereditor.ASSETS[path]
+            with open(os.path.join(os.path.dirname(__file__), "static", name), "rb") as asset:
+                return self.reply(200, asset.read(), mime)
         if path == "/dailypaper/preview" and get:
             edition, why, making = P.preview("household", [], {"ai": True}, restart=self.query.get("again") == "1")
             return self.reply(200, pages.paper_preview_page(config, user, session["csrf"], "The household's paper", config.prefix + "/dailypaper",
                                                             "Back to Daily paper", edition, making, why, "dailypaper",
                                                             config.prefix + "/dailypaper/preview?again=1"), pictures=True)
-        if path == "/dailypaper/settings" and not get:
+        if path in ("/dailypaper/settings", "/dailypaper/preview", "/dailypaper/prompts") and not get:
             data = self.form()
             if data is None or not secrets.compare_digest(data.get("csrf", ""), session["csrf"]):
                 return self.reply(403, pages.message(config, "Not done", "The form was out of date. Go back and try again.", user, session["csrf"]))
@@ -1073,7 +1121,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             # (the sections its AI writes: a row each; a form from a page before them leaves them as they were)
             ai_sections = [{"name": data.get("a_name_%d" % i) or "", "prompt": data.get("a_prompt_%d" % i) or "", "on": data.get("a_on_%d" % i) == "1"}
                            for i in range(12) if (data.get("a_name_%d" % i) or "").strip()] if switches else P.settings()["ai_sections"]
-            P.save({"on": data.get("on") == "1", "ahead": data.get("ahead") == "1", "hour": num("hour"), "full": data.get("full") == "1",
+            draft = dailypaper.clean_settings({
+                    "on": data.get("on") == "1", "ahead": data.get("ahead") == "1", "hour": num("hour"), "full": data.get("full") == "1",
                     "per_feed": num("per_feed"), "per_section": num("per_section"), "feeds": feeds, "sources": sources, "ai_sections": ai_sections,
                     # (the order and choice of stories, and what the hub's AI is asked: dailypaper.clean_settings keeps them to known shapes)
                     "order": data.get("order"), "lead_words": data.get("lead_words") or "", "lead_household": data.get("lead_household") == "1",
@@ -1081,6 +1130,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "ai_pick": data.get("ai_pick") == "1",
                     "editor_notes": data.get("editor_notes") or "", "summary_length": data.get("summary_length"),
                     "summary_style": data.get("summary_style"), "summary_notes": data.get("summary_notes") or ""})
+            if path == "/dailypaper/prompts":
+                return self.json(200, papereditor.prompts(draft))
+            if path == "/dailypaper/preview":
+                if bad or not draft["on"]:
+                    return self.json(400, {"error": "Check your feed addresses and turn on hub delivery to preview."})
+                edition, why, making = P.preview("draft:%d" % user["id"], [], {"ai": True}, draft=draft)
+                return self.json(200, papereditor.preview(edition, why, making))
+            P.save(draft)
             if data.get("paper_model_form") == "1":
                 # (the model the hub's AI writes the paper with: AI → Settings' own, shown on this page too)
                 a = self.hub.ai.settings()
@@ -1127,8 +1184,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         a = g.settings()
         kept = g.models(a) if ai else None
         models = {"listed": kept["models"] if kept else None, "priced": a["prices"], "chosen": a["paper_model"], "hub": g.model(a)} if ai else None
-        return self.reply(200, pages.dailypaper_page(self.hub.config, user, session["csrf"], s, ai, readers, notice, error,
-                                                     written=written, day_text=dailypaper.date_text(day), models=models))
+        from . import papereditor
+        return self.reply(200, papereditor.page(self.hub.config, user, session["csrf"], s, ai, readers, notice, error,
+                                                written, dailypaper.date_text(day), models), policy=papereditor.POLICY)
 
     def paper_action(self, user, session, person_id, action, data):
         db = self.hub.db
@@ -1667,8 +1725,19 @@ class RequestHandler(BaseHTTPRequestHandler):
             if found:
                 return self.reply(200, found[0], found[1], cache="private, max-age=31536000, immutable")
             return self.json(404, {"error": "not_found"})
-        upload = path in (base + "/upload", base + "/tile")
-        if upload:
+        if not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
+            self.close_connection = True
+            return self.json(403, {"error": "out_of_date"})
+        book = kind == "papers" and path == "/papers/book"
+        upload = book or path in (base + "/upload", base + "/tile")
+        if book:
+            self.body_limit = pictures.MAX_BOOK
+            data = self.read_body()
+            if data is None:
+                return self.json(413, {"error": "refused", "why": pictures.BOOK_TOO_BIG})
+            if data and len(data) != int(self.headers.get("Content-Length") or 0):
+                return self.json(400, {"error": "refused", "why": "The PDF didn't arrive whole. Try again."})
+        elif upload:
             # (as the Stickers page's uploads: a file somewhat too big is read and thrown away, so the browser gets the answer that says so)
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -1685,8 +1754,6 @@ class RequestHandler(BaseHTTPRequestHandler):
                 data = self.read_body()
         else:
             data = self.body_json()
-        if not secrets.compare_digest(self.headers.get("X-CSRF-Token") or "", session["csrf"]):
-            return self.json(403, {"error": "out_of_date"})
         if data is None:
             return self.json(413 if upload else 400, {"error": "refused", "why": library.what["why_big"]} if upload else {"error": "bad_request"})
 
@@ -1700,14 +1767,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             return pack_id
 
         try:
-            if path == base + "/upload":
+            if book or path == base + "/upload":
                 name = pictures.clean(self.query.get("name")) or pictures.name_from_file(self.query.get("file"))
                 # (an ornament with its season: ?season=<from month>-<day>-<to month>-<day>)
                 said = self.query.get("season")
                 season = pictures.season_of([number(n) for n in said.split("-")] if said else None) if library.what.get("extras") else None
-                made = library.add_picture(number(self.query.get("pack")), name, data, scope=scope,
+                made = library.add_picture(number(self.query.get("pack")), name, data, scope=scope, book=book,
                                            meta={"season": season, "when": pictures.season_words(season)} if season else None)
-                self.hub.log("%s: a picture was added" % kind)
+                self.hub.log("papers: a PDF book was added" if book else "%s: a picture was added" % kind)
                 return self.json(200, self.pack_state(library, user, made=made))
             elif path == base + "/tile":
                 library.set_tile(number(self.query.get("picture")), data, scope=scope)
@@ -1729,6 +1796,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 library.order_pictures(number(data.get("pack")), data.get("pictures"), scope)
             elif path == base + "/rename":
                 library.rename_picture(number(data.get("picture")), data.get("name"), scope)
+            elif kind == "papers" and path in ("/papers/tags", "/papers/pack/tags"):
+                if "tags" not in data:
+                    raise pictures.Refused("Choose how to tag new drawings.")
+                pack = path == "/papers/pack/tags"
+                library.set_tags(number(data.get("pack" if pack else "picture")), data["tags"], scope, pack=pack)
             elif path == base + "/season":
                 # (an ornament's: [from month, day, to month, day], or null for all year)
                 library.set_season(number(data.get("picture")), data.get("season"), scope)
@@ -1830,7 +1902,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         library, scope = getattr(self.hub, kind), (dev["user_id"], True)
         if path == "/api/v1/%s/index.json" % kind:
             return self.json(200, library.index(scope))
-        match = re.fullmatch(r"/api/v1/%s/files/([0-9a-f]{16}\.(?:png|jpg))" % kind, path)
+        match = re.fullmatch(r"/api/v1/%s/files/([0-9a-f]{16}\.(?:png|jpg|pdf))" % kind, path)
         found = library.file(match.group(1), scope) if match else None
         if not found:
             return self.json(404, {"error": "not_found"})
@@ -2043,6 +2115,20 @@ class RequestHandler(BaseHTTPRequestHandler):
             return self.manage_guest(me, data)
         if path == "/api/v1/people" and get:
             return self.json(200, {"me": me, "people": g.people(me)})
+        if path == "/api/v1/games/card-theme" and not get:
+            from . import table_themes
+            if me != dev["user_id"]:
+                return self.json(403, {"error": "not_yours"})
+            try:
+                names = table_themes.checked(data.get("names"))
+            except tables.Refused:
+                return refuse("bad_move")
+            with self.hub.db.lock:
+                if not table_themes.save(self.hub.db, me, names):
+                    return refuse("theme_limit")
+                saved = table_themes.collection(self.hub.db, me)
+            label = next(item["label"] for item in saved if item["names"] == names)
+            return self.json(200, dict(card_themes=saved, selected=label))
         if path == "/api/v1/games/invites" and get:
             return self.json(200, {"invite_ids": g.invite_ids(me)})
         if path == "/api/v1/leaderboard" and get:
@@ -2079,7 +2165,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             asked, turn = data.get("setup"), data.get("turn")
             if isinstance(data.get("kind"), str) and tables.is_table(data["kind"]):
                 # (a table the hub referees: its rules are the hub's, and the first turn is whoever they say)
-                asked, turn = tables.setup_for(data["kind"], asked), None
+                asked, turn = tables.setup_for(data["kind"], asked, self.hub, me), None
             game, why = g.create(me, data.get("kind"), data.get("players"), asked, turn, data.get("open") is True,
                                  data.get("invite"), after=data.get("after"))
             if why == "next_taken":
@@ -2443,6 +2529,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         if isinstance(data.get("game_stats"), dict):
             self.hub.games.put_stats(dev["user_id"], data["game_stats"])
         answer["games"] = self.hub.games.summary(dev["user_id"])
+        from . import table_themes
+        answer["card_themes"] = table_themes.collection(self.hub.db, dev["user_id"])
         # (the hub's sticker packs: a device fetches them when this number isn't the one it has)
         answer["stickers"] = {"rev": self.hub.stickers.rev()}
         # (… and its paper packs, the same way)

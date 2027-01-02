@@ -36,7 +36,6 @@ stub("gzreader_serverrecent", { epoch = function(iso)
     local utc_offset = os.time() - os.time(os.date("!*t"))
     return t + utc_offset
 end })
-stub("gzreader_grimstats", { isoWeekOfYear = function() return 6 end })
 local covers_have = {}
 stub("gzreader_covers", {
     state = function(id) return covers_have[tostring(id)] and "have" or "missing" end,
@@ -115,7 +114,10 @@ local function bookorbit_api(opts)
         local y, w = path:match("year=(%d+)&week=(%d+)")
         y, w = tonumber(y), tonumber(w)
         local items = {}
-        if y == 2026 and w == 2 then
+        if y == 2026 and w == 53 then
+            items = { { sessionId = 5, bookId = 7, bookTitle = "Low Tide", startedAt = "2026-12-30T12:00:00Z", durationSeconds = 600 },
+                { sessionId = 6, bookId = 7, bookTitle = "Low Tide", startedAt = "2027-01-02T12:00:00Z", durationSeconds = 900 } }
+        elseif y == 2026 and w == 2 then
             items = { { sessionId = 1, bookId = 7, bookTitle = "Low Tide", startedAt = "2026-01-06T21:00:00Z", durationSeconds = 3600 },
                 { sessionId = 2, bookId = 9, bookTitle = "Atlas", startedAt = "2026-01-08T07:30:00Z", durationSeconds = 600 } }
         elseif y == 2026 and w == 1 then -- (the first week starts in December 2025: that day isn't this year's)
@@ -161,6 +163,18 @@ do
     for _i, p in ipairs(late.calls) do if p:find("session-timeline", 1, true) then n_late = n_late + 1 end end
     check(n_late == 54 and late.calls[n_late]:find("year=2027&week=1", 1, true),
         "at the year's end: all 53 weeks, and next year's first (it can hold 29 to 31 December)")
+    for _, day in ipairs({ 3, 4 }) do
+        local early = bookorbit_api()
+        local jan = W.fetchBookOrbit(early, 2027, os.time{ year = 2027, month = 1, day = day, hour = 12 })
+        local weeks_seen = {}
+        for _, path in ipairs(early.calls) do
+            local week = path:match("session%-timeline%?(.+)")
+            if week then weeks_seen[#weeks_seen + 1] = week end
+        end
+        local want = "year=2026&week=53" .. (day == 4 and ",year=2027&week=1" or "")
+        check(table.concat(weeks_seen, ",") == want and jan.books_count == 1 and jan.books[1].duration == 900,
+            "January " .. day .. ": ask for the overlapping week once and count only this year's session")
+    end
     local last = W.fetchBookOrbit(bookorbit_api(), 2025, now)
     check(last.finished == nil and #last.days == 0, "last year's Wrapped: this year's finished books and days aren't last year's")
 end

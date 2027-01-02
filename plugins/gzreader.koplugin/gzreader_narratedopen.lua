@@ -157,6 +157,32 @@ function Open.copiedAudio(epub, audio)
     return Open.trackThere(file) and file or nil
 end
 
+local RESERVE = 10 * 1024 * 1024
+
+-- On a fresh download the ZIP directory gives us a cheap estimate before
+-- reading the timing files. If any tracks might be reusable, defer to the
+-- exact layout below (track numbers depend on the order in the book).
+local function spaceBeforeLoad(dir, path, split)
+    local free = Open.freeBytes(dir)
+    if not free then return true end
+    local audio = Open.audioBytes(path)
+    if audio == 0 then return true end
+    local lfs = require("libs/libkoreader-lfs")
+    local need = math.max(audio, split and lfs.attributes(path, "size") or 0) + RESERVE
+    if free >= need then return true end
+    local ok, entries, state = pcall(lfs.dir, dir)
+    if not ok then return true end
+    for name in entries, state do
+        if name:match("^track%-%d+%.") then return true end
+    end
+    Log.warn("narration: before preparation, need", math.ceil(need / 1048576), "MB free, have", math.floor(free / 1048576))
+    return false, need
+end
+
+local function spaceMessage(need)
+    return T(_("Allow %1 MB of free space to prepare this narration. The original book is unchanged."), math.ceil(need / 1048576))
+end
+
 --- The audiobook made from the EPUB at `path`, made now if it isn't yet (its
 --- audio copied out of the book). Returns the player's book, or nil, why.
 function Open.make(p, path, title, author)
@@ -165,32 +191,43 @@ function Open.make(p, path, title, author)
     local id = Open.idFor(path)
     local have = AB.load(p, id)
     if have then return have end
-    local book = Narration.load(path)
-    if not book then return nil, "no narration" end
     local lfs = require("libs/libkoreader-lfs")
     local dir = AB.dir(p, id)
     require("util").makePath(dir)
+    local room, estimate = spaceBeforeLoad(dir, path, false)
+    if not room then return nil, spaceMessage(estimate) end
+    local book = Narration.load(path)
+    if not book then return nil, "no narration" end
     local layout = Open.layout(book, title, author)
     layout.id = id
+    local names = Narration.zipNames(path) or {}
+    local _, missing = Open.slimPlan(book, layout, dir, names, Open.trackThere)
+    local free = Open.freeBytes(dir)
+    if free and free < missing + RESERVE then return nil, spaceMessage(missing + RESERVE) end
     local r = require("ffi/archiver").Reader:new()
     if not r:open(path) then return nil, "the book couldn't be opened" end
     for _e in r:iterate() do end
     for audio, name in pairs(layout.epub_audio) do
         local out = dir .. "/" .. name
-        if lfs.attributes(out, "mode") ~= "file" then
-            local ok = r:extractToPath(audio, out)
-            if not ok or lfs.attributes(out, "mode") ~= "file" then
+        if not Open.trackThere(out) then
+            local tmp = out .. ".part"
+            local ok = r:extractToPath(audio, tmp)
+            if not ok or (names[audio] and lfs.attributes(tmp, "size") ~= names[audio]) or not os.rename(tmp, out) then
                 r:close()
-                os.remove(out)
+                os.remove(tmp)
                 return nil, "its audio couldn't be copied out of the book"
             end
         end
     end
     r:close()
-    local f = io.open(dir .. "/audiobook.json", "wb")
+    local meta = dir .. "/audiobook.json"
+    local f = io.open(meta .. ".part", "wb")
     if not f then return nil, "couldn't write" end
-    f:write(require("gzreader_json").encode(layout))
-    f:close()
+    local wrote = f:write(require("gzreader_json").encode(layout))
+    if not f:close() or not wrote or not os.rename(meta .. ".part", meta) then
+        os.remove(meta .. ".part")
+        return nil, "couldn't write"
+    end
     Log.info("narration: the book made into an audiobook,", #layout.files, "audio files,", #layout.chapters, "chapters")
     -- (the narration plays from this copy now: its own copy goes)
     pcall(Narration.forgetCopy, path)
@@ -234,28 +271,43 @@ function Open.listen(path)
     end
     local title, author = about(path)
     local InfoMessage = require("ui/widget/infomessage")
-    local wait = require("gzreader_noticebar").message(InfoMessage, { text = _("Getting the narration ready…"), held = true })
-    UIManager():show(wait)
-    UIManager():forceRePaint()
-    local book, why = Open.make(p, path, title, author)
-    UIManager():close(wait)
-    if not book then
-        UIManager():show(InfoMessage:new{ text = T(_("The narration couldn't be made into an audiobook: %1."), tostring(why)) })
+    if Open.listening or (Open.slimming and Open.slimming.path == path) then
+        UIManager():show(InfoMessage:new{ text = _("Narration is already being prepared."), timeout = 3 })
         return false
     end
-    -- (where the narration was last: the audiobook starts there, if it's further on)
-    local Narration = require("gzreader_narration")
-    local nb = Narration.load(path)
+    local wait = require("gzreader_noticebar").progress{
+        title = _("Getting the narration ready…"),
+        subtitle = _("Hide to keep reading. Open the audiobook later from the shelf."),
+    }
+    wait.dismiss_callback = function() wait = nil end
+    wait:show()
+    Open.listening = path
     local kept = p.store.narration_at and p.store.narration_at[path]
-    p.store.audiobooks = p.store.audiobooks or {}
-    local e = p.store.audiobooks[book.id] or {}
-    if nb and type(kept) == "table" and (kept.at or 0) > (e.updated or 0) then
-        e.pos_ms = Open.msAt(book, nb, kept.i or 1)
-        e.updated = kept.at
-        p.store.audiobooks[book.id] = e
-    end
-    -- (after the message has gone and Home has been drawn again)
-    UIManager():nextTick(function() AB.open(p, book) end)
+    local at = kept and kept.at
+    require("gzreader_narrationwork").run(path, function()
+        local book, why = Open.make(p, path, title, author)
+        if not book then return nil, why end
+        local nb = at and require("gzreader_narration").load(path)
+        return { id = book.id, position = nb and Open.msAt(book, nb, kept.i or 1) }
+    end, function(result, why)
+        Open.listening = nil
+        local book = result and AB.load(p, result.id)
+        if not book then
+            if wait then wait.dismiss_callback = nil; UIManager():close(wait) end
+            UIManager():show(InfoMessage:new{ text = T(_("The narration couldn't be made into an audiobook: %1."), tostring(why or "book changed")) })
+            return
+        end
+        p.store.audiobooks = p.store.audiobooks or {}
+        local e = p.store.audiobooks[book.id] or {}
+        if result.position and at > (e.updated or 0) then
+            e.pos_ms, e.updated = result.position, at
+            p.store.audiobooks[book.id] = e
+        end
+        if not wait then return end
+        wait.dismiss_callback = nil
+        UIManager():close(wait)
+        UIManager():nextTick(function() AB.open(p, book) end)
+    end)
     return true
 end
 
@@ -358,9 +410,11 @@ function Open.finishSlim(p, path)
     layout.beside = true
     local f = io.open(dir .. "/audiobook.json.part", "wb")
     if not f then return false, "couldn't write" end
-    f:write(require("gzreader_json").encode(layout))
-    f:close()
-    os.rename(dir .. "/audiobook.json.part", dir .. "/audiobook.json")
+    local wrote = f:write(require("gzreader_json").encode(layout))
+    if not f:close() or not wrote or not os.rename(dir .. "/audiobook.json.part", dir .. "/audiobook.json") then
+        os.remove(dir .. "/audiobook.json.part")
+        return false, "couldn't save the audio tracks"
+    end
     if not os.rename(out, path) then return false, "the book couldn't be replaced" end
     os.remove(record); os.remove(plan); os.remove(prog); os.remove(prog .. ".exit")
     -- (what was known of the file as it was)
@@ -394,16 +448,12 @@ function Open.finishPending(p, path)
     return false
 end
 
---- Move the narration of the EPUB at `path` beside it, in the background.
---- opts.dialog: with a progress window (hidden with any key; it carries on);
---- opts.on_done(ok, why): when it's over (ok: the book is the small one now).
---- Returns true when started; false, why.
-function Open.startSlim(p, path, opts)
-    opts = opts or {}
+-- Build the list of tracks and their sentence timings off the UI thread.
+-- Only the small plan summary comes back through the worker pipe.
+local function prepareSlim(p, path, title, author)
     local lfs = require("libs/libkoreader-lfs")
     local Narration = require("gzreader_narration")
-    local AB = require("gzreader_audiobook")
-    if Open.slimming then return false, "busy" end
+    local dir, record, plan, prog = slimFiles(p, path)
     local book = Narration.load(path)
     if not book then return false, "no narration" end
     local names = Narration.zipNames(path) or {}
@@ -415,15 +465,12 @@ function Open.startSlim(p, path, opts)
         end
     end
     if inside_bytes <= 0 then return false, "none inside" end
-    local dir, record, plan, prog = slimFiles(p, path)
-    require("util").makePath(dir)
-    local title, author = about(path)
     local layout = Open.layout(book, title, author)
     layout.id = Open.idFor(path)
     local lines, copy_bytes = Open.slimPlan(book, layout, dir, inside, Open.trackThere)
     -- room for the audio's copy and the new book, while the old one is still there
     local size = lfs.attributes(path, "size") or 0
-    local need = copy_bytes + math.max(0, size - inside_bytes) + 10 * 1024 * 1024
+    local need = copy_bytes + math.max(0, size - inside_bytes) + RESERVE
     local free = Open.freeBytes(dir)
     if free and free < need then
         Log.warn("narration: not moved beside the book: needs", math.floor(need / 1048576), "MB free, has", math.floor(free / 1048576))
@@ -439,6 +486,14 @@ function Open.startSlim(p, path, opts)
     if not f then return false, "couldn't write" end
     f:write(path, "\n", out, "\n", prog, "\n", table.concat(lines, "\n"), "\n")
     f:close()
+    return { size = size, inside = inside_bytes, copies = copy_bytes, count = #lines }
+end
+
+local function launchSlim(p, path, opts, title, prepared)
+    local lfs = require("libs/libkoreader-lfs")
+    local AB = require("gzreader_audiobook")
+    local record, plan, prog = select(2, slimFiles(p, path))
+    local out, size = path .. Open.SLIM_OUT, prepared.size
     local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
     local script = (require("gzreader_audioengine").root or "plugins/gzreader.koplugin") .. "/gzreader_slimepub.lua"
     local nice = os.execute("nice -n 19 true >/dev/null 2>&1") == 0 and "nice -n 19 " or ""
@@ -448,8 +503,8 @@ function Open.startSlim(p, path, opts)
     local function secs() return time.to_s(time.now()) end
     local state = { path = path, title = title, started = secs(), total = size, done = 0 }
     Open.slimming = state
-    Log.info("narration: moving", math.floor(inside_bytes / 1048576), "MB of narration beside the book (", #lines, "audio files,",
-        math.floor(copy_bytes / 1048576), "MB to copy )")
+    Log.info("narration: moving", math.floor(prepared.inside / 1048576), "MB of narration beside the book (", prepared.count, "audio files,",
+        math.floor(prepared.copies / 1048576), "MB to copy )")
     local Awake = require("gzreader_awake")
     pcall(Awake.hold, "narration-beside", { what = "a book's narration being moved beside it", still = function() return Open.slimming == state end })
     local dialog
@@ -510,6 +565,45 @@ function Open.startSlim(p, path, opts)
     end
     UIManager():scheduleIn(2, poll)
     return true
+end
+
+--- Reserve the split while the worker prepares it, so opening the EPUB
+--- meanwhile cannot discard a half-written plan or start a second copy.
+function Open.startSlim(p, path, opts)
+    opts = opts or {}
+    if Open.slimming or Open.listening == path then return false, "busy" end
+    local dir = slimFiles(p, path)
+    require("util").makePath(dir)
+    local room, estimate = spaceBeforeLoad(dir, path, true)
+    if not room then return false, "full", estimate end
+    local title, author = about(path)
+    local state = { path = path, preparing = true }
+    Open.slimming = state
+    local wait
+    if opts.dialog then
+        wait = require("gzreader_noticebar").progress{ title = _("Reading narration timings…") }
+        wait.dismiss_callback = function() wait = nil; state.hidden = true end
+        wait:show()
+    end
+    local started, reason, need, queued = true
+    require("gzreader_narrationwork").run(path, function()
+        local plan, why, bytes = prepareSlim(p, path, title, author)
+        return plan or { error = why, need = bytes }
+    end, function(plan, why)
+        if wait then wait.dismiss_callback = nil; UIManager():close(wait) end
+        if Open.slimming ~= state then return end
+        Open.slimming = nil
+        if not plan or plan.error then
+            started, reason, need = false, plan and plan.error or why, plan and plan.need
+            if queued and opts.on_done then opts.on_done(false, need and spaceMessage(need) or reason, state.hidden) end
+            return
+        end
+        if state.hidden then opts.dialog = false end
+        launchSlim(p, path, opts, title, plan)
+        Open.slimming.hidden = state.hidden
+    end)
+    queued = true
+    return started, reason, need
 end
 
 --- Whether opening `path` should offer the move first: a narrated EPUB with
@@ -650,31 +744,47 @@ end
 
 --- The narrated EPUB at `path` as an audiobook in Downloads → Audiobooks (the
 --- walkman): its cassette with the book's cover, title and author; a tap
---- listens to it (gzreader_abfolder.lua's open). Returns true when it's there.
-function Open.onWalkman(p, path)
+--- listens to it (gzreader_abfolder.lua's open). A fresh book's cover can
+--- take several passes through a very large archive. Leave it in the worker,
+--- send only the title and author back and change the shelf in the parent.
+function Open.onWalkman(p, path, ready)
     if not (p and p.store) or require("gzreader_narration").quickCheck(path) ~= true then return false end
     local lfs = require("libs/libkoreader-lfs")
     local AB = require("gzreader_audiobook")
     local Folder = require("gzreader_abfolder")
     local id = Open.idFor(path)
     p.store.audiobooks = p.store.audiobooks or {}
-    local e = p.store.audiobooks[id] or {}
-    local fresh = e.narrated ~= path or not e.title
-    if fresh then
-        local a = Open.aboutFile(path)
-        local title, author = about(path)
-        e.title, e.author, e.narrated = a.title or title, a.author or author, path
-        local dir = AB.dir(p, id)
-        require("util").makePath(dir)
-        if a.cover and a.cover ~= "" and lfs.attributes(dir .. "/cover.jpg", "mode") ~= "file" then
-            local f = io.open(dir .. "/cover.jpg", "wb")
-            if f then f:write(a.cover); f:close() end
-        end
-        p.store.audiobooks[id] = e
-        Log.info("narration: a narrated book on the walkman")
+    local e = p.store.audiobooks[id]
+    if e and e.narrated == path and e.title then
+        local stub = Folder.stubPath(p, id)
+        if not stub or lfs.attributes(stub, "mode") ~= "file" then Folder.writeStub(p, id) end
+        if ready then ready(true) end
+        return true
     end
-    local stub = Folder.stubPath(p, id)
-    if fresh or not stub or lfs.attributes(stub, "mode") ~= "file" then Folder.writeStub(p, id) end
+    local dir = AB.dir(p, id)
+    require("gzreader_narrationwork").run(path, function()
+        local a = Open.aboutFile(path)
+        local cover = dir .. "/cover.jpg"
+        if a.cover and a.cover ~= "" and lfs.attributes(cover, "mode") ~= "file" then
+            require("util").makePath(dir)
+            local f = io.open(cover .. ".part", "wb")
+            if f then
+                local wrote = f:write(a.cover)
+                if not f:close() or not wrote or not os.rename(cover .. ".part", cover) then os.remove(cover .. ".part") end
+            end
+        end
+        return { title = a.title, author = a.author }
+    end, function(a)
+        if a then
+            local entry = p.store.audiobooks[id] or {}
+            local title, author = about(path)
+            entry.title, entry.author, entry.narrated = a.title or title, a.author or author, path
+            p.store.audiobooks[id] = entry
+            Folder.writeStub(p, id)
+            Log.info("narration: a narrated book on the walkman")
+        end
+        if ready then ready(a ~= nil) end
+    end)
     return true
 end
 
@@ -728,7 +838,18 @@ function Open.scan(p, done)
             -- (its narration's move beside it, left to finish when GZreader last closed)
             pcall(Open.finishPending, p, path)
             if no[path] ~= key(path) then
-                if Open.onWalkman(p, path) then n = n + 1; no[path] = nil else no[path] = key(path) end
+                local waiting = false
+                local narrated = Open.onWalkman(p, path, function(added)
+                    if added then n = n + 1; no[path] = nil end
+                    if waiting then UIManager():scheduleIn(0.2, step) end
+                    waiting = nil
+                end)
+                if not narrated then
+                    no[path] = key(path)
+                elseif waiting == false then
+                    waiting = true
+                    return
+                end
             end
         end
         UIManager():scheduleIn(0.2, step)
@@ -746,7 +867,7 @@ end
 
 --- After the book opens: at the sentence the audiobook made from it was
 --- last at, when that's newer than the book's own place.
-function Open.catchUp(ui)
+function Open.catchUp(ui, ready)
     local p = plugin()
     local path = ui and ui.document and ui.document.file
     if not (p and path) then return end
@@ -761,19 +882,25 @@ function Open.catchUp(ui)
     if read_at >= e.updated then return end
     local AB = require("gzreader_audiobook")
     local ab = AB.load(p, Open.idFor(path))
-    local nb = require("gzreader_narration").load(path)
-    if not (ab and nb) then return end
-    local i = Open.sentenceAt(ab, nb, e.pos_ms)
-    local par = nb.pars[i]
+    if not ab then return end
     local Narration = require("gzreader_narration")
-    local link = Narration.linkFor(par.index, par.id)
-    local ok = pcall(function()
-        if ui.document:isXPointerInDocument(link) then
-            local xp = ui.document:getNormalizedXPointer(link)
-            ui:handleEvent(require("ui/event"):new("GotoXPointer", xp, xp))
+    local pos = ui.document.getXPointer and ui.document:getXPointer()
+    Narration.withBook(ui, function(nb)
+        -- Do not move someone who has already turned the page.
+        if nb and (not pos or ui.document:getXPointer() == pos) then
+            local par = nb.pars[Open.sentenceAt(ab, nb, e.pos_ms)]
+            local link = Narration.linkFor(par.index, par.id)
+            local ok = pcall(function()
+                if ui.document:isXPointerInDocument(link) then
+                    local xp = ui.document:getNormalizedXPointer(link)
+                    ui:handleEvent(require("ui/event"):new("GotoXPointer", xp, xp))
+                end
+            end)
+            Log.info("narration: the book opened where the audiobook was", ok and "" or "(not found)")
         end
+        if ready then ready() end
     end)
-    Log.info("narration: the book opened where the audiobook was", ok and "" or "(not found)")
+    return true
 end
 
 ---------------------------------------------------------------- asking
@@ -835,13 +962,17 @@ function Open.install()
             if how == "listen" then return Open.listen(file) end
             local cb = after_open
             local function opened(ui, ...)
-                pcall(Open.catchUp, ui)
-                if how == "narration" then
+                local doc = ui.document
+                local function ready()
+                    if how ~= "narration" then return end
                     UIManager():scheduleIn(1, function()
+                        if not doc or ui.document ~= doc or doc.file ~= file then return end
                         local ok, why, fmt = require("gzreader_narration").play(ui)
                         if not ok and why ~= "converting" then require("gzreader_narration").couldnt(why, fmt) end
                     end)
                 end
+                local ok, pending = pcall(Open.catchUp, ui, ready)
+                if not ok or not pending then ready() end
                 if cb then return cb(ui, ...) end
             end
             return orig(me, file, provider, seamless, forced, opened, unpack(rest))

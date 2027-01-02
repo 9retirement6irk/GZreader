@@ -7,6 +7,26 @@
 -- text alone (the screen shows its first sentence).
 return {
     {
+        version = "2027.01.01",
+        changes = {
+            { short = "Drawing tools remember their sizes", text = "Choose a width for each writing tool. Pencil shading responds to the angle and pressure of the pen. On Scribe Colorsoft, successful Live colour updates keep the pen ready between strokes and avoid a flashing rectangle after a pause." },
+            { short = "Pick custom ink colours", text = "Tap the active pen or highlighter and choose Custom colour. Use the wheel and brightness slider or enter a hex code. Both menus keep the last five custom colours, and the pen and highlighter remember their own selections." },
+            { short = "Erase a whole pass at once", text = "Sweep the eraser across stickers, text boxes, shapes and ink. One Undo brings back everything removed in that pass." },
+            { short = "Bring linked PDF books into Notes", text = "Use Upload books under Customization → Paper on the hub, then download the pack in Notes → Draw → + Packs. Choose a cover to start a new copy with the original page links. Reopen the saved note to continue writing or colouring." },
+            { short = "Set tags for a paper or a whole pack", text = "Choose Pack tags on the hub or set tags under one page or book. You can give colouring books #coloring, leave planners with #planner or choose No tags. Existing notes keep their tags." },
+            { short = "Preview the daily paper before saving", text = "Open Customization → Daily paper to adjust delivery, feeds, story selection and AI settings. Preview a draft for the household, then save or discard your changes." },
+            { short = "Play Crossword together and try Meowdoku", text = "Share a grid in Co-op Crossword, race to solve each clue first or challenge friends on separate copies. In Meowdoku, find one cat in each row, column and coloured region without letting any two touch." },
+            { short = "New card faces and saved themes", text = "Crazy Eights, Go Fish and Rummy use traditional playing cards. Generate a theme for Last Card or Property Sets and find it under Customization → Card themes on the hub." },
+            { short = "Follow the action in Last Card and Property Sets", text = "The Last Card Rally table shows opponents and the direction of play. Tap the pile to draw and open Rules to see the card effects. Property Sets deeds show district colours and bank values, and Rent shows what each rival owes." },
+            { short = "Manage guest profiles on the hub", text = "Use Users → Guest profiles to remove a guest and revoke their links. Members can remove their own guests. Managers can remove any guest." },
+            { short = "Keep reading while narration gets ready", text = "Large narrated books prepare timings and audio in the background. Hide the progress message and open the audiobook later. GZreader checks free space before preparing a copy and keeps the original if a copy fails." },
+            { short = "Count the first days of January in Reading Wrapped", text = "BookOrbit can file January sessions in the previous year’s last week. Reading Wrapped now includes those sessions in the new year while keeping December’s reading in the old one." },
+            { short = "Fewer interruptions during downloads", text = "Automatic game invitation checks outside Games wait for book and audiobook downloads to finish. The sleep timer also makes fewer calls to the Kindle’s power service during downloads and playback." },
+            { short = "Match freeze reports with recoveries", text = "Diagnostics now pair each freeze report with its recovery. If GZreader exits before it recovers, the report says so." },
+            { short = "Updated guides and screenshots", text = "The README, wiki and website show current screens and menus. Use the new examples to find features on your reader and on the hub." },
+        },
+    },
+    {
         version = "2026.12.23",
         changes = {
             { short = "Home greets you by name", text = "The widget board uses your first name from the device hub, even offline. The clock updates when you return from a book. You can add Calculator to the quick panel, and the top bar now shows more updates and connection messages." },

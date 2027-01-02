@@ -35,7 +35,7 @@ def create(hub, me, kind, mode="versus", theme=None):
     with db.lock:
         bot = player(db)
         setup = dict(kind.setup(2) if getattr(kind, "SEAT_CHOICES", None) else kind.setup(), seats=2)
-        setup = tables.with_theme(kind.KIND, setup, theme)
+        setup = tables.with_theme(kind.KIND, setup, theme, hub, me)
         game, why = hub.games.create(me, kind.KIND, [bot], setup, me if kind.TURNS else None, computer=mode)
     if game:
         if tables.is_table(kind.KIND):
@@ -113,7 +113,7 @@ def table_move(k, s, seat=1):
     if k == "sharedhive":
         game = s["game"]
         return "add", [min((w for w in game["words"] if w not in game["found"]), key=len)]
-    if k == "sharedcross":
+    if k in ("sharedcross", "crossrace"):
         i = rules.current(s, seat)
         return "solve:%d" % i, [s["puzzle"]["words"][i]["word"]]
     if k in ("wordrace", "wordcoop"):
@@ -243,7 +243,7 @@ def advance(hub, game):
                     claims = list(state["claims"].values())
                     if claims.count(1) >= claims.count(0):
                         break
-                elif kind in ("sharedcross", "sharedhive", "wordrace"):
+                elif kind in ("sharedcross", "crossrace", "sharedhive", "wordrace"):
                     scores = state.get("points", [0, 0])
                     if mode == "team":
                         if scores[1] >= scores[0]:

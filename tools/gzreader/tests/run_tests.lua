@@ -14253,6 +14253,7 @@ print("Notes (Memos v0.31)")
     check(Notes.keep({ place = "Home", attachments = {} }, { kind = "place", value = "Home" })
         and not Notes.keep({ attachments = {} }, { kind = "attachments" }), "filter: place and attachments on the Kindle")
     local tg = Notes.tagsIn("#a and #b/c, (#d) x#no #a")
+    check(table.concat(Notes.tagsIn("#art #birds/été"), ",") == "art,birds/été", "local drawings keep non-English paper tags")
     check(#tg == 3 and tg[1] == "a" and tg[2] == "b/c" and tg[3] == "d", "tags from text (no repeats; not inside words)")
 
     ;(function() -- the board's layouts: List / Two / Three / Auto, Compact / Full (gzreader_notelayout.lua)
@@ -17859,7 +17860,7 @@ print("Notes (Memos v0.31)")
             -- tilt per tool (sketch_test.lua has the numbers): the redraw uses each point's tilt as the live ink does
             check(dsrcs:find("local t = b[4] and (a[4] and (a[4] + b[4]) / 2 or b[4]) or nil", 1, true) ~= nil
                 and dsrcs:find("local pr = Sketch.toolRadius(st.kind, r, w, t)", 1, true) ~= nil
-                and dsrcs:find("Sketch.grainDensity(st.kind, w, t), st }", 1, true) ~= nil,
+                and dsrcs:find("Sketch.grainDensity(st.kind, w, t), st, t, b[5] }", 1, true) ~= nil,
                 "drawing: a page drawn again gives each stroke the width and shade of its tilt, as when it was drawn")
             -- a shape's outline follows the pen (sketch_test.lua has the model's part; emulator/shape_preview.lua the screen's)
             check(dsrcs:find("self:paintShapePreview(bb, x + c.x, y + c.y)", 1, true) ~= nil
@@ -18153,20 +18154,35 @@ print("Notes (Memos v0.31)")
             check(refused == true and #dirty == n_dirty + 1 and d._settle == nil, "…pen mode refused just then: shown the ordinary way")
             d.pen_fast, d._settle, PM.queued = true, nil, false
             PM.ink = function() return true, true end
-            check(d:eraseShown(area, screen) and d._settle == nil, "live colour erasing needs no second region refresh")
+            d.colourCleanup = function() return false end
+            check(d:eraseShown(area, screen) and d._settle == nil, "live erase respects disabled colour refresh")
             PM.on = true
             d._shown = { undo = sk:canUndo(), redo = sk:canRedo() }
             d.colourCleanup = function() return true end
-            local function finish(live)
-                d._stroke_area = { x0 = 100, y0 = 120, x1 = 180, y1 = 190, colour = true }
-                d._stroke_grey, d._stroke_live = true, live
+            check(d:eraseShown(area, screen) and d._settle == nil, "live erase on a colour panel needs no second pass")
+            d._settle = nil
+            local function finish(live, colour, x)
+                d._stroke_area = { x0 = x, y0 = 120, x1 = x+80, y1 = 190, colour = colour }
+                d._stroke_grey, d._stroke_live = colour, live
                 d:apply({ stroke_done = true, segments = {}, taps = {} })
             end
-            local prior = planned
-            finish(true)
-            check(planned == prior and not d._settle.x0 and not d._stroke_live, "live colour ink skips the second pass at pen lift")
-            finish(false)
-            check(planned == prior + 1 and d._settle.x0 == 100 and d._settle.colour, "a fallback during the stroke keeps the colour cleanup")
+            local prior, refreshed = planned, #dirty
+            finish(true, false, 100)
+            check(planned == prior and not d._settle.x0 and not d._stroke_live, "live black on blank paper stays in pen mode")
+            finish(true, true, 100)
+            check(planned == prior and not d._settle.x0 and #dirty == refreshed,
+                "live colour on blank paper schedules no block refresh")
+            sk.locked = { { type="image", locked=true, x=0, y=0, width=500, height=650 } }
+            for i = 1, 12 do finish(true, i % 2 == 0, i * 60) end
+            check(planned == prior and not d._settle.x0 and not d._settle.colour and #dirty == refreshed,
+                "rapid black and coloured strokes across lined paper stay live without an idle repaint")
+            finish(false, true, 100)
+            check(planned == prior + 1 and d._settle.x0 == 100 and d._settle.colour,
+                "a fallback during the stroke keeps the colour cleanup")
+            finish(true, true, 560)
+            check(d._settle.x0 == 100 and d._settle.x1 == 180 and d._settle.colour,
+                "a later live stroke neither loses nor expands an earlier fallback region")
+            sk.locked, d._settle = {}, nil
             DS.eraseShown = real_shown
             -- In a live pen session the tool strip and small history edits
             -- can use the exact same submission path as the previous stroke.
@@ -18435,6 +18451,9 @@ print("Notes (Memos v0.31)")
                 local s_away = DSs.settleWait({ sketch = { contacts = {}, pen = { near = false } }, _input_at = now - tm.s(0.1),
                     _settle_from = now - tm.s(0.5) }, now)
                 local s_long = DSs.settleWait(near(0, DSs.SETTLE_LONGEST + 1, { [3] = {} }), now)
+                local active = near(0, DSs.SETTLE_LONGEST + 1, { [4] = { kind = "erase" } })
+                active.sketch.drawing_slot = 4
+                check(DSs.settleWait(active, now) == DSs.SETTLE_RETRY, "the idle timeout never interrupts an active eraser")
                 local s_none = DSs.settleWait({ _settle_from = now }, now)
                 check(s_down == DSs.SETTLE_RETRY and s_hover and s_hover >= 1.2 and s_hover <= DSs.SETTLE_IDLE
                     and s_still == nil and s_away == nil and s_long == nil and s_none == nil,
@@ -18511,6 +18530,44 @@ print("Notes (Memos v0.31)")
                 and not jsrcd:find('return "fast", self.dimen', 1, true),
                 "journal: the mood slider's dot follows a drag, shown in grey at each new step")
         end
+        -- Custom inks from either picker are reusable in both menus, but the tools
+        -- remember their own last choice. No changes before the picker confirms.
+        ;(function()
+            local DS = require("gzreader_drawscreen")
+            local old_has, old_picker = DS.hasColor, package.loaded["gzreader_colourwheel"]
+            local saved = {}
+            local keys = { "gzreader_drawing_color", "gzreader_drawing_hl_color", "gzreader_drawing_recent_inks" }
+            for i, key in ipairs(keys) do
+                saved[i] = G_reader_settings:readSetting(key)
+                G_reader_settings:delSetting(key)
+            end
+            local apply
+            package.loaded["gzreader_colourwheel"] = { show = function(_, _, cb) apply = cb end }
+            DS.hasColor = function() return true end
+            local d = { has_color = true, flyout = "pen", tool = "pen", hl_color = DS.lastHighlight(),
+                flyoutRows = DS.flyoutRows, customColour = DS.customColour,
+                setColor = DS.setColor, setHighlight = DS.setHighlight, syncTool = DS.syncTool,
+                setFlyout = function(self, flyout) self.flyout = flyout end }
+            local function find(which, id)
+                for _, row in ipairs(d:flyoutRows(which)) do if row.id == id then return row end end
+            end
+            d:customColour()
+            check(find("pen", "custom-colour") and find("highlighter", "custom-colour")
+                and not find("pen", "recent-inks") and not DS.lastColor() and DS.lastHighlight() == "#ffd43b",
+                "drawing: the wheel changes nothing until confirmed")
+            apply("#a286fb")
+            d.flyout = "highlighter"
+            d:customColour()
+            apply("#39cf97")
+            check(d.tool == "highlighter" and not d.flyout and DS.lastColor() == "#a286fb" and DS.lastHighlight() == "#39cf97"
+                and find("pen", "recent-inks").colours[1] == "#39cf97" and find("highlighter", "recent-inks").colours[2] == "#a286fb",
+                "drawing: the choices survive reopening, with a shared custom palette")
+            d.has_color, DS.hasColor = false, function() return false end
+            check(not DS.lastColor() and not DS.lastHighlight() and not find("pen", "custom-colour") and not find("highlighter", "recent-inks"),
+                "drawing: colour disabled hides custom colours and uses the original grey tools")
+            DS.hasColor, package.loaded["gzreader_colourwheel"] = old_has, old_picker
+            for i, key in ipairs(keys) do G_reader_settings:saveSetting(key, saved[i]) end
+        end)()
         -- the pen / finger button (pen Kindles): what draws, kept for next time
         do
             local DS = require("gzreader_drawscreen")
@@ -18577,9 +18634,9 @@ print("Notes (Memos v0.31)")
             check(fake:inkRefresh({ x0 = 250, y0 = 200, x1 = 270, y1 = 220 }) == "a2" and fake:inkRefresh({ x0 = 249, y0 = 200, x1 = 270, y1 = 220 }) == "fast"
                 and fake:inkRefresh() == "fast",
                 "drawing ink: the stroke's area on the drawing screen measured against the canvas (A2 just beside the sticker, DU 1 pixel over)")
-            check(dsrc:find('local over = d and self:inkRefresh(d) ~= "a2"', 1, true) ~= nil and dsrc:find('local clean = d and (self._stroke_grey or over)', 1, true) ~= nil
+            check(dsrc:find('local over = d and self:inkRefresh(d) ~= "a2"', 1, true) ~= nil and dsrc:find('local clean = d and not self._stroke_live and (self._stroke_grey or over or colour)', 1, true) ~= nil
                 and dsrc:find('Log.info("drawing: ink refresh:", n.quick, "strokes quick (A2),", n.picture, "over a picture (DU)")', 1, true) ~= nil,
-                "drawing ink: a stroke's area cleaned up after only when it crossed a picture; the counts logged when the drawing closes")
+                "drawing ink: clean up greys, colours and strokes over pictures, log the counts on close")
         end)()
         -- a tint under the ink (a planner page's shaded box): shown again in full at the pause, so the pen's quick updates leave no pale blocks
         ;(function()
@@ -18767,7 +18824,7 @@ print("Notes (Memos v0.31)")
                 local s1, s2, s3 = { kind = "shader" }, { kind = "shader" }, { kind = "shader" }
                 local segs = {
                     { 6, 8, 30, 14, 4, "#ffd43b", HL.gray, nil, { kind = "highlighter" } },
-                    { 4, 20, 26, 24, 3, "#e03131", PE.gray, SketchC.grainDensity("pencil", 0.6, 0.3), { kind = "pencil" } },
+                    { 4, 20, 26, 24, 3, "#e03131", PE.gray, SketchC.grainDensity("pencil", 0.6, 0.3), { kind = "pencil", tooth = 407 }, 0.3, 1.2 },
                     { 10, 6, 34, 22, 5, "#1971c2", SH.gray, nil, s1 },
                     { 30, 24, 46, 34, 5, "#1971c2", SH.gray, nil, s1 }, -- (partly off the page)
                 }
@@ -22602,7 +22659,8 @@ print("Messages on the bar across the top (gzreader_noticebar.lua): waits, notic
     if ok_ab then ok_ab, miss_ab = uses("gzreader_tts.lua", M .. '_("Headphones unplugged: read aloud stopped."), timeout = 3 })') end
     check(ok_ab, "on the bar: an audiobook's and read aloud's notices (where it carries on from, headphones unplugged, its end, the sleep timer) " .. tostring(miss_ab or ""))
     local ok_work, miss_work = uses("gzreader_planner.lua", "local busy = " .. M .. '_("Making the planner…"), timeout = 0 })',
-        "local sending = " .. M .. 'T(_("Sending the planner to Memos (%1 pages)…"), pages) })')
+        'local progress = pages and T(_("Sending the planner to Memos (%1 pages)…"), pages) or _("Copying the book to Memos…")',
+        "local sending = " .. M .. 'progress })')
     if ok_work then ok_work, miss_work = uses("gzreader_noteeditor.lua", M .. 'T(_("Sending %1 photo(s)…"), #files), timeout = 0 })') end
     if ok_work then ok_work, miss_work = uses("gzreader_notes.lua", "local busy = " .. M .. 'T(_("Downloading %1…"), att.filename or "") })') end
     if ok_work then ok_work, miss_work = uses("gzreader_immichgrid.lua", M .. '_("Loading photos…"), timeout = 0 })', M .. 'T(_("Fetching %1 photo(s)…"), #list), timeout = 0 })') end
@@ -22615,7 +22673,7 @@ print("Messages on the bar across the top (gzreader_noticebar.lua): waits, notic
     if ok_dl then ok_dl, miss_dl = uses("gzreader_print.lua", "local msg = " .. M .. '_("Looking for printers on this Wi-Fi…") })') end
     if ok_dl then ok_dl, miss_dl = uses("gzreader_house.lua", "local msg = " .. M .. '_("Looking for Home Assistant on this Wi-Fi…") })') end
     if ok_dl then ok_dl, miss_dl = uses("main.lua", "local busy = " .. M .. '_("Saving diagnostic log…"), timeout = 0 })', "local busy = " .. M .. '_("Preparing the diagnostic log…"), timeout = 0 })') end
-    if ok_dl then ok_dl, miss_dl = uses("gzreader_narratedopen.lua", "local wait = " .. M .. '_("Getting the narration ready…"), held = true })') end
+    if ok_dl then ok_dl, miss_dl = uses("gzreader_narratedopen.lua", 'local wait = require("gzreader_noticebar").progress{', 'title = _("Getting the narration ready…")') end
     check(ok_dl, "on the bar: the dictionary and the word lists downloaded, calendar links checked, printers and Home Assistant looked for, the diagnostic log saved, a narration got ready "
         .. tostring(miss_dl or ""))
     local ok_far, miss_far = uses("gzreader_bo_upload.lua", 'dialog = require("gzreader_noticebar").progress{\n                title = #books > 1 and T(_("Uploading “%1” to BookOrbit (%2 of %3)…")')
@@ -23719,20 +23777,20 @@ print("A pen pal on a drawing's page (gzreader_drawask.lua): ✦ and the AI writ
         and io.open(PLUGIN .. "/fonts/Caveat-OFL.txt") ~= nil,
         "pen pal: answers in Caveat (shipped with its licence)")
     check(Ask.clean("   \n ") == nil and Ask.clean(nil) == nil, "pen pal: an empty answer is none")
-    -- the eraser takes an answer off (one Undo); a typed text box stays
-    local Sketch = require("gzreader_sketch")
-    local typed = { x = 0, y = 600, width = 100, height = 20, text = "typed" }
-    sk.texts[#sk.texts + 1] = typed
-    check(Sketch.answerAt(sk, 100, 220) == a1 and Sketch.answerAt(sk, 50, 1210) == nil and Sketch.answerAt(sk, 5, 5) == nil,
-        "pen pal: the eraser finds an answer under it (not a typed text box)")
+    local testPage = require("gzreader_sketch").new{canvas={x=0,y=0,w=1000,h=1400},per_unit=2}
+    testPage.tool = "eraser"
+    testPage.texts = { a1, { x=0, y=600, width=100, height=20, text="typed" } }
+    testPage:frame({{slot=0,id=1,x=100,y=220,tool=0}},1)
+    testPage:frame({{slot=0,id=1,x=50,y=1210,tool=0}},1.1)
+    testPage:frame({{slot=0,id=-1,x=50,y=1210,tool=0}},1.2)
+    check(#testPage:liveTexts()==0 and testPage:undo() and #testPage:liveTexts()==2,
+        "pen pal: a sweep removes both the answer and typed text, one undo restores both")
     -- where it's wired in
     local dsrc = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
-    local ssrc = io.open(PLUGIN .. "/gzreader_sketch.lua"):read("*a")
     check(dsrc:find('elseif t.id == "ask" then self:setFlyout(nil); require("gzreader_drawask").tap(self)', 1, true) ~= nil
         and dsrc:find('if require("gzreader_drawask").available(self.plugin) then icons[#icons + 1] = { id = "ask", icon = "ask"', 1, true) ~= nil
         and dsrc:find('require("gzreader_drawask").face(el, size) or Font:getFace("cfont", size)', 1, true) ~= nil
         and dsrc:find('pcall(require("gzreader_drawask").resume, self)', 1, true) ~= nil
-        and ssrc:find('local el = Sketch.answerAt(self, px, py)', 1, true) ~= nil and ssrc:find("self:removeText(el)", 1, true) ~= nil
         and io.open(PLUGIN .. "/icons/draw/ask.svg") ~= nil,
         "pen pal: ✦ in the drawing's top bar, answers in the handwriting font, waiting ones asked when a page opens, the eraser takes them off")
     check(dsrc:find("DrawScreen.inkText(self.canvas_bb, tw", 1, true) ~= nil and dsrc:find("dst:colorblitFrom(mask, x, y, 0, 0, w, h, Blitbuffer.COLOR_BLACK)", 1, true) ~= nil,
@@ -26794,6 +26852,27 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         getTextFromXPointers = function(_d, a, _b, draw) if draw then shown[#shown + 1] = a end end,
         clearSelection = function() end }
     local ui = { document = doc, dialog = {}, handleEvent = function() end }
+    do
+        local async = require("gzreader_async")
+        local background, work, complete = async.background
+        async.background = function(fn, cb) work, complete = fn, cb end
+        N.books[epub] = nil
+        local queued = N.play(ui)
+        async.background = background
+        check(queued and work and N.pending and not N.current and #played == 0, "play returns before the sentences are loaded")
+        local packed = work()
+        check(N.playingIn(ui), "a pending Play can be stopped from the reading controls")
+        N.stop("closed during preparation")
+        complete(packed)
+        check(not N.pending and not N.current and #played == 0, "a late worker result cannot play in a closed reader")
+        N.books[epub] = nil
+        async.background = function(fn, cb) work, complete = fn, cb end
+        N.play(ui)
+        async.background = background
+        local stopped = require("gzreader_readsleep").stopper({}, ui)()
+        complete(packed)
+        check(stopped and not N.playingIn(ui) and #played == 0, "the sleep timer also cancels playback that is still loading")
+    end
     local ok = N.play(ui)
     local cur = N.current
     check(ok and cur and cur.i == 1 and played[1] == 0 and shown[1] == "/body/DocFragment[1]/c1s1/text().0",
@@ -26927,7 +27006,18 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
     local opened_ab
     AB.open = function(_p, b) opened_ab = b end
     plugin.store.narration_at = { [epub] = { i = 3, at = os.time() + 5 } }
-    local listened = Open.listen(epub)
+    local listened
+    do
+        local async = require("gzreader_async")
+        local background, work, complete = async.background
+        async.background = function(fn, cb) work, complete = fn, cb end
+        listened = Open.listen(epub)
+        check(listened and work and not opened_ab and Open.listening == epub and not Open.listen(epub),
+            "Listen returns before making the audiobook and refuses a second copy")
+        async.background = background
+        complete(work())
+        check(not Open.listening, "Listen releases the job before opening the player")
+    end
     local abook = opened_ab
     local copy = abook and (abook.dir .. "/" .. abook.files[1])
     check(listened and abook and abook.id == Open.idFor(epub) and copy and lfs.attributes(copy, "size") == lfs.attributes(PLUGIN .. "/../../tools/gzreader/tests/media/narration.mp3", "size")
@@ -26980,12 +27070,34 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         UIM.scheduleIn = function(_s, _t, fn) tasks[#tasks + 1] = fn end
         UIM.show = function(_s, w) shown[#shown + 1] = w end
         Open.freeBytes = function() return 100 end
+        local load, loads = N.load, 0
+        N.load = function(path) loads = loads + 1; return load(path) end
         local s0, why0, need0 = Open.startSlim(plugin, epub2, {})
+        local no_audio, message = Open.make(plugin, epub2, "T", "A")
+        check(not no_audio and message:find("MB", 1, true) and loads == 0,
+            "low storage stops both Listen and Move before parsing a single sentence")
+        local prior = AB.dir(plugin, Open.idFor(epub2)) .. "/track-001.mp3"
+        write(prior, "existing")
+        local retry, why_retry, needed = Open.startSlim(plugin, epub2, {})
+        check(not retry and why_retry == "full" and needed < need0 and loads == 1 and read(prior) == "existing",
+            "an existing track is credited in the final space check and left intact")
+        os.remove(prior)
+        N.load = load
         check(s0 == false and why0 == "full" and need0 > mp3 and Open.slimming == nil, "no room for the copy: not started (it needs the audio's size free)")
         Open.freeBytes = function() return 10 ^ 10 end
         local over
         local dir = AB.dir(plugin, Open.idFor(epub2))
-        local started = Open.startSlim(plugin, epub2, { on_done = function(ok, err) over = { ok, err } end })
+        local started
+        do
+            local async = require("gzreader_async")
+            local background, work, complete = async.background
+            async.background = function(fn, cb) work, complete = fn, cb end
+            started = Open.startSlim(plugin, epub2, { on_done = function(ok, err) over = { ok, err } end })
+            async.background = background
+            check(work and Open.slimming and Open.slimming.preparing and not lfs.attributes(dir .. "/slim.plan")
+                and not Open.startSlim(plugin, epub2, {}), "Move it returns before the plan is built and reserves the job")
+            complete(work())
+        end
         local plan = read(dir .. "/slim.plan") or ""
         check(started == true and Open.slimming and Open.slimming.path == epub2 and ran[#ran]:find("gzreader_slimepub.lua", 1, true)
             and ran[#ran]:find(dir .. "/slim.plan", 1, true) and ran[#ran]:find("nice -n 19", 1, true)
@@ -27005,6 +27117,17 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         tasks[#tasks]()
         check(over == nil and Open.slimming and Open.slimming.waiting and read(epub2) ~= "THE SMALL BOOK", "done while the book is open: it waits for the book to close")
         rawset(RUI, "instance", was_inst)
+        do
+            local rename = os.rename
+            os.rename = function(a, b)
+                if b == dir .. "/audiobook.json" then return nil, "disk full" end
+                return rename(a, b)
+            end
+            local published = Open.finishSlim(plugin, epub2)
+            os.rename = rename
+            check(not published and read(epub2) ~= "THE SMALL BOOK" and not read(dir .. "/audiobook.json.part"),
+                "failure to publish the track map leaves the original EPUB intact")
+        end
         tasks[#tasks]()
         local abj = GJ.decode(read(dir .. "/audiobook.json") or "{}")
         check(over and over[1] == true and Open.slimming == nil and read(epub2) == "THE SMALL BOOK" and abj.beside == true and abj.narrated_from == epub2
@@ -27162,7 +27285,7 @@ print("Narrated EPUBs (gzreader_narration.lua): EPUB 3 media overlays, the sente
         check(Open.onWalkman(plugin, lib .. "/plain.epub") == false, "a book without narration: not on the walkman")
         local dsrc = io.open(PLUGIN .. "/gzreader_download.lua"):read("*a")
         local fsrc = io.open(PLUGIN .. "/gzreader_abfolder.lua"):read("*a")
-        check(dsrc:find('require("gzreader_narratedopen").onWalkman(plugin, dest_path)', 1, true) and fsrc:find('require("gzreader_narratedopen").scan(plugin)', 1, true),
+        check(dsrc:find('Open.onWalkman(plugin, dest_path, function(added)', 1, true) and fsrc:find('require("gzreader_narratedopen").scan(plugin)', 1, true),
             "…a narrated book downloaded goes on the walkman, and the Kindle's are looked for at start")
         plugin.libraryDir = saved_lib
         Folder.writeStub = saved_ws
@@ -31561,19 +31684,19 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         -- Play again (gzreader_gameagain.lua): each table asks at the end; the hub ties the game after it to it
         ;(function()
             local Again = require("gzreader_gameagain")
-            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
-                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
-                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
-                and table.concat(Again.choices("checkers", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
-                and table.concat(Again.choices("propertylane", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
-                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
-                and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
-                and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
-                and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly" and table.concat(Again.choices("propertylane", 5), ",") == "bingo,fivedice,categoryrush,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,mahjongturns,lastcard,propertysets,tripoly"
+            check(table.concat(Again.choices("battleship", 1), ",") == "wordtiles,mancala,mosaic,hangman,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("wordguess", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("fourinarow", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,categoryrush,dotsandboxes,checkers,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("checkers", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("propertylane", 1), ",") == "wordtiles,mancala,mosaic,hangman,battleship,bingo,wordguess,fivedice,fourinarow,categoryrush,dotsandboxes,checkers,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("wordtiles", 2), ",") == "hangman,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("hangman", 3), ",") == "wordtiles,bingo,fivedice,categoryrush,dotsandboxes,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("bingo", 4), ",") == "fivedice,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly" and table.concat(Again.choices("wordtiles", 5), ",") == "bingo,fivedice,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly"
+                and table.concat(Again.choices("fivedice", 5), ",") == "bingo,categoryrush,propertylane,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly" and table.concat(Again.choices("propertylane", 5), ",") == "bingo,fivedice,categoryrush,crazyeights,gofish,rummy,sharedhive,wordrace,wordcoop,sharedcross,crossrace,mahjongturns,lastcard,propertysets,tripoly"
                 and table.concat(Again.choices("bingo", 6), ",") == "categoryrush"
                 and table.concat(Again.choices("categoryrush", 7), ",") == "bingo" and table.concat(Again.choices("bingo", 8), ",") == ""
                 and table.concat(Again.others({ 3, me, 5 }, me), ",") == "3,5",
-                "Play again: the other games that take that many (with one other: all twenty-four; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes, Property Lane, Crazy Eights, Go Fish, Rummy, Hive Together, Word Search Race, Crossword Together, Mahjong Turns, Last Card, Property Sets; up to five: Bingo, Five Dice, Category Rush, Property Lane, Crazy Eights, Go Fish, Rummy, Hive Together, Word Search Race, Crossword Together, Mahjong Turns, Last Card, Property Sets; up to seven: Bingo, Category Rush; more: Bingo)")
+                "Play again: the other games that take that many (with one other: all twenty-five; two or three: Word Tiles, Hangman, Bingo, Five Dice, Category Rush, Dots and Boxes, Property Lane, Crazy Eights, Go Fish, Rummy, Hive Together, Word Search Race, Crossword Together, Mahjong Turns, Last Card, Property Sets; up to five: Bingo, Five Dice, Category Rush, Property Lane, Crazy Eights, Go Fish, Rummy, Hive Together, Word Search Race, Crossword Together, Mahjong Turns, Last Card, Property Sets; up to seven: Bingo, Category Rush; more: Bingo)")
             check(Again.title(nil, me) == "The game is over" and Again.title(0, me) == "A draw" and Again.title(me, me) == "You won!"
                 and Again.title(maya_id, me) == "Maya won" and Again.note("mancala") == "Sow the stones", "…what it says first: who won, a draw, or that it's over")
             local saved = {}
@@ -31692,7 +31815,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
                 else drawn5 = gm:match("function GameMenu%.gamePicture.-kind == \"" .. k .. "\"") ~= nil end
                 if not drawn5 then missing5[#missing5 + 1] = k end
             end
-            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 24 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
+            check(#missing5 == 0 and #require("gzreader_gameagain").KINDS == 25 and gm:find('elseif require("gzreader_tablegames").is(kind) then', 1, true) ~= nil,
                 "every game Play again can offer has a picture on its tile, Five Letters and the table games too (none for: " .. table.concat(missing5, ",") .. ")")
         end)()
         -- people without a Kindle (gzreader_gamefriends.lua): seats kept for them, and a code they type on the hub's
@@ -32745,7 +32868,7 @@ print("Bingo with people on the hub: the hub calls, every device checks every cl
         local room = Tables.room("sharedcross")
         check(room.setup(9).seats == 6 and room.setup().seats == 2
             and require("gzreader_gameboardscreen").tabOf("sharedcross") == 1
-            and require("gzreader_gamefriends").MAX.sharedcross == 5, "Crossword Together on Words for two to six")
+            and require("gzreader_gamefriends").MAX.sharedcross == 5, "Co-op Crossword on Words for two to six")
     end)()
     ;(function()
         local Tables = require("gzreader_tablegames")
@@ -34422,6 +34545,9 @@ print("BookOrbit as the book server: sign in, browse, covers, download")
             and #wk.books[1].authors >= 1)), "…the sessions of the year (the API key's), with each book's authors")
         local today_t = os.date("*t")
         local weeks_due = (today_t.month == 12 and today_t.day >= 29) and Wrap.isoWeeks(wyear) + 1 or week_now
+        -- A Friday, Saturday or Sunday on January 1 belongs to the previous ISO year.
+        local first = os.date("*t", os.time{ year = wyear, month = 1, day = 1, hour = 12 }).wday
+        if first == 1 or first >= 6 then weeks_due = weeks_due + 1 end
         local weeks_asked = 0
         for _i, r in ipairs(bctl("/_mock/state").seen or {}) do
             if r[2] == "user-statistics/session-timeline" then weeks_asked = weeks_asked + 1 end
@@ -36077,13 +36203,57 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
             store:setInstalled(before)
             store:forget(); PaperPacks._groups = nil
         end
+        do
+            local S = require("gzreader_spake")
+            local function hash(bytes) return S.hex(S.sha256(bytes)):sub(1, 16) end
+            local pdf = "%PDF-1.4\n" .. string.rep(" ", 720 * 1024) .. "%%EOF"
+            local tile = PackStore.MAGIC.png .. "cover"
+            local book = { id = hash(pdf), name = "Garden", type = "pdf", w = 180, h = 240, tile = hash(tile), group = "Art" }
+            local list = { version = 1, packs = { { slug = "books", name = "Books", groups = { "Art" }, tags = "reading", items = { book } } } }
+            local pk = store:parse(list).packs[1]
+            check(#pk.items == 1 and #PackStore.new{ kind = "wallpapers" }:parse(list).packs[1].items == 0, "PDF books only in Paper")
+            local function fetch(name, limit)
+                local bytes = name == "files/" .. book.id .. ".pdf" and pdf or tile
+                return 200, bytes, #bytes > limit
+            end
+            local bad, why = store:install(function() return 200, pdf .. "!" end, pk)
+            check(not bad and why == "not_the_file" and not store:state(pk), "a changed PDF fails the file check")
+            check(store:install(fetch, pk), "the PDF and cover download with separate size limits")
+            store:forget()
+            local function find(create)
+                for _k, tab in ipairs(NP.tabs{ create = create }) do if tab.id == "packtab:books" then return tab.groups[1].items[1] end end
+            end
+            local item = find(true)
+            check(item and item.create_only and item.pdf == store:fileOf(book) and item.tile == store:tileOf(book) and item.label == "Garden"
+                and not find(false) and not NP.get("pack:" .. book.id), "a downloaded book keeps its cover and appears only for new drawings")
+            local function currentTags()
+                local chosen = find(true)
+                return table.concat(PaperPacks.tagsFor(chosen.id, chosen), ",")
+            end
+            check(currentTags() == "reading", "a new book inherits the pack's tags after reopening the local list")
+            local function cached() error("a tag change should not download the book or its cover again") end
+            list.packs[1].tags = "art books"
+            local tagged = store:parse(list).packs[1]
+            check(store:state(tagged) == "changed" and store:install(cached, tagged) and currentTags() == "art,books",
+                "a pack tag edit on its own enables Update")
+            book.tags = "coloring coloring garden/été"
+            tagged = store:parse(list).packs[1]
+            check(store:state(tagged) == "changed" and store:install(cached, tagged) and currentTags() == "coloring,garden/été",
+                "a book's own tags override the pack and survive reloading without duplicates")
+            book.tags = ""
+            check(store:install(cached, store:parse(list).packs[1]) and currentTags() == "", "No tags overrides a tagged pack")
+            book.tags = "bad\n#tag"
+            check(not store:parse(list).packs[1].items[1].tags, "ignore malformed tags in a paper index")
+            store:remove(pk.slug)
+            check(not find(true) and not lfs.attributes(store:fileOf(book), "mode"), "removing a pack takes its template off the Kindle")
+        end
         -- GZreader's own papers, as a device hub arranges them (gzhub/builtin_papers): nothing to download, the Kindle draws them
         do
             local ref_id = function(ref) local S = require("gzreader_spake"); return S.hex(S.sha256("builtin:" .. ref)):sub(1, 16) end
             local hub_list = store:parse({ version = 1, packs = {
-                { slug = "gzreader-paper", name = "Our paper", groups = { "Lines", "Grids and dots" }, items = {
+                { slug = "gzreader-paper", name = "Our paper", tags = "notes", groups = { "Lines", "Grids and dots" }, items = {
                     { id = ref_id("ruled-medium"), name = "Medium ruled", type = "builtin", ref = "ruled-medium", w = 1113, h = 1440, group = "Lines" },
-                    { id = ref_id("graph"), name = "Squares", type = "builtin", ref = "graph", w = 1113, h = 1440, group = "Grids and dots" },
+                    { id = ref_id("graph"), name = "Squares", type = "builtin", ref = "graph", tags = "math", w = 1113, h = 1440, group = "Grids and dots" },
                     { id = ref_id("bad"), name = "Bad", type = "builtin", ref = "../../etc", w = 1113, h = 1440 },
                     { id = ref_id("nope"), name = "Not GZreader's", type = "builtin", ref = "no-such-page", w = 1113, h = 1440 } } },
                 { slug = "gzreader-planners", name = "Planners", groups = { "Day", "Books" }, items = {
@@ -36131,6 +36301,8 @@ print("Stickers in drawings (gzreader_stickers.lua): the Memos fork's Kid Pix st
             for _k, g in ipairs(paper and paper.groups or {}) do for _j, it in ipairs(g.items) do if it.label == "Squares" then squares = it end end end
             check(squares and squares.id == "graph" and NP.path(squares) == NP.path(NP.get("graph")),
                 "…a page there is GZreader's own (its id, its picture): a drawing on Graph is on Squares")
+            check(PaperPacks.tagsFor("graph", NP.get("graph"))[1] == "math" and PaperPacks.tagsFor("ruled-medium")[1] == "notes",
+                "a recent built-in paper remembers its override or the pack defaults")
             local every = NP.all()
             local twice = 0
             for _k, p in ipairs(every) do if p.id == "graph" then twice = twice + 1 end end

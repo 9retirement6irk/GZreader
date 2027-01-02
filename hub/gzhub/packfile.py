@@ -42,7 +42,7 @@ MAX_IMPORT = 1024 * 1024 * 1024      # a file read in: 1 GB at most
 MAX_MANIFEST = 32 * 1024 * 1024
 MAX_MEMBERS = 100000
 COLOUR = re.compile(r"#[0-9A-Fa-f]{6}")
-MEMBER = re.compile(r"[0-9a-f]{16}\.(svg|png|jpg)")
+MEMBER = re.compile(r"[0-9a-f]{16}\.(svg|png|jpg|pdf)")
 
 
 def tables(kind):
@@ -75,6 +75,8 @@ def describe(library, kind, pack, archive, written):
     out = {"slug": pack["slug"], "name": pack["name"], "tint": pack["tint"], "edge": pack["edge"],
            "own": pack["origin"] in ("gzreader", "gzreader-builtin"),
            "groups": [{"name": row["name"], "in": place.get(row["parent"])} for row in groups], "items": []}
+    if kind == "papers":
+        out.update(library.tags_of(pack))
 
     def put(name, data):
         if name not in written:
@@ -87,6 +89,8 @@ def describe(library, kind, pack, archive, written):
         if not item:
             continue
         entry = {"name": item["name"], "group": place.get(item["grp"])}
+        if kind == "papers":
+            entry.update(library.tags_of(item))
         if item["type"] == "builtin":
             entry["ref"] = bytes(item["data"]).decode("ascii")
         else:
@@ -184,6 +188,14 @@ def add_pack(library, kind, pack, reader, replace, result):
     if not name or not isinstance(pack.get("items"), list):
         result["left_packs"] += 1
         return
+    if kind == "papers":
+        # Check the defaults before replacing any existing pack.
+        try:
+            tags = pictures.drawing_tags(pack.get("tags"))
+        except Refused as err:
+            result["left_packs"] += 1
+            result["why"] = result["why"] or str(err)
+            return
     slug = slugify(pack["slug"]) if isinstance(pack.get("slug"), str) and pack["slug"] else slugify(name)
     tint = pack.get("tint") if isinstance(pack.get("tint"), str) and COLOUR.fullmatch(pack["tint"]) else None
     edge = pack.get("edge") if isinstance(pack.get("edge"), str) and COLOUR.fullmatch(pack["edge"]) else None
@@ -202,6 +214,8 @@ def add_pack(library, kind, pack, reader, replace, result):
             result["left_packs"] += 1
             result["why"] = result["why"] or str(err.args[0])
             return
+        if kind == "papers" and tags is not None:
+            db.run("UPDATE picture_packs SET drawing_tags = ? WHERE id = ?", (tags, pack_id))
         if pos is not None:
             db.run("UPDATE %s SET pos = ? WHERE id = ?" % packs_table, (pos, pack_id))
         ids = []
@@ -220,17 +234,22 @@ def add_pack(library, kind, pack, reader, replace, result):
                 result["left"] += 1
                 continue
             try:
+                item_tags = pictures.drawing_tags(item.get("tags")) if kind == "papers" else None
                 tile = reader.member("tiles", kind, item.get("tile"), pictures.MAX_TILE) if kind != "stickers" else None
                 if kind != "stickers" and isinstance(item.get("ref"), str):
                     made = library.add_builtin(pack_id, item["ref"], item.get("name"), tile)
                 else:
-                    data = reader.member("files", kind, item.get("file"), limit)
+                    book = kind == "papers" and str(item.get("file")).endswith(".pdf")
+                    data = reader.member("files", kind, item.get("file"), pictures.MAX_BOOK if book else limit)
                     if data is None:
                         raise Refused("A picture the file lists isn't in it, or is too big.")
                     if kind == "stickers":
                         made = library.add_sticker(pack_id, item.get("name"), data)
                     else:
-                        made = library.add_picture(pack_id, item.get("name"), data, tile, item.get("meta") if isinstance(item.get("meta"), dict) else None)
+                        made = library.add_picture(pack_id, item.get("name"), data, tile,
+                                                   item.get("meta") if isinstance(item.get("meta"), dict) else None, book=book)
+                if item_tags is not None:
+                    db.run("UPDATE pictures SET drawing_tags = ? WHERE id = ?", (item_tags, made))
                 place = item.get("group")
                 if isinstance(place, int) and not isinstance(place, bool) and 0 <= place < len(ids) and ids[place]:
                     db.run("UPDATE %s SET grp = ? WHERE id = ?" % items_table, (ids[place], made))

@@ -1,6 +1,6 @@
 What GZreader sends its developer (only what you choose), and how to send a log when something goes wrong.
 
-Passwords, tokens and your Wi‑Fi network's name stay on the device and are never written to the log. GZreader sends no usage statistics. Servers see only that the request comes from GZreader and which version.
+GZreader sends no usage statistics to the developer. Optional [hub sync](Device-Hub) stores sign-ins and personal feeds in sealed form. Shared Wi-Fi profiles use a separate household key. When the hub makes a [daily paper](Daily-Paper), it receives readable feed addresses for that request. AI features send the selected content to the AI service you or your household configured.
 
 ## Debug reports
 
@@ -32,6 +32,8 @@ Your settings are on the device's USB drive, but your sign-ins are kept on its o
 With the [daily paper](Daily-Paper) on, the device fetches the feeds you chose straight from their sites. The weather comes from your Home Assistant, or from [Open‑Meteo](https://open-meteo.com) with your town.
 
 ## Remote debugging
+
+A freeze alert and the message when the Kindle responds again share an incident tag. If the app exits first, the watchdog reports that the session ended. This keeps workspace administrator access off the reader. An older ongoing alert can remain on the server until its administrator reviews it.
 
 Debug reports go to the developer's report feed (releases and test builds separately). Off by default, and Kindles without Wi‑Fi never send them by themselves.
 

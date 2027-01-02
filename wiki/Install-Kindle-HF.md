@@ -1,6 +1,6 @@
 **Package:** `gzreader-kindlehf-<version>.zip`, for any Kindle on firmware **5.16.3 or newer** (tested on the Paperwhite 3 and the Kindle Scribe). Colorsoft Kindles show covers and games in colour.
 
-On firmware 5.16.2 or older, use the [`kindlepw2` package](Install-Kindle-PW2) instead. The firmware version is in Settings → Device Options → Device Info.
+On firmware 5.16.2.1.1 or older, use the [`kindlepw2` package](Install-Kindle-PW2) instead. The firmware version is in Settings → Device Options → Device Info.
 
 ## 1. Jailbreak
 

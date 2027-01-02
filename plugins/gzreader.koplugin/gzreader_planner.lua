@@ -5,7 +5,7 @@ itself as a PDF and writes on with the pen (gzreader_pdfmarkup: Write on
 it, and its links). Chosen from the Paper window's Planners tab (Planner
 books) when you make a new drawing: Create asks which year or month, makes
 the PDF (gzreader_pdfwriter), puts it in a new note in Memos (tagged
-#planner), and opens it to write on. Memos (the fork) shows it with its links
+#planner unless the hub sets other tags), and opens it to write on. Memos (the fork) shows it with its links
 and your writing, as any PDF.
 
 The books (each page drawn by GZreader; the sections are what such planners
@@ -728,20 +728,20 @@ end
 --- Planner book `id` chosen for a new drawing (the Paper window's Create):
 --- which year or month, then made, put in a new note and opened to write on.
 --- `on_cancel`: the new drawing given up (its editor closed) first.
-function Planner.choose(plugin, id, on_cancel)
+function Planner.choose(plugin, id, on_cancel, tags)
     Planner.loadPages()
     local b = Planner.BOOKS[tostring(id):gsub("^planner:", "")]
     if not b then return false end
     if on_cancel then pcall(on_cancel) end
     -- (a single page with nothing to choose: made at once)
-    if not b.choices then return Planner.create(plugin, b.id, nil) end
+    if not b.choices then return Planner.create(plugin, b.id, nil, tags) end
     local UIManager = require("ui/uimanager")
     local dialog
     local rows = {}
     for _i, ch in ipairs(b.choices(os.date("*t"))) do
         rows[#rows + 1] = { { text = ch.label, align = "left", callback = function()
             UIManager:close(dialog)
-            Planner.create(plugin, b.id, ch.arg)
+            Planner.create(plugin, b.id, ch.arg, tags)
         end } }
     end
     rows[#rows + 1] = { { text = _("Cancel"), align = "left", callback = function() UIManager:close(dialog) end } }
@@ -759,11 +759,10 @@ function Planner.dir()
 end
 
 --- Makes book `id` for `arg` as a PDF, puts it in a new note in Memos and opens it to write on.
-function Planner.create(plugin, id, arg)
+function Planner.create(plugin, id, arg, tags)
     local UIManager = require("ui/uimanager")
     local InfoMessage = require("ui/widget/infomessage")
     local Log = require("gzreader_log")
-    local Notes = require("gzreader_notes")
     local busy = require("gzreader_noticebar").message(InfoMessage, { text = _("Making the planner…"), timeout = 0 })
     UIManager:show(busy)
     UIManager:forceRePaint()
@@ -779,16 +778,35 @@ function Planner.create(plugin, id, arg)
         return UIManager:show(InfoMessage:new{ text = _("Couldn't make the planner."), timeout = 3 })
     end
     Log.info("planner: made", id, pages, "pages,", size, "bytes")
-    local content = "# " .. title .. "\n\n#planner"
+    return Planner.send(plugin, path, title, pages, tags)
+end
+
+--- A generated planner or a downloaded book. Attach the PDF itself to a fresh note each time.
+function Planner.send(plugin, path, title, pages, tags)
+    local UIManager = require("ui/uimanager")
+    local InfoMessage = require("ui/widget/infomessage")
+    local Log = require("gzreader_log")
+    local Notes = require("gzreader_notes")
+    local filename = title:gsub("[/\\:%*%?\"<>|%c]", "-") .. ".pdf"
+    tags = tags or { "planner" }
+    local content = "# " .. title
+    if #tags > 0 then content = content .. "\n\n#" .. table.concat(tags, " #") end
     local space = Notes.newNoteSpace and Notes.newNoteSpace(plugin) or nil
     require("gzreader_net").run(function()
         -- (said until it's sent: with a timeout of 0 it was put away the moment it was shown)
-        local sending = require("gzreader_noticebar").message(InfoMessage, { text = T(_("Sending the planner to Memos (%1 pages)…"), pages) })
+        local progress = pages and T(_("Sending the planner to Memos (%1 pages)…"), pages) or _("Copying the book to Memos…")
+        local sending = require("gzreader_noticebar").message(InfoMessage, { text = progress })
         UIManager:show(sending)
         require("gzreader_async").run(Notes.client(plugin), function(c)
-            local memo, err = c:create(content, "PRIVATE", space)
+            -- Upload a pack book first so a size refusal won't leave an empty note.
+            local att, uerr
+            if not pages then
+                att, uerr = c:uploadAttachment(path, filename, nil, "application/pdf")
+                if not att then return nil, uerr end
+            end
+            local memo, err = c:create(content, "PRIVATE", space, att and { att.name })
             if not memo then return nil, err end
-            local att, uerr = c:uploadAttachment(path, filename, memo.name, "application/pdf")
+            if not att then att, uerr = c:uploadAttachment(path, filename, memo.name, "application/pdf") end
             if not att then return nil, uerr end
             memo.attachments = { att }
             return memo
@@ -796,25 +814,25 @@ function Planner.create(plugin, id, arg)
             UIManager:close(sending)
             if type(memo) ~= "table" or not memo.name or not memo.attachments then
                 Log.warn("planner: not sent to Memos:", tostring(err))
+                if not pages then
+                    return UIManager:show(InfoMessage:new{ text = _("Couldn't copy the PDF to Memos. Check Wi-Fi and the attachment size limit. The book is still in your paper pack."), timeout = 5 })
+                end
                 return UIManager:show(InfoMessage:new{ text = _("The planner couldn't go to Memos. It's kept in GZreader/notes/planners; try again on Wi‑Fi."), timeout = 4 })
             end
-            Planner.opened(plugin, memo, path)
+            Planner.opened(plugin, memo, path, tags)
         end, "notes: a planner")
     end, { reason = "a new planner" })
 end
 
 --- The planner's note made: its PDF kept as the note's file (no download), the note on the board, the PDF open to write on.
-function Planner.opened(plugin, memo, path)
+function Planner.opened(plugin, memo, path, tags)
     local Notes = require("gzreader_notes")
     local Memos = require("gzreader_memos")
     local att = memo.attachments[1]
     att.type = att.type or "application/pdf"
-    local src = io.open(path, "rb")
-    local data = src and src:read("*a")
-    if src then src:close() end
-    local dst = data and io.open(Memos.filePath(att), "wb")
-    if dst then dst:write(data); dst:close() end
-    memo.tags = memo.tags or { "planner" }
+    -- Copy in chunks. If the copy fails, writeOnPdf can download the attachment from Memos.
+    require("gzreader_drivefolder").copyFile(path, Memos.filePath(att))
+    if not memo.tags or #memo.tags == 0 then memo.tags = tags end
     Notes.notes = Notes.notes or {}
     table.insert(Notes.notes, 1, memo)
     if Notes.board and not Notes.board._gz_closed then pcall(Notes.reloadBoard, true) end

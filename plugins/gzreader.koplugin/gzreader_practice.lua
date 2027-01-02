@@ -4,7 +4,7 @@ local groups = {
     fivedice = "boards", fourinarow = "boards", checkers = "boards", dotsandboxes = "boards", mahjongturns = "boards",
     crazyeights = "cards", gofish = "cards", rummy = "cards", lastcard = "cards", propertysets = "cards", propertylane = "cards",
     tripoly = "tripoly",
-    bingo = "words", wordguess = "words", hangman = "words", sharedcross = "words", sharedhive = "words", wordrace = "words", wordcoop = "words", categoryrush = "words",
+    bingo = "words", wordguess = "words", hangman = "words", sharedcross = "words", crossrace = "words", sharedhive = "words", wordrace = "words", wordcoop = "words", categoryrush = "words",
 }
 
 function P.array(n, fn)
@@ -62,7 +62,13 @@ function P.open(plugin, kind, mode, after)
         local s = mode == "resume" and saved or P.new(kind, mode, require("gzreader_gameboardscreen").gameName(kind))
         local themes = require("gzreader_tablethemes")
         if mode ~= "resume" and themes.names[kind] then
+            local _, decks = themes.options(plugin, kind)
             s.theme = themes.index(plugin, kind)
+            local deck = decks[s.theme]
+            if deck then
+                -- Snapshot the set so a later check-in cannot change a saved hand.
+                s.theme, s.deck_title, s.custom_suits = 1, deck[1], {deck[2],deck[3],deck[4],deck[5]}
+            end
             P.update(s, "start")
         end
         store.practice[kind] = s

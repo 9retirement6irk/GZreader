@@ -1,4 +1,4 @@
-# GZreader's device hub. Standard library only: nothing to install.
+# Python standard library, plus Poppler for the first page of PDF books.
 FROM python:3.13-alpine
 
 # The system's packages brought up to date (OpenSSL, zlib…: a scan of the image
@@ -7,6 +7,8 @@ FROM python:3.13-alpine
 # setuptools' pkg_resources, which image scanners flag in their turn.
 RUN set -eux; \
     apk upgrade --no-cache; \
+    apk add --no-cache poppler-utils; \
+    pdfinfo -v && pdftoppm -v; \
     site="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"; \
     stdlib="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')"; \
     rm -rf "$site"/pip "$site"/pip-* "$site"/setuptools "$site"/setuptools-* "$site"/pkg_resources \

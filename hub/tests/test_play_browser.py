@@ -94,7 +94,8 @@ def main():
         w.locator(".gbtab.on").focus()
         w.keyboard.press("ArrowRight")
         w.wait_for_selector(".gbtab.on[data-tab=puzzles]")
-        check(w.locator(".gbcard").count() == 6, "the Puzzles tab, by the arrow key")
+        check(w.locator(".gbcard").count() == 7 and w.locator(".gbcard[data-card=meowdoku] use").count() == 1,
+              "the Puzzles tab, by the arrow key, includes Meowdoku")
         w.click(".gbtab[data-tab=tables]")
         w.click(".gbcard[data-card=mancala]")
         w.wait_for_selector(".gbsheet")
@@ -652,6 +653,26 @@ def main():
         sent(w, w.mouse.up)
         w.wait_for_selector("text=Out! You found the way.")
         shot(w, "play-maze-desktop")
+
+        step_is("Meowdoku")
+        new_game(m, "meowdoku", level="normal")
+        cats = kept(maya_id, "meowdoku")["meowdoku"]
+        check(m.locator(".mtrack svg").count() == 10 and m.locator(".mcell").count() == 100,
+              "one cat per color on a ten by ten board")
+        fits(m, "Meowdoku")
+        cell = ".mcell[data-cell='%d']" % (cats["answer"].index("C") + 1)
+        m.tap(cell)
+        m.wait_for_selector(cell + "[data-state=x]")
+        m.tap("[data-tool=cat]")
+        m.tap(cell)
+        m.wait_for_selector(cell + "[data-state=C]")
+        check(m.locator(".mcell[data-state=X]").count() >= 18, "row and column crossed off")
+        check(m.locator(".mcell use[href='#cat-1']").first.evaluate("e => e.getBBox().width > 0"), "cat artwork visible")
+        m.tap("[data-tool=hint]")
+        m.wait_for_selector(":nth-match(.mtrack .found, 2)")
+        shot(m, "play-meowdoku-phone")
+        m.reload()
+        m.wait_for_selector(cell + "[data-state=C]")
 
         step_is("the sudoku")
         # the sudoku, on Maya's phone: a square, then a number on the pad (or the keys)
@@ -1883,6 +1904,7 @@ def main():
         w.wait_for_selector(".thand")
         check(w.locator(".tcard").count() == m.locator(".tcard").count() == 7 and not w.locator(".thand button").count(),
               "both have seven cards, only the phone can play")
+        check(m.locator(".standard svg").count() == 7 and m.locator(".upcard svg").count() == 1, "seven faces and the top discard")
         fits(m, "Crazy Eights")
         shot(m, "play-eights-phone")
         m.tap("button[data-act='play:8S']")
@@ -1903,6 +1925,7 @@ def main():
         m.wait_for_selector("button[data-act='ask:Q']:has-text('× 2')")
         w.wait_for_selector(".tnote:has-text('got 1')")
         check(w.locator(".thand .tcard").count() == 6, "the other player's queen changed hands")
+        check(m.locator(".fish svg").count() == m.locator(".fish-count").count() > 0, "one count per illustrated rank")
         fits(m, "Go Fish")
         shot(m, "play-gofish-phone")
 
@@ -1917,6 +1940,7 @@ def main():
         m.wait_for_selector(".thand button[data-act='drop:9C']")
         check(m.locator(".thand .tcard").count() == 11 and m.locator(".thand button").count() == 10,
               "a picked-up discard must stay in hand")
+        check(m.locator(".standard svg").count() == 11, "Rummy private hand is illustrated")
         fits(m, "Rummy")
         shot(m, "play-rummy-phone")
         m.tap("button[data-act='drop:9C']")
@@ -2116,14 +2140,33 @@ def main():
         w.click("button[data-act='startgame']")
         w.click("button[data-act='48']")
         m.wait_for_selector(".tnote:has-text('played Leaf 6')")
-        check(m.locator(".tdiscard .tcard").count() == 1 and m.locator(".tdiscard strong").inner_text() == "6"
-              and m.locator(".tdiscard .tcard span").inner_text() == "Leaf", "Last Card shows one shared discard")
+        check(m.locator(".tdiscard .tcard").count() == 1 and m.locator(".tdiscard svg").count() == 1
+              and m.locator(".tdiscard .tcard").get_attribute("aria-label") == "6 · Leaf", "Last Card shows one shared discard")
         check(w.locator(".tdiscard button").count() == 0, "The shared card cannot be played from the table")
         fits(m, "Last Card")
+        check(m.locator(".rally .rseat b").inner_text() == "4" and m.locator(".rack .tcard").count() == 5,
+              "Rally shows the opponent count and my hand")
         shot(m, "play-lastcard-phone")
+        m.get_by_role("button", name="Rules", exact=True).click()
+        effects = m.locator(".trules", has_text="Card effects").text_content()
+        check(all(line in effects for line in ("1  Skip", "3  Reverse", "5  Give", "7  Play")),
+              "Rules lists all four Last Card effects")
+
+        step_is("Card themes")
+        w.goto(base + "/card-themes")
+        check(w.locator("article [data-preview] svg").count() == 4 and "Garden" in w.locator("article").inner_text(),
+              "the approved AI set is saved with previews")
+        w.click("button[value=generate]")
+        w.wait_for_selector("#deckeditor input[name=Title]:not([value=''])")
+        # The response contains the title. The external card script draws the previews afterwards.
+        w.wait_for_selector("#deckeditor [data-preview] > div:nth-child(4) svg")
+        check(w.locator("#deckeditor input[name=Title]").input_value() and w.locator("#deckeditor [data-preview] svg").count() == 4,
+              "local generator previews the set")
+        shot(w, "card-themes")
 
         step_is("Property Sets")
         w.goto(base + "/play#propertysets")
+        w.select_option("#gbtheme-propertysets", index=4)
         w.click(".gbsheet button[data-kind=propertysets][data-seats='2']")
         w.wait_for_url(lambda u: re.search(r"/play/\d+$", u) is not None)
         m.goto(w.url)
@@ -2131,12 +2174,20 @@ def main():
         w.click("button[data-act='startgame']")
         w.click("button[data-act='bank']")
         w.wait_for_selector("button[data-act='bank']:text-is('Cancel')")
+        check(w.locator('.propertysets button[aria-label*="BANK 2 COINS"]').count() == 4 and
+              w.locator(".propertysets svg circle").count() == 8, "both corners show the value of each bankable card")
         w.click("button[data-act='play:0']")
         m.tap("button[data-act='bank']")
         m.wait_for_selector("button[data-act='bank']:text-is('Cancel')")
         m.tap("button[data-act='play:1']")
         w.wait_for_selector("button[data-act='play:0']")
         check(w.locator(".tsheet tr").last.locator("td").all_text_contents() == ["2", "2"], "both banked a card")
+        check(m.locator(".propertysets svg").count() == 4 and "Leaf" in m.locator(".tsheet").inner_text(),
+              "Property Sets uses the saved deck from Last Card")
+        check(w.locator('.propertysets button[aria-label*="Bank for 2 coins"]').count() == 4 and
+              w.locator('.tsheet th[style*="border-left"]').count() == 4, "return to play with matching district colours")
+        check(m.locator(".propertysets .tcard").evaluate_all(
+            "cards => cards.filter(c => c.offsetTop === cards[0].offsetTop).length") == 2, "two cards per row on a phone")
         fits(m, "Property Sets")
         shot(m, "play-propertysets-phone")
 
@@ -2208,7 +2259,10 @@ def main():
         check(tables.load(hub.db, gid)[0]["points"] == [1, 1], "One word each in cooperative Hive")
         fits(m, "Computer teammate")
         w.goto(base + "/play#cross")
-        w.click("[data-mode=sharedcross]")
+        w.wait_for_selector("[data-mode=crossrace]")
+        check(w.locator(".gbsheet [data-mode]").evaluate_all("buttons => buttons.map(b => b.dataset.mode)") == ["sharedcross", "crossrace"],
+              "Crossword offers co-op and race in order")
+        w.click("[data-mode=crossrace]")
         w.click("[data-computer=versus]")
         w.wait_for_selector(".tform input")
         gid = int(w.url.rsplit("/", 1)[1])

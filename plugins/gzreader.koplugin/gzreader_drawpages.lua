@@ -288,8 +288,18 @@ function PaperList:packsOf()
     local PP = require("gzreader_paperpacks")
     return { store = PP.store, fetcher = PP.fetcher, why = PP.why, manage = PP.MANAGE, fromHub = PP.fromHub, tab_of = PP.TAB_OF,
         note = _("Packs of pages to download and keep on this Kindle."),
-        hub_note = _("Your hub's packs of pages, to download and keep on this Kindle. The ones you download are kept as the hub has them."),
-        count = function(n) return T(_("%1 pages"), n) end,
+        hub_note = _("Your hub's pages and PDF books. Start a new drawing to use a book. Downloaded packs stay up to date with your hub."),
+        count = function(n, pack)
+            local books = 0
+            for _, it in ipairs(pack.items) do
+                if it.type == "pdf" or (it.ref and it.ref:match("^planner:")) then books = books + 1 end
+            end
+            local pages = n - books
+            local p = pages == 1 and _("1 page") or T(_("%1 pages"), pages)
+            local b = books == 1 and _("1 book") or T(_("%1 books"), books)
+            if books == 0 then return p end
+            return pages == 0 and b or T(_("%1, %2"), p, b)
+        end,
         looking = _("Looking for paper packs…"), none = _("No paper packs to download yet."), reason = "papers" }
 end
 
@@ -434,7 +444,7 @@ function PaperList:init()
     local back = win and HorizontalSpan:new{ width = S(6) } or Button:new{ text = "\u{2190} " .. _("Back"),
         callback = function() self:back() end, show_parent = self,
         bordersize = Size.border.thin, radius = Size.radius.button, margin = 0, padding = Size.padding.small, text_font_size = 17 }
-    local now = not self.what and Notepaper.get(self.current) or nil
+    local now = not self.what and (self.chosen_item or Notepaper.get(self.current)) or nil
     local hint = self.what and self.what.hint and self.what.hint(self.current)
         or (now and T(_("Choose a template · now %1"), now.label) or _("Choose a template"))
     local head = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = S(6) },
@@ -471,7 +481,7 @@ function PaperList:init()
         end
         local cancel = btn(_("Cancel"), false, function() self:back() end)
         local ok = btn(self.create and _("Create") or _("Done"), true, function() self:pick(self:chosenIndex()) end)
-        local chosen = self.papers[self:chosenIndex()]
+        local chosen = self.chosen_item or self.papers[self:chosenIndex()]
         local name_w = math.max(S(40), sw - cancel:getSize().w - ok:getSize().w - S(48))
         foot = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = S(6) },
             HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = S(16) },
@@ -503,8 +513,9 @@ function PaperList:init()
             local line
             for k, paper in ipairs(g.items) do
                 n = n + 1
-                local at = index[paper.id] or paper -- (not a paper of the list: a planner book, its item)
-                local chosen = paper.id == self.current
+                -- Two packs can use the same file with different tag settings.
+                local at = index[paper.id] or paper
+                local chosen = paper.id == self.current and (not self.chosen_item or self.chosen_item.pack == paper.pack)
                 local img = Pages.stickyTile(paper, side, n, chosen, self.colour)
                 local cell = InputContainer:new{ dimen = Geom:new{ w = cell_w, h = cell_h }, show_parent = self,
                     VerticalGroup:new{ align = "center",
@@ -515,7 +526,7 @@ function PaperList:init()
                             height_overflow_show_ellipsis = true, bold = chosen } } }
                 cell.ges_events = { TapPaper = { GestureRange:new{ ges = "tap", range = function() return cell.dimen end } } }
                 local me = self
-                function cell:onTapPaper() me:tapped(at); return true end
+                function cell:onTapPaper() me:tapped(me.create and paper.pack and paper or at); return true end
                 if type(at) == "number" then self.rows[at] = cell end
                 if (k - 1) % cols == 0 then
                     line = HorizontalGroup:new{ align = "top", HorizontalSpan:new{ width = gap } }
@@ -616,7 +627,7 @@ function PaperList:packRows(list, w)
         list[#list + 1] = HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = S(10) }, words,
             HorizontalSpan:new{ width = math.max(0, tw - words:getSize().w) }, buttons }
     end
-    local function count(pack) return PP.count(#pack.items) end
+    local function count(pack) return PP.count(#pack.items, pack) end
     local function remove(p) return { _("Remove"), function() self:removePack(p) end, id = "remove" } end
     local function download(p, text) return { text, function() self:downloadPack(p) end, id = "download" } end
     note(self.plugin and PP.fromHub(self.plugin) and PP.hub_note or PP.note)
@@ -694,6 +705,7 @@ function PaperList:packsChanged(group, show)
     else
         self.papers = Notepaper.all()
         self.tabs = nil
+        self.chosen_item = nil
         if not Notepaper.get(self.current) then self.current = nil end
     end
     if show then
@@ -798,7 +810,7 @@ end
 function PaperList:tapped(i)
     local item = type(i) == "table" and i or self.papers[i]
     if not self.window then return self:pick(i) end
-    if item.id == self.current then return end
+    if item.id == self.current and (not self.create or (self.chosen_item or self.papers[self:chosenIndex()]) == item) then return end
     self.current = item.id
     self.chosen_item = type(i) == "table" and i or nil
     self:rebuild()

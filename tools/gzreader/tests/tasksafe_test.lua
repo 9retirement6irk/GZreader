@@ -109,8 +109,10 @@ do
     local quick = function() spend(0.01) end
     local slow = function() spend(0.3) end
     UI:schedule(clock, quick); UI:schedule(clock, slow); UI:schedule(clock, quick)
+    spend(4)
     Safe.checkTasks(UI, now)
     check(Safe.slowest and Safe.slowest[1] == slow and time.to_s(Safe.slowest[2]) > 0.29, "the round's slowest task noted")
+    check(time.to_s(Safe.slowest[3]) >= 4 and time.to_s(Safe.slowest[3]) < 4.1, "lateness is separate from callback duration")
 end
 
 print("== slow input and opening a book")
@@ -144,9 +146,10 @@ do
     UI:handleInputEvent({ handler = "onKeyPress", args = table.pack() })
     check(warnings[#warnings]:find("a keypress", 1, true) and not warnings[#warnings]:find("slowest handler"), "next key has its own timing")
     package.loaded["gzreader_opentiming"] = { cur = { file = "private", phases = { ["book loaded"] = time.s(14), ["laid out"] = time.s(2) } } }
-    Trace.slowest_task = { action, time.s(18) }
+    Trace.slowest_task = { action, time.s(18), time.s(4) }
     Trace.timed("scheduled work", function() end)
     warning = warnings[#warnings]
+    check(warning:find("18.0 s, started 4.0 s late", 1, true), "the deadline and time running are reported separately")
     check(warning:find("book loaded 14.0 s, laid out 2.0 s", 1, true) and not warning:find("private"), "book timings without its path")
     package.loaded["gzreader_opentiming"] = nil
     time.now = original

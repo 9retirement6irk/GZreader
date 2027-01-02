@@ -45,6 +45,7 @@ Level.SPEC = {
     maze = { easy = { cell = 1.5 }, normal = { cell = 1 }, hard = { cell = 0.72 } },
     -- sudoku: numbers printed (about; never fewer than it takes for one answer)
     sudoku = { easy = { given = 44 }, normal = { given = 34 }, hard = { given = 26 } },
+    meowdoku = { easy = { size = 6, auto = true }, normal = { size = 10, auto = true }, hard = { size = 10, auto = false } },
     -- hangman: wrong letters before it's over
     hangman = { easy = { misses = 8 }, normal = { misses = 6 }, hard = { misses = 4 } },
     -- five letters: guesses
@@ -92,7 +93,7 @@ function Level.set(plugin, kind, level)
     local set = Board.playing and Board.playing(plugin, kind)
     if set and not set.challenge and not (type(set.began) == "table" and set.began[kind]) and Level.fresh(set, kind) then
         set.level = level ~= Level.DEFAULT and level or nil
-        set.words, set.cross, set.scramble, set.sudoku, set.maze = nil, nil, nil, nil, nil
+        set.words, set.cross, set.scramble, set.sudoku, set.meowdoku, set.maze = nil, nil, nil, nil, nil, nil
     end
     -- (Hangman, Five Letters, Groups of Four: a game dealt and not begun takes it too)
     local games = Board.store(plugin)
@@ -142,6 +143,8 @@ function Level.note(kind, level)
         return s.long and T(_("The longest words, %1 to %2 letters"), s.min, s.max) or T(_("Words of %1 to %2 letters"), s.min, s.max)
     elseif kind == "maze" then
         return level == "easy" and _("A small maze") or level == "hard" and _("A big maze") or _("A middling maze")
+    elseif kind == "meowdoku" then
+        return s.auto and T(_("%1 × %1 with automatic crosses"), s.size) or _("10 × 10, mark your own crosses")
     elseif kind == "sudoku" then
         return T(_("About %1 numbers printed"), s.given)
     elseif kind == "hangman" then

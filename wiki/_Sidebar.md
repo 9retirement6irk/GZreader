@@ -11,7 +11,7 @@
 - [Jailbreaking and rooting](Jailbreaking-and-Rooting)
 - [Kindle 2, 3, DX](Install-Kindle-Legacy) · `kindle-legacy`
 - [Kindle 4, Touch](Install-Kindle) · `kindle`
-- [Touch Kindles, firmware ≤ 5.16.2](Install-Kindle-PW2) · `kindlepw2`
+- [Touch Kindles, firmware ≤ 5.16.2.1.1](Install-Kindle-PW2) · `kindlepw2`
 - [Touch Kindles, firmware 5.16.3+](Install-Kindle-HF) · `kindlehf`
 - [Kobo](Install-Kobo) · `kobo`
 - [Nook 1st Edition](Install-Nook-1st-Edition) · `nook-1st-edition`

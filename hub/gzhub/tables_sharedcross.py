@@ -13,7 +13,7 @@ def title(word):
 
 
 class SharedCross(tables.Rules):
-    KIND, TITLE = "sharedcross", "Crossword Together"
+    KIND, TITLE = "sharedcross", "Co-op Crossword"
     MAX, LOOSE = 6, True
     SEAT_CHOICES = (2, 3, 4, 5, 6)
     WHAT = "Solve one crossword together"
@@ -41,8 +41,11 @@ class SharedCross(tables.Rules):
     def result(self, state):
         if "." not in state["fill"] or state.get("abandoned"):
             if state.get("race"):
-                a, b = state["points"]
-                return {"winner": None if a == b else int(b > a), "scores": [a, b]}
+                scores = state["points"]
+                active = [i for i in range(state["n"]) if i not in state.get("out", [])]
+                best = max((scores[i] for i in active), default=None)
+                leaders = [i for i in active if scores[i] == best]
+                return {"winner": leaders[0] if len(leaders) == 1 else None, "scores": scores}
             return {"winner": None}
         return None
 
@@ -83,6 +86,8 @@ class SharedCross(tables.Rules):
         for j, ch in zip(positions(cw, w), w["word"]):
             state["fill"][j] = ch
         state["feedback"] = [""] * state["n"]
+        if "points" in state:
+            state["points"][seat] += 1
         return "solved " + title(w)
 
     def glance(self, state, names):
@@ -104,9 +109,25 @@ class SharedCross(tables.Rules):
                               rows=[dict(t="Answer", act="draft", v="", max=len(word["word"]))]))
             buttons = [dict(id="solve:%d" % index, label="Check", main=True, pick="answer"), dict(id="next", label="Next clue")]
         if state.get("race"):
-            score = "%s %d · %s %d" % (names[0], state["points"][0], names[1], state["points"][1])
+            score = " · ".join("%s %d" % pair for pair in zip(names, state["points"]))
             return dict(status=status, areas=areas, buttons=buttons, seats=list(map(str, state["points"])), over=score)
         return dict(status=status, areas=areas, buttons=buttons, over="Everyone left." if state.get("abandoned") else "Crossword solved together!")
 
 
+class CrossRace(SharedCross):
+    KIND, TITLE = "crossrace", "Crossword Race"
+    WHAT = "One point per answer"
+    RULES = ("Solve the same grid at the same time. Select a square or press Next clue, enter the whole "
+             "word and press Check. The first correct answer to each clue earns one point. "
+             "Most points when the grid is full wins. Equal leaders tie.")
+    resign = tables.Rules.resign
+
+    def scores(self, state):
+        return state["points"]
+
+    def new(self, n, setup, rng):
+        return dict(super().new(n, setup, rng), points=[0] * n, race=True)
+
+
 tables.register(SharedCross())
+tables.register(CrossRace())

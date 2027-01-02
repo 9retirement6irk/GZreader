@@ -163,7 +163,7 @@ print("== in the Paper window: Planner books, for a new drawing only")
         and npsrc:find("if ok and type(Planner) == \"table\" and Planner.register then Planner.register() end", 1, true) ~= nil,
         "…the window asks for them only when it's a new drawing's (a page's paper can't be a planner)")
     local dsrc = io.open(PLUGIN .. "/gzreader_drawscreen.lua"):read("*a")
-    check(dsrc:find('return require("gzreader_planner").choose(opts.plugin, id, opts.on_cancel)', 1, true) ~= nil,
+    check(dsrc:find('return require("gzreader_planner").choose(opts.plugin, id, opts.on_cancel, tags)', 1, true) ~= nil,
         "Create on a planner book: the planner is made (the new drawing given up)")
     package.loaded["gzreader_notepaper"] = nil
 end)()
@@ -180,7 +180,12 @@ print("== making one: which, the PDF, a note in Memos with it, Write on it")
     package.loaded["gzreader_places"] = { notes = function() return WORK end }
     package.loaded["datastorage"] = { getSettingsDir = function() return WORK end }
     os.execute("rm -rf '" .. WORK .. "/gzreader-notepaper-made'") -- (a run before this one's pictures)
-    package.loaded["libs/libkoreader-lfs"] = { mkdir = function() end }
+    package.loaded["libs/libkoreader-lfs"] = { mkdir = function() end, attributes = function(path)
+        local f = assert(io.open(path, "rb"))
+        local size = f:seek("end")
+        f:close()
+        return size
+    end }
     package.loaded["gzreader_net"] = { run = function(fn) fn() end }
     local made, uploaded, opened
     local client = {
@@ -220,6 +225,36 @@ print("== making one: which, the PDF, a note in Memos with it, Write on it")
         and package.loaded["gzreader_notes"].notes[1] == opened.memo,
         "…kept as the note's file (no download), the note on the board, and open to write on from page 1")
     if kept then kept:close() end
+    Planner.choose({}, "planner:goals", nil, { "goals", "work" }).buttons[1][1].callback()
+    check(made.content == "# " .. title .. "\n\n#goals #work" and table.concat(opened.memo.tags, ",") == "goals,work",
+        "the book's own tags survive the choice of month and appear immediately on the board")
+    -- A downloaded template: create two independent notes without regenerating or overwriting the file.
+    local source = uploaded.path
+    local copies = 0
+    client.create = function(_c, content, vis, space, attachments)
+        copies = copies + 1
+        check(content == "# Color/Week\n\n#planner" and vis == "PRIVATE" and space == "spaces/home" and attachments[1] == "attachments/pdf1",
+            "a downloaded PDF is attached when its private note is created")
+        return { name = "memos/copy" .. copies, content = content }
+    end
+    for i = 1, 2 do
+        Planner.send({}, source, "Color/Week")
+        local copy = assert(io.open(filed, "rb"))
+        check(uploaded.path == source and uploaded.filename == "Color-Week.pdf" and not uploaded.memo and opened.page == 1
+            and opened.memo.name == "memos/copy" .. i and copy:read("*a") == data, "copy " .. i .. " opens on page one with the original PDF intact")
+        copy:close()
+    end
+    local upload = client.uploadAttachment
+    client.uploadAttachment = function() return nil, "http_413" end
+    Planner.send({}, source, "Large book")
+    check(copies == 2 and shown[#shown].text:find("attachment size limit", 1, true), "a refused book leaves no empty note")
+    client.uploadAttachment = upload
+    client.create = function(_c, text) return { name = "memos/art", content = text, tags = {} } end
+    Planner.send({}, source, "Flowers", nil, { "coloring", "art/flowers" })
+    check(opened.memo.content == "# Flowers\n\n#coloring #art/flowers" and table.concat(opened.memo.tags, ",") == "coloring,art/flowers",
+        "an uploaded coloring book uses the selected tags instead of planner, including when Memos returns an empty list")
+    Planner.send({}, source, "Flowers", nil, {})
+    check(opened.memo.content == "# Flowers" and #opened.memo.tags == 0, "an explicit opt-out suppresses #planner")
     -- not reached: said so, the PDF kept
     client.create = function() return nil, "unreachable" end
     opened = nil

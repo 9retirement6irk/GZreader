@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = 16
+SCHEMA = 17
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS users (
@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS guests (
     host INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     last_used INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS card_themes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    names TEXT NOT NULL,
+    UNIQUE(user_id, names)
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -432,6 +438,9 @@ COLUMNS = [
     # (whose a pack is: a person's own, gone with them; NULL, the household's, as every pack was before: gzhub/stickers.py)
     ("sticker_packs", "owner", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
     ("picture_packs", "owner", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
+    # Paper only. NULL inherits, '' explicitly starts notes without tags.
+    ("picture_packs", "drawing_tags", "TEXT"),
+    ("pictures", "drawing_tags", "TEXT"),
     ("devices", "health", "TEXT NOT NULL DEFAULT '{}'"),  # (SCHEMA 11: gzhub/server.py's clean_health)
     ("devices", "backup_every", "TEXT NOT NULL DEFAULT 'off'"),  # (SCHEMA 13: gzhub/backups.py: off, day, week)
     # (a "connect" action's sign-in, sealed for that one Kindle by its person's browser: {service, epk, sealed}; only

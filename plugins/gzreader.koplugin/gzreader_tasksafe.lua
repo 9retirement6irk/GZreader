@@ -97,7 +97,7 @@ function Safe.checkTasks(UI, now_fn, to_s)
     local started = UI._now
     local wait_until
     local runs = {}
-    local slowest, slowest_took
+    local slowest, slowest_took, late
     UI._task_queue_dirty = false
     while UI._task_queue[1] do
         local task_time = UI._task_queue[#UI._task_queue].time
@@ -133,10 +133,13 @@ function Safe.checkTasks(UI, now_fn, to_s)
                 action(unpack(task.args, 1, task.args.n))
             end
             local took = now_fn() - w
-            if not slowest_took or took > slowest_took then slowest, slowest_took = action, took end
+            if not slowest_took or took > slowest_took then
+                -- Same monotonic clock, no extra reads in the dispatch loop.
+                slowest, slowest_took, late = action, took, w - task_time
+            end
         end
     end
-    Safe.slowest = slowest and { slowest, slowest_took } or nil
+    Safe.slowest = slowest and { slowest, slowest_took, late } or nil
     return wait_until, UI._now
 end
 

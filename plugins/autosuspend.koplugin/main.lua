@@ -137,6 +137,15 @@ if Device:isKindle() then
             return
         end
 
+        -- GZreader already blocks the screensaver during a download or
+        -- playback. Avoid synchronous powerd reads and resets while it
+        -- does. Keep one check pending so normal timing resumes afterwards.
+        local awake = package.loaded.gzreader_awake
+        if awake and awake.count > 0 then
+            UIManager:scheduleIn(awake.TICK, self.kindle_task)
+            return
+        end
+
         -- Also causes problems when charging.
         if PowerD:isCharging() and not PowerD:isCharged() then
             logger.dbg("AutoSuspend: Device is charging, skipping t1 timeout reset")
@@ -156,6 +165,11 @@ if Device:isKindle() then
             UIManager:scheduleIn(default_kindle_t1_timeout_reset_seconds, self.kindle_task)
         else
             if self:_enabled() then
+                -- Both timers can be overdue after a long callback. Let
+                -- the separate suspend task run instead of looping at zero.
+                if kindle_t1_reset_seconds <= 0 then
+                    kindle_t1_reset_seconds = default_kindle_t1_timeout_reset_seconds
+                end
                 logger.dbg("AutoSuspend: scheduling next t1 timeout check in", kindle_t1_reset_seconds)
                 UIManager:scheduleIn(kindle_t1_reset_seconds, self.kindle_task)
             end
