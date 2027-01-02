@@ -2158,7 +2158,10 @@ def main():
               "the approved AI set is saved with previews")
         w.click("button[value=generate]")
         w.wait_for_selector("#deckeditor input[name=Title]:not([value=''])")
-        check(w.locator("#deckeditor input[name=Title]").input_value() and w.locator("#deckeditor svg").count() == 4, "local generator previews the set")
+        # The response contains the title. The external card script draws the previews afterwards.
+        w.wait_for_selector("#deckeditor [data-preview] > div:nth-child(4) svg")
+        check(w.locator("#deckeditor input[name=Title]").input_value() and w.locator("#deckeditor [data-preview] svg").count() == 4,
+              "local generator previews the set")
         shot(w, "card-themes")
 
         step_is("Property Sets")
